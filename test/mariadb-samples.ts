@@ -59,8 +59,12 @@ const indexed = (...columns: Column[]): Partial<Model> => ({
 });
 
 /** 検査がエラーにする設計。MariaDB も断ることを、本物で確かめる */
+const isSelfReference = (title: string) => title.startsWith("自分自身を参照するカラム");
+
 export const REJECTED: [string, Partial<Model>][] = [
-  ...MYSQL_REJECTED.filter(([title]) => !["大きすぎるキー", "ON UPDATE の桁数の違い"].includes(title)),
+  ...MYSQL_REJECTED.filter(
+    ([title]) => !["大きすぎるキー", "ON UPDATE の桁数の違い"].includes(title) && !isSelfReference(title),
+  ),
   [
     "大きすぎる主キー",
     {
@@ -84,7 +88,8 @@ export const ACCEPTED: [string, Partial<Model>][] = [
   // MariaDB は、値の決まる式を、テーブルを作るときに確かめる
   ...MYSQL_ACCEPTED.filter(([title]) => title !== "datetime のデフォルト (1) + (2)"),
   ["int のデフォルト (1) + (2)", { tables: [table(column("int", { default: "(1) + (2)" }))] }],
-  ...MYSQL_REJECTED.filter(([title]) => title === "ON UPDATE の桁数の違い"),
+  // 自分自身を参照するカラムは、MySQL だけが断る
+  ...MYSQL_REJECTED.filter(([title]) => title === "ON UPDATE の桁数の違い" || isSelfReference(title)),
   ["長いユニーク制約", { tables: [{ ...table(column("text")), uniques: [{ name: "u", columns: ["c"] }] }] }],
   ["長いカラムのインデックス", indexed(column("varchar(769)"))],
   ["text のインデックス", indexed(column("text"))],

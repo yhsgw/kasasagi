@@ -225,6 +225,19 @@ export const REJECTED: [string, Partial<Model>][] = [
     },
   ],
   ["必須のカラムを空にする", reference("int", "int", { onDelete: "setNull" }, { notNull: true })],
+  ["自分自身を参照するカラム", selfReference(["a"], ["a"], [["a"]])],
+  ["自分自身を参照するカラムの組", selfReference(["a", "b"], ["a", "b"], [["a", "b"]])],
+  [
+    "自分自身を参照するカラムと、並びの違うユニーク制約",
+    selfReference(
+      ["a", "b"],
+      ["a", "b"],
+      [
+        ["a", "b"],
+        ["b", "a"],
+      ],
+    ),
+  ],
 ];
 
 /** 検査が通す設計。MySQL も受け付けることを、本物で確かめる */
@@ -265,7 +278,37 @@ export const ACCEPTED: [string, Partial<Model>][] = [
       `文字のデフォルト ${value}`,
       { tables: [table(column("varchar(99)", { default: value }))] },
     ]),
+  ["親と一部だけ同じカラムの、同じテーブルへの参照", selfReference(["a", "c"], ["a", "b"], [["a", "b"]])],
+  ["同じテーブルの別のカラムへの参照", selfReference(["b"], ["a"], [["a"]])],
+  ["並びを入れ替えた、自分自身への参照", selfReference(["b", "a"], ["a", "b"], [["a", "b"]])],
+  ["同じカラムのユニーク制約もある、自分自身への参照", selfReference(["a"], ["a"], [["a"], ["a"]])],
 ];
+
+/** 1 つのテーブルの中の参照。keys は、主キーと、あればユニーク制約 */
+export function selfReference(
+  child: string[],
+  parent: string[],
+  [primary, ...uniques]: string[][],
+): Partial<Model> {
+  return {
+    tables: [
+      {
+        name: "t",
+        columns: ["a", "b", "c"].map((name) => ({ name, type: "int", notNull: true })),
+        primaryKey: { columns: primary as string[] },
+        uniques: uniques.map((columns, i) => ({ name: `u${i}`, columns })),
+      },
+    ],
+    relations: [
+      {
+        name: "f",
+        parent: { table: "t", columns: parent },
+        child: { table: "t", columns: child },
+        childCardinality: "0..1",
+      },
+    ],
+  };
+}
 
 export function reference(
   parent: string,

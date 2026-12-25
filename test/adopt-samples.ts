@@ -654,22 +654,6 @@ function repairViews(m: Model): Model {
   }
   return next;
 }
-/** 設計の検査では止めないが、DB が作らせない外部キー。自分自身を指すカラムと、整数を指す小数 */
-const refused = (m: Model): boolean =>
-  m.relations.some((r) =>
-    r.child.columns.some((name, i) => {
-      const to = r.parent.columns[i] as string;
-      const typeOf = (table: string, column: string) => {
-        const c = m.tables.find((t) => t.name === table)?.columns.find((x) => x.name === column);
-        return c ? resolveType(m, c) : "";
-      };
-      return (
-        (r.child.table === r.parent.table && name === to) ||
-        (/^(numeric|decimal|real|double)/.test(typeOf(r.child.table, name)) &&
-          /int/.test(typeOf(r.parent.table, to)))
-      );
-    }),
-  );
 const hasErrors = (m: Model): boolean => checkDesign(m).some((i) => i.severity === "error");
 
 /** 例のモデルに、テーブルを読むだけのビューを足したもの */
@@ -714,7 +698,7 @@ export async function adoptionFromDatabase(
   await withSeeds(seeds.from, seeds.count, async (rand) => {
     const s = scramble(mine, rand, 1 + Math.floor(rand() * 9), (m) => {
       const next = repairViews(fitting(m));
-      return hasErrors(next) || refused(next) ? undefined : next;
+      return hasErrors(next) ? undefined : next;
     });
     const { model, skipped } = await roundTrip(s.theirs);
     const adopted = tryAdoption(s, otherOf(model, "database", skipped), rand).model;
