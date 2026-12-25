@@ -67,14 +67,16 @@ kasasagi と同じ PC で動いている DB に接続するときの手順です
 
 | | 確認済み | 未確認 |
 |---|---|---|
-| OS | Linux(x86-64) | macOS、arm64(Apple Silicon を含む) |
-| ブラウザ | Chromium | Chrome、Safari、Firefox |
+| OS | Linux(x86-64)、macOS(Apple Silicon) | Linux(arm64)、macOS(Intel) |
+| ブラウザ | Chromium、Chrome | Safari、Firefox |
 | [PostgreSQL](docs/databases/postgresql.md) | 19、18、15 | その他の版、Cloud SQL、Aurora |
 | [MySQL](docs/databases/mysql.md) | 9.7、8.4 | その他の新しい版、Cloud SQL、Aurora |
 | [SQLite](docs/databases/sqlite.md) | 3.54 | その他の版、Cloudflare D1 |
 | [BigQuery](docs/databases/bigquery.md)(試験的) | – | 本物の BigQuery |
 
-macOS でも動くように作っていますが、実機ではまだ確認できていません。Windows 用の起動スクリプトはありません。動いた、動かなかったという報告を [Issue](https://github.com/yhsgw/kasasagi/issues/new/choose) で歓迎します。
+自動テストは Linux と Chromium で動かしています。macOS では、起動、図の編集、保存を Chrome で確認しました。macOS での DB からの取り込みは、まだ確認できていません。
+
+Windows 用の起動スクリプトはありません。動いた、動かなかったという報告を [Issue](https://github.com/yhsgw/kasasagi/issues/new/choose) で歓迎します。
 
 次のことには対応していません。
 

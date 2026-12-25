@@ -1,5 +1,5 @@
 name: 動作の報告
-description: macOS やクラウドの DB など、未確認の環境で動いたかどうかを教えてください
+description: Safari やクラウドの DB など、未確認の環境で動いたかどうかを教えてください
 title: "動作の報告: "
 body:
   - type: markdown
