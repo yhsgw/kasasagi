@@ -2,10 +2,13 @@
 import type pg from "pg";
 import { describe, expect, test } from "vitest";
 import { checkDesign, generateDdl } from "../../src/core/dialects/index.ts";
+import { modelFromCatalog } from "../../src/core/dialects/postgresql/catalog.ts";
+import { serializeModel } from "../../src/core/file.ts";
 import type { Model, View } from "../../src/core/model.ts";
 import { readQuery } from "../../src/core/sql/query.ts";
 import { POSTGRESQL_QUERY } from "../../src/core/sql/syntaxes.ts";
 import { viewSources } from "../../src/core/views.ts";
+import { readCatalog } from "../../src/server/import/postgresql.ts";
 import {
   COMMON,
   NOT_UPDATABLE,
@@ -16,6 +19,13 @@ import {
   shopTables,
 } from "../view-samples.ts";
 import { HOSTS, withDatabase } from "./server.ts";
+import { VIEW_SETTINGS } from "./unsupported.ts";
+
+const importFrom = async (host: string, database: string, schema = "public") =>
+  modelFromCatalog("views", await readCatalog({ host, database, user: "postgres" }, schema));
+/** SELECT 文は DB が書き直すので、比べない */
+const withoutSql = (model: Model) =>
+  model.views.map(({ sql: _, ...v }) => v).sort((a, b) => (a.name < b.name ? -1 : 1));
 
 const errors = (model: Model) => checkDesign(model).filter((i) => i.severity === "error");
 const tablesOf = (sql: string) => {
@@ -105,6 +115,97 @@ describe.each(HOSTS)("%s", (host) => {
         expect(commented).toBe(v.columns.filter((c) => c.logicalName ?? c.comment).length);
       }
       await db.query("refresh materialized view concurrently sales_summary");
+    });
+  });
+
+  test.each(["public", "Sales 部"])(
+    "取り込んで DDL に出し、もう一度取り込んでも、同じ定義になる: %s",
+    async (schema) => {
+      const model = postgresqlViews(schema);
+      await withDatabase(host, async (db, database) => {
+        await db.query(generateDdl(model));
+        const { model: first, skipped } = await importFrom(host, database, schema);
+        expect(skipped).toEqual([]);
+        const columnsOf = (m: Model) =>
+          withoutSql(m).map((v) => ({
+            ...v,
+            // 書かなかったカラムと型は、DB のものが入る
+            columns: v.columns.map(({ type: _, ...c }) => c),
+            indexes: v.indexes && [...v.indexes].sort((a, b) => (a.name < b.name ? -1 : 1)),
+          }));
+        const expected = columnsOf(model).map((v) =>
+          v.columns.length > 0
+            ? v
+            : { ...v, columns: columnsOf(first).find((f) => f.name === v.name)?.columns },
+        );
+        expect(columnsOf(first)).toEqual(expected);
+        for (const v of first.views) expect(v.columns.every((c) => c.type)).toBe(true);
+        // 取り込んだスキーマの名前は、SELECT 文に残らない
+        expect(first.views.flatMap((v) => v.sql).join("\n")).not.toContain(schema);
+        expect(viewSources(first)).toEqual(
+          viewSources({
+            ...model,
+            views: first.views.map((f) => model.views.find((v) => v.name === f.name) as View),
+          }),
+        );
+
+        await withDatabase(host, async (other, name) => {
+          await other.query(generateDdl(first));
+          const { model: second } = await importFrom(host, name, schema);
+          expect(serializeModel(second)).toBe(serializeModel(first));
+        });
+      });
+    },
+  );
+
+  test("長い SELECT 文も、取り込んで作り直せる", async () => {
+    await withDatabase(host, async (db, database) => {
+      await db.query(generateDdl(shopTables()));
+      const all = [...COMMON, ...POSTGRESQL];
+      for (const [i, sql] of all.entries()) await db.query(`create view v${i} as ${sql}\n`);
+      const { model: first } = await importFrom(host, database);
+      expect(first.views).toHaveLength(all.length + 1);
+      expect(errors(first)).toEqual([]);
+      await withDatabase(host, async (other, name) => {
+        await other.query(generateDdl(first));
+        // 型の変換の書き方は、流し直すと変わることがある。次からは変わらない
+        const { model: second } = await importFrom(host, name);
+        expect(withoutSql(second)).toEqual(withoutSql(first));
+        expect(viewSources(second)).toEqual(viewSources(first));
+        await withDatabase(host, async (third, last) => {
+          await third.query(generateDdl(second));
+          expect(serializeModel((await importFrom(host, last)).model)).toBe(serializeModel(second));
+        });
+      });
+    });
+  });
+
+  test("モデルで表せないビューの指定を、黙って落とさずに知らせる", async () => {
+    await withDatabase(host, async (db, database) => {
+      await db.query(VIEW_SETTINGS);
+      const { model, skipped } = await importFrom(host, database);
+      const text = `${serializeModel(model)}${skipped.map((s) => JSON.stringify(s)).join("\n")}\n`;
+      // 15 は、カラムにテーブルの名前を付けて返す
+      const expected = text.replace(/ (items)\.(\w)/g, " $2");
+      await expect(expected).toMatchFileSnapshot("../frozen/postgresql/import-views.txt");
+    });
+  });
+
+  test("ビューにもテーブルにも権限のない利用者でも読める。スキーマの中の関数は呼ばない", async () => {
+    await withDatabase(host, async (db, database) => {
+      await db.query(`
+        create table t (id int); create view v as select id from t;
+        create function pg_get_viewdef(oid) returns text language sql as 'select (1/0)::text';
+        create function quote_ident(text) returns text language sql as 'select (1/0)::text';
+        drop role if exists view_reader_${process.pid}; create role view_reader_${process.pid} login`);
+      try {
+        const catalog = await readCatalog({ host, database, user: `view_reader_${process.pid}` }, "public");
+        expect(catalog.views.map((v) => v.definition.replace(/\s+/g, " ").trim())).toEqual([
+          expect.stringMatching(/^SELECT (t\.)?id FROM t;$/),
+        ]);
+      } finally {
+        await db.query(`drop role view_reader_${process.pid}`);
+      }
     });
   });
 

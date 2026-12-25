@@ -1,0 +1,92 @@
+{
+  "format": "kasasagi",
+  "formatVersion": 3,
+  "name": "views",
+  "database": "postgresql",
+  "schema": "public",
+  "domains": [
+    { "name": "email", "type": "varchar(100)" }
+  ],
+  "tables": [
+    {
+      "name": "items",
+      "columns": [
+        { "name": "id", "type": "integer", "notNull": true },
+        { "name": "code", "type": "text" },
+        { "name": "mail", "domain": "email" }
+      ],
+      "primaryKey": { "columns": ["id"] }
+    }
+  ],
+  "views": [
+    {
+      "name": "barrier",
+      "sql": [
+        "SELECT id",
+        "   FROM items"
+      ],
+      "columns": [
+        { "name": "id", "type": "integer" }
+      ]
+    },
+    {
+      "name": "cached",
+      "materialized": true,
+      "sql": [
+        "SELECT id,",
+        "    code",
+        "   FROM items"
+      ],
+      "columns": [
+        { "name": "id", "type": "integer" },
+        { "name": "code", "type": "text" }
+      ],
+      "indexes": [
+        { "name": "cached_id", "unique": true, "columns": [{ "name": "id" }] },
+        { "name": "cached_include", "columns": [{ "name": "id", "order": "desc" }] }
+      ],
+      "noData": true
+    },
+    {
+      "name": "defaulted",
+      "sql": [
+        "SELECT id,",
+        "    code",
+        "   FROM items"
+      ],
+      "columns": [
+        { "name": "id", "type": "integer" },
+        { "name": "code", "type": "text" }
+      ]
+    },
+    {
+      "name": "outside",
+      "sql": [
+        "SELECT i.id,",
+        "    t.id AS other_id,",
+        "    i.mail",
+        "   FROM (items i",
+        "     JOIN other.t t ON ((t.id = i.id)))"
+      ],
+      "columns": [
+        { "name": "id", "type": "integer" },
+        { "name": "other_id", "type": "integer" },
+        { "name": "mail", "type": "varchar(100)" }
+      ]
+    }
+  ]
+}
+{"kind":"照合順序","name":"items.code","detail":"COLLATE の指定は取り込みません"}
+{"kind":"DOMAIN","name":"email","detail":"型ドメインとして取り込み、DDL では元の型に展開します"}
+{"kind":"ビューの指定","name":"barrier","detail":"security_barrier=true"}
+{"kind":"マテリアライズドビューの指定","name":"cached","detail":"fillfactor=70"}
+{"kind":"マテリアライズドビューの指定","name":"cached","detail":"autovacuum_enabled=false"}
+{"kind":"マテリアライズドビューの指定","name":"cached","detail":"カラムの統計か格納の指定"}
+{"kind":"ビューの指定","name":"defaulted.code","detail":"DEFAULT 'x'::text"}
+{"kind":"インデックス","name":"cached_expr","detail":"式インデックス: CREATE INDEX cached_expr ON public.cached USING btree (lower(code))"}
+{"kind":"インデックス","name":"cached_hash","detail":"hash インデックス: CREATE INDEX cached_hash ON public.cached USING hash (code)"}
+{"kind":"インデックスの指定","name":"cached_id","detail":"インデックスのコメント"}
+{"kind":"インデックスの指定","name":"cached_include","detail":"INCLUDE"}
+{"kind":"インデックス","name":"cached_part","detail":"部分インデックス: CREATE INDEX cached_part ON public.cached USING btree (code) WHERE (id > 1)"}
+{"kind":"ルール","name":"defaulted.defaulted_rule","detail":""}
+{"kind":"ビュー","name":"bad\nname","detail":"名前を扱えません(名前に改行などの制御文字は使えません)"}

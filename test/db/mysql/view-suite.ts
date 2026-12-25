@@ -1,10 +1,15 @@
 // ビューの DDL と、SELECT 文から読み取った元のテーブルとカラムを、実際の MySQL と MariaDB で確かめる。
+import { randomBytes } from "node:crypto";
 import type { Connection } from "mysql2/promise";
 import { describe, expect, test } from "vitest";
 import { checkDesign, generateDdl } from "../../../src/core/dialects/index.ts";
+import { modelFromDefinition } from "../../../src/core/dialects/mysql/catalog.ts";
+import { serializeModel } from "../../../src/core/file.ts";
 import type { Model } from "../../../src/core/model.ts";
 import { readQuery } from "../../../src/core/sql/query.ts";
 import { MYSQL_QUERY } from "../../../src/core/sql/syntaxes.ts";
+import { viewSources } from "../../../src/core/views.ts";
+import { readDefinition } from "../../../src/server/import/mysql.ts";
 import { COMMON, MYSQL, mysqlViews, NOT_UPDATABLE, REJECTED_VIEWS, shopTables } from "../../view-samples.ts";
 import { withDatabase } from "./server.ts";
 import type { Target } from "./target.ts";
@@ -21,6 +26,8 @@ const tablesOf = (sql: string) =>
 
 export function testViews({ source, hosts, convert }: Target): void {
   const isMysql = source.product.database === "mysql";
+  const importFrom = async (host: string, database: string, login: object = { user: "root" }) =>
+    modelFromDefinition(source, "x", await readDefinition(source, { host, database, ...login }));
   describe.each(hosts)("%s", (host) => {
     test("元になるテーブルとカラムの名前が、DB のものと一致する", async () => {
       await withDatabase(host, async (db, name) => {
@@ -92,6 +99,90 @@ export function testViews({ source, hosts, convert }: Target): void {
         } finally {
           if (schema) await db.query(`DROP DATABASE IF EXISTS \`${schema}\``);
         }
+      });
+    });
+
+    test("取り込んで DDL に出し、別の名前の DB に作っても、同じ定義になる", async () => {
+      await withDatabase(host, async (db, name) => {
+        await db.query(generateDdl(mysqlViews(convert)));
+        const all = [...COMMON, ...MYSQL];
+        for (const [i, sql] of all.entries()) await db.query(`create view v${i} as ${sql}\n`);
+        const { model: first, skipped } = await importFrom(host, name);
+        expect(skipped.map((s) => `${s.kind} ${s.name}`)).toEqual(["ビューの作成者 root@%"]);
+        expect(first.views).toHaveLength(all.length + mysqlViews(convert).views.length);
+        expect(errors(first)).toEqual([]);
+        expect(first.views.flatMap((v) => v.sql).join("\n")).not.toContain(name);
+        const done = first.views.find((v) => v.name === "done_orders");
+        expect(done).toMatchObject({ security: "invoker", checkOption: "local" });
+        expect(done?.columns.map((c) => c.name)).toEqual(["id", "amount"]);
+
+        await withDatabase(host, async (other, database) => {
+          // DB が書き直した文を流すと、カンマの結合に括弧が増えることがある。次からは変わらない
+          await other.query(generateDdl(first));
+          const { model: second } = await importFrom(host, database);
+          const names = (m: Model) => m.views.map((v) => [v.name, v.columns, v.security, v.checkOption]);
+          expect(names(second)).toEqual(names(first));
+          expect(viewSources(second)).toEqual(viewSources(first));
+          await withDatabase(host, async (third, last) => {
+            await third.query(generateDdl(second));
+            expect(serializeModel((await importFrom(host, last)).model)).toBe(serializeModel(second));
+          });
+        });
+      });
+    });
+
+    test("読めないビューと、表せない指定を、黙って落とさずに知らせる", async () => {
+      await withDatabase(host, async (db, name) => {
+        const user = `view_reader_${process.pid}`;
+        const password = randomBytes(12).toString("hex");
+        await db.query(`
+          CREATE TABLE t (id int PRIMARY KEY, code varchar(10) COMMENT '記号');
+          CREATE TABLE gone (id int);
+          CREATE ALGORITHM = MERGE VIEW merged AS SELECT id, code FROM t;
+          CREATE VIEW aliased AS SELECT ${name}.id FROM t ${name};
+          CREATE VIEW broken AS SELECT id FROM gone;
+          DROP TABLE gone;
+          DROP USER IF EXISTS ${user}; CREATE USER ${user} IDENTIFIED BY '${password}';
+          GRANT REFERENCES ON ${name}.* TO ${user}; GRANT SELECT, SHOW VIEW ON ${name}.merged TO ${user}`);
+        const lines = (skipped: { kind: string; name: string }[]) =>
+          skipped.map((s) => `${s.kind} ${s.name}`);
+        try {
+          const all = await importFrom(host, name);
+          expect(lines(all.skipped)).toEqual(
+            [
+              "カラムを読めなかったビュー broken",
+              "データベース名の残るビュー aliased",
+              "ビューの作成者 root@%",
+              ...(isMysql ? [] : ["ビューの指定 merged"]),
+            ].sort(),
+          );
+          const columns = all.model.views.find((v) => v.name === "merged")?.columns;
+          expect(columns?.[1]).toMatchObject({ name: "code", logicalName: "記号", type: "varchar(10)" });
+
+          // 定義を読む権限が、1 つのビューにだけある利用者
+          const some = await importFrom(host, name, { user, password });
+          const found = (view: string) => some.model.views.find((v) => v.name === view);
+          expect(found("merged")?.sql.join("")).toMatch(/^select /i);
+          expect(found("aliased")).toMatchObject({ sql: [], columns: [{ name: "id", type: "int" }] });
+          expect(lines(some.skipped)).toContain("定義を読めなかったビュー aliased");
+        } finally {
+          await db.query(`DROP USER ${user}`);
+        }
+      });
+    });
+
+    test("前の版の問い合わせの結果では、ビューの名前だけを知らせる", async () => {
+      await withDatabase(host, async (db, name) => {
+        await db.query(generateDdl(mysqlViews(convert)));
+        const { views: _, ...old } = await readDefinition(source, { host, database: name, user: "root" });
+        const { model, skipped } = modelFromDefinition(source, "x", old);
+        expect(model.views).toEqual([]);
+        expect(skipped).toHaveLength(mysqlViews(convert).views.length);
+        expect(skipped[0]).toEqual({
+          kind: "ビュー",
+          name: "a_top",
+          detail: "新しい問い合わせで書き出すと、ビューも取り込めます",
+        });
       });
     });
 

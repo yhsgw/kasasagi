@@ -87,7 +87,48 @@ export function parseCreateTable(sql: string): ParsedTable | undefined {
     others: [],
   };
 
-  // 開く括弧までのコメントはテーブルのもの。中のコメントは、同じ行の前にあるカラムか、次のカラムのもの
+  readList(tokens, table, (definition) => readDefinition(sql, definition, table));
+  return table;
+}
+
+/** 保存された CREATE VIEW の文から、SELECT 文とコメントを取り出す。読めない形なら undefined を返す */
+export function parseCreateView(
+  sql: string,
+): { select: string; comment: string | null; columnComments: Map<string, string> } | undefined {
+  const tokens = tokenize(sql);
+  let depth = 0;
+  const as = tokens.findIndex((t) => {
+    if (t.text === "(") depth++;
+    if (t.text === ")") depth--;
+    return depth === 0 && t.kind === "word" && t.value === "as";
+  });
+  const next = tokens[as + 1];
+  if (as < 0 || !next) return undefined;
+  const head = tokens.slice(0, as);
+  const code = head.filter((t) => t.kind !== "comment");
+  const open = code.findIndex((t) => t.text === "(");
+  const name = nameOf(code.at(open < 0 ? -1 : open - 1));
+  // sqlite3 の .schema は、終わりに /* 名前(カラム, …) */ を付けて書き出す
+  const last = tokens.at(-1) as Token;
+  const generated =
+    last !== next && /^\/\* ("?)(.+?)\1\(/s.exec(last.text)?.[2]?.replaceAll('""', '"') === name;
+  const found = { comment: null, columnComments: new Map<string, string>() };
+  readList(head, found, columnName);
+  const from = (tokens[as] as Token).start + 2;
+  return { ...found, select: sql.slice(from, generated ? last.start : undefined) };
+}
+
+type Commented = Pick<ParsedTable, "comment" | "columnComments">;
+
+/**
+ * 括弧の中の、カンマで区切った定義と、コメントを読む。
+ * 開く括弧までのコメントは全体のもの。中のコメントは、同じ行の前にあるカラムか、次のカラムのもの。
+ */
+function readList(
+  tokens: readonly Token[],
+  table: Commented,
+  read: (definition: Token[]) => string | undefined,
+): void {
   const head: string[] = [];
   const above: string[] = [];
   const after = new Map<string, string[]>();
@@ -95,7 +136,7 @@ export function parseCreateTable(sql: string): ParsedTable | undefined {
   let current: Token[] = [];
   let lastColumn: string | undefined;
   const flush = () => {
-    if (current.length > 0) lastColumn = readDefinition(sql, current, table) ?? undefined;
+    if (current.length > 0) lastColumn = read(current);
     current = [];
   };
   for (const t of tokens) {
@@ -131,7 +172,6 @@ export function parseCreateTable(sql: string): ParsedTable | undefined {
     table.columnComments.set(column, [...(before === undefined ? [] : [before]), ...lines].join("\n"));
   }
   if (head.length > 0) table.comment = head.join("\n");
-  return table;
 }
 
 const TABLE_CONSTRAINT = new Set(["constraint", "primary", "unique", "foreign", "check"]);

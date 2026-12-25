@@ -13,6 +13,7 @@ import { importFiles } from "../../src/server/import/index.ts";
 import { generateModel } from "../generate.ts";
 import { builtinNamesModel, cyclicModel } from "../samples.ts";
 import { forSqlite, trickySqlite } from "../sqlite-samples.ts";
+import { sqliteViews } from "../view-samples.ts";
 
 const example = (name: string) =>
   forSqlite(
@@ -87,6 +88,55 @@ test.each<[string, Model]>([
     expect(comparableForm(back)).toBe(comparableForm(model));
     expect(skipped).toEqual([]);
   }
+});
+
+test("ビューの SELECT 文とコメントは、書いたまま戻る", async () => {
+  const model = sqliteViews();
+  const ddl = generateDdl(model);
+  for (const { model: back, skipped } of [await fromSql(ddl), await open(makeDatabase(ddl))]) {
+    expect(skipped).toEqual([]);
+    for (const v of model.views) {
+      const found = back.views.find((b) => b.name === v.name);
+      expect(found?.sql).toEqual(v.sql);
+      expect({ ...found, columns: [] }).toEqual({ ...v, columns: [] });
+      const plain = (columns: typeof v.columns | undefined) => columns?.map(({ type: _, ...c }) => c);
+      if (v.columns.length > 0) expect(plain(found?.columns)).toEqual(plain(v.columns));
+    }
+    expect(generateDdl(back)).toContain('CREATE VIEW no_columns (\n    n,\n    "last"\n) AS');
+  }
+});
+
+test("いろいろな書き方のビューを読む", async () => {
+  const { model, skipped } = await fromSql(`
+CREATE TABLE t (id INTEGER PRIMARY KEY, "as" TEXT);
+CREATE VIEW IF NOT EXISTS main.[v 1] ("as") /* x */ AS SELECT 'as' AS "as" FROM t; -- 外
+CREATE VIEW plain AS SELECT id -- 番号
+FROM t
+/* plain(id) */;
+CREATE VIEW kept AS SELECT id FROM t /* other(id) */;
+CREATE TEMP VIEW hidden AS SELECT 1;
+CREATE VIEW endless AS WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r) SELECT n FROM r;
+CREATE VIEW broken AS SELECT * FROM missing;
+CREATE VIEW looped AS SELECT * FROM looped;
+CREATE VIEW loads AS SELECT load_extension('x') AS x;
+`);
+  const sql = Object.fromEntries(model.views.map((v) => [v.name, v.sql.join("\n")]));
+  expect(sql).toMatchObject({
+    "v 1": `SELECT 'as' AS "as" FROM t`,
+    plain: "SELECT id -- 番号\nFROM t",
+    kept: "SELECT id FROM t /* other(id) */",
+    broken: "SELECT * FROM missing",
+  });
+  expect(model.views.find((v) => v.name === "endless")?.columns).toEqual([{ name: "n" }]);
+  expect(skipped.map((s) => `${s.kind} ${s.name}`)).toEqual([
+    "カラムを読めなかったビュー broken",
+    "カラムを読めなかったビュー loads",
+    "カラムを読めなかったビュー looped",
+    "ビューの誤り broken",
+    "ビューの誤り loads",
+    "ビューの誤り looped",
+    "一時的なビュー hidden",
+  ]);
 });
 
 const UNSUPPORTED = `
@@ -214,7 +264,13 @@ describe("信頼できないファイル", () => {
       ALTER TABLE b DROP COLUMN d;`);
     expect(model.tables.map((t) => [t.name, t.columns.map((c) => c.name)])).toEqual([["b", ["y", "z"]]]);
     expect(model.tables[0]?.indexes).toEqual([{ name: "a_x", columns: [{ name: "y" }] }]);
-    expect(skipped.map((s) => s.kind)).toEqual(["CHECK 制約", "トリガー", "ビュー"]);
+    expect(skipped.map((s) => s.kind)).toEqual(["CHECK 制約", "トリガー"]);
+    // ビューの中の名前も、SQLite が書き換える
+    expect(model.views[0]).toEqual({
+      name: "v",
+      sql: ['SELECT y FROM "b" WHERE y IN (SELECT y FROM "b")'],
+      columns: [{ name: "y", type: "int" }],
+    });
   });
 
   test("終わらない文は断る", async () => {

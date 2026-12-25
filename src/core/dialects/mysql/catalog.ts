@@ -9,6 +9,8 @@ import {
   modelFromTables,
 } from "../definition.ts";
 import type { Skipped } from "../dialect.ts";
+import { type DefinedView, withoutDatabase } from "../view-definition.ts";
+import { quoted } from "./ddl.ts";
 import { MYSQL, type Product } from "./product.ts";
 import { QUERY } from "./query.ts";
 import { canonicalType, parseType } from "./types.ts";
@@ -63,6 +65,15 @@ const Definition = z.object({
     onDelete: Text,
     onUpdate: Text,
   }),
+  // 前の版の問い合わせの結果には、この項目がない
+  views: rows({
+    name: z.string(),
+    definition: Text,
+    checkOption: Text,
+    security: Text,
+    definer: Text,
+    algorithm: Text.optional(),
+  }).optional(),
   checks: rows({ table: z.string(), name: z.string(), clause: Text, level: Text.optional() }),
   triggers: rows({ table: z.string(), name: z.string() }),
   routines: rows({ name: z.string() }),
@@ -154,10 +165,15 @@ export function modelFromDefinition(
   const indexesOf = byTable(found.indexes, byName);
   const keysOf = byTable(found.foreignKeys, byName);
 
+  const viewsOf = new Map(found.views?.map((v) => [v.name, v]));
   const tables: DefinedTable[] = [];
+  const views: DefinedView[] = [];
   for (const t of [...found.tables].sort((a, b) => compare(a.name, b.name))) {
     if (t.type !== "BASE TABLE") {
-      skip(t.type === "SEQUENCE" ? "シーケンス" : "ビュー", t.name);
+      const view = viewsOf.get(t.name);
+      if (t.type === "SEQUENCE") skip("シーケンス", t.name);
+      else if (view) views.push(convertView(source, view, columnsOf.get(t.name) ?? [], found.database, skip));
+      else skip("ビュー", t.name, found.views ? "" : OLD_RESULT);
       continue;
     }
     if (/\bpartitioned\b/i.test(t.options ?? "")) {
@@ -180,7 +196,15 @@ export function modelFromDefinition(
   for (const t of found.triggers) skip("トリガー", `${t.table}.${t.name}`);
   for (const r of found.routines) skip("関数・プロシージャ", r.name);
   for (const e of found.events) skip("イベント", e.name);
-  const model = modelFromTables(source.product.database, name, tables, skipped);
+  for (const [definer, owned] of Map.groupBy(found.views ?? [], (v) => v.definer ?? "")) {
+    if (definer !== "")
+      skip(
+        "ビューの作成者",
+        definer,
+        `DEFINER は取り込みません。DDL を流した人が作成者になります(ビュー ${owned.length} 件)`,
+      );
+  }
+  const model = modelFromTables(source.product.database, name, tables, skipped, views);
   return { model, skipped: skipped.sort((a, b) => compare(a.kind, b.kind) || compare(a.name, b.name)) };
 }
 
@@ -189,6 +213,48 @@ function plainExpression(expression: string): string {
   return expression
     .replace(/\\(.)/gs, "$1")
     .replace(/(^|[^\w$`'])_(?:utf8mb4|utf8mb3|latin1|ascii|binary|cp932|ujis|sjis)(?=')/g, "$1");
+}
+
+const OLD_RESULT = "新しい問い合わせで書き出すと、ビューも取り込めます";
+
+function convertView(
+  source: Source,
+  v: NonNullable<Definition["views"]>[number],
+  columns: Definition["columns"],
+  database: string | null,
+  skip: Skip,
+): DefinedView {
+  const kind = source.product.database;
+  let sql: string | null = v.definition || null;
+  if (sql === null) {
+    skip(
+      "定義を読めなかったビュー",
+      v.name,
+      `カラムだけを取り込みました。GRANT SELECT, SHOW VIEW ON ${quoted(database ?? "")}.${quoted(v.name)} の権限があれば読めます`,
+    );
+  } else if (database !== null) {
+    const plain = withoutDatabase(kind, sql, database);
+    if (plain === undefined) {
+      skip(
+        "データベース名の残るビュー",
+        v.name,
+        `SELECT 文の中に ${database} という別名かカラムがあり、区別できないので、データベース名を外していません`,
+      );
+    } else sql = plain;
+  }
+  if (v.algorithm && v.algorithm !== "UNDEFINED") skip("ビューの指定", v.name, `ALGORITHM = ${v.algorithm}`);
+  return {
+    name: v.name,
+    comment: null,
+    sql,
+    columns: columns.map((c) => {
+      const type = canonicalType(c.type);
+      return { name: c.name, type: source.product.typeNames.get(type) ?? type, comment: c.comment };
+    }),
+    ...(v.security === "INVOKER" ? { security: "invoker" as const } : {}),
+    ...(v.checkOption === "LOCAL" ? { checkOption: "local" as const } : {}),
+    ...(v.checkOption === "CASCADED" ? { checkOption: "cascaded" as const } : {}),
+  };
 }
 
 function convertColumn(source: Source, c: Definition["columns"][number], skip: Skip): DefinedColumn {

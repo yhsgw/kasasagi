@@ -3,6 +3,7 @@ import * as z from "zod";
 import { compare, freeName, type Model, type Table } from "../../model.ts";
 import { type DefinedColumn, type DefinedTable, modelFromTables } from "../definition.ts";
 import type { Skipped } from "../dialect.ts";
+import type { DefinedView } from "../view-definition.ts";
 import { withPartitionColumn } from "./partition.ts";
 import { canonicalType } from "./types.ts";
 
@@ -56,6 +57,23 @@ const Definition = z.object({
   defaultCollation: Text,
   defaultRoundingMode: Text,
   encryptionConfiguration: z.unknown().optional(),
+  view: z
+    .object({
+      query: Text,
+      useLegacySql: z.boolean().nullish(),
+      userDefinedFunctionResources: z.array(z.unknown()).nullish(),
+      privacyPolicy: z.unknown().optional(),
+    })
+    .nullish(),
+  materializedView: z
+    .object({
+      query: Text,
+      enableRefresh: z.boolean().nullish(),
+      refreshIntervalMs: Int,
+      allowNonIncrementalDefinition: z.boolean().nullish(),
+    })
+    .nullish(),
+  maxStaleness: Text,
   tableConstraints: z
     .object({
       primaryKey: z.object({ columns: z.array(z.string()) }).nullish(),
@@ -114,8 +132,6 @@ export function parseDefinition(texts: readonly string[]): BigQueryTable[] | und
 
 /** 型のほかに、図に出せるもの */
 const KINDS: Record<string, string | undefined> = {
-  VIEW: "ビュー",
-  MATERIALIZED_VIEW: "マテリアライズドビュー",
   EXTERNAL: "外部テーブル",
   SNAPSHOT: "スナップショット",
 };
@@ -129,17 +145,23 @@ export function modelFromDefinition(
   const skipped: Skipped[] = [];
   const skip: Skip = (kind, target, detail = "") => skipped.push({ kind, name: target, detail });
   const all = [...found].sort((a, b) => compare(a.tableReference.tableId, b.tableReference.tableId));
-  const dataset = all.find(isTable)?.tableReference.datasetId ?? all[0]?.tableReference.datasetId ?? "";
+  const dataset =
+    all.find((t) => isTable(t) || isView(t))?.tableReference.datasetId ??
+    all[0]?.tableReference.datasetId ??
+    "";
   const tables = new Map<string, DefinedTable>();
+  const views = new Map<string, DefinedView>();
   for (const t of all) {
     const { datasetId, tableId } = t.tableReference;
-    if (!isTable(t))
+    if (!isTable(t) && !isView(t))
       skip(KINDS[t.type ?? ""] ?? "テーブルでないもの", tableId, KINDS[t.type ?? ""] ? "" : (t.type ?? ""));
     else if (datasetId !== dataset)
       skip("別のデータセット", `${datasetId}.${tableId}`, `${dataset} だけを取り込みました`);
-    else if (!tables.has(tableId)) tables.set(tableId, convertTable(t, skip));
+    else if (tables.has(tableId) || views.has(tableId)) continue;
+    else if (isView(t)) views.set(tableId, convertView(t, skip));
+    else tables.set(tableId, convertTable(t, skip));
   }
-  const model = modelFromTables("bigquery", name, [...tables.values()], skipped);
+  const model = modelFromTables("bigquery", name, [...tables.values()], skipped, [...views.values()]);
   return {
     model: { ...model, ...(dataset === "" ? {} : { schema: dataset }) },
     skipped: skipped.sort((a, b) => compare(a.kind, b.kind) || compare(a.name, b.name)),
@@ -147,9 +169,67 @@ export function modelFromDefinition(
 }
 
 const isTable = (t: BigQueryTable): boolean => (t.type ?? "TABLE") === "TABLE";
+const isView = (t: BigQueryTable): boolean => t.type === "VIEW" || t.type === "MATERIALIZED_VIEW";
 
-function convertTable(t: BigQueryTable, skip: Skip): DefinedTable {
-  const { tableId, datasetId } = t.tableReference;
+function convertView(t: BigQueryTable, skip: Skip): DefinedView {
+  const { tableId } = t.tableReference;
+  const materialized = t.type === "MATERIALIZED_VIEW";
+  noteTableSettings(t, materialized ? "マテリアライズドビューの指定" : "ビューの指定", skip);
+  const fields = t.schema?.fields ?? [];
+  for (const f of fields) noteSettings(`${tableId}.${f.name}`, f, skip);
+  // 書かれていないときも、古い SQL を意味する
+  const legacy = !materialized && t.view?.useLegacySql !== false;
+  const query = (materialized ? t.materializedView?.query : t.view?.query) || null;
+  if (legacy) {
+    skip(
+      "古い SQL のビュー",
+      tableId,
+      "カラムだけを取り込みました。SELECT 文は GoogleSQL で書き直してください",
+    );
+  } else if (query === null) skip("定義を読めなかったビュー", tableId, "カラムだけを取り込みました");
+  if (t.view?.userDefinedFunctionResources?.length) skip("ビューの指定", tableId, "ビューの中の関数の定義");
+  if (t.view?.privacyPolicy) skip("ビューの指定", tableId, "privacy_policy");
+  return {
+    name: tableId,
+    comment: t.description ?? null,
+    sql: legacy ? null : (query?.replace(/;\s*$/, "") ?? null),
+    columns: fields.map((f) => ({
+      name: f.name,
+      type: canonicalType(typeOf(f)),
+      comment: f.description ?? null,
+    })),
+    ...(materialized ? { materialized: true, ...materializedSettings(t, skip) } : {}),
+  };
+}
+
+/** 更新の間隔を指定しないときの値 */
+const DEFAULT_REFRESH = 30;
+
+function materializedSettings(t: BigQueryTable, skip: Skip): Partial<DefinedView> {
+  const { enableRefresh, refreshIntervalMs, allowNonIncrementalDefinition } = t.materializedView ?? {};
+  const refresh = Number(refreshIntervalMs ?? DEFAULT_REFRESH * 60_000) / 60_000;
+  const staleness = minutesOf(t.maxStaleness);
+  if (t.maxStaleness && staleness === undefined)
+    skip("マテリアライズドビューの指定", t.tableReference.tableId, `max_staleness(${t.maxStaleness})`);
+  return {
+    ...partitioning(t),
+    ...(t.clustering?.fields?.length ? { clusterBy: t.clustering.fields } : {}),
+    ...(enableRefresh === false ? { autoRefresh: false } : {}),
+    ...(refresh > 0 && refresh !== DEFAULT_REFRESH ? { refreshMinutes: refresh } : {}),
+    ...(staleness === undefined ? {} : { stalenessMinutes: staleness }),
+    ...(allowNonIncrementalDefinition ? { nonIncremental: true } : {}),
+  };
+}
+
+/** 年-月 日 時:分:秒 の形の長さ。分で表せないものは undefined */
+function minutesOf(interval: string | null | undefined): number | undefined {
+  const m = interval?.match(/^0-0 (\d+) (\d+):(\d+):0+(?:\.0+)?$/);
+  if (!m) return undefined;
+  const minutes = Number(m[1]) * 24 * 60 + Number(m[2]) * 60 + Number(m[3]);
+  return minutes > 0 ? minutes : undefined;
+}
+
+function noteTableSettings(t: BigQueryTable, kind: string, skip: Skip): void {
   const settings: [string, unknown][] = [
     ["わかりやすい名前", t.friendlyName],
     ["ラベル", Object.keys(t.labels ?? {}).join(", ")],
@@ -160,8 +240,12 @@ function convertTable(t: BigQueryTable, skip: Skip): DefinedTable {
     ["丸め方", t.defaultRoundingMode],
     ["暗号化の鍵", t.encryptionConfiguration && "kms_key_name"],
   ];
-  for (const [what, value] of settings) if (value) skip("テーブルの指定", tableId, `${what}(${value})`);
+  for (const [what, value] of settings) if (value) skip(kind, t.tableReference.tableId, `${what}(${value})`);
+}
 
+function convertTable(t: BigQueryTable, skip: Skip): DefinedTable {
+  const { tableId, datasetId } = t.tableReference;
+  noteTableSettings(t, "テーブルの指定", skip);
   const { primaryKey, foreignKeys } = t.tableConstraints ?? {};
   const names: string[] = [];
   return {

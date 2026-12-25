@@ -51,11 +51,15 @@ const DOLLAR = /\$(?:[\p{L}_][\p{L}\p{N}_]*)?\$/uy;
 /** 終わりの位置と、閉じているか */
 type End = [end: number, closed: boolean];
 
+/** 閉じる引用符を探す正規表現。大きなファイルで何度も使うので、使い回す */
+const STOPS = { "'": /'/g, '"': /"/g, "`": /`/g, "]": /\]/g };
+const STOPS_WITH_BACKSLASH = { "'": /['\\]/g, '"': /["\\]/g, "`": /[`\\]/g, "]": /\]/g };
+
 /** 引用符で囲んだものの終わり。長い値でも止まらないように、正規表現の繰り返しは使わない */
 export function quoteEnd(sql: string, start: number, backslash = false, tripled = false): End {
   const close = sql[start] === "[" ? "]" : (sql[start] as string);
   const mark = tripled && sql.startsWith(close.repeat(3), start) ? close.repeat(3) : close;
-  const stop = new RegExp(backslash ? `[\\\\${close}]` : close === "]" ? "\\]" : close, "g");
+  const stop = (backslash ? STOPS_WITH_BACKSLASH : STOPS)[close as keyof typeof STOPS];
   stop.lastIndex = start + mark.length;
   for (let m = stop.exec(sql); m; m = stop.exec(sql)) {
     if (m[0] === "\\") stop.lastIndex = m.index + 2;
@@ -88,22 +92,26 @@ export function commentEnd(sql: string, start: number, nested = false): End {
   return [sql.length, false];
 }
 
+const COMMENT_START = /[-/#]/;
+
+function isComment(sql: string, at: number, { hash, spacedDash }: Syntax): boolean {
+  if (sql[at] === "#") return hash === true;
+  if (sql[at] === "/") return sql[at + 1] === "*";
+  if (sql[at + 1] !== "-") return false;
+  return !spacedDash || at + 2 >= sql.length || SPACE.test(sql[at + 2] ?? "");
+}
+
+function matchAt(pattern: RegExp, sql: string, at: number): string | undefined {
+  pattern.lastIndex = at;
+  return pattern.exec(sql)?.[0];
+}
+
 /** 大きなファイルでも一度に抱えないように、1 つずつ返す */
 export function* scan(sql: string, syntax: Syntax, from = 0): Generator<Token> {
   let newline = false;
   // ファイルの先頭の BOM は読み飛ばす
   let at = from === 0 && sql.startsWith("\ufeff") ? 1 : from;
   const space = syntax.wideSpace ? WIDE_SPACE : SPACE;
-  const match = (pattern: RegExp): string | undefined => {
-    pattern.lastIndex = at;
-    return pattern.exec(sql)?.[0];
-  };
-  const isComment = () =>
-    sql.startsWith("/*", at) ||
-    (sql.startsWith("--", at) &&
-      (!syntax.spacedDash || at + 2 >= sql.length || SPACE.test(sql[at + 2] ?? ""))) ||
-    (syntax.hash === true && sql[at] === "#");
-
   while (at < sql.length) {
     const start = at;
     const char = sql[at] as string;
@@ -115,7 +123,7 @@ export function* scan(sql: string, syntax: Syntax, from = 0): Generator<Token> {
     let kind: Token["kind"] = "symbol";
     let end: End | undefined;
     let quote = start;
-    if (isComment()) {
+    if (COMMENT_START.test(char) && isComment(sql, at, syntax)) {
       kind = "comment";
       end = commentEnd(sql, at, syntax.nested);
     } else if (syntax.names.includes(char)) {
@@ -125,8 +133,8 @@ export function* scan(sql: string, syntax: Syntax, from = 0): Generator<Token> {
       kind = "string";
       end = quoteEnd(sql, at, syntax.backslash === "always", syntax.tripled);
     } else {
-      const tag = syntax.dollar && char === "$" ? match(DOLLAR) : undefined;
-      const word = tag === undefined ? match(WORD) : undefined;
+      const tag = syntax.dollar && char === "$" ? matchAt(DOLLAR, sql, at) : undefined;
+      const word = tag === undefined ? matchAt(WORD, sql, at) : undefined;
       if (tag !== undefined) {
         kind = "string";
         const found = sql.indexOf(tag, at + tag.length);
@@ -142,7 +150,7 @@ export function* scan(sql: string, syntax: Syntax, from = 0): Generator<Token> {
           end = quoteEnd(sql, quote, escapes, syntax.tripled);
         } else end = [quote, true];
       } else {
-        const number = match(NUMBER);
+        const number = matchAt(NUMBER, sql, at);
         if (number !== undefined) {
           kind = "number";
           end = [at + number.length, true];
@@ -152,7 +160,9 @@ export function* scan(sql: string, syntax: Syntax, from = 0): Generator<Token> {
     const text = end ? sql.slice(at, end[0]) : String.fromCodePoint(sql.codePointAt(at) as number);
     at += text.length;
     const value = plainValue(kind, kind === "string" ? text.slice(quote - start) : text);
-    yield { kind, text, value, start, newline, ...(end?.[1] === false ? { open: true } : {}) };
+    const token: Token = { kind, text, value, start, newline };
+    if (end?.[1] === false) token.open = true;
+    yield token;
     newline = false;
   }
 }

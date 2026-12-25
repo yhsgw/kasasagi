@@ -71,6 +71,16 @@ export const SECTIONS = {
        ON r.CONSTRAINT_SCHEMA = k.CONSTRAINT_SCHEMA AND r.CONSTRAINT_NAME = k.CONSTRAINT_NAME AND r.TABLE_NAME = k.TABLE_NAME
     WHERE k.TABLE_SCHEMA = DATABASE() AND k.REFERENCED_TABLE_NAME IS NOT NULL`,
   ),
+  views: list(
+    {
+      name: "TABLE_NAME",
+      definition: "VIEW_DEFINITION",
+      checkOption: "CHECK_OPTION",
+      security: "SECURITY_TYPE",
+      definer: "DEFINER",
+    },
+    "VIEWS WHERE TABLE_SCHEMA = DATABASE()",
+  ),
   checks: list(
     { table: "t.TABLE_NAME", name: "c.CONSTRAINT_NAME", clause: "c.CHECK_CLAUSE" },
     `CHECK_CONSTRAINTS c JOIN information_schema.TABLE_CONSTRAINTS t

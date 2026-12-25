@@ -8,6 +8,7 @@ import type {
   CatalogOther,
   CatalogSequence,
   CatalogTable,
+  CatalogView,
 } from "../../core/dialects/postgresql/catalog.ts";
 import {
   type ConnectionInput,
@@ -129,7 +130,7 @@ async function query(client: pg.Client, schema: string): Promise<Catalog> {
               'checked', exists (select from pg_constraint k where k.contypid = t.oid and k.contype = 'c')
             ) end as domain
        from pg_attribute a
-       join pg_class c on c.oid = a.attrelid and c.relnamespace = $1 and c.relkind in ('r', 'p')
+       join pg_class c on c.oid = a.attrelid and c.relnamespace = $1 and c.relkind in ('r', 'p', 'v', 'm')
        join pg_type t on t.oid = a.atttypid
        join pg_namespace n on n.oid = t.typnamespace
        left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
@@ -206,11 +207,13 @@ async function query(client: pg.Client, schema: string): Promise<Catalog> {
     ns,
   );
 
+  const views = await readViews(rows, schema, ns);
+
   const others = await rows<CatalogOther>(
-    `select case c.relkind when 'v' then 'ビュー' when 'm' then 'マテリアライズドビュー' when 'f' then '外部テーブル'
+    `select case c.relkind when 'f' then '外部テーブル'
                            when 'S' then 'シーケンス' else 'その他のオブジェクト' end as kind, c.relname as name
        from pg_class c
-      where c.relnamespace = $1 and c.relkind not in ('r', 'p', 'i', 'I', 't', 'c')
+      where c.relnamespace = $1 and c.relkind not in ('r', 'p', 'v', 'm', 'i', 'I', 't', 'c')
         and ${notFromExtension("pg_class", "c.oid")}
         and not (c.relkind = 'S' and exists (select from pg_depend d where d.classid = 'pg_class'::regclass
                  and d.objid = c.oid and d.deptype in ('a', 'i') and d.refobjsubid > 0))
@@ -239,5 +242,42 @@ async function query(client: pg.Client, schema: string): Promise<Catalog> {
     ns,
   );
 
-  return { schema, tables, columns, sequences, constraints, indexes, others };
+  return { schema, tables, columns, sequences, constraints, indexes, views, others };
+}
+
+type Rows = <T>(sql: string, values: unknown[]) => Promise<T[]>;
+
+async function readViews(rows: Rows, schema: string, ns: number[]): Promise<CatalogView[]> {
+  const views = await rows<Omit<CatalogView, "definition">>(
+    `select c.oid, c.relname as name, c.relkind = 'm' as materialized, c.relispopulated as populated,
+            obj_description(c.oid, 'pg_class') as comment, c.reloptions as options,
+            array_remove(array[
+              case when c.reltablespace <> 0 then '表領域' end,
+              case when c.relkind = 'm' and m.amname <> 'heap' then 'アクセスメソッド ' || m.amname end,
+              case when exists (select from pg_attribute a join pg_type t on t.oid = a.atttypid
+                                 where a.attrelid = c.oid and a.attnum > 0 and c.relkind = 'm'
+                                   and (coalesce(a.attstattarget, -1) >= 0
+                                        -- 版によっては、サーバーが自分の印も入れる
+                                        or exists (select from unnest(a.attoptions) o where o like 'n_distinct%')
+                                        or a.attcompression <> '' or a.attstorage <> t.typstorage))
+                   then 'カラムの統計か格納の指定' end
+            ], null) as extras
+       from pg_class c
+       left join pg_am m on m.oid = c.relam
+      where c.relnamespace = $1 and c.relkind in ('v', 'm') and ${notFromExtension("pg_class", "c.oid")}
+      order by c.relname`,
+    ns,
+  );
+  if (views.length === 0) return [];
+  // 取り込むスキーマの名前だけを、SELECT 文から省かせる。この間は、スキーマの中に作られた関数や
+  // 演算子を呼ばないように、名前をすべて pg_catalog のものに決めておく
+  await rows("select pg_catalog.set_config('search_path', pg_catalog.quote_ident($1), true)", [schema]);
+  const definitions = await rows<{ oid: number; definition: string }>(
+    `select c.oid, pg_catalog.pg_get_viewdef(c.oid) as definition
+       from pg_catalog.pg_class c where c.oid operator(pg_catalog.=) any($1::pg_catalog.oid[])`,
+    [views.map((v) => v.oid)],
+  );
+  await rows("select pg_catalog.set_config('search_path', '', true)", []);
+  const byOid = new Map(definitions.map((d) => [d.oid, d.definition]));
+  return views.map((v) => ({ ...v, definition: byOid.get(v.oid) ?? "" }));
 }

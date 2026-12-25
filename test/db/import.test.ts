@@ -71,6 +71,7 @@ describe.each(HOSTS)("%s", (host) => {
       await db.query(UNSUPPORTED);
       const { model, skipped } = await importFrom(host, database, "public");
       expect(model.tables.map((t) => t.name)).toEqual(["child", "customized", "items", "logs", "parent"]);
+      expect(model.views.map((v) => v.name)).toEqual(["item_cache", "item_names"]);
       const lines = skipped.map((s) => `${s.kind} ${s.name}`).sort();
       expect(lines).toEqual(
         [
@@ -89,8 +90,6 @@ describe.each(HOSTS)("%s", (host) => {
           "トリガー items.items_trigger",
           "パーティション logs_2026",
           "パーティションの定義 logs",
-          "ビュー item_names",
-          "マテリアライズドビュー item_cache",
           "ルール items.items_rule",
           "関数・プロシージャ touch()",
           "外部キー items.items_other_fkey",

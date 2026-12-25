@@ -98,24 +98,35 @@ function objectName(code: ReturnType<typeof tokenize>): string {
 
 function readDefinition(db: DatabaseSync, notes: SqliteDefinition["notes"]): SqliteDefinition {
   const all = <T>(sql: string, ...values: string[]): T[] => db.prepare(sql).all(...values) as T[];
+  const COLUMNS =
+    'SELECT name, type, "notnull", dflt_value, pk, hidden FROM pragma_table_xinfo(?) ORDER BY cid';
+  /** 元のテーブルがないビューなどは、カラムを読むときに失敗する。ほかの定義は読み続ける */
+  const viewColumns = (name: string): Pick<SqliteTable, "columns" | "indexes" | "foreignKeys"> => {
+    let columns: SqliteColumn[] = [];
+    try {
+      columns = all<SqliteColumn>(COLUMNS, name);
+    } catch (e) {
+      notes.push({ kind: "ビューの誤り", name, detail: (e as Error).message });
+    }
+    return { columns, indexes: [], foreignKeys: [] };
+  };
+  for (const { name } of all<{ name: string }>("SELECT name FROM sqlite_temp_schema WHERE type = 'view'")) {
+    notes.push({ kind: "一時的なビュー", name, detail: "" });
+  }
   const schema = new Map(
-    all<{ name: string; sql: string | null }>("SELECT name, sql FROM sqlite_schema WHERE type = 'table'").map(
-      (r) => [r.name, r.sql],
-    ),
+    all<{ name: string; sql: string | null }>(
+      "SELECT name, sql FROM sqlite_schema WHERE type IN ('table', 'view')",
+    ).map((r) => [r.name, r.sql]),
   );
   const tables = all<Pick<SqliteTable, "name" | "type" | "wr" | "strict">>(
     "SELECT name, type, wr, strict FROM pragma_table_list WHERE schema = 'main'",
   ).map((t): SqliteTable => {
+    if (t.type === "view") return { ...t, sql: schema.get(t.name) ?? null, ...viewColumns(t.name) };
     const plain = t.type === "table" && !/^(sqlite_|_cf_)/i.test(t.name);
     return {
       ...t,
       sql: schema.get(t.name) ?? null,
-      columns: plain
-        ? all<SqliteColumn>(
-            'SELECT name, type, "notnull", dflt_value, pk, hidden FROM pragma_table_xinfo(?) ORDER BY cid',
-            t.name,
-          )
-        : [],
+      columns: plain ? all<SqliteColumn>(COLUMNS, t.name) : [],
       indexes: plain
         ? all<Omit<SqliteIndex, "columns">>(
             'SELECT name, "unique", origin, partial FROM pragma_index_list(?)',

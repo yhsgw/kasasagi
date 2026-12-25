@@ -19,6 +19,8 @@ describe.each(HOSTS)("%s", (host) => {
         "imported",
         await readCatalog({ host, database, user: "postgres" }, "public"),
       );
+      // 15 は、ビューのカラムにテーブルの名前を付けて返す
+      for (const v of model.views) v.sql = v.sql.map((line) => line.replace("SELECT items.", "SELECT "));
       const text = `${serializeModel(model)}${skipped.map((s) => JSON.stringify(s)).join("\n")}\n`;
       await expect(text).toMatchFileSnapshot(`../frozen/postgresql/import-${name}.txt`);
     });

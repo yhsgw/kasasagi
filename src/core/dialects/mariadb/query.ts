@@ -31,6 +31,17 @@ const SELECT = definitionQuery(RESULT_MARK, {
     },
     "STATISTICS WHERE TABLE_SCHEMA = DATABASE()",
   ),
+  views: list(
+    {
+      name: "TABLE_NAME",
+      definition: "VIEW_DEFINITION",
+      checkOption: "CHECK_OPTION",
+      security: "SECURITY_TYPE",
+      definer: "DEFINER",
+      algorithm: "ALGORITHM",
+    },
+    "VIEWS WHERE TABLE_SCHEMA = DATABASE()",
+  ),
   // CHECK 制約の名前は、テーブルの中でしか一意でない
   checks: list(
     { table: "TABLE_NAME", name: "CONSTRAINT_NAME", clause: "CHECK_CLAUSE", level: "LEVEL" },

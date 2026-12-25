@@ -1,6 +1,6 @@
 {
   "format": "kasasagi",
-  "formatVersion": 2,
+  "formatVersion": 3,
   "name": "x",
   "database": "sqlite",
   "tables": [
@@ -58,6 +58,17 @@
       ]
     }
   ],
+  "views": [
+    {
+      "name": "item_names",
+      "sql": [
+        "SELECT name FROM items"
+      ],
+      "columns": [
+        { "name": "name", "type": "text" }
+      ]
+    }
+  ],
   "relations": [
     {
       "name": "items_parent_code_fkey",
@@ -81,7 +92,6 @@
 {"kind":"テーブルの指定","name":"exact","detail":"STRICT"}
 {"kind":"テーブルの指定","name":"keyed","detail":"WITHOUT ROWID"}
 {"kind":"トリガー","name":"items.items_trigger","detail":""}
-{"kind":"ビュー","name":"item_names","detail":""}
 {"kind":"主キーの指定","name":"nullable.code","detail":"NULL を許していますが、DDL では NOT NULL を付けます"}
 {"kind":"仮想テーブル","name":"search","detail":""}
 {"kind":"制約の指定","name":"items","detail":"ON CONFLICT IGNORE"}
