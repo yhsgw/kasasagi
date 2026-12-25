@@ -50,9 +50,9 @@ function runSql(db: DatabaseSync, sql: string): SqliteDefinition["notes"] {
       ? SQLITE_DENY
       : SQLITE_OK,
   );
-  for (const statement of splitStatements(sql)) {
-    const code = tokenize(statement).filter((t) => t.kind !== "comment");
-    if (!RUNS.has(code[0]?.value ?? "")) continue;
+  for (const { text, words } of splitStatements(sql)) {
+    if (!RUNS.has(words[0] ?? "")) continue;
+    const code = tokenize(text).filter((t) => t.kind !== "comment");
     const name = objectName(code);
     if (code[1]?.value === "virtual") {
       virtual.push(name.toLowerCase());
@@ -63,7 +63,7 @@ function runSql(db: DatabaseSync, sql: string): SqliteDefinition["notes"] {
     if (/^sqlite_/i.test(name) || (owner !== undefined && SHADOW.test(name))) continue;
     creating = code[0]?.value === "create";
     try {
-      db.exec(statement);
+      db.exec(text);
       made++;
     } catch (e) {
       firstError ??= (e as Error).message;

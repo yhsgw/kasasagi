@@ -155,9 +155,20 @@ describe("SQL の読み取り", () => {
       "create temp trigger u after insert on a begin select 1; end",
       "insert into a values ('begin')",
     ];
-    expect(splitStatements(`;;${statements.join(";\n")};\n-- 終わり`)).toEqual(statements);
-    expect(splitStatements("create table 'x")).toEqual(["create table 'x"]);
-    expect(splitStatements("")).toEqual([]);
+    const split = (sql: string) => [...splitStatements(sql)].map((s) => s.text);
+    expect(split(`;;${statements.join(";\n")};\n-- 終わり`)).toEqual(statements);
+    expect(split("create table 'x")).toEqual(["create table 'x"]);
+    expect(split("")).toEqual([]);
+  });
+
+  test("大きな入力や、閉じない引用符でも、すぐに終わる", () => {
+    const started = Date.now();
+    const long = "x".repeat(10_000_000);
+    expect([...splitStatements(`insert into t values('${long}'); select 1`)]).toHaveLength(2);
+    for (const part of ["'", '"a', "''", "/* ", "[", "(", "-- a\n"]) {
+      parseCreateTable(`create table t(a ${part.repeat(200_000)}`);
+    }
+    expect(Date.now() - started).toBeLessThan(10_000);
   });
 
   test("コメントは、同じ行の前にあるカラムか、次のカラムのものとして読む", () => {

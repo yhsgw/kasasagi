@@ -379,6 +379,14 @@ test("複数のファイル、配列、続けて書いた JSON を読む", () =>
   expect(splitJson("{}{")).toEqual([]);
 });
 
+test("長い文字列や、閉じない引用符でも、すぐに終わる", () => {
+  const started = Date.now();
+  const long = { tableReference: { datasetId: "d", tableId: "t" }, description: "x".repeat(10_000_000) };
+  expect(parseDefinition([JSON.stringify(long)])).toHaveLength(1);
+  expect(splitJson(`{"${'\\"'.repeat(1_000_000)}`)).toEqual([]);
+  expect(Date.now() - started).toBeLessThan(10_000);
+});
+
 test("読めない内容を断る", () => {
   const deep = `{"tableReference":{"datasetId":"d","tableId":"t"},"schema":{"fields":[${'{"name":"a","type":"RECORD","fields":['.repeat(20_000)}${"]}".repeat(20_000)}]}}`;
   for (const text of ["", "[]", "{}", "BigQuery error in show operation", "}{", '{"a":', deep]) {

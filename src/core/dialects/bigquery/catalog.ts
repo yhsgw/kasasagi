@@ -80,11 +80,16 @@ export function splitJson(text: string): string[] {
   const parts: string[] = [];
   let depth = 0;
   let start = 0;
-  for (const m of text.matchAll(/"(?:[^"\\]|\\.)*"|[{}[\]]/gs)) {
-    if (m[0] === "{" || m[0] === "[") {
-      if (depth++ === 0) start = m.index;
-    } else if (m[0] === "}" || m[0] === "]") {
-      if (--depth === 0) parts.push(text.slice(start, m.index + 1));
+  // 長い文字列や、閉じない引用符でも止まらないように、正規表現は使わない
+  for (let at = 0; at < text.length; at++) {
+    const char = text[at];
+    if (char === '"') {
+      at++;
+      while (at < text.length && text[at] !== '"') at += text[at] === "\\" ? 2 : 1;
+    } else if (char === "{" || char === "[") {
+      if (depth++ === 0) start = at;
+    } else if (char === "}" || char === "]") {
+      if (--depth === 0) parts.push(text.slice(start, at + 1));
       if (depth < 0) return [];
     }
   }

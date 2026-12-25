@@ -143,6 +143,15 @@ COMMIT;`,
   expect(skipped).toEqual([]);
 });
 
+test("データの入った大きな .dump からも、定義だけを読む", async () => {
+  const rows = "INSERT INTO t VALUES(1,'abc',2.5,NULL);\n".repeat(800_000);
+  const { model, skipped } = await fromSql(
+    `CREATE TABLE t(a INT, b TEXT, c REAL, d INT);\n${rows}CREATE INDEX t_a ON t(a);`,
+  );
+  expect(model.tables[0]?.indexes).toHaveLength(1);
+  expect(skipped).toEqual([]);
+});
+
 test("WAL 形式の DB は、反映前の変更を黙って見落とさない", async () => {
   const path = join(dir, "x.db");
   const db = new DatabaseSync(path);

@@ -11,30 +11,74 @@ export interface Token {
   newline: boolean;
 }
 
-const TOKEN =
-  /(\s+)|(--[^\n]*|\/\*[\s\S]*?(?:\*\/|$))|('(?:[^']|'')*(?:'|$))|("(?:[^"]|"")*(?:"|$)|`(?:[^`]|``)*(?:`|$)|\[[^\]]*(?:\]|$))|([\p{L}_\u0080-\u{10ffff}][\p{L}\p{N}_$\u0080-\u{10ffff}]*)|((?:\d|\.\d)[\w.]*)|([\s\S])/uy;
+const SPACE = /\s/;
+const WORD = /[\p{L}_\u0080-\u{10ffff}][\p{L}\p{N}_$\u0080-\u{10ffff}]*/uy;
+const NUMBER = /(?:\d|\.\d)[\w.]*/y;
+const QUOTES = "'\"`[";
 
-export function tokenize(sql: string): Token[] {
-  const tokens: Token[] = [];
+/** 引用符で囲んだものの終わり。長い値でも止まらないように、正規表現は使わない */
+function quoteEnd(sql: string, start: number): number {
+  const close = sql[start] === "[" ? "]" : (sql[start] as string);
+  for (let at = start + 1; ; at += 2) {
+    at = sql.indexOf(close, at);
+    if (at < 0) return sql.length;
+    // 引用符を 2 つ続けたものは、文字としての引用符
+    if (close === "]" || sql[at + 1] !== close) return at + 1;
+  }
+}
+
+function commentEnd(sql: string, start: number): number {
+  const line = sql[start] === "-";
+  const end = sql.indexOf(line ? "\n" : "*/", start + 2);
+  return end < 0 ? sql.length : line ? end : end + 2;
+}
+
+/** 大きなファイルでも一度に抱えないように、1 つずつ返す */
+function* scan(sql: string, from = 0): Generator<Token> {
   let newline = false;
-  TOKEN.lastIndex = 0;
-  for (let m = TOKEN.exec(sql); m; m = TOKEN.exec(sql)) {
-    const [text, space, comment, string, name, word, number] = m;
-    const start = m.index;
-    if (space !== undefined) {
-      newline ||= space.includes("\n");
+  let at = from;
+  const match = (pattern: RegExp): string | undefined => {
+    pattern.lastIndex = at;
+    return pattern.exec(sql)?.[0];
+  };
+  while (at < sql.length) {
+    const start = at;
+    const char = sql[at] as string;
+    if (SPACE.test(char)) {
+      newline ||= char === "\n";
+      at++;
       continue;
     }
-    const add = (kind: Token["kind"], value = text) => tokens.push({ kind, text, value, start, newline });
-    if (comment !== undefined) add("comment", commentValue(comment));
-    else if (string !== undefined) add("string", string.slice(1, -1).replaceAll("''", "'"));
-    else if (name !== undefined) add("name", unquote(name));
-    else if (word !== undefined) add("word", word.toLowerCase());
-    else add(number === undefined ? "symbol" : "number");
+    let kind: Token["kind"] = "symbol";
+    let text: string | undefined;
+    if (sql.startsWith("--", at) || sql.startsWith("/*", at)) {
+      kind = "comment";
+      text = sql.slice(at, commentEnd(sql, at));
+    } else if (QUOTES.includes(char)) {
+      kind = char === "'" ? "string" : "name";
+      text = sql.slice(at, quoteEnd(sql, at));
+    } else {
+      text = match(WORD);
+      if (text !== undefined) kind = "word";
+      else {
+        text = match(NUMBER);
+        if (text !== undefined) kind = "number";
+      }
+    }
+    text ??= String.fromCodePoint(sql.codePointAt(at) as number);
+    at += text.length;
+    yield { kind, text, value: plainValue(kind, text), start, newline };
     newline = false;
   }
-  return tokens;
 }
+
+function plainValue(kind: Token["kind"], text: string): string {
+  if (kind === "comment") return commentValue(text);
+  if (kind === "string" || kind === "name") return unquote(text);
+  return kind === "word" ? text.toLowerCase() : text;
+}
+
+export const tokenize = (sql: string): Token[] => [...scan(sql)];
 
 const commentValue = (text: string): string =>
   text.startsWith("--")
@@ -50,34 +94,57 @@ const unquote = (text: string): string => {
   return close === "]" ? inner : inner.replaceAll(close + close, close);
 };
 
+export interface Statement {
+  text: string;
+  /** はじめの語。CREATE の文では 3 つまで、ほかの文では 1 つだけ */
+  words: string[];
+}
+
+/** from のあとで、文字列やコメントの外にある ; の位置 */
+function statementEnd(sql: string, from: number): number {
+  const stop = /['"`[;]|--|\/\*/g;
+  stop.lastIndex = from;
+  for (let m = stop.exec(sql); m; m = stop.exec(sql)) {
+    if (m[0] === ";") return m.index;
+    stop.lastIndex = m[0].length === 2 ? commentEnd(sql, m.index) : quoteEnd(sql, m.index);
+  }
+  return sql.length;
+}
+
 /** SQL を文に分ける。トリガーの中の ; では分けない */
-export function splitStatements(sql: string): string[] {
-  const statements: string[] = [];
+export function* splitStatements(sql: string): Generator<Statement> {
+  let tokens = scan(sql);
   let start = 0;
   let words: string[] = [];
   let last = "";
   let closing = false;
-  const finish = (end: number) => {
-    if (words.length > 0) statements.push(sql.slice(start, end).trim());
-    start = end + 1;
-    words = [];
-  };
-  for (const t of tokenize(sql)) {
+  for (let next = tokens.next(); !next.done; next = tokens.next()) {
+    const t = next.value;
     if (t.kind === "comment") continue;
-    if (t.text === ";") {
-      const trigger = words[0] === "create" && words.slice(1, 3).includes("trigger");
-      // トリガーは、; END ; で終わる
-      if (!trigger || closing) finish(t.start);
-      closing = false;
-    } else {
+    if (t.text !== ";") {
       closing = t.value === "end" && last === ";";
-      if (words.length < 8) words.push(t.kind === "word" ? t.value : t.text);
-      else if (words.length === 0) words.push("");
+      if (words.length < 3) words.push(t.kind === "word" ? t.value : t.text);
+      if (words.length === 1 && words[0] !== "create") {
+        // データを入れる文は長くて多いので、中を読まずに終わりまで飛ばす
+        const end = statementEnd(sql, t.start + t.text.length);
+        yield { text: sql.slice(start, end).trim(), words };
+        start = end + 1;
+        words = [];
+        tokens = scan(sql, start);
+      }
+    } else {
+      const trigger = words[0] === "create" && words.includes("trigger");
+      // トリガーは、; END ; で終わる
+      if (!trigger || closing) {
+        if (words.length > 0) yield { text: sql.slice(start, t.start).trim(), words };
+        start = t.start + 1;
+        words = [];
+      }
+      closing = false;
     }
     last = t.text;
   }
-  finish(sql.length);
-  return statements;
+  if (words.length > 0) yield { text: sql.slice(start).trim(), words };
 }
 
 export interface ParsedConstraint {
