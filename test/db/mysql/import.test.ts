@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createConnection } from "mysql2/promise";
 import { describe, expect, test } from "vitest";
 import { generateDdl } from "../../../src/core/dialects/index.ts";
 import { modelFromDefinition, parseDefinition } from "../../../src/core/dialects/mysql/catalog.ts";
@@ -104,6 +105,12 @@ describe.each(HOSTS)("%s", (host) => {
       const env = { ...process.env };
       try {
         const { model } = modelFromDefinition("x", await readDefinition({ host, database, user, password }));
+        if (privilege === "REFERENCES") {
+          // 定義は見えても、データは読めない
+          const reader = await createConnection({ host, database, user, password });
+          await expect(reader.query("SELECT * FROM `order`")).rejects.toThrow(/denied/);
+          await reader.end();
+        }
         expect(model).toEqual((await importFrom(host, database)).model);
         await expect(readDefinition({ host, database, user, password: "wrong" })).rejects.toThrow(
           "ユーザー名かパスワードが違います",

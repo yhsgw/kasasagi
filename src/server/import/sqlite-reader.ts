@@ -40,8 +40,13 @@ function runSql(db: DatabaseSync, sql: string): SqliteDefinition["notes"] {
   const virtual: string[] = [];
   let made = 0;
   let firstError: string | undefined;
+  // CREATE TABLE … AS SELECT は、短い文でも際限なくデータを作れる。SQLite の確保するメモリには
+  // --max-old-space-size が効かないので、CREATE の文では問い合わせを断る。ALTER TABLE は、SQLite が内部で問い合わせる
+  let creating = false;
   db.setAuthorizer((action, _a, name) =>
-    DENIED.has(action) || (action === constants.SQLITE_FUNCTION && name === "load_extension")
+    DENIED.has(action) ||
+    (creating && action === constants.SQLITE_SELECT) ||
+    (action === constants.SQLITE_FUNCTION && name === "load_extension")
       ? SQLITE_DENY
       : SQLITE_OK,
   );
@@ -56,12 +61,19 @@ function runSql(db: DatabaseSync, sql: string): SqliteDefinition["notes"] {
     }
     const owner = virtual.find((v) => name.toLowerCase().startsWith(`${v}_`));
     if (/^sqlite_/i.test(name) || (owner !== undefined && SHADOW.test(name))) continue;
+    creating = code[0]?.value === "create";
     try {
       db.exec(statement);
       made++;
     } catch (e) {
       firstError ??= (e as Error).message;
-      notes.push({ kind: "実行できなかった文", name, detail: (e as Error).message });
+      const { message } = e as Error;
+      const refused = message.startsWith("not authorized");
+      notes.push({
+        kind: "実行できなかった文",
+        name,
+        detail: refused ? "定義を作るだけの文ではないので、実行しません" : message,
+      });
     }
   }
   db.setAuthorizer(null);
@@ -139,6 +151,8 @@ function main([kind, path]: string[]): SqliteDefinition {
     return readDefinition(db, []);
   }
   const db = new DatabaseSync(":memory:", { limits: LIMITS });
+  // 上の決まりをすり抜けるものがあっても、データの大きさを 64MB ほど(4KB のページで)に抑える
+  db.exec("PRAGMA max_page_count = 16384; PRAGMA temp.max_page_count = 16384");
   const text = new TextDecoder().decode(readFileSync(path));
   return readDefinition(db, runSql(db, text));
 }

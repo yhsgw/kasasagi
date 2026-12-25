@@ -175,6 +175,37 @@ describe("信頼できないファイル", () => {
     expect(skipped.map((s) => s.kind)).toEqual(Array(3).fill("実行できなかった文"));
   });
 
+  test("問い合わせの結果でテーブルを作る文は、大きなデータを作れるので断る", async () => {
+    const rows = Array(8).fill("SELECT 1").join(" UNION ALL ");
+    const started = Date.now();
+    const { model, skipped } = await fromSql(`
+      CREATE TABLE ok (a INT);
+      CREATE TABLE big AS SELECT randomblob(50000000) b FROM (${rows}) p, (${rows}) q;
+      CREATE TEMP TABLE big2 AS SELECT randomblob(50000000) b FROM (${rows}) p, (${rows}) q;`);
+    expect(model.tables.map((t) => t.name)).toEqual(["ok"]);
+    expect(skipped.map((s) => [s.kind, s.name])).toEqual([
+      ["実行できなかった文", "big"],
+      ["実行できなかった文", "big2"],
+    ]);
+    // 作り始めてから止まるのではなく、実行する前に断る
+    expect(Date.now() - started).toBeLessThan(5000);
+  });
+
+  test("問い合わせを含むビューやトリガーがあっても、ALTER TABLE まで実行できる", async () => {
+    const { model, skipped } = await fromSql(`
+      CREATE TABLE a (x INT CHECK (x > 0), d TEXT DEFAULT (lower('A')));
+      CREATE INDEX a_x ON a (x);
+      CREATE VIEW v AS SELECT x FROM a WHERE x IN (SELECT x FROM a);
+      CREATE TRIGGER t AFTER INSERT ON a BEGIN UPDATE a SET x = (SELECT max(x) FROM a); END;
+      ALTER TABLE a RENAME COLUMN x TO y;
+      ALTER TABLE a RENAME TO b;
+      ALTER TABLE b ADD COLUMN z INT;
+      ALTER TABLE b DROP COLUMN d;`);
+    expect(model.tables.map((t) => [t.name, t.columns.map((c) => c.name)])).toEqual([["b", ["y", "z"]]]);
+    expect(model.tables[0]?.indexes).toEqual([{ name: "a_x", columns: [{ name: "y" }] }]);
+    expect(skipped.map((s) => s.kind)).toEqual(["CHECK 制約", "トリガー", "ビュー"]);
+  });
+
   test("終わらない文は断る", async () => {
     await expect(
       fromSql(
