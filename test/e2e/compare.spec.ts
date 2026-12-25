@@ -303,6 +303,31 @@ test("確認済みの記録は、コマンドと行き来できる。取り消�
   await expect(button(page, "確認済みにする")).toHaveCount(0);
 });
 
+test("確認済みにしたものの内容が変わったら、また一覧に出る", async ({ workspace, page }) => {
+  const withExtra = (type: string) =>
+    changed((m) => ({ ...m, tables: [...m.tables, { name: "extra", columns: [{ name: "id", type }] }] }));
+  await workspace.open(exampleText);
+  await compareWithFile(page, workspace, "b.kasasagi.json", withExtra("text"));
+  await rows(page).first().click();
+  await button(page, "確認済みにする").click();
+  await expect(rows(page)).toHaveCount(0);
+  await compareWithFile(page, workspace, "b.kasasagi.json", withExtra("text"));
+  await expect(panel(page)).toContainText("確認済みのものが 1 件あります");
+  await compareWithFile(page, workspace, "b.kasasagi.json", withExtra("bigint"));
+  await expect(rows(page)).toHaveText([/テーブル: 相手だけにある/]);
+});
+
+test("比べている間に DB の種類を変えたら、比べられないと知らせる", async ({ workspace, page }) => {
+  await workspace.open(serializeModel(emptyModel("x")));
+  await compareWithPast(page, "開いたとき");
+  await expect(panel(page)).toContainText("変えたところはありません。");
+  await button(page, "モデルの設定").click();
+  await page.getByRole("dialog").getByLabel("DB の種類").selectOption({ label: "MySQL" });
+  await page.keyboard.press("Escape");
+  await expect(panel(page).getByRole("alert")).toContainText("DB の種類が変わったので、比べられません");
+  await expect(rows(page)).toHaveCount(0);
+});
+
 test("読めない記録は、そのことを知らせ、書き換えない", async ({ workspace, page }) => {
   const reviewed = join(dirname(workspace.path), "shop.kasasagi-reviewed.json");
   await writeFile(reviewed, "{");
