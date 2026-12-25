@@ -2,7 +2,7 @@
 import type { Column, Model, Relation, Table } from "../src/core/model.ts";
 import { emptyModel } from "../src/core/model.ts";
 
-function random(seed: number): () => number {
+export function random(seed: number): () => number {
   let a = seed;
   return () => {
     a = (a + 0x6d2b79f5) | 0;

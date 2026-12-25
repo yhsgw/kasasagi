@@ -65,6 +65,8 @@ const FIELDS: Record<string, string> = {
   sql: "SELECT 文",
   childCardinality: "多重度",
 };
+export const fieldLabel = (field: string): string => FIELDS[field] ?? field;
+export const objectLabel = (object: ObjectKind): string => OBJECTS[object];
 const REASONS: Record<RenameReason, string> = {
   sameColumns: "同じカラムが多い",
   sameType: "型が同じ",
