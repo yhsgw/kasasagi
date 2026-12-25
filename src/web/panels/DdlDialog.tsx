@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import type { DesignIssue } from "../../core/dialects/dialect.ts";
-import { dialectOf } from "../../core/dialects/index.ts";
+import { checkDesign, dialectOf, generateDdl } from "../../core/dialects/index.ts";
 import type { Model } from "../../core/model.ts";
 import { baseName, download } from "../image.ts";
 import { Dialog } from "./fields.tsx";
@@ -13,8 +13,8 @@ export function DdlDialog(props: {
 }) {
   const { model } = props;
   const dialect = dialectOf(model);
-  const ddl = useMemo(() => dialect.generateDdl(model), [dialect, model]);
-  const issues = useMemo(() => dialect.checkDesign(model), [dialect, model]);
+  const ddl = useMemo(() => generateDdl(model), [model]);
+  const issues = useMemo(() => checkDesign(model), [model]);
   const [copied, setCopied] = useState("");
   const errors = issues.filter((i) => i.severity === "error").length;
 

@@ -117,25 +117,9 @@ export function readQuery(sql: string, syntax: QuerySyntax): Query {
   const refuse = (problem: string): Query => ({ ...found, problem });
   if (sql.length > MAX_LENGTH)
     return refuse(`SELECT 文が ${MAX_LENGTH.toLocaleString("ja")} 文字を超えています`);
-  if (CONTROL.test(sql)) return refuse("使えない制御文字があります");
-  const tokens: Token[] = [];
-  let last: Token | undefined;
-  for (const t of scan(sql, syntax)) {
-    last = t;
-    if (t.open) return refuse(t.kind === "comment" ? "コメントが閉じていません" : "引用符が閉じていません");
-    if (t.kind === "comment") {
-      if (syntax.executable?.test(t.text)) return refuse("実行されるコメント(/*! … */)は使えません");
-      continue;
-    }
-    if (t.kind === "symbol") {
-      if (t.text === ";") return refuse("; は書けません。書けるのは、1 つの SELECT 文だけです");
-      // psql と mysql のコマンドは、文の途中の \! などを、別の命令として実行する
-      if (t.text === "\\") return refuse("引用符の外に \\ は書けません");
-    }
-    if ((t.newline || tokens.length === 0) && syntax.terminators?.test(t.text) && isAlone(sql, t))
-      return refuse(`${t.text} だけの行は書けません。DB のコマンドが、文の終わりとみなすことがあります`);
-    tokens.push(t);
-  }
+  const lines = readTokens(sql, syntax, "書けるのは、1 つの SELECT 文だけです");
+  if (typeof lines === "string") return refuse(lines);
+  const { tokens, last } = lines;
   const [first] = tokens;
   if (!first) return refuse("SELECT 文がありません");
   const starts = first.text === "(" || (first.kind === "word" && QUERY_START.has(first.value));
@@ -156,6 +140,49 @@ export function readQuery(sql: string, syntax: QuerySyntax): Query {
     close,
     endsInComment: last?.kind === "comment" && !last.text.startsWith("/*"),
   };
+}
+
+/**
+ * DDL にそのまま書く SQL を、語に分ける。別の文や命令として働くことのあるものを含めば、理由を返す。
+ * 信頼できないモデルのファイルから作った DDL を、psql などで流しても、書いた文のほかは動かないようにする。
+ */
+function readTokens(
+  sql: string,
+  syntax: QuerySyntax,
+  only: string,
+): { tokens: Token[]; last: Token | undefined } | string {
+  if (CONTROL.test(sql)) return "使えない制御文字があります";
+  const tokens: Token[] = [];
+  let last: Token | undefined;
+  for (const t of scan(sql, syntax)) {
+    last = t;
+    if (t.open) return t.kind === "comment" ? "コメントが閉じていません" : "引用符が閉じていません";
+    if (t.kind === "comment") {
+      if (syntax.executable?.test(t.text)) return "実行されるコメント(/*! … */)は使えません";
+      continue;
+    }
+    if (t.kind === "symbol") {
+      if (t.text === ";") return `; は書けません。${only}`;
+      // psql と mysql のコマンドは、文の途中の \! などを、別の命令として実行する
+      if (t.text === "\\") return "引用符の外に \\ は書けません";
+    }
+    if ((t.newline || tokens.length === 0) && syntax.terminators?.test(t.text) && isAlone(sql, t))
+      return `${t.text} だけの行は書けません。DB のコマンドが、文の終わりとみなすことがあります`;
+    tokens.push(t);
+  }
+  return { tokens, last };
+}
+
+/** カラムのデフォルトの式を、DDL に書けない理由。式の文法は調べない */
+export function expressionProblem(text: string, syntax: QuerySyntax): string | undefined {
+  const read = readTokens(text, syntax, "書けるのは、1 つの式だけです");
+  if (typeof read === "string") return read;
+  if (read.tokens.length === 0) return "式がありません";
+  // 後ろに続く NOT NULL や , が、コメントに入ってしまう
+  if (read.last?.kind === "comment" && !read.last.text.startsWith("/*"))
+    return "行のコメントで終わる式は書けません";
+  const close = matchParentheses(read.tokens);
+  return typeof close === "string" ? close : undefined;
 }
 
 /** その行に、ほかの文字がないか */
