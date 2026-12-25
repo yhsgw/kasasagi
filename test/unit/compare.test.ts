@@ -441,6 +441,12 @@ describe("取り込みで図にできなかったもの", () => {
     const codes = Object.values(NOTE_CODES);
     expect(new Set(codes).size).toBe(codes.length);
     for (const c of codes) expect(c).toMatch(/^[a-z][A-Za-z]+$/);
+    // PostgreSQL の一部の種類は SQL の中に書いてあり、型検査では付け忘れに気づけない
+    const source = readFileSync(new URL("../../src/server/import/postgresql.ts", import.meta.url), "utf8");
+    const others = source.match(/const others = [\s\S]*?\n {2}\);/)?.[0] ?? "";
+    const kinds = [...others.matchAll(/(?:select|then|else) '([^']+)'/g)].map((m) => m[1]);
+    expect(kinds.length).toBeGreaterThan(8);
+    expect(kinds.filter((k) => !Object.keys(NOTE_CODES).includes(k as string))).toEqual([]);
   });
 });
 
