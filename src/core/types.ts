@@ -99,8 +99,20 @@ export function canonicalType(type: string): string {
 export const isSerial = (type: string): boolean => /^(small|big)?serial$/.test(canonicalType(type));
 export const isInteger = (type: string): boolean => /^(smallint|integer|bigint)$/.test(canonicalType(type));
 
+/** 括弧の対応が取れているか。引用符の中は見ない */
+function isBalanced(type: string): boolean {
+  const open: string[] = [];
+  for (const ch of type.replace(/"[^"]*"/g, "")) {
+    if (ch === "(" || ch === "[") open.push(ch);
+    else if (ch === ")" && open.pop() !== "(") return false;
+    else if (ch === "]" && open.pop() !== "[") return false;
+  }
+  return open.length === 0;
+}
+
 /** 型そのものの誤り。DDL を流す前に分かるものだけを返す */
 export function typeMistake(type: string): string | undefined {
+  if (!isBalanced(type)) return `型 ${type} の括弧が閉じていません`;
   const { base, modifier } = parseType(type);
   if (!BUILTIN_TYPES.has(base) || modifier === undefined) return undefined;
   const rule = MODIFIERS.get(base);

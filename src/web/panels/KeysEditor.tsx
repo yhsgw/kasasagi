@@ -1,10 +1,10 @@
 import * as edit from "../../core/edit.ts";
 import type { Index, IndexColumn, Table, Unique } from "../../core/model.ts";
-import type { Apply } from "../useDocument.ts";
+import type { Editing } from "../useDocument.ts";
 import { TextField } from "./fields.tsx";
 
 // 行のキーには位置を使う。改名しても入力欄を作り直さないようにするため
-export function KeysEditor({ table, apply }: { table: Table; apply: Apply }) {
+export function KeysEditor({ table, apply, attempt }: Editing & { table: Table }) {
   const uniques = table.uniques ?? [];
   const indexes = table.indexes ?? [];
   const first = table.columns[0]?.name;
@@ -26,7 +26,7 @@ export function KeysEditor({ table, apply }: { table: Table; apply: Apply }) {
             <TextField
               label={`ユニーク制約 ${u.name} の名前`}
               value={u.name}
-              onCommit={(name) => putUnique(i, { ...u, name })}
+              onCommit={(name) => attempt((m) => edit.putUnique(m, table.name, i, { ...u, name }))}
             />
             <ColumnPicker
               label={u.name}
@@ -66,7 +66,7 @@ export function KeysEditor({ table, apply }: { table: Table; apply: Apply }) {
             <TextField
               label={`インデックス ${x.name} の名前`}
               value={x.name}
-              onCommit={(name) => putIndex(i, { ...x, name })}
+              onCommit={(name) => attempt((m) => edit.putIndex(m, table.name, i, { ...x, name }))}
             />
             <label className="check">
               <input

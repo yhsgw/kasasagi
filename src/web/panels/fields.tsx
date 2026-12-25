@@ -4,53 +4,85 @@ import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState 
 interface TextFieldProps {
   label: string;
   value: string | undefined;
-  /** 入力欄を離れたとき、または Enter で呼ぶ。1 文字ごとには呼ばない */
-  onCommit(value: string): void;
+  /** 入力欄を離れたとき、または Enter で呼ぶ。1 文字ごとには呼ばない。断るときは理由を返す */
+  onCommit(value: string): string | undefined;
+  /** 確定した値にある誤り。値は変えずに、欄のそばに示す */
+  problem?: string | undefined;
   placeholder?: string;
   list?: string;
   multiline?: boolean;
   disabled?: boolean;
-  /** 追加した直後の欄に使う。仮の値を選んだ状態にして、そのまま打ち替えられるようにする */
-  autoFocus?: boolean;
+  /** 表の中での列の名前。行の移動で使う */
+  cell?: string;
+}
+
+/** 日本語などの変換の途中か。Safari は、変換を確定するキーを keyCode の 229 だけで示す */
+export const isComposing = (e: KeyboardEvent): boolean => e.nativeEvent.isComposing || e.keyCode === 229;
+
+interface Draft {
+  text: string;
+  /** 打ち始めたときの値。元に戻すなどで値が変わったら、打ちかけの文字は捨てる */
+  base: string;
+  /** 断られた理由。直すか Esc で取り消すまで、打った文字と一緒に残す */
+  rejected?: string | undefined;
 }
 
 /** 確定するまで元の値を変えない入力欄。Esc で入力を取り消す */
 export function TextField(props: TextFieldProps) {
   const value = props.value ?? "";
-  const [draft, setDraft] = useState<string>();
-  const cancelled = useRef(false);
+  const [kept, setDraft] = useState<Draft>();
+  const draft = kept?.base === value ? kept : undefined;
+  const id = useId();
+  const problem = draft ? draft.rejected : props.problem;
+  /** 打った文字を確定する。断られたら、理由と一緒に残して false を返す */
+  const commit = (): boolean => {
+    const text = draft?.text ?? value;
+    const rejected = text === value ? undefined : props.onCommit(text);
+    setDraft(rejected === undefined ? undefined : { text, base: value, rejected });
+    return rejected === undefined;
+  };
   // 改行を含む値を 1 行の入力欄に入れると改行が消えるので、複数行の欄に切り替える
   const multiline = props.multiline === true || value.includes("\n");
 
   const shared = {
     "aria-label": props.label,
-    value: draft ?? value,
+    value: draft?.text ?? value,
+    "aria-invalid": problem !== undefined,
+    "aria-describedby": problem === undefined ? undefined : id,
+    "data-unfinished": draft !== undefined && draft.text !== value,
+    "data-rejected": draft?.rejected,
+    "data-cell": props.cell,
     placeholder: props.placeholder,
     disabled: props.disabled,
-    autoFocus: props.autoFocus,
-    onFocus: (e: { currentTarget: HTMLInputElement | HTMLTextAreaElement }) => {
-      if (props.autoFocus) e.currentTarget.select();
-    },
-    onChange: (e: { target: { value: string } }) => setDraft(e.target.value),
-    onBlur: () => {
-      const next = draft;
-      setDraft(undefined);
-      if (!cancelled.current && next !== undefined && next !== value) props.onCommit(next);
-      cancelled.current = false;
-    },
+    onChange: (e: { target: { value: string } }) => setDraft({ text: e.target.value, base: value }),
+    onBlur: () => void commit(),
     onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
-      if (e.nativeEvent.isComposing) return;
-      if (e.key === "Enter" && !(multiline && !e.ctrlKey)) e.currentTarget.blur();
+      if (isComposing(e)) return;
+      if (e.key === "Enter" && !(multiline && !(e.ctrlKey || e.metaKey))) {
+        // 断られたら欄に残り、次の行へは移らない
+        if (!commit()) e.stopPropagation();
+      }
       if (e.key === "Escape" && draft !== undefined) {
         e.preventDefault();
         e.stopPropagation();
-        cancelled.current = true;
-        e.currentTarget.blur();
+        setDraft(undefined);
       }
     },
   };
-  if (multiline) return <textarea rows={Math.min(value.split("\n").length, 4)} {...shared} />;
-  return <input type="text" spellCheck={false} autoComplete="off" list={props.list} {...shared} />;
+  return (
+    <>
+      {multiline ? (
+        <textarea rows={Math.min(value.split("\n").length, 4)} {...shared} />
+      ) : (
+        <input type="text" spellCheck={false} autoComplete="off" list={props.list} {...shared} />
+      )}
+      {problem !== undefined && (
+        <span className="field-problem" id={id} role="alert">
+          {problem}
+        </span>
+      )}
+    </>
+  );
 }
 
 export function Labeled({ label, children }: { label: string; children: ReactNode }) {
@@ -68,8 +100,15 @@ export function Dialog(props: { title: string; onClose(): void; wide?: boolean; 
   const id = useId();
   useEffect(() => {
     const dialog = ref.current;
+    const before = document.activeElement;
     if (dialog && !dialog.open) dialog.showModal();
-    return () => dialog?.close();
+    return () => {
+      dialog?.close();
+      // 閉じるときには要素がもう外れていて、ブラウザはフォーカスを元に戻さない
+      if (document.activeElement === document.body && before instanceof HTMLElement) {
+        before.focus({ preventScroll: true });
+      }
+    };
   }, []);
   return (
     <dialog

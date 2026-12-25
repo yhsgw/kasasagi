@@ -118,7 +118,25 @@ button.danger {
 }
 .table-node.selected {
   border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent);
+  box-shadow: 0 0 0 var(--strong) var(--accent);
+}
+.overview .table-title {
+  height: auto;
+  min-height: 100%;
+  padding: 0.15em 0.2em;
+  border-bottom: 0;
+  font-size: var(--name-size);
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+/* 名前が収まらない低い枠は、下に伸ばす */
+.table-node.overview {
+  height: auto;
+  min-height: 100%;
+}
+.overview .link-handle {
+  visibility: hidden;
 }
 .table-title {
   height: 29px;
@@ -145,6 +163,10 @@ button.danger {
 }
 .table-row .mark b + b {
   display: none;
+}
+.table-row.marked {
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 .mark .pk {
   color: var(--accent);
@@ -199,14 +221,60 @@ button.danger {
 .relation path.end {
   fill: var(--ground);
 }
+/* 何かを選んでいる間は、つながりのないものを薄くする。文字は読める濃さを保つ */
+.focused .table-node:not(.selected) {
+  border-color: var(--line);
+  color: var(--muted);
+}
+.focused .table-node:not(.selected) .table-title {
+  background: var(--surface);
+}
+.focused .related .table-node:not(.selected) {
+  border-color: var(--accent);
+  outline: var(--strong) dashed var(--accent);
+  outline-offset: 2px;
+  color: var(--ink);
+}
+.focused .related .table-node .table-title {
+  background: #e6edf2;
+}
+.focused .relation path {
+  stroke: #bcc8d0;
+}
+.related .relation path,
 .relation.selected path,
 .relation:hover path.line {
   stroke: var(--accent);
-  stroke-width: 2.2;
+  stroke-width: var(--strong);
+}
+.relation-tip {
+  position: fixed;
+  z-index: 6;
+  padding: 3px 9px;
+  border-radius: 4px;
+  background: var(--ink);
+  color: #fff;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translate(12px, 14px);
 }
 
 .canvas {
   position: relative;
+}
+.canvas .align {
+  display: flex;
+  position: absolute;
+  z-index: 5;
+  top: 10px;
+  left: 10px;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--surface);
 }
 .canvas .empty {
   position: absolute;
@@ -263,16 +331,68 @@ button.danger {
   border-left: 1px solid var(--line);
 }
 
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.react-flow:focus-visible {
+  outline-width: 1px;
+  outline-offset: -1px;
+}
+
+.view-settings {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  border-top: 1px solid var(--line);
+}
+.view-settings label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
 /* ---- 編集パネル ---- */
-.editor {
+.editor-dock {
   grid-area: editor;
   display: flex;
+  position: relative;
+  flex-direction: column;
+  /* どの高さを覚えていても、図と編集欄の両方が見えるようにする */
+  min-height: 160px;
+  max-height: calc(100vh - 200px);
+  background: var(--surface);
+}
+.editor-dock > .resizer {
+  height: 7px;
+  flex: none;
+  border-top: 1px solid var(--line);
+  cursor: ns-resize;
+  touch-action: none;
+}
+.editor-dock > .resizer:is(:hover, :focus-visible, .dragging) {
+  background: var(--accent);
+}
+.editor-dock > .dock-buttons {
+  display: flex;
+  position: absolute;
+  z-index: 2;
+  top: 10px;
+  right: 12px;
+  gap: 4px;
+}
+.editor {
+  display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 8px;
-  height: 40vh;
-  padding: 10px 12px;
-  border-top: 1px solid var(--line);
-  background: var(--surface);
+  min-height: 0;
+  padding: 4px 12px 10px;
 }
 .editor-head,
 .row {
@@ -286,6 +406,10 @@ button.danger {
 }
 .editor-head textarea {
   width: 320px;
+}
+.editor-head {
+  /* 右上のボタンの場所を空ける */
+  padding-right: 150px;
 }
 .editor-head > .danger {
   margin-left: auto;
@@ -339,6 +463,24 @@ button.danger {
 .grid td {
   padding: 2px 3px;
   border-bottom: 1px solid var(--line);
+}
+.grid tr {
+  /* 見出しの下に隠れないところまで送る */
+  scroll-margin-top: 30px;
+}
+.grid :is(input, select, textarea) {
+  scroll-margin-top: 34px;
+}
+.grid .grip {
+  display: block;
+  width: 20px;
+  color: var(--muted);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.grid tr.dragging {
+  background: var(--accent-soft);
 }
 .grid td.center {
   text-align: center;
@@ -401,6 +543,79 @@ textarea {
 }
 .problem {
   color: var(--danger);
+}
+
+:is(input, textarea)[aria-invalid="true"] {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 1px var(--danger);
+}
+.field-problem {
+  display: block;
+  color: var(--danger);
+  font-size: 12px;
+}
+
+.search-box {
+  width: 100%;
+  padding: 8px 10px;
+  font-size: 15px;
+}
+.search-hits {
+  max-height: 50vh;
+  margin-top: 8px;
+  overflow: auto;
+}
+.search-hits [role="option"] {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 5px 10px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.search-hits [role="option"]:hover {
+  background: var(--ground);
+}
+.search-hits [aria-selected="true"] {
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.search-hits small {
+  color: var(--muted);
+}
+.search-hits span small {
+  margin-left: 10px;
+}
+.keys {
+  margin: 6px 0 14px;
+}
+.keys > div {
+  display: flex;
+  gap: 12px;
+  padding: 2px 0;
+}
+.keys dt {
+  width: 200px;
+}
+.keys dd {
+  margin: 0;
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin: 10px 0;
+  padding: 0;
+  border: 0;
+}
+label.choices {
+  gap: 6px;
+}
+.choices legend {
+  padding: 0;
+  color: var(--muted);
+  font-size: 12px;
 }
 
 /* ---- 通知とダイアログ ---- */

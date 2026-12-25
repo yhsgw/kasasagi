@@ -1,11 +1,14 @@
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import type { Table } from "../../core/model.ts";
+import { isComposing } from "./fields.tsx";
 
 export function Sidebar(props: {
   tables: readonly Table[];
   selected: readonly string[];
   onPick(name: string): void;
   onAdd(): void;
+  /** 一覧の下に置くもの */
+  children: ReactNode;
 }) {
   const [query, setQuery] = useState("");
   const shown = useMemo(() => {
@@ -17,7 +20,23 @@ export function Sidebar(props: {
   }, [props.tables, query]);
 
   return (
-    <nav className="sidebar" aria-label="テーブル一覧">
+    <nav
+      className="sidebar"
+      aria-label="テーブル一覧"
+      onKeyDown={(e) => {
+        if (isComposing(e) || e.altKey || e.ctrlKey || e.metaKey) return;
+        const items = [...e.currentTarget.querySelectorAll<HTMLElement>("ul button")];
+        const input = e.target instanceof HTMLInputElement;
+        const at = input ? -1 : items.indexOf(e.target as HTMLElement);
+        if (!input && at < 0) return;
+        if (e.key === "Enter" && input) items[0]?.click();
+        else if (e.key === "ArrowDown") items[at + 1]?.focus();
+        else if (e.key === "ArrowUp" && at === 0) e.currentTarget.querySelector("input")?.focus();
+        else if (e.key === "ArrowUp" && at > 0) items[at - 1]?.focus();
+        else return;
+        e.preventDefault();
+      }}
+    >
       <div className="sidebar-head">
         <button type="button" className="primary" onClick={props.onAdd}>
           テーブルを追加
@@ -45,6 +64,7 @@ export function Sidebar(props: {
         ))}
       </ul>
       {props.tables.length > 0 && shown.length === 0 && <p className="hint">見つかりません</p>}
+      {props.children}
     </nav>
   );
 }

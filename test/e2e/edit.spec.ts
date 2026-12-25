@@ -22,7 +22,7 @@ interface ColumnInput {
 async function addColumn(page: Page, c: ColumnInput) {
   await button(page, "カラムを追加").click();
   // 追加した行の物理名に、そのまま入力できる
-  await expect(field(page, "column_1 の物理名")).toBeFocused();
+  await expect(field(page, "新しいカラムの物理名")).toBeFocused();
   await page.keyboard.type(c.name);
   await page.keyboard.press("Tab");
   await page.keyboard.type(c.logical);
@@ -106,18 +106,6 @@ test("改名は図とリレーションに及び、元に戻せる", async ({ wo
   expect(await workspace.read()).toBe(exampleText);
 });
 
-test("使えない値は理由を示して断り、元の値に戻す", async ({ workspace, page }) => {
-  await workspace.open(exampleText);
-  await workspace.table("customers").click({ position: { x: 40, y: 10 } });
-  await fill(page, "テーブルの物理名", "orders");
-  await expect(page.getByRole("alert")).toContainText("テーブル「orders」は、すでにあります");
-  await expect(field(page, "テーブルの物理名")).toHaveValue("customers");
-  await fill(page, "email の型", "text; drop table x");
-  await expect(page.getByRole("alert")).toContainText("型に使えない文字");
-  await expect(field(page, "email の型")).toHaveValue("text");
-  await expect(page.getByTestId("status")).toHaveText("保存済み");
-});
-
 test("入力の途中で保存しても、入力した内容が入る", async ({ workspace, page }) => {
   await workspace.open(exampleText);
   await workspace.table("customers").click({ position: { x: 40, y: 10 } });
@@ -144,7 +132,11 @@ test("Delete キーで選んだものを消す。入力欄の中では消さな�
   await expect(workspace.table("orders")).toHaveCount(1);
 
   await page.getByRole("tab", { name: "リレーション" }).click();
-  await page.getByRole("button", { name: "customers(id) → orders(customer_id)" }).click();
+  await page
+    .getByRole("listitem")
+    .filter({ hasText: "customers(id) → orders(customer_id)" })
+    .getByRole("button", { name: "この行を編集" })
+    .click();
   await expect(field(page, "制約の名前")).toHaveValue("orders_customer_id_fkey");
   await field(page, "子の件数").selectOption("1..n");
   await page

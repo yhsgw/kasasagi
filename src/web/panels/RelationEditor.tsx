@@ -9,7 +9,7 @@ import {
   type Relation,
   relationKey,
 } from "../../core/model.ts";
-import type { Apply } from "../useDocument.ts";
+import type { Editing } from "../useDocument.ts";
 import { Labeled, TextField } from "./fields.tsx";
 
 const CARDINALITY_LABELS: Record<Cardinality, string> = {
@@ -27,23 +27,28 @@ const ACTION_LABELS: Record<ReferentialAction, string> = {
   setDefault: "SET DEFAULT(子の値をデフォルトにする)",
 };
 
-export function RelationEditor(props: {
-  model: Model;
-  relation: Relation;
-  apply: Apply;
-  onChanged(key: string): void;
-}) {
-  const { model, relation, apply } = props;
+export function RelationEditor(
+  props: Editing & {
+    model: Model;
+    relation: Relation;
+    onChanged(key: string): void;
+    onGo(table: string): void;
+  },
+) {
+  const { model, relation, apply, attempt } = props;
   const key = relationKey(relation);
-  const update = (patch: edit.RelationPatch) => {
+  const rename = (name: string) => {
     let next = key;
-    const done = apply((m) => {
-      const result = edit.updateRelation(m, key, patch);
+    const problem = attempt((m) => {
+      const result = edit.updateRelation(m, key, { name });
       next = result.key;
       return result.model;
     });
-    if (done) props.onChanged(next);
+    if (problem === undefined) props.onChanged(next);
+    return problem;
   };
+  const update = (patch: Omit<edit.RelationPatch, "name">) =>
+    apply((m) => edit.updateRelation(m, key, patch).model);
   const action = (label: string, field: "onDelete" | "onUpdate") => (
     <Labeled label={label}>
       <select
@@ -63,7 +68,7 @@ export function RelationEditor(props: {
     <section className="editor" aria-label="リレーションの編集">
       <div className="editor-head">
         <Labeled label="制約の名前">
-          <TextField label="制約の名前" value={relation.name} onCommit={(name) => update({ name })} />
+          <TextField label="制約の名前" value={relation.name} onCommit={rename} />
         </Labeled>
         <Labeled label="親 1 件に対する子の件数">
           <select
@@ -88,8 +93,18 @@ export function RelationEditor(props: {
         <table className="grid narrow">
           <thead>
             <tr>
-              <th>親: {relation.parent.table}</th>
-              <th>子: {relation.child.table}</th>
+              {(["parent", "child"] as const).map((side) => (
+                <th key={side}>
+                  {side === "parent" ? "親: " : "子: "}
+                  <button
+                    type="button"
+                    aria-label={`${relation[side].table} へ移る`}
+                    onClick={() => props.onGo(relation[side].table)}
+                  >
+                    {relation[side].table}
+                  </button>
+                </th>
+              ))}
             </tr>
           </thead>
           <tbody>

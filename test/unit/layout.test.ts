@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
-import { connect, routePath, tableSize, textWidth } from "../../src/core/geometry.ts";
-import { autoLayout, fillLayout } from "../../src/core/layout.ts";
-import { emptyModel, type Model } from "../../src/core/model.ts";
+import { connect, routePath, tableSize, textWidth, visibleRoute } from "../../src/core/geometry.ts";
+import { align, arrange, autoLayout, fillLayout, placeNew } from "../../src/core/layout.ts";
+import { emptyModel, type Model, type Table } from "../../src/core/model.ts";
 import { generateModel } from "../generate.ts";
 import { builtinNamesModel, cyclicModel, trickyModel } from "../samples.ts";
 
@@ -32,6 +32,78 @@ test.each<[string, Model]>([
   expect(overlaps({ ...model, layout: autoLayout(model) })).toEqual([]);
 });
 
+/** 1 つの親に、たくさんの子がぶら下がるモデル */
+function hubModel(children: number): Model {
+  const model = generateModel(children + 1);
+  const [parent, ...rest] = model.tables.map((t) => t.name);
+  const relations = rest.map((name) => ({
+    name: `${name}_fkey`,
+    parent: { table: parent as string, columns: ["id"] },
+    child: { table: name, columns: ["id"] },
+    childCardinality: "0..n" as const,
+  }));
+  return { ...model, relations };
+}
+
+test.each<[string, Model]>([
+  ["77 テーブル", generateModel(77)],
+  ["1 つの親に 60 の子", hubModel(60)],
+  ["300 テーブル", generateModel(300)],
+])("大きい図は、画面に近い縦横の比に並べる: %s", (_title, model) => {
+  const layout = autoLayout(model);
+  const boxes = model.tables.map((t) => ({
+    ...(layout[t.name] ?? { x: 0, y: 0 }),
+    ...tableSize(model, t, "both"),
+  }));
+  const width = Math.max(...boxes.map((b) => b.x + b.width)) - Math.min(...boxes.map((b) => b.x));
+  const height = Math.max(...boxes.map((b) => b.y + b.height)) - Math.min(...boxes.map((b) => b.y));
+  expect(width / height).toBeGreaterThanOrEqual(1);
+  expect(width / height).toBeLessThanOrEqual(2);
+  expect(overlaps({ ...model, layout })).toEqual([]);
+});
+
+test("新しいテーブルは、選んだテーブルの右、下、近くの空いた場所の順に置く", () => {
+  const model = generateModel(1);
+  const at = (layout: Model["layout"], count: number): Model => ({ ...generateModel(count), layout });
+  const near = "table_00000";
+  const { width, height } = tableSize(model, model.tables[0] as Table, "both");
+  const right = placeNew(at({ [near]: { x: 0, y: 0 } }, 1), near, { x: 0, y: 0 });
+  expect(right.y).toBe(0);
+  expect(right.x).toBeGreaterThanOrEqual(width + 40);
+  const below = placeNew(at({ [near]: { x: 0, y: 0 }, table_00001: right }, 2), near, { x: 0, y: 0 });
+  expect(below.x).toBe(0);
+  expect(below.y).toBeGreaterThanOrEqual(height + 40);
+  const other = placeNew(at({ [near]: { x: 0, y: 0 }, table_00001: right, table_00002: below }, 3), near, {
+    x: 0,
+    y: 0,
+  });
+  expect([right, below]).not.toContainEqual(other);
+  // 何も選んでいなければ、指定した場所の近く
+  expect(placeNew(emptyModel("x"), undefined, { x: 12, y: 34 })).toEqual({ x: 12, y: 34 });
+});
+
+test("一部だけの並べ直しは、ほかのテーブルを動かさず、重ねない", () => {
+  const model = generateModel(20);
+  const names = ["table_00005", "table_00006", "table_00012"];
+  const result = arrange(model, names);
+  for (const t of model.tables) {
+    if (!names.includes(t.name)) expect(result.layout[t.name]).toEqual(model.layout[t.name]);
+  }
+  expect(overlaps(result)).toEqual([]);
+  expect(arrange(model, []).layout).toEqual(autoLayout(model));
+});
+
+test("そろえても重ならず、選んでいないテーブルは動かさない", () => {
+  const model = generateModel(9);
+  const names = model.tables.slice(0, 5).map((t) => t.name);
+  for (const how of ["left", "top", "even"] as const) {
+    const { layout } = align(model, names, how);
+    const only = { ...model, tables: model.tables.slice(0, 5), layout };
+    expect(overlaps(only), how).toEqual([]);
+    expect(layout.table_00007).toEqual(model.layout.table_00007);
+  }
+});
+
 test("親を左、子を右に置く", () => {
   const layout = autoLayout(trickyModel());
   expect(layout.order?.x).toBeLessThan(layout.明細?.x ?? 0);
@@ -60,6 +132,18 @@ test("線は、近い側面どうしをつなぐ", () => {
   ]);
   const [a, b] = connect(at(0), 10, at(0), 20);
   expect(routePath(a, b)).toBe("M100,10 H128 V20 H100");
+});
+
+test("長い線は、見えるところだけを、破線の模様をずらさずに切り出す", () => {
+  const a = { x: 0, y: 5, side: 1 as const };
+  const b = { x: 4000, y: 3005, side: -1 as const };
+  const all = { x: -100, y: -100, width: 9000, height: 9000 };
+  expect(visibleRoute(a, b, all)).toBe("M0,5 H2000 M2000,5 V3005 M2000,3005 H4000");
+  expect(visibleRoute(a, b, { x: 1003, y: 0, width: 1500, height: 1000 })).toBe(
+    "M1000,5 H2000 M2000,5 V1000",
+  );
+  expect(visibleRoute(b, a, { x: 2503, y: 2500, width: 1000, height: 1000 })).toBe("M3510,3005 H2503");
+  expect(visibleRoute(a, b, { x: 5000, y: 0, width: 100, height: 100 })).toBe("");
 });
 
 test("全角の文字は、半角より幅を取る", () => {

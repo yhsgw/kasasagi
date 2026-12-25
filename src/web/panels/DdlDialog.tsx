@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { checkDesign, type DesignIssue } from "../../core/check.ts";
 import { generateDdl } from "../../core/ddl.ts";
 import type { Model } from "../../core/model.ts";
+import { baseName, download } from "../image.ts";
 import { Dialog } from "./fields.tsx";
 
 export function DdlDialog(props: {
@@ -24,14 +25,8 @@ export function DdlDialog(props: {
       setCopied("コピーできませんでした。下の文を選んでコピーしてください");
     }
   };
-  const download = () => {
-    const url = URL.createObjectURL(new Blob([ddl], { type: "application/sql" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${props.fileName.replace(/\.kasasagi\.json$/, "")}.sql`;
-    link.click();
-    URL.revokeObjectURL(url);
-  };
+  const save = () =>
+    download(new Blob([ddl], { type: "application/sql" }), `${baseName(props.fileName)}.sql`);
 
   return (
     <Dialog title="DDL(PostgreSQL)" onClose={props.onClose} wide>
@@ -66,7 +61,7 @@ export function DdlDialog(props: {
         <button type="button" onClick={() => void copy()}>
           コピー
         </button>
-        <button type="button" className="primary" onClick={download}>
+        <button type="button" className="primary" onClick={save}>
           ファイルに保存
         </button>
       </div>

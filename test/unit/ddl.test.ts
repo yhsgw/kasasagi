@@ -109,6 +109,10 @@ test("型の括弧の誤り", () => {
     "numeric(1,2,3)",
     "timestamp(7)",
     "integer(4)",
+    "varchar(300",
+    "varchar 300)",
+    "integer[",
+    "numeric(10,2]",
   ]) {
     expect(typeMistake(bad), bad).toBeDefined();
   }
@@ -141,6 +145,7 @@ describe("設計の検査", () => {
     ["整数でない自動採番", "error", (m) => setType(m, 0, 0, "text"), /自動採番にできるのは/],
     ["自動採番とデフォルト", "error", (m) => setDefault(m, 0, 0, "1"), /一緒に使えません/],
     ["型の誤り", "error", (m) => setType(m, 0, 1, "text(3)"), /括弧の指定は付けられません/],
+    ["括弧が閉じていない型", "error", (m) => setType(m, 0, 1, "varchar(300"), /括弧が閉じていません/],
     ["組み込みでない型", "warning", (m) => setType(m, 0, 1, "citext"), /組み込みの型ではありません/],
     [
       "主キーと索引の名前の重複",
