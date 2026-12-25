@@ -62,6 +62,22 @@ const time = async (action: () => Promise<unknown>) => {
   return (performance.now() - t).toFixed(0);
 };
 
+/** 図を動かす */
+async function slide(page: Page) {
+  await page.mouse.move(700, 60);
+  await page.mouse.down({ button: "left" });
+  for (let i = 1; i <= 40; i++) await page.mouse.move(700 - i * 8, 60 + i * 8);
+  await page.mouse.up();
+}
+/** 全体が見えるほど縮小する */
+async function shrink(page: Page) {
+  await page.mouse.move(700, 400);
+  for (let i = 0; i < 20; i++) {
+    await page.mouse.wheel(0, 240);
+    await page.waitForTimeout(16);
+  }
+}
+
 const onlyCompare = process.argv[2] === "compare";
 const rows: string[] = [];
 for (const [count, views] of [
@@ -90,19 +106,8 @@ for (const [count, views] of [
     for (let i = 1; i <= 40; i++) await page.mouse.move(box.x + 30 + i * 4, box.y + 8 + i * 2);
     await page.mouse.up();
   });
-  const pan = await frames(page, async () => {
-    await page.mouse.move(700, 60);
-    await page.mouse.down({ button: "left" });
-    for (let i = 1; i <= 40; i++) await page.mouse.move(700 - i * 8, 60 + i * 8);
-    await page.mouse.up();
-  });
-  const zoomOut = await frames(page, async () => {
-    await page.mouse.move(700, 400);
-    for (let i = 0; i < 20; i++) {
-      await page.mouse.wheel(0, 240);
-      await page.waitForTimeout(16);
-    }
-  });
+  const pan = await frames(page, () => slide(page));
+  const zoomOut = await frames(page, () => shrink(page));
   await page.getByLabel("テーブルを探す").fill("table_00007");
   await page.getByRole("button", { name: /table_00007/ }).click();
   const edit = await time(async () => {
@@ -162,6 +167,11 @@ for (const all of [false, true]) {
       await page.waitForTimeout(16);
     }
   });
+  const pan = await frames(page, () => slide(page));
+  const zoomOut = await frames(page, () => shrink(page));
+  await page.getByRole("button", { name: "全体を表示" }).click();
+  // 縮小したまま、札のあるテーブルを出し入れする
+  const panFar = await frames(page, () => slide(page));
   await list.focus();
   const move = await frames(page, async () => {
     for (let i = 0; i < 20; i++) await page.keyboard.press("ArrowDown");
@@ -178,7 +188,7 @@ for (const all of [false, true]) {
       total,
     );
   });
-  compared.push(`| ${[total, drawn, first, scroll, move, again].join(" | ")} |`);
+  compared.push(`| ${[total, drawn, first, scroll, pan, zoomOut, panFar, move, again].join(" | ")} |`);
   await stop();
 }
 await browser.close();
@@ -194,6 +204,8 @@ if (!onlyCompare) {
   console.log("\n移動、図を動かす、縮小は、描画の間隔(中央値 / 最大、ms)");
 }
 console.log("\n1000 テーブルの、別のファイルとの比較\n");
-console.log("| 違い | 描いた行 | 一覧が出るまで ms | 一覧を送る | 行を選んで動く | 編集のあと比べ直す ms |");
-console.log("|--:|--:|--:|--:|--:|--:|");
+console.log(
+  "| 違い | 描いた行 | 一覧が出るまで ms | 一覧を送る | 図を動かす | 縮小 | 縮小して動かす | 行を選んで動く | 編集のあと比べ直す ms |",
+);
+console.log("|--:|--:|--:|--:|--:|--:|--:|--:|--:|");
 console.log(compared.join("\n"));
