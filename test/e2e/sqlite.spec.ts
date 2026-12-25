@@ -30,6 +30,8 @@ test("SQLite の DB のファイルを選ぶだけで取り込める", async ({ 
   await workspace.open(undefined, {}, ["--database", "sqlite"]);
   const path = join(dirname(workspace.path), "app.db");
   const db = new DatabaseSync(path);
+  // 1 文ごとに、ディスクへの書き込みを待たない
+  db.exec("PRAGMA synchronous = OFF");
   db.exec(generateDdl(trickySqlite()));
   db.close();
   await button(page, "DB から取り込む").click();

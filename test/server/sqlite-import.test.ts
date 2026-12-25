@@ -41,6 +41,8 @@ const fromSql = (...sql: string[]) =>
 function makeDatabase(sql: string): string {
   const path = join(dir, "x.db");
   const db = new DatabaseSync(path);
+  // 1 文ごとにディスクへの書き込みを待つと、文の多い DB では何秒もかかる。できるファイルの中身は同じ
+  db.exec("PRAGMA synchronous = OFF");
   db.exec(sql);
   db.close();
   return path;
