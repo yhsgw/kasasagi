@@ -35,20 +35,28 @@ COPY --from=deps /work /work
 ENV PATH=/work/node_modules/.bin:$PATH
 WORKDIR /work/app
 
-# 配布用の画面をビルドする
-FROM deps AS build
-WORKDIR /work/app
-COPY . .
-RUN /work/node_modules/.bin/vite build --configLoader native
-
-# 実際に使うイメージ: 実行に要る依存と、ソース、ビルド済みの画面だけを含む
-FROM base AS app
+# 実際に使うイメージの共通部分: 実行に要る依存とソースだけを含む
+FROM base AS runtime
 WORKDIR /app
 ENV NODE_ENV=production KASASAGI_IN_CONTAINER=1
 COPY package.json package-lock.json .npmrc ./
 RUN npm ci --omit=dev --ignore-scripts && rm -rf /tmp/npm-cache
 COPY src/core ./src/core
 COPY src/server ./src/server
-COPY --from=build /work/app/dist ./dist
 USER node
+
+# check、ddl、compare のコマンド用。画面をビルドしないので、すぐに作れる
+FROM runtime AS cli
+COPY src/cli ./src/cli
+ENTRYPOINT ["node", "/app/src/cli/main.ts"]
+
+# 配布用の画面をビルドする
+FROM deps AS build
+WORKDIR /work/app
+COPY . .
+RUN /work/node_modules/.bin/vite build --configLoader native
+
+# 画面を使うときのイメージ
+FROM runtime AS app
+COPY --from=build /work/app/dist ./dist
 ENTRYPOINT ["node", "/app/src/server/cli.ts"]
