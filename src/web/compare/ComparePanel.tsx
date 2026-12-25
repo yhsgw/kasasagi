@@ -1,7 +1,7 @@
 // 図の右に出す、比べた結果の欄。
 import { useEffect, useMemo, useState } from "react";
 import { type Ignored, type Other, refusal } from "../../core/compare/evaluate.ts";
-import { marksOf } from "../../core/compare/listing.ts";
+import { type Mark, marksOf } from "../../core/compare/listing.ts";
 import { describeTarget } from "../../core/compare/report.ts";
 import { visible } from "../../core/compare/safe-text.ts";
 import type { Model } from "../../core/model.ts";
@@ -20,7 +20,7 @@ export function ComparePanel(props: {
   /** 別の相手や、ファイルを選び直す */
   onChoose(kind: Source["kind"]): void;
   /** 図のテーブルに付ける印。閉じると undefined になる */
-  onMarks(marks: ReadonlyMap<string, string> | undefined): void;
+  onMarks(marks: ReadonlyMap<string, Mark> | undefined): void;
   onPick(table: string, column: string | undefined): void;
   onGo(table: string, column: string | undefined): void;
   onClose(): void;

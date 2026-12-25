@@ -26,6 +26,38 @@ export function textWidth(text: string): number {
   return Math.ceil(width);
 }
 
+/** 幅 width の枠に、大きさ size の文字で書いたときの行数の見積もり */
+export function lineCount(text: string, width: number, size: number): number {
+  let lines = 1;
+  let used = 0;
+  // 英数字の続きは途中で折らず、「ー」や小さいかなは行の先頭に置かない(ブラウザの折り返しと同じ)
+  for (const [part] of text.matchAll(/\w+|\W[ーぁぃぅぇぉっゃゅょァィゥェォッャュョ、。)」』]*/gu)) {
+    const wide = (textWidth(part) * size) / 12.5;
+    if (used > 0 && used + wide > width) {
+      lines++;
+      used = 0;
+    }
+    lines += Math.max(Math.ceil(wide / width) - 1, 0);
+    used += wide > width ? wide % width : wide;
+  }
+  return lines;
+}
+
+/** それぞれの箱の下に、ほかの箱まで何もない高さ。max まで調べる */
+export function roomBelow(boxes: readonly Box[], targets: readonly Box[], max: number): number[] {
+  return targets.map((t) => {
+    const bottom = t.y + t.height;
+    let room = max;
+    for (const b of boxes) {
+      const gap = b.y - bottom;
+      // 重ねて置かれた箱があれば、伸ばさない
+      if (b === t || gap >= room || b.y + b.height <= bottom) continue;
+      if (b.x < t.x + t.width && t.x < b.x + b.width) room = Math.max(gap, 0);
+    }
+    return room;
+  });
+}
+
 export function displayName(
   item: { name: string; logicalName?: string | undefined },
   mode: NameMode,

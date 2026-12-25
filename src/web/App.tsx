@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type Change, countItems } from "../core/changes.ts";
+import type { Mark } from "../core/compare/listing.ts";
 import { dialectOf } from "../core/dialects/index.ts";
 import {
   addTable,
@@ -78,7 +79,7 @@ export function App() {
   /** 比べている相手。閉じると消え、接続情報も残らない */
   const [comparing, setComparing] = useState<{ id: number; source: Source }>();
   /** 比べて違いのあったテーブルとビューに付ける印 */
-  const [marks, setMarks] = useState<ReadonlyMap<string, string>>();
+  const [marks, setMarks] = useState<ReadonlyMap<string, Mark>>();
 
   const model = doc?.history.present;
   /** 図に出すもの。ビューを隠していても、モデルには残っている */

@@ -101,10 +101,16 @@ export function headline(report: Report): string | undefined {
 }
 
 /** 図のテーブルとビューに付ける印。色だけに頼らないよう、文字で示す */
-export function marksOf(report: Report, mine: Model): ReadonlyMap<string, string> {
+export interface Mark {
+  text: string;
+  /** 図を縮小したときの、枠に収まる短い書き方 */
+  short: string;
+}
+
+export function marksOf(report: Report, mine: Model): ReadonlyMap<string, Mark> {
   const items = new Map(itemsOf(mine).map((t): [string, ModelItem] => [t.name, t]));
   const [side] = sidesOf(report.theirs);
-  const marks = new Map<string, string>();
+  const marks = new Map<string, Mark>();
   const counts = new Map<string, [sure: number, others: number]>();
   for (const d of report.differences) {
     const name = ownerOf(d);
@@ -113,8 +119,10 @@ export function marksOf(report: Report, mine: Model): ReadonlyMap<string, string
     // 相手だけにあるものは、図にない。同じ名前が手元にあっても、別のもの
     if (whole && d.op === "add") continue;
     if (whole && d.op === "remove") {
-      const only = isHistory(report.theirs) ? "追加" : `${side}だけ`;
-      marks.set(name, d.certainty === "sure" ? only : "比べられない");
+      const only = isHistory(report.theirs)
+        ? { text: "追加", short: "追加" }
+        : { text: `${side}だけ`, short: "片方" };
+      marks.set(name, d.certainty === "sure" ? only : { text: "比べられない", short: "不明" });
       continue;
     }
     const [sure, others] = counts.get(name) ?? [0, 0];
@@ -122,10 +130,9 @@ export function marksOf(report: Report, mine: Model): ReadonlyMap<string, string
   }
   for (const [name, [sure, others]] of counts) {
     if (marks.has(name)) continue;
-    marks.set(
-      name,
-      [sure > 0 && `違い ${sure}`, others > 0 && `要確認 ${others}`].filter((x) => x !== false).join("、"),
-    );
+    const texts = [sure > 0 && `違い ${sure}`, others > 0 && `要確認 ${others}`].filter((x) => x !== false);
+    // 両方あるときは、確かな違いを先に見せる
+    marks.set(name, { text: texts.join("、"), short: sure > 0 ? `違い ${sure}` : `確認 ${others}` });
   }
   return marks;
 }

@@ -110,12 +110,12 @@ test("図の印は文字で示す。見えないだけのものを「モデル�
   const mine = model([table("a", "id", "x"), table("only", "id")], [view("v", "select 1")]);
   const theirs = model([table("a", "id"), table("came", "id")], [view("v", "select 1 + f(2)")]);
   expect([...marksOf(report(mine, theirs), mine)]).toEqual([
-    ["only", "モデルだけ"],
-    ["a", "違い 1"],
-    ["v", "要確認 1"],
+    ["only", { text: "モデルだけ", short: "片方" }],
+    ["a", { text: "違い 1", short: "違い 1" }],
+    ["v", { text: "要確認 1", short: "確認 1" }],
   ]);
-  expect(marksOf(report(mine, theirs, { partial: true }), mine).get("only")).toBe("比べられない");
-  expect(marksOf(report(mine, theirs, { kind: "opened" }), mine).get("only")).toBe("追加");
+  expect(marksOf(report(mine, theirs, { partial: true }), mine).get("only")?.text).toBe("比べられない");
+  expect(marksOf(report(mine, theirs, { kind: "opened" }), mine).get("only")?.text).toBe("追加");
 });
 
 test("開いている間の変更は、追加、削除、前と今で書く", () => {

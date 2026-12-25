@@ -5,6 +5,7 @@ import type { Page } from "@playwright/test";
 import { run } from "../../src/cli/command.ts";
 import { renameColumn, renameTable, updateTable } from "../../src/core/edit.ts";
 import { parseModel, serializeModel } from "../../src/core/file.ts";
+import { autoLayout } from "../../src/core/layout.ts";
 import { emptyModel, type Model } from "../../src/core/model.ts";
 import { generateModel } from "../generate.ts";
 import { exampleText, expect, test, type Workspace } from "./fixture.ts";
@@ -109,6 +110,97 @@ test("何千件あっても、見えるところだけを描き、端まで動�
   expect(await rows(page).count()).toBeLessThan(80);
   await page.keyboard.press("PageUp");
   await expect(chosen).not.toHaveAttribute("aria-posinset", total ?? "");
+});
+
+/** 見えている札と名前を、実際にいちばん上に描かれているかで調べる */
+async function inspectMarks(page: Page) {
+  return page.evaluate(() => {
+    const view = document.querySelector(".react-flow__viewport") as Element;
+    const zoom = new DOMMatrixReadOnly(getComputedStyle(view).transform).a;
+    const area = (document.querySelector(".canvas .react-flow") as Element).getBoundingClientRect();
+    /** その点の、いちばん上のもの。拡大のボタンと小さな図は、いつも手前にあるので除く */
+    const top = (x: number, y: number) =>
+      document.elementsFromPoint(x, y).find((e) => !e.closest(".react-flow__panel"));
+    /** 名前の最後の文字の位置 */
+    const endOf = (node: Element) => {
+      const range = document.createRange();
+      range.selectNodeContents(node.querySelector(".table-title") as Element);
+      return [...range.getClientRects()].at(-1) as DOMRect;
+    };
+    const inside = (r: DOMRect) =>
+      r.left >= area.left && r.right <= area.right && r.top >= area.top && r.bottom <= area.bottom;
+    const marks = [...document.querySelectorAll<HTMLElement>(".differing")]
+      .filter((e) => inside(e.getBoundingClientRect()))
+      .map((e) => {
+        const node = e.closest(".react-flow__node") as HTMLElement;
+        const [r, n] = [e.getBoundingClientRect(), node.getBoundingClientRect()];
+        const points = [0.1, 0.5, 0.9].flatMap((x) =>
+          [0.15, 0.5, 0.85].map((y) => top(r.left + r.width * x, r.top + r.height * y)),
+        );
+        return {
+          id: node.dataset.id,
+          text: e.textContent,
+          px: Number.parseFloat(getComputedStyle(e).fontSize) * zoom,
+          hidden: points.some((p) => p?.closest(".differing") !== e),
+          cut: e.scrollWidth > e.clientWidth + 1,
+          name: node.querySelector(".table-title")?.textContent,
+          nameCut:
+            endOf(node).bottom >
+            (node.querySelector(".table-title") as Element).getBoundingClientRect().bottom + 1,
+          outside:
+            r.top < n.top - 1 || r.bottom > n.bottom + 1 || r.left < n.left - 1 || r.right > n.right + 1,
+        };
+      });
+    /** 違いのあるテーブルに隠された、ほかのテーブルの名前 */
+    const covered = [...document.querySelectorAll(".table-node:not(.differs) .table-title")].flatMap((e) => {
+      const range = document.createRange();
+      range.selectNodeContents(e);
+      const over = [...range.getClientRects()].some((r) =>
+        [0.1, 0.5, 0.9].some((x) =>
+          top(r.left + r.width * x, r.top + r.height / 2)?.closest(".react-flow__node:has(.differing)"),
+        ),
+      );
+      return over ? [e.textContent] : [];
+    });
+    return { zoom, marks, covered };
+  });
+}
+
+test("縮小しても、違いの札が隠れず、隣のテーブルの名前も隠さない", async ({ workspace, page }) => {
+  const model = generateModel(60);
+  model.layout = autoLayout(model);
+  await workspace.open(serializeModel(model));
+  // 変更、片方だけにあるもの、要確認にあたる長い札を混ぜる
+  const other = {
+    ...model,
+    relations: [],
+    layout: {},
+    tables: model.tables.flatMap((t, i) => (i % 7 === 3 ? [] : i % 2 === 0 ? [{ ...t, comment: "x" }] : [t])),
+  };
+  await compareWithFile(page, workspace, "b.kasasagi.json", serializeModel(other));
+  await expect(rows(page).first()).toBeVisible();
+  await button(page, "全体を表示").click();
+  await expect(page.locator(".react-flow__node")).toHaveCount(60);
+  await expect(page.locator(".differing.overview")).not.toHaveCount(0);
+  const whole = await inspectMarks(page);
+  expect(whole.zoom).toBeLessThan(0.35);
+  expect(whole.marks.length).toBeGreaterThan(25);
+  expect(whole.marks.filter((m) => m.hidden || m.cut || m.outside || m.px < 8)).toEqual([]);
+  expect(whole.covered).toEqual([]);
+  // 札を入れても、自分の名前は最後まで読める
+  expect(whole.marks.filter((m) => m.nameCut).map((m) => m.name)).toEqual([]);
+
+  // 文字が読めないほど縮小しても、違いのあるテーブルは見分けられる
+  await page.locator(".react-flow__pane").hover({ position: { x: 5, y: 5 } });
+  for (let i = 0; i < 12; i++) await page.mouse.wheel(0, 400);
+  const colorOf = (selector: string) =>
+    page
+      .locator(selector)
+      .first()
+      .evaluate((e) => getComputedStyle(e).backgroundColor);
+  await expect
+    .poll(() => colorOf(".table-node.differs .table-title"))
+    .not.toBe(await colorOf(".table-node:not(.differs) .table-title"));
 });
 
 test("SQLite では、DB への接続を選択肢に出さず、書き出した定義と比べる", async ({ workspace, page }) => {

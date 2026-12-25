@@ -1,6 +1,14 @@
 import { Handle, type Node, type NodeProps, Position, useViewportStore } from "@xyflow/react";
-import { memo } from "react";
-import { columnTypeLabel, displayName, type NameMode, type Row } from "../../core/geometry.ts";
+import { type CSSProperties, memo } from "react";
+import type { Mark } from "../../core/compare/listing.ts";
+import {
+  columnTypeLabel,
+  displayName,
+  lineCount,
+  type NameMode,
+  type Row,
+  textWidth,
+} from "../../core/geometry.ts";
 import { type Domain, type Item, isView, viewLabel } from "../../core/model.ts";
 
 export type TableNodeType = Node<
@@ -14,7 +22,9 @@ export type TableNodeType = Node<
     /** 指している線の端になっていて、強調するカラム */
     marked: readonly string[] | undefined;
     /** 比べて違いがあったときの印。例: 違い 2 */
-    differing: string | undefined;
+    differing: Mark | undefined;
+    /** 枠の下の、何もない高さ。縮小したときに、札の分だけ枠を伸ばすのに使う */
+    room: number;
   },
   "table"
 >;
@@ -26,6 +36,10 @@ const NAME_SIZE = 10;
 /** これより縮小すると、読める大きさの名前は枠に収まらない */
 const NAME_ZOOM = 0.15;
 const STEP = 1.08;
+/** textWidth が見積もる文字の大きさ(px) */
+const FONT_SIZE = 12.5;
+/** これより縮小すると、文字は読めない。違いのあるテーブルは、全体を濃く塗って示す */
+export const FAR_ZOOM = 0.1;
 
 /**
  * 縮小したときの名前の文字の大きさを、図の座標で表したもの。
@@ -36,8 +50,34 @@ export function overviewNameSize(zoom: number): number {
   return Math.ceil(STEP ** Math.ceil(Math.log(size) / Math.log(STEP)) * 10) / 10;
 }
 
-export const TableNode = memo(function TableNode({ data, selected }: NodeProps<TableNodeType>) {
-  const { table, columns, domains, foreignKeys, mode, marked, differing } = data;
+const LARGEST = NAME_SIZE / NAME_ZOOM;
+/** 名前と札をどちらも入れるために、文字を小さくしてよい限度 */
+const SMALLEST = LARGEST * 0.8;
+
+/** 縮小したときに、札と名前を枠に収めるための、文字の大きさの上限と高さの上限 */
+function overviewFit(name: string, short: string, width: number, height: number) {
+  const across = width - 12;
+  // 枠の線と、文字の左右の余白を除いた幅で数える
+  const fits = (size: number) =>
+    (1.2 + 1.15 * lineCount(name, width - 6 - 0.4 * size, size)) * size <= height - 6;
+  let size = LARGEST * STEP;
+  while (size > SMALLEST && !fits(size)) size *= 0.96;
+  size = Math.max(size, SMALLEST);
+  return {
+    maxHeight: height,
+    "--fit-height": `${height - 6}px`,
+    "--fit-size": `min(var(--name-size), ${size.toFixed(1)}px)`,
+    "--mark-size": `min(var(--fit-size), ${((across * FONT_SIZE) / textWidth(short)).toFixed(1)}px)`,
+  } as CSSProperties;
+}
+
+export const TableNode = memo(function TableNode({
+  data,
+  selected,
+  width = 0,
+  height = 0,
+}: NodeProps<TableNodeType>) {
+  const { table, columns, domains, foreignKeys, mode, marked, differing, room } = data;
   const detailed = useViewportStore((s) => s.transform[2] >= DETAIL_ZOOM);
   const view = isView(table);
   const kind = viewLabel(table);
@@ -46,13 +86,18 @@ export const TableNode = memo(function TableNode({ data, selected }: NodeProps<T
   const look = view ? (table.materialized ? " view materialized" : " view") : "";
   return (
     <>
-      {differing !== undefined && (
-        <span className={`differing${detailed ? "" : " overview"}`}>{differing}</span>
-      )}
+      {differing && detailed && <span className="differing">{differing.text}</span>}
       <div
         className={`table-node${look}${selected ? " selected" : ""}${detailed ? "" : " overview"}${differing === undefined ? "" : " differs"}`}
         title={table.comment}
+        style={differing && !detailed ? overviewFit(name, differing.short, width, height + room) : undefined}
       >
+        {/* 縮小すると、枠の外には札を置く場所がない。隣と重ならないよう、枠の中に入れる */}
+        {differing && !detailed && (
+          <div className="differing overview" title={differing.text}>
+            {differing.short}
+          </div>
+        )}
         <Handle
           id="target"
           type="target"

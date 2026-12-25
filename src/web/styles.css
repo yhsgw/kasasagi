@@ -669,9 +669,34 @@ button.danger {
   line-height: 18px;
   white-space: nowrap;
 }
+/* どのテーブルにも隠れないよう、手前に出す。縮小したときの枠は、下の空いたところまでしか伸びないので、
+   ほかの名前は隠さない */
+.react-flow__node.differs {
+  /* biome-ignore lint/complexity/noImportantStyles: 図の部品が、style 属性で決めている */
+  z-index: 1001 !important;
+}
+.table-node.differs.overview {
+  background: var(--head);
+}
 .differing.overview {
-  font-size: var(--name-size);
+  position: static;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  font-size: var(--mark-size);
   line-height: 1.2;
+  text-align: center;
+}
+/* 名前は、札の下に収まる行だけを出す */
+.differs.overview .table-title {
+  min-height: 0;
+  max-height: round(down, var(--fit-height) - 1.2em, 1.15em);
+  padding-block: 0;
+  font-size: var(--fit-size);
+}
+[data-far] .differs :is(.table-node, .table-title, .differing) {
+  background: var(--warn);
+  color: #fff;
 }
 
 /* ---- 編集パネル ---- */
