@@ -2,7 +2,7 @@
   "name": "kasasagi",
   "version": "0.1.0",
   "private": true,
-  "description": "PostgreSQL 向けの ER 図モデリングツール(ローカルアプリ)",
+  "description": "PostgreSQL と MySQL 向けの ER 図モデリングツール(ローカルアプリ)",
   "license": "MIT",
   "type": "module",
   "engines": {

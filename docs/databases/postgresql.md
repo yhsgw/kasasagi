@@ -17,7 +17,7 @@ PostgreSQL の設計、DDL の生成、DB からの取り込みができます�
 |---|---|
 | `PGHOST`、`PGPORT`、`PGDATABASE`、`PGUSER`、`PGPASSWORD` | 接続先、ユーザー、パスワード |
 | `PGPASSFILE` | パスワードを書いたファイル。指定がなければ `~/.pgpass` |
-| `PGSSLMODE` | 通信の暗号化。画面で「環境変数 PGSSLMODE に従う」を選んだときに使います |
+| `PGSSLMODE` | 通信の暗号化。画面で「環境変数 PGSSLMODE に従う」を選んだときに使います。どちらでも指定しなければ、通信は暗号化されません |
 | `PGSSLROOTCERT` | サーバーの証明書を確かめるための、CA 証明書のファイル |
 
 ## サーバーの証明書を確かめる
@@ -50,7 +50,7 @@ IAM 認証を使うときは、パスワードの欄に `aws rds generate-db-aut
    ./cloud-sql-proxy --port 5432 プロジェクト:リージョン:インスタンス
    ```
 
-2. [localhost の PostgreSQL](../usage.md#localhost-の-postgresql) と同じ手順で接続します。
+2. [localhost の DB](../usage.md#localhost-の-db) と同じ手順で接続します。
 
 IAM データベース認証を使うときは、Auth Proxy に `--auto-iam-authn` を付けます。
 
