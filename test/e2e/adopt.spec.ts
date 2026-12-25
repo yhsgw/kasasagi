@@ -313,6 +313,11 @@ test("選んだあとの編集で内容が変わったら、選び直しても�
   for (const r of [memo, added]) await r.locator(".check").click();
   await memo.locator(".check").click();
   await expect(adoptButton(page, 1)).toBeVisible();
+  // 印を押したときも、行を押したときと同じように、図がそのテーブルを見せる
+  await expect(async () => {
+    const [node, side] = [await workspace.table("orders").boundingBox(), await panel(page).boundingBox()];
+    expect((node?.x ?? 0) + (node?.width ?? 0)).toBeLessThan(side?.x ?? 0);
+  }).toPass({ timeout: 3000 });
 
   await workspace.table("orders").click({ position: { x: 40, y: 10 } });
   await page.getByLabel("memo の型", { exact: true }).fill("bigint");

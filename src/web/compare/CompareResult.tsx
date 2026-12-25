@@ -135,7 +135,8 @@ export function CompareResult(props: {
   const choose = (i: number) => {
     const r = rows[i];
     if (!adoption || !r || r.heading) return;
-    setChosen({ key: r.key, at: i });
+    // 印を押したときも、行を選んだときと同じように、図で見せる
+    if (chosen?.key !== r.key) move(i);
     if (r.type === "difference") setMessage(adoption.toggle([r.item.id], !adoption.chosen.has(r.item.id)));
     else if (r.type === "note") setMessage(NOT_ADOPTABLE);
     else if (r.type === "candidate") setMessage("改名として扱うかどうかを、先に決めてください");
