@@ -18,10 +18,13 @@ import {
 import { visible } from "../../core/compare/safe-text.ts";
 import { itemsOf, type Model } from "../../core/model.ts";
 import { Dialog } from "../panels/fields.tsx";
+import { describeRefusal } from "./adoption-text.ts";
 import { type ListRow, RowList } from "./RowList.tsx";
+import type { Adoption } from "./useAdoption.ts";
 import type { ComparisonState } from "./useComparison.ts";
 
 type Shown = Row & ListRow;
+const NOT_ADOPTABLE = "図にできない定義なので、取り入れられません。";
 
 /** 値を、見えない文字も見える形にして 1 行で書く */
 const plain = (parts: readonly Part[]): string =>
@@ -61,8 +64,12 @@ export function CompareResult(props: {
   onGo?: (table: string, column: string | undefined) => void;
   /** 出したらすぐに、一覧へフォーカスを移すか */
   autoFocus?: boolean;
+  /** 選んで取り入れる操作。取り入れられない相手では省く */
+  adoption?: Adoption | undefined;
+  /** 一覧の下に出す、取り入れるための欄 */
+  footer?: ((listId: string, focus: () => void) => ReactNode) | undefined;
 }) {
-  const { report, mine, ignore } = props;
+  const { report, mine, ignore, adoption } = props;
   const [showsReviewed, setShowsReviewed] = useState(false);
   const [chosen, setChosen] = useState<{ key: string; at: number }>();
   const [message, setMessage] = useState("");
@@ -124,6 +131,21 @@ export function CompareResult(props: {
     box.current?.focus({ preventScroll: true });
   };
 
+  /** 取り入れるものに選ぶか、外す。取り入れられないものなら、理由を出す */
+  const choose = (i: number) => {
+    const r = rows[i];
+    if (!adoption || !r || r.heading) return;
+    // 印を押したときも、行を選んだときと同じように、図で見せる
+    if (chosen?.key !== r.key) move(i);
+    if (r.type === "difference") setMessage(adoption.toggle([r.item.id], !adoption.chosen.has(r.item.id)));
+    else if (r.type === "note") setMessage(NOT_ADOPTABLE);
+    else if (r.type === "candidate") setMessage("改名として扱うかどうかを、先に決めてください");
+  };
+  const checkedOf = (r: Shown): boolean | undefined =>
+    !adoption || r.type !== "difference" || adoption.plan.blocked.has(r.item.id)
+      ? undefined
+      : adoption.chosen.has(r.item.id);
+
   const drawRow = (r: Shown) => {
     if (r.type === "head") {
       const logical = r.name === undefined ? undefined : labels.get(r.name);
@@ -161,8 +183,11 @@ export function CompareResult(props: {
     // テーブルの名前は見出しにあるので、画面ではカラムなどの名前だけを出す
     const short = r.type === "difference" && r.item.table !== undefined ? r.item.name : "";
     const shown = r.type === "note" ? place : short;
+    const checked = checkedOf(r);
+    const refused = adoption && checked === undefined ? "(取り入れられません)" : "";
     return {
-      label: `${r.reviewed ? "確認済み " : ""}${name}: ${visible(place)} ${what}: ${plain(body)}`,
+      label: `${r.reviewed ? "確認済み " : ""}${name}: ${visible(place)} ${what}: ${plain(body)}${refused}`,
+      ...(checked === undefined ? {} : { checked }),
       className: r.reviewed ? "reviewed" : r.type === "note" ? "note" : r.item.certainty,
       content: (
         <>
@@ -245,10 +270,24 @@ export function CompareResult(props: {
         </fieldset>
       </div>
       {rows.length > 0 && (
-        <RowList rows={rows} at={at} onMove={move} onOpen={go} label="違いの一覧" id={id} box={box}>
+        <RowList
+          rows={rows}
+          at={at}
+          onMove={move}
+          onOpen={go}
+          onToggle={adoption && choose}
+          describedBy={adoption && `${id}-how`}
+          label="違いの一覧"
+          id={id}
+          box={box}
+        >
           {drawRow}
         </RowList>
       )}
+      {props.footer?.(`${id}-how`, () => {
+        setMessage("");
+        box.current?.focus({ preventScroll: true });
+      })}
       <p className="message-line" role="status">
         {message}
       </p>
@@ -257,6 +296,7 @@ export function CompareResult(props: {
           {...props}
           key={row.key}
           row={row}
+          message={message}
           target={target && props.onGo ? () => go(at) : undefined}
           onSql={setSql}
           onDone={done}
@@ -274,10 +314,13 @@ function Detail(props: {
   state: ComparisonState;
   mine: Model;
   target: (() => void) | undefined;
+  adoption?: Adoption | undefined;
+  /** すぐ上に出している知らせ。同じ文を重ねて出さない */
+  message: string;
   onSql(d: Difference): void;
   onDone(message: string): void;
 }) {
-  const { row, report, state, onDone } = props;
+  const { row, report, state, adoption, onDone } = props;
   const [busy, setBusy] = useState(false);
   const sides = sidesOf(report.theirs);
 
@@ -373,12 +416,25 @@ function Detail(props: {
       <>
         <pre>{lines(row.item.detail === "" ? plain(text.body) : row.item.detail)}</pre>
         {reasons}
+        {adoption && props.message !== NOT_ADOPTABLE && <p className="hint">{NOT_ADOPTABLE}</p>}
       </>,
       record,
     );
 
   const d = row.item;
   const [mine, theirs] = (["mine", "theirs"] as const).map((side) => fullText(d, side));
+  const blocked = adoption?.plan.blocked.get(d.id);
+  const refusal = blocked && describeRefusal(blocked, report);
+  const toggle = (ids: readonly string[], on: boolean, label: string) =>
+    adoption && (
+      <button type="button" onClick={() => onDone(adoption.toggle(ids, on))}>
+        {label}
+      </button>
+    );
+  const on = adoption?.chosen.has(d.id) === true;
+  const owner = ownerOf(d);
+  const siblings = adoption && owner !== undefined ? adoption.siblings(owner) : [];
+  const allOn = siblings.every((id) => adoption?.chosen.has(id));
   /** 両方の値を下に並べるなら、同じことを 2 回書かない */
   const both = d.field !== "sql" && d.op === "change" && (mine ?? theirs) !== undefined;
   return frame(
@@ -406,9 +462,17 @@ function Detail(props: {
       )}
       {reasons}
       {d.hidden && <p className="hint">見えていないかもしれないものは、確認済みにできません。</p>}
+      {refusal !== undefined && refusal !== props.message && <p className="hint">{refusal}</p>}
       <PairPicker {...props} item={d} />
     </>,
     <>
+      {!blocked && toggle([d.id], !on, on ? "取り入れるものから外す" : "取り入れるものに選ぶ")}
+      {siblings.length > 1 &&
+        toggle(
+          siblings,
+          !allOn,
+          allOn ? `ここの ${siblings.length} 件をすべて外す` : `ここの ${siblings.length} 件をすべて選ぶ`,
+        )}
       {d.field === "sql" && (
         <button type="button" onClick={() => props.onSql(d)}>
           並べて見る

@@ -118,29 +118,31 @@ export function orderViews(model: Model, sources = viewSources(model)): ViewOrde
   return { ordered: [...ordered, ...left], cyclic };
 }
 
+/** ビューの SELECT 文が、source のカラムを使っているか。別のテーブルのカラムだと分かるものは除く */
+export function namesColumn(model: Model, view: View, source: string, column: string, find: Find): boolean {
+  const wanted = column.toLowerCase();
+  const { words, tokens, references } = queryOf(model.database, view.sql);
+  if (!words.has(wanted)) return false;
+  const written = tokens.filter(
+    (t) => (t.kind === "word" || t.kind === "name") && t.value.toLowerCase() === wanted,
+  ).length;
+  const elsewhere = references.filter((r) => {
+    if (r.column.toLowerCase() !== wanted) return false;
+    const targets = r.sources.map((s) => find(s.path, view.name));
+    return !targets.some((t) => typeof t === "object" && t.name === source);
+  }).length;
+  return written > elsewhere;
+}
+
 /**
  * SELECT 文に name と書いているビューを、among の中から探す。column を渡すと、name を使い、column とも
- * 書いているものを探す。別のテーブルのカラムだと分かるものは除く。
+ * 書いているものを探す。
  */
 export function viewsNaming(model: Model, name: string, among: readonly string[], column?: string): string[] {
   const find = targetFinder(model);
-  const wanted = column?.toLowerCase();
   return model.views
     .filter((v) => among.includes(v.name) && sourcesOf(model, v, find).includes(name))
-    .filter((v) => {
-      if (wanted === undefined) return true;
-      const { words, tokens, references } = queryOf(model.database, v.sql);
-      if (!words.has(wanted)) return false;
-      const written = tokens.filter(
-        (t) => (t.kind === "word" || t.kind === "name") && t.value.toLowerCase() === wanted,
-      ).length;
-      const elsewhere = references.filter((r) => {
-        if (r.column.toLowerCase() !== wanted) return false;
-        const targets = r.sources.map((s) => find(s.path, v.name));
-        return !targets.some((t) => typeof t === "object" && t.name === name);
-      }).length;
-      return written > elsewhere;
-    })
+    .filter((v) => column === undefined || namesColumn(model, v, name, column, find))
     .map((v) => v.name);
 }
 

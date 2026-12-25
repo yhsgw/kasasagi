@@ -221,22 +221,79 @@ function nearestFree(
   }
 }
 
-/** 新しいテーブルの場所。near の右、だめなら下、それもだめなら近くの空いた場所 */
-export function placeNew(model: Model, near: string | undefined, otherwise: Position): Position {
-  const items = itemsOf(model);
-  const taken = items.map((t) => {
-    const b = boxOf(model, t);
-    return { ...b, width: Math.max(b.width, ROOM.width), height: Math.max(b.height, ROOM.height) };
-  });
-  const base = taken[items.findIndex((t) => t.name === near)];
-  if (!base) return nearestFree(taken, ROOM, otherwise);
+/** これから増えるカラムの分も空けた、置いてあるものの大きさ */
+const roomOf = (b: Box): Box => ({
+  ...b,
+  width: Math.max(b.width, ROOM.width),
+  height: Math.max(b.height, ROOM.height),
+});
+
+/** base の右、だめなら下、それもだめなら近くの空いた場所 */
+function beside(taken: readonly Box[], base: Box, size: { width: number; height: number }): Position {
   const right = { x: base.x + base.width + GAP_X, y: base.y };
   const below = { x: base.x, y: base.y + base.height + GAP_Y };
   for (const p of [right, below]) {
-    const free = nearestFree(taken, ROOM, p);
+    const free = nearestFree(taken, size, p);
     if (free.x === p.x && free.y === p.y) return p;
   }
-  return nearestFree(taken, ROOM, right);
+  return nearestFree(taken, size, right);
+}
+
+/** 新しいテーブルの場所。near のそばに置く */
+export function placeNew(model: Model, near: string | undefined, otherwise: Position): Position {
+  const items = itemsOf(model);
+  const taken = items.map((t) => roomOf(boxOf(model, t)));
+  const base = taken[items.findIndex((t) => t.name === near)];
+  return base ? beside(taken, base, ROOM) : nearestFree(taken, ROOM, otherwise);
+}
+
+/** これより多くを一度に足すときは、1 つずつ場所を探さず、まとめて並べる */
+const MANY = 50;
+
+/** まとめて足した、配置のないものを置く。置いてあるものは動かさない */
+export function placeAdded(model: Model): Model {
+  const items = itemsOf(model);
+  const missing = items.filter((t) => own(model.layout, t.name) === undefined);
+  if (missing.length === 0) return model;
+  if (missing.length === items.length) return { ...model, layout: autoLayout(model) };
+  const taken = new Map(
+    items.filter((t) => !missing.includes(t)).map((t) => [t.name, roomOf(boxOf(model, t))]),
+  );
+  const all = boundsOf([...taken.values()]);
+  const below = { x: all.x, y: all.y + all.height + GAP_Y * 2 };
+  const layout = { ...model.layout };
+
+  if (missing.length > MANY) {
+    const names = new Set(missing.map((t) => t.name));
+    const inner = autoLayout({
+      ...model,
+      tables: model.tables.filter((t) => names.has(t.name)),
+      views: model.views.filter((v) => names.has(v.name)),
+      relations: model.relations.filter((r) => names.has(r.parent.table) && names.has(r.child.table)),
+    });
+    for (const [name, p] of Object.entries(inner)) layout[name] = { x: below.x + p.x, y: below.y + p.y };
+    return { ...model, layout };
+  }
+
+  const neighbors = new Map<string, string[]>(missing.map((t) => [t.name, []]));
+  for (const [left, right] of linksOf(model)) {
+    neighbors.get(left)?.push(right);
+    neighbors.get(right)?.push(left);
+  }
+  const waiting = new Set(missing);
+  while (waiting.size > 0) {
+    // 関係するものが先に置かれているものから置く
+    const nearOf = (t: Item) => neighbors.get(t.name)?.find((n) => taken.has(n));
+    const next = [...waiting].find((t) => nearOf(t) !== undefined) ?? ([...waiting][0] as Item);
+    const base = taken.get(nearOf(next) ?? "");
+    const size = roomOf({ x: 0, y: 0, ...tableSize(model, next, "both") });
+    const boxes = [...taken.values()];
+    const p = base ? beside(boxes, base, size) : nearestFree(boxes, size, below);
+    layout[next.name] = { x: Math.round(p.x), y: Math.round(p.y) };
+    taken.set(next.name, { ...size, ...p });
+    waiting.delete(next);
+  }
+  return { ...model, layout };
 }
 
 /** 並べ直す。names が 2 つ以上ならそれだけを、そうでなければ全体を並べる */

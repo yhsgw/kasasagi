@@ -155,6 +155,11 @@ test("MySQL で権限が足りないときは、「モデルだけにある」�
       await rows(page).first().click();
       await expect(panel(page)).toContainText("確認済みにできません");
       await expect(button(page, "確認済みにする")).toHaveCount(0);
+      // 見えないだけのテーブルを、手元から消せない
+      await expect(panel(page)).toContainText("見えていないだけかもしれないので、取り入れられません");
+      await button(page, "すべて選ぶ").click();
+      await expect(rows(page).first()).not.toHaveAttribute("aria-checked");
+      await expect(page.getByRole("button", { name: /件を取り入れる$/ })).toHaveCount(0);
       for (const word of [user, password, mysql]) await expect(panel(page)).not.toContainText(word);
     } finally {
       await db.query(`DROP USER IF EXISTS ${user}`);

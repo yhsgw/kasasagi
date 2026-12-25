@@ -35,7 +35,7 @@ const withDatabase = (mine: Model, theirs: Model, more = {}) =>
 
 test("同じモデルに、違いはない", () => {
   for (const from of ["model", "database"] as const) {
-    expect(compareModels(library, structuredClone(library), { from })).toEqual({
+    expect(compareModels(library, structuredClone(library), { from })).toMatchObject({
       differences: [],
       notes: [],
       moved: 0,
@@ -485,7 +485,7 @@ describe("モデルどうし", () => {
     ]);
     expect(found.differences.every((d) => d.group === "modelOnly")).toBe(true);
     expect(found.moved).toBe(1);
-    expect(withDatabase(library, theirs)).toEqual({ differences: [], notes: [], moved: 0 });
+    expect(withDatabase(library, theirs)).toMatchObject({ differences: [], notes: [], moved: 0 });
   });
 
   test("型ドメインの型を変えたら、使っているカラムの数だけ繰り返さない", () => {

@@ -198,3 +198,21 @@ test("1000 件を超える違いでも、並べるのに時間がかからない
   expect(rows).toHaveLength(16_000);
   expect(performance.now() - started).toBeLessThan(1000);
 });
+
+test("主キーの名前の違いは、テーブルの名前の違いと読み違えない文にする。JSON の形は変えない", () => {
+  const keyed = (name?: string): Model => ({
+    ...emptyModel("x", "postgresql"),
+    tables: [
+      {
+        name: "authors",
+        columns: [{ name: "id", type: "integer", notNull: true }],
+        primaryKey: { ...(name === undefined ? {} : { name }), columns: ["id"] },
+      },
+    ],
+  });
+  const found = report(keyed(), keyed("old_pkey"), { kind: "database" });
+  expect(formatReport(found, "text")).toContain("authors 主キーの名前: モデル なし、DB old_pkey");
+  expect(JSON.parse(formatReport(found, "json")).differences).toMatchObject([
+    { id: "primaryKey:authors:name", object: "primaryKey", table: "authors", name: "", field: "name" },
+  ]);
+});

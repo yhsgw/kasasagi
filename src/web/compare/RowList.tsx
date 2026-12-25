@@ -25,10 +25,15 @@ export function RowList<T extends ListRow>(props: {
   onMove(at: number): void;
   /** Enter を押したか、ダブルクリックした */
   onOpen(at: number): void;
+  /** Space を押したか、印を押した。省くと、選ぶ印は付かない */
+  onToggle?: ((at: number) => void) | undefined;
+  /** 使い方の説明の id */
+  describedBy?: string | undefined;
   label: string;
   id: string;
   box: RefObject<HTMLDivElement | null>;
-  children(row: T): { content: ReactNode; label: string; className?: string };
+  /** checked は、選ぶ印の付く行だけにある */
+  children(row: T): { content: ReactNode; label: string; className?: string; checked?: boolean };
 }) {
   const { rows, at, id, box } = props;
   const [view, setView] = useState({ top: 0, height: 600 });
@@ -79,6 +84,7 @@ export function RowList<T extends ListRow>(props: {
       const found = next();
       if (found !== undefined) props.onMove(found);
     } else if (e.key === "Enter" && at >= 0) props.onOpen(at);
+    else if (e.key === " " && at >= 0 && props.onToggle) props.onToggle(at);
     else return;
     e.preventDefault();
   };
@@ -94,6 +100,7 @@ export function RowList<T extends ListRow>(props: {
       className="row-list"
       role="listbox"
       aria-label={props.label}
+      aria-describedby={props.describedBy}
       aria-activedescendant={at >= 0 ? `${id}-${at}` : undefined}
       tabIndex={0}
       onScroll={(e) => setView({ top: e.currentTarget.scrollTop, height: e.currentTarget.clientHeight })}
@@ -102,7 +109,7 @@ export function RowList<T extends ListRow>(props: {
       <div style={{ height: total * HEIGHT }} role="presentation">
         {drawn.map((i) => {
           const row = rows[i] as T;
-          const { content, label, className = "" } = props.children(row);
+          const { content, label, className = "", checked } = props.children(row);
           const style = { top: i * HEIGHT, height: HEIGHT };
           return row.heading ? (
             <div key={row.key} className={`head ${className}`} style={style} role="presentation">
@@ -119,12 +126,25 @@ export function RowList<T extends ListRow>(props: {
               tabIndex={-1}
               aria-label={label}
               aria-selected={i === at}
+              aria-checked={checked}
               aria-setsize={order.at(-1)}
               aria-posinset={order[i]}
               title={label}
               onClick={() => props.onMove(i)}
               onDoubleClick={() => props.onOpen(i)}
             >
+              {props.onToggle && (
+                <span
+                  className={`check${checked === undefined ? " none" : checked ? " on" : ""}`}
+                  aria-hidden
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    props.onToggle?.(i);
+                  }}
+                  // 印を続けて押しても、図へは移らない
+                  onDoubleClick={(e) => e.stopPropagation()}
+                />
+              )}
               {content}
             </div>
           );

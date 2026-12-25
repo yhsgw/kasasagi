@@ -549,17 +549,30 @@ test("ほかで壊されたファイルでは、違いを出せない理由を�
   await expect(dialog.getByRole("option")).toHaveCount(0);
 });
 
-test("取り入れるための部品は、まだ置かない", async ({ workspace, page }) => {
+test("前の自分とほかで保存された内容との比較には、取り入れるための部品を置かない", async ({
+  workspace,
+  page,
+}) => {
   await workspace.open(exampleText);
-  await compareWithFile(
-    page,
-    workspace,
-    "b.kasasagi.json",
-    changed((m) => renameTable(m, "orders", "x")),
+  await rename(page, workspace, "orders", "purchases");
+  for (const kind of ["開いたとき", "最後に保存"] as const) {
+    await compareWithPast(page, kind);
+    await rows(page).first().click();
+    await expect(detail(page)).toBeVisible();
+    await page.keyboard.press("Space");
+    await expect(page.getByText("取り入れ")).toHaveCount(0);
+    await expect(rows(page).first()).not.toHaveAttribute("aria-checked");
+    await expect(panel(page).locator(".check, button:disabled")).toHaveCount(0);
+  }
+  await writeFile(
+    workspace.path,
+    changed((m) => renameTable(m, "customers", "x")),
   );
-  await rows(page).first().click();
-  await expect(detail(page)).toBeVisible();
-  await expect(page.getByText("取り入れ")).toHaveCount(0);
-  await expect(panel(page).getByRole("listbox").getByRole("checkbox")).toHaveCount(0);
-  await expect(panel(page).locator("button:disabled")).toHaveCount(0);
+  await page.keyboard.press("Control+s");
+  const dialog = page.getByRole("dialog", { name: "ファイルが他で変更されています" });
+  await dialog.getByRole("option").first().click();
+  await page.keyboard.press("Space");
+  await expect(dialog.getByRole("region", { name: "選んだ違い" })).toBeVisible();
+  await expect(dialog.getByText("取り入れ")).toHaveCount(0);
+  await expect(dialog.locator(".check")).toHaveCount(0);
 });

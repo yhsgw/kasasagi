@@ -557,6 +557,14 @@ export function App() {
           onMarks={setMarks}
           onPick={point}
           onGo={visit}
+          onAdopt={(name, change) => {
+            const done = document.adopt(name, change);
+            if (typeof done === "string") return done;
+            // 選んでいたテーブルが、消えたか改名されたかもしれない
+            setSelection(NOTHING);
+            diagram.current?.showChange(done);
+            return undefined;
+          }}
           onClose={() => {
             setComparing(undefined);
             diagram.current?.focus(selection.tables[0]);
@@ -672,6 +680,7 @@ export function App() {
             diagram.current?.showImported();
             apply(() => fillLayout(imported));
           }}
+          onCompare={(initial) => setPopup({ type: "compare", initial })}
           onClose={() => setPopup(undefined)}
         />
       )}

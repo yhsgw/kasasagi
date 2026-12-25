@@ -131,6 +131,59 @@ for (const [count, views] of [
 
 // 比べる。違いは、テーブルごとに 1 つの型と、カラムの論理名の数で変える
 const compared: string[] = [];
+const adopted: string[] = [];
+async function chooseFile(page: Page, path: string): Promise<void> {
+  await page.getByRole("button", { name: "比べる", exact: true }).click();
+  await page.getByRole("radio", { name: /^ファイル/ }).check();
+  await page.getByLabel("読むファイル").setInputFiles(path);
+}
+const compareNow = (page: Page) => page.getByRole("dialog").getByRole("button", { name: "比べる" }).click();
+/** 選び方を変え、すべてを取り入れ、元に戻す */
+async function adoptAll(page: Page, label: string): Promise<string> {
+  const button = page.getByRole("button", { name: /^選んだ \d+ 件を取り入れる$/ });
+  const none = page.getByText("取り入れるものを選んでください。");
+  const checked = page.locator('.row-list [aria-checked="true"]').first();
+  await page.waitForFunction(() => document.querySelector(".compare")?.getAttribute("aria-busy") === "false");
+  await page.locator(".row-list").focus();
+  await page.keyboard.press("Home");
+  while ((await page.locator('.row-list [aria-selected="true"][aria-checked]').count()) === 0)
+    await page.keyboard.press("ArrowDown");
+  const before = await button.innerText();
+  const one = await time(async () => {
+    await page.keyboard.press("Space");
+    await page.waitForFunction(
+      (text) => document.querySelector(".adopt-bar .primary")?.textContent !== text,
+      before,
+    );
+  });
+  const clear = await time(async () => {
+    await page.getByRole("button", { name: "すべて外す", exact: true }).click();
+    await none.waitFor();
+  });
+  const all = await time(async () => {
+    await page.getByRole("button", { name: "すべて選ぶ", exact: true }).click();
+    await checked.waitFor();
+  });
+  const count = (await button.innerText()).replace(/\D/g, "");
+  const dialog = page.getByRole("dialog", { name: "取り入れる前の確認" });
+  const notice = page.getByText(/を取り入れました/);
+  const check = await time(async () => {
+    await button.click();
+    await dialog.or(notice).first().waitFor();
+  });
+  const compared = page.locator('.compare[aria-busy="false"]');
+  const run = await time(async () => {
+    if (await dialog.isVisible())
+      await dialog.getByRole("button", { name: "取り入れる", exact: true }).click();
+    await notice.waitFor();
+    await compared.getByText("違い 0").waitFor();
+  });
+  const undo = await time(async () => {
+    await page.keyboard.press("Control+z");
+    await button.waitFor();
+  });
+  return `| ${[label, count, one, clear, all, check, run, undo].join(" | ")} |`;
+}
 for (const all of [false, true]) {
   const model = generateModel(1000);
   model.layout = autoLayout(model);
@@ -149,13 +202,11 @@ for (const all of [false, true]) {
   const path = join(dir, `other-${all}.kasasagi.json`);
   writeFileSync(path, serializeModel(other));
   await page.goto(url);
-  await page.getByRole("button", { name: "比べる", exact: true }).click();
-  await page.getByRole("radio", { name: /^ファイル/ }).check();
-  await page.getByLabel("読むファイル").setInputFiles(path);
   const list = page.getByRole("listbox", { name: "違いの一覧" });
   const options = list.getByRole("option");
+  await chooseFile(page, path);
   const first = await time(async () => {
-    await page.getByRole("dialog").getByRole("button", { name: "比べる" }).click();
+    await compareNow(page);
     await options.first().waitFor();
   });
   const total = await options.first().getAttribute("aria-setsize");
@@ -189,6 +240,27 @@ for (const all of [false, true]) {
     );
   });
   compared.push(`| ${[total, drawn, first, scroll, pan, zoomOut, panFar, move, again].join(" | ")} |`);
+  adopted.push(await adoptAll(page, "変わったもの"));
+  await stop();
+}
+// 半分のテーブルが、相手だけにある
+{
+  const other = generateModel(1000);
+  const kept = new Set(other.tables.slice(0, 500).map((t) => t.name));
+  const model = {
+    ...other,
+    tables: other.tables.filter((t) => kept.has(t.name)),
+    relations: other.relations.filter((r) => kept.has(r.parent.table) && kept.has(r.child.table)),
+  };
+  model.layout = autoLayout(model);
+  const { page, url, stop } = await start("compare-new", model);
+  const path = join(dir, "other-new.kasasagi.json");
+  writeFileSync(path, serializeModel({ ...other, layout: autoLayout(other) }));
+  await page.goto(url);
+  await chooseFile(page, path);
+  await compareNow(page);
+  await page.locator('.row-list [role="option"]').first().waitFor();
+  adopted.push(await adoptAll(page, "500 テーブルの追加"));
   await stop();
 }
 await browser.close();
@@ -209,3 +281,9 @@ console.log(
 );
 console.log("|--:|--:|--:|--:|--:|--:|--:|--:|--:|");
 console.log(compared.join("\n"));
+console.log("\n選んで取り入れる\n");
+console.log(
+  "| 違い | 件数 | 1 件を選ぶ ms | すべて外す ms | すべて選ぶ ms | 確認を出す ms | 適用して比べ直す ms | 元に戻して比べ直す ms |",
+);
+console.log("|---|--:|--:|--:|--:|--:|--:|--:|");
+console.log(adopted.join("\n"));

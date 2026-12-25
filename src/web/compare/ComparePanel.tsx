@@ -6,8 +6,10 @@ import { describeTarget } from "../../core/compare/report.ts";
 import { visible } from "../../core/compare/safe-text.ts";
 import type { Model } from "../../core/model.ts";
 import type { Doc } from "../useDocument.ts";
+import { AdoptBar } from "./AdoptBar.tsx";
 import { CompareResult, copyReport } from "./CompareResult.tsx";
 import type { Source } from "./source.ts";
+import { useAdoption } from "./useAdoption.ts";
 import { useComparison } from "./useComparison.ts";
 
 /** はじめは、カラムの順番だけの違いを隠す。件数は出す */
@@ -23,6 +25,8 @@ export function ComparePanel(props: {
   onMarks(marks: ReadonlyMap<string, Mark> | undefined): void;
   onPick(table: string, column: string | undefined): void;
   onGo(table: string, column: string | undefined): void;
+  /** 選んだ違いを、1 回の編集で取り入れる。断られたら、理由を返す */
+  onAdopt(name: string, change: (model: Model) => Model): string | undefined;
   onClose(): void;
 }) {
   const { doc, source, onMarks } = props;
@@ -36,6 +40,7 @@ export function ComparePanel(props: {
   const [ignore, setIgnore] = useState(FIRST);
   const state = useComparison(mine, other, doc.fileName, ignore);
   const { report } = state;
+  const adoption = useAdoption(state.plan, report);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ text: string; error: boolean }>();
 
@@ -138,6 +143,22 @@ export function ComparePanel(props: {
           onIgnore={setIgnore}
           onPick={props.onPick}
           onGo={props.onGo}
+          adoption={adoption}
+          footer={
+            adoption &&
+            ((id, focus) => (
+              <AdoptBar
+                howId={id}
+                adoption={adoption}
+                report={report}
+                mine={mine}
+                waiting={busy || state.stale}
+                onAdopt={props.onAdopt}
+                onDone={state.renamed}
+                onClosed={focus}
+              />
+            ))
+          }
           autoFocus
         />
       ) : (

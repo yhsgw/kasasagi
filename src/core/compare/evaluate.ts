@@ -74,6 +74,7 @@ export const compareWith = (mine: Model, other: Other, renames: Renames): Compar
     skipped: other.skipped,
     partial: other.partial ?? false,
     renames,
+    history: isHistory(other.theirs),
   });
 
 /** 人に見せるもの。知らせるだけのものは含まない */

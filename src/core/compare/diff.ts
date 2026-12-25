@@ -70,6 +70,15 @@ export interface Comparison {
   notes: Note[];
   /** 図の位置だけが違うものの数 */
   moved: number;
+  names: Names;
+}
+
+/** 相手での名前から、手元の名前を引く表。同じ名前のものは入っていないことがある */
+export interface Names {
+  /** テーブルとビュー */
+  tables: ReadonlyMap<string, string>;
+  /** 手元のテーブルかビューの名前ごとの、カラム */
+  columns: ReadonlyMap<string, ReadonlyMap<string, string>>;
 }
 
 /** 手元の名前と、相手での名前 */
@@ -88,6 +97,8 @@ export interface CompareOptions {
   /** 相手の全部は見えていないかもしれない */
   partial?: boolean;
   renames?: Renames;
+  /** 相手が、手元の前の内容か。改名の向きが、ほかの相手とは逆になる */
+  history?: boolean;
 }
 
 /**
@@ -109,6 +120,12 @@ export const idName = (name: string): string =>
   /^[\p{L}\p{N}_$-]+$/u.test(name) ? name : JSON.stringify(name);
 const idOf = (object: string, path: readonly string[], field?: string): string =>
   [object, ...(path.length > 0 ? [path.map(idName).join(".")] : []), ...(field ? [field] : [])].join(":");
+
+/** 違いの id。対象と項目だけで決まる */
+export function idFor(d: Pick<Difference, "object" | "table" | "name" | "field">): string {
+  const path = d.object === "model" || d.object === "primaryKey" ? [] : [d.name];
+  return idOf(d.object, d.table === undefined ? path : [d.table, ...path], d.field);
+}
 
 /** 知らせるだけのもの。作成者は接続した人の名前と同じことがあるので、名前を持たない */
 const INFORMATION: readonly NoteCode[] = ["databaseVersion", "definer", "partition"];
@@ -157,7 +174,7 @@ const REASONS = {
 } as const satisfies Record<string, readonly NoteCode[]>;
 
 /** 名前の大文字と小文字を区別しない DB か */
-const foldsNames = (database: Database, object: "table" | "column"): boolean =>
+export const foldsNames = (database: Database, object: "table" | "column"): boolean =>
   database === "mysql" ||
   database === "mariadb" ||
   database === "sqlite" ||
@@ -278,14 +295,19 @@ class Comparer {
       differences: this.found,
       notes: this.notes.filter((n) => !this.used.has(n)),
       moved: this.exact ? this.moved() : 0,
+      names: { tables: this.tableNames, columns: this.columnNames },
     };
   }
 
   private add(d: Found): void {
     const { name, field, object, ...rest } = d;
     const table = d.table === undefined ? undefined : plainName(d.table);
-    const path = object === "model" || object === "primaryKey" ? [] : [name];
-    const id = idOf(object, table === undefined ? path : [table, ...path], field);
+    const id = idFor({
+      object,
+      name,
+      ...(table === undefined ? {} : { table }),
+      ...(field === undefined ? {} : { field }),
+    });
     // 使い回された名前のテーブルでは、消したリレーションと今のリレーションの id が重なる
     this.found.push({
       id: table === d.table ? id : `${id}:reused`,
@@ -432,7 +454,10 @@ class Comparer {
       if (this.required(m, a) !== this.required(t, b))
         change("notNull", this.required(m, a), this.required(t, b));
       if (a.identity !== b.identity) change("identity", a.identity, b.identity);
-      const verdict = compareDefaults(this.database, type, a.default, b.default, this.schemas);
+      const defaults = (as: string) => compareDefaults(this.database, as, a.default, b.default, this.schemas);
+      const first = defaults(type);
+      // 型も違うなら、どちらの型で見ても同じときだけ、同じとする
+      const verdict = first === "same" && type !== other ? defaults(other) : first;
       if (verdict !== "same") {
         const missing = b.default === undefined ? this.lost("default", `${t.name}.${b.name}`) : {};
         // カラムが見えていれば、デフォルトも見えている。権限のせいにはしない
@@ -459,15 +484,8 @@ class Comparer {
     }
   }
 
-  /** 書いていなくても、DB で必須になるカラムを含む */
   private required(t: Table, c: Column): boolean {
-    if (c.notNull) return true;
-    if (this.database === "bigquery") return false;
-    return (
-      t.primaryKey?.columns.includes(c.name) === true ||
-      c.identity !== undefined ||
-      /^(small|big)?serial$/.test(comparedType(this.database, c.type ?? ""))
-    );
+    return c.notNull === true || impliedRequired(this.database, t, c);
   }
 
   private table(m: Table, t: Table): void {
@@ -490,8 +508,10 @@ class Comparer {
     }
     // MySQL、MariaDB、BigQuery には、主キーの名前がない
     if (!this.exact && this.database !== "postgresql" && this.database !== "sqlite") return;
+    // 既定の名前かどうかは、両側とも、改名したあとのテーブルの名前で見る。書いてある名前は、改名しても変わらない
+    const renamed = this.options.history ? m.name : t.name;
     const nameOf = (x: Table) =>
-      x.primaryKey?.name === defaultPrimaryKeyName(x.name) && this.database === "postgresql"
+      x.primaryKey?.name === defaultPrimaryKeyName(renamed) && this.database === "postgresql"
         ? undefined
         : x.primaryKey?.name;
     if (nameOf(m) !== nameOf(t)) {
@@ -507,7 +527,8 @@ class Comparer {
   /** パーティションとクラスタリング */
   private storage(object: "table" | "view", m: Item, t: Item): void {
     if (!dialectOf(this.mine).storage) return;
-    const verdict = compareDefaults(this.database, "", m.partitionBy, t.partitionBy);
+    const theirs = partitionWith(this.database, t.partitionBy, t.columns, (c) => this.columnOf(m.name, c));
+    const verdict = compareDefaults(this.database, "", m.partitionBy, theirs);
     const change = (field: string, mine: unknown, theirs: unknown, more: Partial<Difference> = {}) =>
       this.add({ op: "change", object, name: m.name, field, mine, theirs, ...more });
     if (verdict !== "same") change("partitionBy", m.partitionBy, t.partitionBy, judged(verdict));
@@ -548,14 +569,16 @@ class Comparer {
     // MySQL と MariaDB は、外部キーのカラムに必ずインデックスを作る。名前も、あるかどうかも、DB が決める
     const automatic = this.mysql && !this.exact ? this.foreignKeyColumns(m.name) : new Set<string>();
     const written = (k: Key) => !(k.object === "index" && automatic.has(k.text));
+    const folds = foldsNames(this.database, "table");
+    const fold = (k: Key) => (folds ? k.name.toLowerCase() : k.name);
+    // 相手に同じ名前の別のキーがあれば、自動のものも出す。隠すと、名前が重なって取り入れられない理由が分からない
+    const listed = (keys: readonly Key[], others: readonly Key[]) => {
+      const names = new Set(others.filter(written).map(fold));
+      return keys.filter((k) => written(k) || names.has(fold(k)));
+    };
     const textOf = (k: Key) => `${k.object} ${k.text}`;
     const table = m.name;
-    const { pairs, gone, came } = pair(
-      mine.filter(written),
-      theirs.filter(written),
-      (k) => k.name,
-      foldsNames(this.database, "table"),
-    );
+    const { pairs, gone, came } = pair(listed(mine, theirs), listed(theirs, mine), (k) => k.name, folds);
     const twins = onlyTwins(gone, came, textOf);
     for (const k of came) {
       if (![...twins.values()].includes(k))
@@ -719,10 +742,9 @@ class Comparer {
     }
     // 中身が入っているかは、作ったあとの更新で変わる
     if (this.exact && m.noData !== t.noData) change("noData", m.noData, t.noData);
-    this.storage("view", m, t);
-
     const decided = this.options.renames?.columns.get(m.name);
     this.nameColumns(m.name, t, decided);
+    this.storage("view", m, t);
     for (const [from, to] of decided ?? []) this.renamed("column", from, to, to, m.name);
     const names = (list: readonly string[]) =>
       foldsNames(database, "column") ? list.join("\n").toLowerCase() : list.join("\n");
@@ -740,7 +762,8 @@ class Comparer {
     }
     if (this.exact || !this.mysql) {
       this.description(m, t, { object: "view", name: m.name });
-      if (this.exact || !(database === "bigquery" && m.materialized)) {
+      // BigQuery のマテリアライズドビューは、カラムの説明を持てない
+      if (this.exact || !(database === "bigquery" && t.materialized)) {
         const known = new Map(t.columns.map((c, i) => [theirs[i], c]));
         for (const c of m.columns) {
           const other = known.get(c.name);
@@ -759,6 +782,32 @@ class Comparer {
     }
     this.keys(m, t);
   }
+}
+
+/** 必須と書いていなくても、DB で必須になるカラムか */
+export function impliedRequired(database: Database, t: Table, c: Column): boolean {
+  if (database === "bigquery") return false;
+  return (
+    t.primaryKey?.columns.includes(c.name) === true ||
+    c.identity !== undefined ||
+    /^(small|big)?serial$/.test(comparedType(database, c.type ?? ""))
+  );
+}
+
+/** パーティションの式で使うカラムを、別の名前にする。同じ名前なら、式をそのまま返す */
+export function partitionWith(
+  database: Database,
+  expression: string | undefined,
+  columns: readonly { name: string }[],
+  nameOf: (column: string) => string,
+): string | undefined {
+  const { storage } = dialectOf({ database });
+  const used = expression === undefined ? undefined : storage?.columnOf(expression);
+  // BigQuery のカラムの名前は、大文字と小文字を区別しない
+  const column = columns.find((c) => c.name.toLowerCase() === used?.toLowerCase())?.name;
+  if (!storage || expression === undefined || column === undefined) return expression;
+  const name = nameOf(column);
+  return name === column ? expression : storage.withColumn(expression, name);
 }
 
 /** 両方にあるもの */
@@ -804,7 +853,7 @@ export function compareQueries(database: Database, a: string, b: string, exact: 
 }
 
 /** MySQL と MariaDB の serial を、DB に入ったときの形にする */
-function withoutSerial(model: Model): Model {
+export function withoutSerial(model: Model): Model {
   if (model.database !== "mysql" && model.database !== "mariadb") return model;
   const isSerial = (c: Column) => /^serial$/i.test(resolveType(model, c).trim());
   if (!model.tables.some((t) => t.columns.some(isSerial))) return model;

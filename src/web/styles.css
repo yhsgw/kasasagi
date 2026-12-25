@@ -501,7 +501,8 @@ button.danger {
 .compare-result .summary {
   display: grid;
   gap: 4px;
-  max-height: 40%;
+  flex: none;
+  max-height: 30%;
   overflow: auto;
 }
 .compare-result .choices {
@@ -529,8 +530,7 @@ button.danger {
 }
 .row-list {
   position: relative;
-  flex: 1;
-  min-height: 80px;
+  flex: 1 0 160px;
   overflow: auto;
   border-block: 1px solid var(--line);
 }
@@ -565,6 +565,32 @@ button.danger {
 .row-list [role="option"] {
   cursor: pointer;
 }
+.row-list .check {
+  display: grid;
+  flex: none;
+  width: 15px;
+  height: 15px;
+  border: 1px solid var(--muted);
+  border-radius: 3px;
+  background: var(--surface);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  place-content: center;
+}
+.row-list .check.on {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--surface);
+}
+.row-list .check.on::before {
+  content: "✓";
+}
+/* 取り入れられない行も、文字の位置をそろえる */
+.row-list .check.none {
+  border-color: transparent;
+  background: none;
+}
 .row-list [role="option"] > i {
   flex: none;
   width: 1.2em;
@@ -586,10 +612,43 @@ button.danger {
   background: var(--accent-soft);
   box-shadow: inset 3px 0 0 var(--accent);
 }
-.detail {
+.adopt-bar {
   display: grid;
   flex: none;
+  gap: 4px;
+}
+.adopt-bar > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: center;
+}
+.effects {
+  max-height: 46vh;
+  overflow: auto;
+}
+.effects ul {
+  margin: 4px 0 10px;
+  padding-left: 1.4em;
+  overflow-wrap: anywhere;
+}
+.recommend {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 8px;
+  justify-items: start;
+}
+.recommend :is(p, h3) {
+  margin: 0;
+}
+.recommend h3 {
+  margin-top: 6px;
+}
+.detail {
+  display: grid;
+  flex: 0 1 auto;
   gap: 6px;
+  min-height: 80px;
   max-height: 45%;
   padding-bottom: 10px;
   overflow: auto;
