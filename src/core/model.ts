@@ -16,7 +16,7 @@ export type {
 
 export const FORMAT = "kasasagi";
 
-export const DATABASES = ["postgresql", "mysql", "sqlite"] as const;
+export const DATABASES = ["postgresql", "mysql", "sqlite", "bigquery"] as const;
 export type Database = (typeof DATABASES)[number];
 export const isDatabase = (value: unknown): value is Database => DATABASES.some((d) => d === value);
 

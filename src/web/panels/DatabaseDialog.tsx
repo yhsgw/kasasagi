@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { dialectOf } from "../../core/dialects/index.ts";
+import { choiceLabel } from "../../core/dialects/index.ts";
 import { DATABASES, type Database } from "../../core/model.ts";
 import { Dialog } from "./fields.tsx";
 
@@ -25,7 +25,7 @@ export function DatabaseDialog(props: { initial: Database; onDecide(database: Da
               autoFocus={d === props.initial}
               onChange={() => setDatabase(d)}
             />
-            {dialectOf({ database: d }).label}
+            {choiceLabel(d)}
           </label>
         ))}
         <p className="hint">

@@ -113,11 +113,15 @@ export function KeysEditor({ table, apply, attempt }: Editing & { table: Table }
 }
 
 /** 順番に意味のある、カラムの並びを選ぶ */
-function ColumnPicker(props: {
+export function ColumnPicker(props: {
   label: string;
   table: Table;
   columns: IndexColumn[];
   ordered?: boolean;
+  /** 選べる数。省くと、いくつでも */
+  max?: number;
+  /** すべて外せるか */
+  optional?: boolean;
   onChange(columns: IndexColumn[]): void;
 }) {
   const { columns, table, onChange, label } = props;
@@ -151,7 +155,7 @@ function ColumnPicker(props: {
               <option value="desc">降順</option>
             </select>
           )}
-          {columns.length > 1 && (
+          {(columns.length > 1 || props.optional) && (
             <button
               type="button"
               aria-label={`${label} から ${c.name} を外す`}
@@ -162,7 +166,7 @@ function ColumnPicker(props: {
           )}
         </span>
       ))}
-      {free.length > 0 && (
+      {free.length > 0 && columns.length < (props.max ?? Number.POSITIVE_INFINITY) && (
         <select
           aria-label={`${label} にカラムを足す`}
           value=""

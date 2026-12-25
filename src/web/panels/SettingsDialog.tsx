@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { dialectOf } from "../../core/dialects/index.ts";
+import { choiceLabel, dialectOf } from "../../core/dialects/index.ts";
 import * as edit from "../../core/edit.ts";
 import { DATABASES, type Database, type Model } from "../../core/model.ts";
 import type { Editing } from "../useDocument.ts";
@@ -32,7 +32,7 @@ export function SettingsDialog(props: Editing & { model: Model; onClose(): void 
           >
             {DATABASES.map((d) => (
               <option key={d} value={d}>
-                {dialectOf({ database: d }).label}
+                {choiceLabel(d)}
               </option>
             ))}
           </select>

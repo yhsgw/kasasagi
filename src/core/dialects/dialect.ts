@@ -1,5 +1,5 @@
 // DB の種類ごとに差し替える部品の形。画面とサーバーは、この形だけを通して使う。
-import type { Column, Identity, Model, ReferentialAction } from "../model.ts";
+import type { Column, Identity, Model, ReferentialAction, Table } from "../model.ts";
 
 export interface DesignIssue {
   /** error は DDL が失敗するもの、warning は通るが確認したほうがよいもの */
@@ -50,9 +50,24 @@ export interface Importing {
   };
 }
 
+export interface Storage {
+  /** clusterBy に並べられるカラムの数 */
+  maxCluster: number;
+  /** partitionBy の式の案 */
+  examples(model: Model, table: Table): string[];
+  /** partitionBy の式の誤り */
+  problem(expression: string): string | undefined;
+  /** partitionBy の式で使っているカラム */
+  columnOf(expression: string): string | undefined;
+  /** partitionBy の式で使うカラムを、別の名前にする */
+  withColumn(expression: string, name: string): string;
+}
+
 export interface Dialect {
   /** 画面に出す名前 */
   label: string;
+  /** 本物の DB で確かめていないので、選ぶときに「試験的」と示すか */
+  experimental?: boolean;
   /** 型の入力の候補。これ以外の型も、直接書ける */
   types: readonly string[];
   /** 型を省いて作ったカラムの型 */
@@ -63,7 +78,7 @@ export interface Dialect {
   keyColumn: Omit<Column, "name">;
   /** 自動採番の選択肢と、その説明 */
   identities: readonly [Identity, string][];
-  /** 外部キーで選べる動作 */
+  /** 外部キーで選べる動作。空なら、欄を出さない */
   onDelete: readonly ReferentialAction[];
   onUpdate: readonly ReferentialAction[];
   /** モデルの schema が指すもの。スキーマに当たるものがない DB では省く */
@@ -73,6 +88,10 @@ export interface Dialect {
   importing: Importing;
   /** インデックスとユニーク制約の名前が、重複できない範囲 */
   indexScope: "schema" | "table";
+  /** ユニーク制約とインデックスがないか */
+  noIndexes?: boolean;
+  /** データの分け方と並べ方(partitionBy と clusterBy)を持つ DB */
+  storage?: Storage;
   generateDdl(model: Model): string;
   /** 設計の誤りを、DDL を流す前に見つける */
   checkDesign(model: Model): DesignIssue[];

@@ -65,6 +65,20 @@ function schemaField(schema: Dialect["schema"]) {
   };
 }
 
+/** パーティションとクラスタリング。型の上では、どの DB にもある省ける項目として扱う */
+function storageFields(storage: Dialect["storage"]) {
+  const fields = {
+    partitionBy: Text.optional().describe("PARTITION BY の式"),
+    clusterBy: z
+      .array(Name)
+      .min(1)
+      .max(storage?.maxCluster ?? 0)
+      .optional()
+      .describe("CLUSTER BY のカラム。並び順に意味がある"),
+  };
+  return (storage ? fields : {}) as typeof fields;
+}
+
 /** database の値ごとの、モデルの形 */
 export function modelSchema(database: Database) {
   const dialect = dialectOf({ database });
@@ -89,6 +103,7 @@ export function modelSchema(database: Database) {
     primaryKey: PrimaryKey.optional(),
     uniques: z.array(Unique).optional(),
     indexes: z.array(Index).optional(),
+    ...storageFields(dialect.storage),
   });
 
   const Domain = z.strictObject({ name: Name, type: TypeExpr, comment: Text.optional() });

@@ -30,7 +30,9 @@ const ACTION_LABELS: Record<ReferentialAction, string> = {
 /** 選べる動作。今の値が選べないものでも、見えるように加える */
 function actionsOf(model: Model, field: "onDelete" | "onUpdate", now: ReferentialAction | undefined) {
   const actions = dialectOf(model)[field];
-  return now === undefined || actions.includes(now) ? actions : [...actions, now];
+  return now === undefined || actions.includes(now)
+    ? actions
+    : [...new Set(["noAction" as const, ...actions, now])];
 }
 
 export function RelationEditor(
@@ -55,21 +57,25 @@ export function RelationEditor(
   };
   const update = (patch: Omit<edit.RelationPatch, "name">) =>
     apply((m) => edit.updateRelation(m, key, patch).model);
-  const action = (label: string, field: "onDelete" | "onUpdate") => (
-    <Labeled label={label}>
-      <select
-        aria-label={label}
-        value={relation[field] ?? "noAction"}
-        onChange={(e) => update({ [field]: e.target.value as ReferentialAction })}
-      >
-        {actionsOf(model, field, relation[field]).map((a) => (
-          <option key={a} value={a}>
-            {ACTION_LABELS[a]}
-          </option>
-        ))}
-      </select>
-    </Labeled>
-  );
+  const action = (label: string, field: "onDelete" | "onUpdate") => {
+    const actions = actionsOf(model, field, relation[field]);
+    if (actions.length === 0) return null;
+    return (
+      <Labeled label={label}>
+        <select
+          aria-label={label}
+          value={relation[field] ?? "noAction"}
+          onChange={(e) => update({ [field]: e.target.value as ReferentialAction })}
+        >
+          {actions.map((a) => (
+            <option key={a} value={a}>
+              {ACTION_LABELS[a]}
+            </option>
+          ))}
+        </select>
+      </Labeled>
+    );
+  };
   return (
     <section className="editor" aria-label="リレーションの編集">
       <div className="editor-head">

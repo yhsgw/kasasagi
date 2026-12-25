@@ -177,6 +177,12 @@ export function updateColumn(model: Model, table: string, column: string, patch:
   }));
 }
 
+/** パーティションの式が、このカラムを使っているか。BigQuery のカラムの名前は、大文字と小文字を区別しない */
+function partitionUses(model: Model, t: Table, column: string): boolean {
+  const used = t.partitionBy === undefined ? undefined : dialectOf(model).storage?.columnOf(t.partitionBy);
+  return used?.toLowerCase() === column.toLowerCase();
+}
+
 export function renameColumn(model: Model, table: string, from: string, to: string): Model {
   if (from === to) return model;
   const target = findTable(model, table);
@@ -192,6 +198,10 @@ export function renameColumn(model: Model, table: string, from: string, to: stri
     primaryKey: t.primaryKey && { ...t.primaryKey, columns: t.primaryKey.columns.map(re) },
     uniques: t.uniques?.map((u) => ({ ...u, columns: u.columns.map(re) })),
     indexes: t.indexes?.map((i) => ({ ...i, columns: i.columns.map((c) => ({ ...c, name: re(c.name) })) })),
+    ...(partitionUses(model, t, from)
+      ? { partitionBy: dialectOf(model).storage?.withColumn(t.partitionBy ?? "", to) }
+      : {}),
+    ...(t.clusterBy ? { clusterBy: t.clusterBy.map(re) } : {}),
   }));
   const fix = (end: Relation["parent"]) =>
     end.table === table ? { ...end, columns: end.columns.map(re) } : end;
@@ -208,7 +218,7 @@ export function renameColumn(model: Model, table: string, from: string, to: stri
 /**
  * カラムを消す。そのカラムを使う制約、索引、リレーションは丸ごと消す
  * (PostgreSQL の DROP COLUMN と同じ考え方。残りの列だけの制約は意味が変わるため)。
- * 主キーは、残りの列があれば残す。
+ * 主キーとクラスタリングは、残りの列があれば残す。
  */
 export function deleteColumn(model: Model, table: string, column: string): Model {
   const uses = (end: Relation["parent"]) => end.table === table && end.columns.includes(column);
@@ -218,6 +228,8 @@ export function deleteColumn(model: Model, table: string, column: string): Model
     primaryKey: withoutKeyColumn(t.primaryKey, column),
     uniques: t.uniques && nonEmpty(t.uniques.filter((u) => !u.columns.includes(column))),
     indexes: t.indexes && nonEmpty(t.indexes.filter((i) => !i.columns.some((c) => c.name === column))),
+    ...(partitionUses(model, t, column) ? { partitionBy: undefined } : {}),
+    ...(t.clusterBy ? { clusterBy: nonEmpty(t.clusterBy.filter((c) => c !== column)) } : {}),
   }));
   return { ...next, relations: model.relations.filter((r) => !uses(r.parent) && !uses(r.child)) };
 }
@@ -309,6 +321,26 @@ export function putIndex(model: Model, table: string, at: number, value: Index |
     );
   }
   return mapTable(model, table, (x) => ({ ...x, indexes: replaceAt(x.indexes ?? [], at, value) }));
+}
+
+// ---- データの分け方と並べ方 ----
+
+export function updateStorage(
+  model: Model,
+  table: string,
+  patch: Partial<Pick<Table, "partitionBy" | "clusterBy">>,
+): Model {
+  const { storage } = dialectOf(model);
+  if (!storage) throw new EditError("この DB では、パーティションとクラスタリングを決められません");
+  const problem = patch.partitionBy === undefined ? undefined : storage.problem(patch.partitionBy);
+  if (problem) throw new EditError(problem);
+  if (patch.clusterBy) {
+    assertColumns(findTable(model, table), patch.clusterBy);
+    if (patch.clusterBy.length > storage.maxCluster) {
+      throw new EditError(`クラスタリングのカラムは ${storage.maxCluster} 個までです`);
+    }
+  }
+  return mapTable(model, table, (t) => ({ ...t, ...patch }));
 }
 
 // ---- 型ドメイン ----

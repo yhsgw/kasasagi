@@ -128,6 +128,7 @@ export function integrityIssues(model: Model): FileIssue[] {
         add(path, `型ドメイン「${c.domain}」がありません`);
     }
     if (t.primaryKey) checkColumns(`${t.name} の主キー`, t.primaryKey.columns);
+    if (t.clusterBy) checkColumns(`${t.name} の clusterBy`, t.clusterBy);
     for (const u of t.uniques ?? []) checkColumns(`${t.name} のユニーク制約 ${u.name}`, u.columns);
     for (const i of t.indexes ?? []) {
       checkColumns(
@@ -230,6 +231,8 @@ function table(t: Table): string {
         ),
       ],
       ["indexes", list(byName(t.indexes ?? []).map(index), `${at}  `)],
+      ["partitionBy", text(t.partitionBy)],
+      ["clusterBy", t.clusterBy && inline(t.clusterBy)],
     ],
     at,
   );

@@ -96,8 +96,10 @@ case "$out" in *PGHOST* | *PGPASSWORD* | *himitsu*) fail "MySQL のモデルに�
 case "$out" in *"--env MYSQL_HOST --env MYSQL_PWD"*) ;; *) fail "MySQL の環境変数を渡していない" ;; esac
 out=$(passed examples/shop.kasasagi.json)
 case "$out" in *MYSQL_* | *himitsu*) fail "PostgreSQL のモデルに、余計な環境変数を渡している" ;; esac
-out=$(passed "$work/new.kasasagi.json" --database sqlite)
-case "$out" in *PGHOST* | *MYSQL_* | *pgpass*) fail "SQLite のモデルに、余計なものを渡している" ;; esac
+for kind in sqlite bigquery; do
+  out=$(passed "$work/new.kasasagi.json" --database "$kind")
+  case "$out" in *PGHOST* | *MYSQL_* | *pgpass*) fail "$kind のモデルに、余計なものを渡している" ;; esac
+done
 out=$(passed "$work/new.kasasagi.json" --database mysql)
 case "$out" in *PGHOST*) fail "新しい MySQL のモデルに、余計な環境変数を渡している" ;; esac
 case "$out" in *"--database mysql"*) ;; *) fail "DB の種類が伝わらない" ;; esac

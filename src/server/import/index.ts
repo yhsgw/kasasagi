@@ -29,7 +29,8 @@ export async function importModel(request: ImportRequest): Promise<Imported> {
       return modelFromCatalog(name, await readCatalog(connection, schema));
     }
     case "sqlite":
-      throw new ImportError("SQLite の定義は、ファイルから取り込んでください");
+    case "bigquery":
+      throw new ImportError("この種類の DB の定義は、ファイルから取り込んでください");
     case "mysql": {
       const [{ readDefinition }, { modelFromDefinition }] = await Promise.all([
         import("./mysql.ts"),
@@ -63,6 +64,18 @@ export async function importFiles(database: Database, name: string, files: File[
       const { refused } = judgeVersion(definition.version);
       if (refused) throw new ImportError(refused);
       return modelFromDefinition(name, definition);
+    }
+    case "bigquery": {
+      const { modelFromDefinition, parseDefinition } = await import(
+        "../../core/dialects/bigquery/catalog.ts"
+      );
+      const tables = parseDefinition(await Promise.all(files.map((f) => f.text())));
+      if (!tables) {
+        throw new ImportError(
+          "ファイルを読めません。bq show --format=prettyjson が書き出した JSON を選んでください",
+        );
+      }
+      return modelFromDefinition(name, tables);
     }
     case "postgresql":
       throw new ImportError("この種類の DB では、ファイルから取り込めません");

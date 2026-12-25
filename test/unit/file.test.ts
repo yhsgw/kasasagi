@@ -152,7 +152,9 @@ describe("DB の種類と、形式の版", () => {
     );
   });
   test("知らない DB の種類は、使える値を示す", () => {
-    expect(issuesOf(model({ database: "other" }))).toMatch(/database: .*"postgresql"、"mysql"、"sqlite"/);
+    expect(issuesOf(model({ database: "other" }))).toMatch(
+      /database: .*"postgresql"、"mysql"、"sqlite"、"bigquery"/,
+    );
   });
   test("使える型の文字と自動採番の種類は、DB によって違う", () => {
     const column = (more: object) =>
