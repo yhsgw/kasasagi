@@ -6,6 +6,7 @@ import {
   choose,
   everything,
   type Plan,
+  planAll,
   planOf,
   settle,
   unchoose,
@@ -636,4 +637,40 @@ describe("比べ方", () => {
       "column:a.x:default",
     ]);
   });
+});
+
+test("自動で付くインデックスと同じ名前の、別のインデックスが相手にあれば、変更として取り入れられる", () => {
+  const model = (columns: string[]): Model => ({
+    ...emptyModel("x", "mariadb"),
+    tables: [
+      { name: "p", columns: [{ name: "id", type: "int", notNull: true }], primaryKey: { columns: ["id"] } },
+      {
+        name: "c",
+        columns: ["a", "b"].map((name) => ({ name, type: "int" })),
+        indexes: [{ name: "i", columns: columns.map((name) => ({ name })) }],
+      },
+    ],
+    relations: [
+      {
+        name: "fk",
+        parent: { table: "p", columns: ["id"] },
+        child: { table: "c", columns: ["a"] },
+        childCardinality: "0..n",
+      },
+    ],
+  });
+  // どちらの側が自動のものに当たっても、同じ名前のものは 1 つの違いになる
+  for (const [mine, theirs] of [
+    [model(["a"]), model(["b"])],
+    [model(["b"]), model(["a"])],
+  ] as const) {
+    const other: Other = { theirs: { kind: "database", database: "mariadb" }, model: theirs, skipped: [] };
+    const plan = planAll(mine, other, NO_RENAMES);
+    expect([...plan.differences.values()].map((d) => [d.op, d.object, d.name])).toEqual([
+      ["change", "index", "i"],
+    ]);
+    expect(plan.blocked.size).toBe(0);
+    const { model: adopted } = adopt(plan, mine, everything(plan));
+    expect(adopted.tables[1]?.indexes).toEqual(theirs.tables[1]?.indexes);
+  }
 });

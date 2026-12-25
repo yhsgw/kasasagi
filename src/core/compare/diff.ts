@@ -565,14 +565,16 @@ class Comparer {
     // MySQL と MariaDB は、外部キーのカラムに必ずインデックスを作る。名前も、あるかどうかも、DB が決める
     const automatic = this.mysql && !this.exact ? this.foreignKeyColumns(m.name) : new Set<string>();
     const written = (k: Key) => !(k.object === "index" && automatic.has(k.text));
+    const folds = foldsNames(this.database, "table");
+    const fold = (k: Key) => (folds ? k.name.toLowerCase() : k.name);
+    // 相手に同じ名前の別のキーがあれば、自動のものも出す。隠すと、名前が重なって取り入れられない理由が分からない
+    const listed = (keys: readonly Key[], others: readonly Key[]) => {
+      const names = new Set(others.filter(written).map(fold));
+      return keys.filter((k) => written(k) || names.has(fold(k)));
+    };
     const textOf = (k: Key) => `${k.object} ${k.text}`;
     const table = m.name;
-    const { pairs, gone, came } = pair(
-      mine.filter(written),
-      theirs.filter(written),
-      (k) => k.name,
-      foldsNames(this.database, "table"),
-    );
+    const { pairs, gone, came } = pair(listed(mine, theirs), listed(theirs, mine), (k) => k.name, folds);
     const twins = onlyTwins(gone, came, textOf);
     for (const k of came) {
       if (![...twins.values()].includes(k))
