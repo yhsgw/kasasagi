@@ -148,6 +148,25 @@ test("Ctrl+Enter で、今の行の下に続けて差し込む", async ({ worksp
   expect(await names(page)).toEqual(["id", "customer_id", "shop_id", "total", "ordered_at"]);
 });
 
+test("空の行で名前を打って Ctrl+Enter を押すと、カラムにしてから、次の空の行へ移る", async ({
+  workspace,
+  page,
+}) => {
+  await openOrders(workspace, page);
+  await field(page, "customer_id の物理名").focus();
+  await page.keyboard.press("Control+Enter");
+  await page.keyboard.type("shop_id");
+  await page.keyboard.press("Control+Enter");
+  await page.keyboard.type("staff_id");
+  await page.keyboard.press("Tab");
+  expect(await names(page)).toEqual(["id", "customer_id", "shop_id", "staff_id", "total", "ordered_at"]);
+  await button(page, "カラムを追加").click();
+  await page.keyboard.type("memo");
+  await page.keyboard.press("Control+Enter");
+  await expect(field(page, "新しいカラムの物理名").last()).toBeFocused();
+  expect((await names(page)).at(-1)).toBe("memo");
+});
+
 test("Alt+↑↓ とドラッグで行を動かし、続けて動かした分を 1 回で戻す", async ({ workspace, page }) => {
   await openOrders(workspace, page);
   await field(page, "ordered_at の論理名").focus();

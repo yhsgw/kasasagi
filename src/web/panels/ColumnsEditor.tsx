@@ -82,8 +82,8 @@ export function ColumnsEditor(
 
   const insertBelow = (row: number) => {
     const { at, column } = rows[row] as Row;
-    // 空の行の下には差し込まない。末尾の下は、いつもの空の行を使う
     if (!column) return;
+    // 末尾の下は、いつもの空の行を使う
     if (at === count - 1) goToBlank();
     else {
       setInsertAt(at + 1);
@@ -116,7 +116,9 @@ export function ColumnsEditor(
 
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
-      insertBelow(row);
+      // 空の行に打った名前は、カラムになったところ。その下の空の行へ移る
+      if (column) insertBelow(row);
+      else if (!untouched) goTo(row + 1, "name", true);
     } else if (e.key === "Enter" && isInput && cell !== undefined) {
       e.preventDefault();
       if (e.shiftKey) goTo(row - 1, cell);
@@ -276,7 +278,7 @@ function ColumnRow(props: RowProps) {
       <td className="center">
         {c && (
           <span className="grip" aria-hidden="true" title="ドラッグで行を動かす(Alt+↑↓)" {...props.grip}>
-            ⠿
+            ↕
           </span>
         )}
       </td>
