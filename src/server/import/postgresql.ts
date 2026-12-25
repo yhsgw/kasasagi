@@ -9,21 +9,7 @@ import type {
   CatalogSequence,
   CatalogTable,
 } from "../../core/dialects/postgresql/catalog.ts";
-
-/** 空の項目は、PG* 環境変数、~/.pgpass、PostgreSQL の既定値の順に補う */
-export interface ConnectionInput {
-  host?: string;
-  port?: string;
-  database?: string;
-  user?: string;
-  password?: string;
-  tls?: "" | "off" | "encrypt" | "verify";
-}
-
-/** 利用者にそのまま見せてよい、取り込みの失敗 */
-export class ImportError extends Error {
-  override name = "ImportError";
-}
+import { type ConnectionInput, ImportError } from "./connection.ts";
 
 const TLS = {
   off: false,
@@ -31,6 +17,7 @@ const TLS = {
   verify: { rejectUnauthorized: true },
 } as const;
 
+/** 空の項目は、PG* 環境変数、~/.pgpass、PostgreSQL の既定値の順に補う */
 export async function readCatalog(input: ConnectionInput, schema: string): Promise<Catalog> {
   const port = input.port ? Number(input.port) : undefined;
   if (port !== undefined && !(Number.isInteger(port) && port > 0 && port < 65536)) {

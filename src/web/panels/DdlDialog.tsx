@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
-import { checkDesign, type DesignIssue } from "../../core/dialects/postgresql/check.ts";
-import { generateDdl } from "../../core/dialects/postgresql/ddl.ts";
+import type { DesignIssue } from "../../core/dialects/dialect.ts";
+import { dialectOf } from "../../core/dialects/index.ts";
 import type { Model } from "../../core/model.ts";
 import { baseName, download } from "../image.ts";
 import { Dialog } from "./fields.tsx";
@@ -12,8 +12,9 @@ export function DdlDialog(props: {
   onClose(): void;
 }) {
   const { model } = props;
-  const ddl = useMemo(() => generateDdl(model), [model]);
-  const issues = useMemo(() => checkDesign(model), [model]);
+  const dialect = dialectOf(model);
+  const ddl = useMemo(() => dialect.generateDdl(model), [dialect, model]);
+  const issues = useMemo(() => dialect.checkDesign(model), [dialect, model]);
   const [copied, setCopied] = useState("");
   const errors = issues.filter((i) => i.severity === "error").length;
 
@@ -29,7 +30,7 @@ export function DdlDialog(props: {
     download(new Blob([ddl], { type: "application/sql" }), `${baseName(props.fileName)}.sql`);
 
   return (
-    <Dialog title="DDL(PostgreSQL)" onClose={props.onClose} wide>
+    <Dialog title={`DDL(${dialect.label})`} onClose={props.onClose} wide>
       {issues.length === 0 ? (
         <p className="hint">設計の誤りは見つかりませんでした。</p>
       ) : (

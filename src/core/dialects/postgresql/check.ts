@@ -1,5 +1,4 @@
 // 設計の誤りを、DDL を流す前に見つける。
-import { referenceType } from "../../edit.ts";
 import {
   type Column,
   compare,
@@ -10,16 +9,16 @@ import {
   resolveType,
   type Table,
 } from "../../model.ts";
-import { canonicalType, comparable, isBuiltin, isInteger, isSerial, typeMistake } from "./types.ts";
-
-export interface DesignIssue {
-  /** error は DDL が失敗するもの、warning は通るが確認したほうがよいもの */
-  severity: "error" | "warning";
-  message: string;
-  table?: string;
-  /** relationKey の値 */
-  relation?: string;
-}
+import type { DesignIssue } from "../dialect.ts";
+import {
+  canonicalType,
+  comparable,
+  isBuiltin,
+  isInteger,
+  isSerial,
+  referenceType,
+  typeMistake,
+} from "./types.ts";
 
 /** PostgreSQL の識別子の上限(バイト)。超えた分は、黙って切り捨てられる */
 const MAX_IDENTIFIER = 63;

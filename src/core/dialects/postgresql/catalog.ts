@@ -14,6 +14,7 @@ import {
   typeProblem,
   type Unique,
 } from "../../model.ts";
+import type { Skipped } from "../dialect.ts";
 import { defaultPrimaryKeyName } from "./check.ts";
 import { canonicalType } from "./types.ts";
 
@@ -95,13 +96,6 @@ export interface Catalog {
   constraints: CatalogConstraint[];
   indexes: CatalogIndex[];
   others: CatalogOther[];
-}
-
-/** 取り込めなかったもの、または一部の指定が落ちたもの */
-export interface Skipped {
-  kind: string;
-  name: string;
-  detail: string;
 }
 
 const ACTIONS: Record<string, ReferentialAction | undefined> = {

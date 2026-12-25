@@ -1,5 +1,5 @@
 // サーバーとのやり取り。
-import type { Skipped } from "../core/dialects/postgresql/catalog.ts";
+import type { Skipped } from "../core/dialects/dialect.ts";
 import type { FileIssue } from "../core/file.ts";
 import type { Model } from "../core/model.ts";
 

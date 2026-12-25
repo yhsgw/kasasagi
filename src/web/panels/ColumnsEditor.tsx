@@ -1,6 +1,6 @@
 // カラムの表。末尾に入力用の空の行を置き、Enter と矢印キーで行を移りながら続けて入力できる。
 import { type KeyboardEvent, type PointerEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { typeError } from "../../core/dialects/postgresql/check.ts";
+import { dialectOf } from "../../core/dialects/index.ts";
 import * as edit from "../../core/edit.ts";
 import { type Column, type Model, resolveType, type Table } from "../../core/model.ts";
 import type { Editing } from "../useDocument.ts";
@@ -316,7 +316,7 @@ function ColumnRow(props: RowProps) {
           value={c && resolveType(model, c)}
           placeholder={c ? undefined : "text"}
           disabled={c?.domain !== undefined}
-          problem={c && typeError(resolveType(model, c))}
+          problem={c && dialectOf(model).typeError(resolveType(model, c))}
           onCommit={(v) => enter(patch({ type: v }))}
         />
       </td>

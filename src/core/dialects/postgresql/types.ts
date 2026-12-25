@@ -99,6 +99,16 @@ export function canonicalType(type: string): string {
 export const isSerial = (type: string): boolean => /^(small|big)?serial$/.test(canonicalType(type));
 export const isInteger = (type: string): boolean => /^(smallint|integer|bigint)$/.test(canonicalType(type));
 
+/** serial と identity は採番の指定なので、参照する側では元の整数型にする */
+export function referenceType(type: string): string {
+  const serial = new Map([
+    ["smallserial", "smallint"],
+    ["serial", "integer"],
+    ["bigserial", "bigint"],
+  ]);
+  return serial.get(type.toLowerCase()) ?? type;
+}
+
 /** 括弧の対応が取れているか。引用符の中は見ない */
 function isBalanced(type: string): boolean {
   const open: string[] = [];

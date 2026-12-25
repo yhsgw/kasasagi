@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { Skipped } from "../../core/dialects/postgresql/catalog.ts";
+import type { Skipped } from "../../core/dialects/dialect.ts";
 import type { Model } from "../../core/model.ts";
 import { type ApiError, type ConnectionForm, importModel } from "../api.ts";
 import { Dialog } from "./fields.tsx";

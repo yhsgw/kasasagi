@@ -1,6 +1,7 @@
 // モデルの編集操作。どれも元のモデルを変えず、新しいモデルを返す。
 // 名前で参照しているので、改名と削除のときの参照の書き換えは、ここだけで行う。
 
+import { dialectOf } from "./dialects/index.ts";
 import {
   type Column,
   type Domain,
@@ -361,16 +362,6 @@ export function foreignKeyColumnName(parentTable: string, parentColumn: string):
   return `${singular}_id`;
 }
 
-/** serial と identity は採番の指定なので、参照する側では元の整数型にする */
-export function referenceType(type: string): string {
-  const serial = new Map([
-    ["smallserial", "smallint"],
-    ["serial", "integer"],
-    ["bigserial", "bigint"],
-  ]);
-  return serial.get(type.toLowerCase()) ?? type;
-}
-
 export function addRelation(model: Model, input: RelationInput): { model: Model; key: string } {
   const parent = findTable(model, input.parent);
   const child = findTable(model, input.child);
@@ -388,7 +379,9 @@ export function addRelation(model: Model, input: RelationInput): { model: Model;
     created.push({
       name: pair.child,
       logicalName: from.logicalName,
-      ...(from.domain !== undefined ? { domain: from.domain } : { type: referenceType(from.type ?? "") }),
+      ...(from.domain !== undefined
+        ? { domain: from.domain }
+        : { type: dialectOf(model).referenceType(from.type ?? "") }),
       notNull: input.parent === input.child ? undefined : true,
     });
   }

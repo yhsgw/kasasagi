@@ -4,10 +4,10 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import * as z from "zod";
-import { modelFromCatalog } from "../core/dialects/postgresql/catalog.ts";
 import { ModelFileError, parseModel, serializeModel, validateModel } from "../core/file.ts";
 import { emptyModel } from "../core/model.ts";
-import { ImportError, readCatalog } from "./import/postgresql.ts";
+import { ImportError } from "./import/connection.ts";
+import { importModel } from "./import/index.ts";
 import { ConflictError, type ModelStore } from "./store.ts";
 
 export interface AppOptions {
@@ -116,9 +116,8 @@ export function createApp(options: AppOptions): Hono {
   app.post("/api/import", async (c) => {
     const body = ImportRequest.safeParse(await readJson(c));
     if (!body.success) return fail(c, 400, "要求の形が正しくありません");
-    const { connection, schema, name } = body.data;
     // 接続情報は、この処理の中だけで使う。保存も記録もしない
-    return c.json(modelFromCatalog(name, await readCatalog(connection, schema)));
+    return c.json(await importModel(body.data));
   });
 
   app.all("/api/*", (c) => c.json({ error: "その機能はありません" }, 404));

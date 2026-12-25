@@ -2,12 +2,12 @@
 // 出力を意図して変えるとき以外は、test/frozen のファイルを書き換えない。
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { checkDesign } from "../../src/core/dialects/postgresql/check.ts";
-import { generateDdl } from "../../src/core/dialects/postgresql/ddl.ts";
+import { checkDesign, generateDdl } from "../../src/core/dialects/index.ts";
 import {
   canonicalType,
   comparable,
   isBuiltin,
+  referenceType,
   typeMistake,
 } from "../../src/core/dialects/postgresql/types.ts";
 import * as edit from "../../src/core/edit.ts";
@@ -63,9 +63,7 @@ test("型の扱い", async () => {
     ...["text(1)", "varchar(0)", "varchar(a)", "numeric(1,)", "timestamp(7)", "integer[", "x)"],
   ];
   await expect(
-    lines(
-      types.map((t) => [t, canonicalType(t), isBuiltin(t), typeMistake(t) ?? null, edit.referenceType(t)]),
-    ),
+    lines(types.map((t) => [t, canonicalType(t), isBuiltin(t), typeMistake(t) ?? null, referenceType(t)])),
   ).toMatchFileSnapshot(file("types.jsonl"));
   await expect(
     lines(types.flatMap((a) => types.map((b) => [a, b, comparable(a, b)])).filter(([, , r]) => r !== "same")),

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { typeError } from "../../core/dialects/postgresql/check.ts";
+import { dialectOf } from "../../core/dialects/index.ts";
 import * as edit from "../../core/edit.ts";
 import type { Model } from "../../core/model.ts";
 import type { Editing } from "../useDocument.ts";
@@ -9,6 +9,7 @@ export function SettingsDialog(props: Editing & { model: Model; onClose(): void 
   const { model, apply, attempt, onClose } = props;
   const [name, setName] = useState("");
   const [type, setType] = useState("");
+  const { typeError } = dialectOf(model);
   const uses = (domain: string) =>
     model.tables.reduce((n, t) => n + t.columns.filter((c) => c.domain === domain).length, 0);
   return (
