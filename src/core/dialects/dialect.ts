@@ -69,6 +69,8 @@ export interface Dialect {
   onUpdate: readonly ReferentialAction[];
   /** モデルの schema が指すもの */
   schema: { label: string; description: string; required: boolean };
+  /** DDL の画面に、いつも出す注意 */
+  ddlNote?: string;
   importing: Importing;
   /** インデックスとユニーク制約の名前が、重複できない範囲 */
   indexScope: "schema" | "table";

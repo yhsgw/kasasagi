@@ -31,6 +31,7 @@ export function DdlDialog(props: {
 
   return (
     <Dialog title={`DDL(${dialect.label})`} onClose={props.onClose} wide>
+      {dialect.ddlNote !== undefined && <p className="hint">{dialect.ddlNote}</p>}
       {issues.length === 0 ? (
         <p className="hint">設計の誤りは見つかりませんでした。</p>
       ) : (

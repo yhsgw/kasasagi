@@ -46,6 +46,7 @@ test("MySQL のモデルを作り、保存して、DDL にする", async ({ work
   await button(page, "閉じる").click();
   await button(page, "DDL を作る").click();
   await expect(page.getByRole("dialog", { name: "DDL(MySQL)" })).toBeVisible();
+  await expect(page.getByText("途中で失敗しても、それまでに作ったテーブルが残ります")).toBeVisible();
   await expect(page.getByLabel("DDL", { exact: true })).toHaveValue(/id bigint NOT NULL AUTO_INCREMENT/);
 });
 

@@ -41,6 +41,8 @@ export const mysql: Dialect = {
     description: "MySQL のデータベース名。省略すると、DDL は接続中のデータベースに作る",
     required: false,
   },
+  ddlNote:
+    "MySQL では、途中で失敗しても、それまでに作ったテーブルが残ります。空のデータベースで試してから使ってください。",
   importing: {
     connection: {
       fallback: "kasasagi を起動したときの環境変数の値",

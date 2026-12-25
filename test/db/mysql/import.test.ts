@@ -93,13 +93,13 @@ describe.each(HOSTS)("%s", (host) => {
     });
   });
 
-  test("見る権限だけの利用者でも、外部キーまで読める。DB には何も書き込めない", async () => {
+  test.each(["SELECT", "REFERENCES"])("%s の権限だけの利用者でも、外部キーまで読める", async (privilege) => {
     await withDatabase(host, async (db, database) => {
       const user = `reader_${process.pid}`;
       const password = randomBytes(12).toString("hex");
       await db.query(generateDdl(trickyMysql()));
       await db.query(
-        `DROP USER IF EXISTS ${user}; CREATE USER ${user} IDENTIFIED BY '${password}'; GRANT SELECT ON ${database}.* TO ${user}`,
+        `DROP USER IF EXISTS ${user}; CREATE USER ${user} IDENTIFIED BY '${password}'; GRANT ${privilege} ON ${database}.* TO ${user}`,
       );
       const env = { ...process.env };
       try {
@@ -125,6 +125,15 @@ describe.each(HOSTS)("%s", (host) => {
         process.env = env;
         await db.query(`DROP USER ${user}`);
       }
+    });
+  });
+
+  test("取り込みと同じ設定の接続では、管理者でも DDL と書き込みを断られる", async () => {
+    await withDatabase(host, async (db) => {
+      await db.query("CREATE TABLE t (id int); SET SESSION TRANSACTION READ ONLY");
+      await expect(db.query("CREATE TABLE u (id int)")).rejects.toThrow(/READ ONLY/);
+      await expect(db.query("INSERT INTO t VALUES (1)")).rejects.toThrow(/READ ONLY/);
+      await db.query("SET SESSION TRANSACTION READ WRITE");
     });
   });
 
