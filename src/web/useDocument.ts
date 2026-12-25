@@ -80,6 +80,9 @@ const rejectedField = () => document.querySelector<HTMLElement>("[data-rejected]
 /** changed は、ほかで変わっていたので保存しなかったとき */
 export type Saved = "saved" | "changed" | "failed";
 
+/** 1 回の編集でまとめて取り入れたあとのモデルと、その名前。元に戻したときとやり直したときに出す */
+const names = new WeakMap<Model, string>();
+
 export function useDocument() {
   const [doc, dispatchRaw] = useReducer(reduce, undefined);
   const [openError, setOpenError] = useState<ApiError>();
@@ -155,6 +158,25 @@ export function useDocument() {
     [dispatch],
   );
 
+  /** 比べて選んだ違いを、1 回の編集で取り入れ、変わったところを返す。断られたら、何も変えずに理由を返す */
+  const adopt = useCallback(
+    (name: string, change: (model: Model) => Model): Change | string => {
+      const present = latest.current?.history.present;
+      if (!present) return "ファイルが開かれていません";
+      try {
+        const next = follow(present, change);
+        names.set(next, name);
+        dispatch({ type: "edit", model: next });
+        setNotice({ text: `${name}ました。まだ保存していません`, error: false, undoable: true });
+        return describeChange(present, next, false);
+      } catch (e) {
+        if (!(e instanceof EditError)) throw e;
+        return e.message;
+      }
+    },
+    [dispatch],
+  );
+
   const apply: Apply = useCallback(
     (change, group) => {
       const problem = attempt(change, group);
@@ -192,7 +214,8 @@ export function useDocument() {
       if (!before || !after || before === after) return undefined;
       const change = describeChange(before, after, type === "undo");
       const done = type === "undo" ? "元に戻しました" : "やり直しました";
-      setNotice({ text: `${done}: ${change.text}`, error: false });
+      const text = names.get(type === "undo" ? before : after) ?? change.text;
+      setNotice({ text: `${done}: ${text}`, error: false });
       return change;
     },
     [dispatch],
@@ -270,6 +293,7 @@ export function useDocument() {
     decide,
     apply,
     attempt,
+    adopt,
     remove,
     save,
     saving,

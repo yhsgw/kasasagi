@@ -12,6 +12,8 @@ export function ImportDialog(props: {
   model: Model;
   /** 取り込んだモデルで、今の図を置き換える */
   onImported(model: Model): void;
+  /** 置き換えずに、比べて取り入れる */
+  onCompare(kind: "database" | "file"): void;
   onClose(): void;
 }) {
   const { label, importing } = dialectOf(props.model);
@@ -52,7 +54,7 @@ export function ImportDialog(props: {
         </p>
       )}
       <div className="actions">
-        <button type="submit" className="primary" disabled={busy}>
+        <button type="submit" className={replacing ? "" : "primary"} disabled={busy}>
           {busy ? "読んでいます…" : replacing ? "置き換えて取り込む" : "取り込む"}
         </button>
       </div>
@@ -64,6 +66,22 @@ export function ImportDialog(props: {
   };
   return (
     <Dialog title={`${label} から取り込む`} onClose={props.onClose}>
+      {replacing && (
+        <section className="recommend">
+          <p>
+            今の図には {size}
+            があります。今のモデルと比べれば、配置や論理名を残したまま、選んだ違いだけを取り入れられます。
+          </p>
+          <button
+            type="button"
+            className="primary"
+            onClick={() => props.onCompare(fromFile ? "file" : "database")}
+          >
+            今のモデルと比べて取り入れる
+          </button>
+          <h3>すべてを置き換えて取り込む</h3>
+        </section>
+      )}
       {connection && file && (
         <fieldset className="choices" aria-label="取り込み方">
           <label>

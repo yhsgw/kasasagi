@@ -1,5 +1,6 @@
 // 比べる相手、決めた改名、確認済みの記録を持ち、モデルが変わったら比べ直す。
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { canAdopt, type Plan, planOf } from "../../core/compare/choose.ts";
 import type { Comparison, Renames } from "../../core/compare/diff.ts";
 import {
   compareWith,
@@ -38,7 +39,11 @@ export interface ComparisonState {
   problem: string | undefined;
   /** 編集や読み直しのあとで、まだ比べ直していない。report は前のもの */
   stale: boolean;
+  /** 選んで取り入れるための表。取り入れられない相手なら undefined */
+  plan: Plan | undefined;
   pairings: readonly Pairing[];
+  /** テーブルの改名を取り入れたので、決めた組と候補を、新しい名前でも引けるようにする */
+  renamed(tables: ReadonlyMap<string, string>): void;
   pair(p: Pairing): void;
   unpair(p: Pick<Pairing, "object" | "table" | "mine">): void;
   /** 改名の候補を、別のものとみなす */
@@ -139,6 +144,33 @@ export function useComparison(
     return { ...found, renameCandidates: candidates };
   }, [compared, fileName, ignore, dismissed]);
 
+  const plan = useMemo(() => {
+    if (!compared || !report || !canAdopt(compared.other.theirs)) return undefined;
+    return planOf(compared.mine, compared.other, compared.renames, compared.found, report);
+  }, [compared, report]);
+
+  const renamed = useCallback((tables: ReadonlyMap<string, string>) => {
+    if (tables.size === 0) return;
+    const to = (table: string | undefined) => (table === undefined ? undefined : tables.get(table));
+    // 元に戻したときのために、前の名前のものも残す
+    setPairings((list) => [
+      ...list,
+      ...list.flatMap((p) => {
+        const table = to(p.table);
+        return table === undefined ? [] : [{ ...p, table }];
+      }),
+    ]);
+    setDismissed((keys) => {
+      const next = new Set(keys);
+      for (const key of keys) {
+        const [kind, object, table, ...names] = JSON.parse(key) as string[];
+        const name = to(table);
+        if (name !== undefined) next.add(JSON.stringify([kind, object, name, ...names]));
+      }
+      return next;
+    });
+  }, []);
+
   const record = useCallback(
     async (id: string, print: string | null): Promise<boolean> => {
       if (!reviews) return false;
@@ -163,7 +195,9 @@ export function useComparison(
     report,
     problem,
     stale: compared !== undefined && (compared.mine !== mine || compared.other !== other),
+    plan,
     pairings,
+    renamed,
     pair: useCallback((p) => setPairings((list) => [...list.filter((x) => !samePair(x, p)), p]), []),
     unpair: useCallback((p) => setPairings((list) => list.filter((x) => !samePair(x, p))), []),
     dismiss: useCallback((key) => setDismissed((d) => new Set(d).add(key)), []),
