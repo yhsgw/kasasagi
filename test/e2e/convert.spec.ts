@@ -17,6 +17,7 @@ test("別の DB の下書きを、変えたものの一覧と一緒に作る。�
   await expect(page.getByText("できるのは下書きです")).toBeVisible();
   await expect(page.getByLabel("変換先の DB").locator("option")).toHaveText([
     "MySQL",
+    "MariaDB",
     "SQLite",
     "BigQuery(試験的)",
   ]);

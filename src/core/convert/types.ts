@@ -1,6 +1,8 @@
 // 型を、どの DB にも寄らない共通の形を 1 つ挟んで変換する。共通の形は、変換の間だけ使い、保存しない。
 import { canonicalType as bigqueryType } from "../dialects/bigquery/types.ts";
 import { dialectOf } from "../dialects/index.ts";
+import { MARIADB } from "../dialects/mariadb/product.ts";
+import { MYSQL, type Product } from "../dialects/mysql/product.ts";
 import { canonicalType as mysqlType } from "../dialects/mysql/types.ts";
 import { canonicalType as postgresqlType } from "../dialects/postgresql/types.ts";
 import { canonicalType as sqliteType } from "../dialects/sqlite/types.ts";
@@ -43,6 +45,37 @@ const clock =
 const float = (bytes: 4 | 8): Reader => ({ kind: "float", bytes });
 const plain = (kind: "boolean" | "date" | "json" | "uuid"): Reader => ({ kind });
 
+const MYSQL_READERS: Record<string, Reader> = {
+  tinyint: integer(1),
+  smallint: integer(2),
+  mediumint: integer(3),
+  int: integer(4),
+  bigint: integer(8),
+  serial: { kind: "integer", bytes: 8, unsigned: true, serial: true },
+  year: integer(2),
+  decimal,
+  float: float(4),
+  double: float(8),
+  boolean: plain("boolean"),
+  char: fixed("string"),
+  varchar: string,
+  tinytext: { kind: "string" },
+  text: { kind: "string" },
+  mediumtext: { kind: "string" },
+  longtext: { kind: "string" },
+  binary: fixed("binary"),
+  varbinary: binary,
+  tinyblob: { kind: "binary" },
+  blob: { kind: "binary" },
+  mediumblob: { kind: "binary" },
+  longblob: { kind: "binary" },
+  date: plain("date"),
+  time: clock("time", 0),
+  datetime: clock("timestamp", 0),
+  timestamp: clock("timestamp", 0, true),
+  json: plain("json"),
+};
+
 const READERS: Record<Database, Record<string, Reader>> = {
   postgresql: {
     smallint: integer(2),
@@ -68,36 +101,8 @@ const READERS: Record<Database, Record<string, Reader>> = {
     jsonb: plain("json"),
     uuid: plain("uuid"),
   },
-  mysql: {
-    tinyint: integer(1),
-    smallint: integer(2),
-    mediumint: integer(3),
-    int: integer(4),
-    bigint: integer(8),
-    serial: { kind: "integer", bytes: 8, unsigned: true, serial: true },
-    year: integer(2),
-    decimal,
-    float: float(4),
-    double: float(8),
-    boolean: plain("boolean"),
-    char: fixed("string"),
-    varchar: string,
-    tinytext: { kind: "string" },
-    text: { kind: "string" },
-    mediumtext: { kind: "string" },
-    longtext: { kind: "string" },
-    binary: fixed("binary"),
-    varbinary: binary,
-    tinyblob: { kind: "binary" },
-    blob: { kind: "binary" },
-    mediumblob: { kind: "binary" },
-    longblob: { kind: "binary" },
-    date: plain("date"),
-    time: clock("time", 0),
-    datetime: clock("timestamp", 0),
-    timestamp: clock("timestamp", 0, true),
-    json: plain("json"),
-  },
+  mysql: MYSQL_READERS,
+  mariadb: { ...MYSQL_READERS, uuid: plain("uuid") },
   // SQLite の整数は、型の名前によらず 64 ビットまで入る
   sqlite: {
     ...Object.fromEntries(
@@ -143,6 +148,7 @@ const READERS: Record<Database, Record<string, Reader>> = {
 const CANONICAL: Record<Database, (type: string) => string> = {
   postgresql: postgresqlType,
   mysql: mysqlType,
+  mariadb: mysqlType,
   sqlite: sqliteType,
   bigquery: bigqueryType,
 };
@@ -210,56 +216,8 @@ const WRITERS: Record<Database, (c: Common, keyed: boolean) => Written | undefin
         return { type: c.kind };
     }
   },
-  mysql(c, keyed) {
-    switch (c.kind) {
-      case "integer": {
-        const type = { 1: "tinyint", 2: "smallint", 3: "mediumint", 4: "int" }[c.bytes] ?? "bigint";
-        return { type: `${type}${c.unsigned ? " unsigned" : ""}` };
-      }
-      case "decimal": {
-        const { precision, scale = 0 } = c;
-        if (precision === undefined)
-          return { type: "decimal(38,9)", check: "桁数の指定がないので、仮に決めました" };
-        if (precision > 65 || scale > 30)
-          return { type: "decimal(65,30)", check: "桁数が上限を超えているので、減らしました" };
-        return scale > precision ? undefined : { type: `decimal${paren(precision, scale)}` };
-      }
-      case "float":
-        return { type: c.bytes === 4 ? "float" : "double" };
-      case "string":
-        if (c.length !== undefined && c.length <= 16_383) {
-          return { type: `${c.fixed && c.length <= 255 ? "char" : "varchar"}${paren(c.length)}` };
-        }
-        return keyed
-          ? { type: "varchar(255)", check: "キーや索引に使うので、長さを仮に決めました" }
-          : { type: "longtext" };
-      case "binary":
-        if (c.length !== undefined && c.length <= 65_535) {
-          return { type: `${c.fixed && c.length <= 255 ? "binary" : "varbinary"}${paren(c.length)}` };
-        }
-        return keyed
-          ? { type: "varbinary(255)", check: "キーや索引に使うので、長さを仮に決めました" }
-          : { type: "longblob" };
-      case "time":
-        return {
-          type: `time${paren(c.digits || undefined)}`,
-          ...(c.zone ? { check: "時差の情報がなくなります" } : {}),
-        };
-      case "timestamp":
-        return c.zone
-          ? {
-              type: `timestamp${paren(c.digits || undefined)}`,
-              check: "2038 年 1 月までの時刻しか入りません",
-            }
-          : { type: `datetime${paren(c.digits || undefined)}` };
-      case "uuid":
-        return { type: "char(36)", check: "文字列で持ちます" };
-      case "array":
-        return undefined;
-      default:
-        return { type: c.kind };
-    }
-  },
+  mysql: (c, keyed) => writeMysql(c, keyed, MYSQL),
+  mariadb: (c, keyed) => (c.kind === "uuid" ? { type: "uuid" } : writeMysql(c, keyed, MARIADB)),
   sqlite(c) {
     switch (c.kind) {
       case "integer":
@@ -332,6 +290,57 @@ const WRITERS: Record<Database, (c: Common, keyed: boolean) => Written | undefin
     }
   },
 };
+
+function writeMysql(c: Common, keyed: boolean, { maxScale, timestampLimit }: Product): Written | undefined {
+  switch (c.kind) {
+    case "integer": {
+      const type = { 1: "tinyint", 2: "smallint", 3: "mediumint", 4: "int" }[c.bytes] ?? "bigint";
+      return { type: `${type}${c.unsigned ? " unsigned" : ""}` };
+    }
+    case "decimal": {
+      const { precision, scale = 0 } = c;
+      if (precision === undefined)
+        return { type: "decimal(38,9)", check: "桁数の指定がないので、仮に決めました" };
+      if (precision > 65 || scale > maxScale)
+        return { type: `decimal(65,${maxScale})`, check: "桁数が上限を超えているので、減らしました" };
+      return scale > precision ? undefined : { type: `decimal${paren(precision, scale)}` };
+    }
+    case "float":
+      return { type: c.bytes === 4 ? "float" : "double" };
+    case "string":
+      if (c.length !== undefined && c.length <= 16_383) {
+        return { type: `${c.fixed && c.length <= 255 ? "char" : "varchar"}${paren(c.length)}` };
+      }
+      return keyed
+        ? { type: "varchar(255)", check: "キーや索引に使うので、長さを仮に決めました" }
+        : { type: "longtext" };
+    case "binary":
+      if (c.length !== undefined && c.length <= 65_535) {
+        return { type: `${c.fixed && c.length <= 255 ? "binary" : "varbinary"}${paren(c.length)}` };
+      }
+      return keyed
+        ? { type: "varbinary(255)", check: "キーや索引に使うので、長さを仮に決めました" }
+        : { type: "longblob" };
+    case "time":
+      return {
+        type: `time${paren(c.digits || undefined)}`,
+        ...(c.zone ? { check: "時差の情報がなくなります" } : {}),
+      };
+    case "timestamp":
+      return c.zone
+        ? {
+            type: `timestamp${paren(c.digits || undefined)}`,
+            check: timestampLimit,
+          }
+        : { type: `datetime${paren(c.digits || undefined)}` };
+    case "uuid":
+      return { type: "char(36)", check: "文字列で持ちます" };
+    case "array":
+      return undefined;
+    default:
+      return { type: c.kind };
+  }
+}
 
 /** keyed は、キーや索引、外部キーに使うカラムか */
 export const writeType = (common: Common, to: Database, keyed: boolean): Written | undefined =>

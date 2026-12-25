@@ -267,7 +267,7 @@ export const ACCEPTED: [string, Partial<Model>][] = [
     ]),
 ];
 
-function reference(
+export function reference(
   parent: string,
   child: string,
   relation: Partial<Model["relations"][number]> = {},

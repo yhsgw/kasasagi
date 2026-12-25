@@ -1,0 +1,143 @@
+// MariaDB の information_schema の読み方。MySQL と違うところだけを持つ。
+import type { Definition, Source } from "../mysql/catalog.ts";
+import { normalizeString, plainNumber } from "../mysql/catalog.ts";
+import { quoted } from "../mysql/ddl.ts";
+import { parseType } from "../mysql/types.ts";
+import { MARIADB } from "./product.ts";
+import { QUERY } from "./query.ts";
+
+type Column = Definition["columns"][number];
+
+/** 確かめている版は、サポートの長い 12.3、11.8、11.4 */
+function judgeVersion(version: string): { refused?: string; note?: string } {
+  if (!/mariadb/i.test(version)) {
+    return {
+      refused: `接続先は MySQL ${version} です。DB の種類に MySQL を選んだモデルで取り込んでください`,
+    };
+  }
+  const number = version.replace(/-.*/, "");
+  const [major = 0, minor = 0] = number.split(".").map(Number);
+  if (major < 10 || (major === 10 && minor < 11)) {
+    return { refused: `接続先は MariaDB ${number} です。対応しているのは 11.4、11.8、12.3 です` };
+  }
+  if (["11.4", "11.8", "12.3"].includes(`${major}.${minor}`)) return {};
+  const missing = major === 10 ? "。この版では、期間(PERIOD)と WITHOUT OVERLAPS の指定を読めません" : "";
+  return {
+    note: `MariaDB ${number} では、動作を確かめていません。取り込んだ内容を確認してください${missing}`,
+  };
+}
+
+/** デフォルトは、SQL の式で返る。指定がなければ、NULL を許すカラムでは文字列の NULL になる */
+function defaultOf(c: Column, skip: (detail: string) => void): string | undefined {
+  const text = c.default;
+  if (text === null || text === "NULL") return undefined;
+  const { base } = parseType(c.type);
+  const now = text.match(/^current_timestamp\((\d?)\)$/i);
+  if (now) return `CURRENT_TIMESTAMP${now[1] ? `(${now[1]})` : ""}`;
+  if (!text.startsWith("'") && /\b(nextval|lastval|setval)\s*\(/i.test(text)) {
+    skip(`シーケンスを使うので、取り込みません(${text})`);
+    return undefined;
+  }
+  // 11.4 は、バイト列をそのまま文字にして返すので、読めない文字は元に戻せない
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: 読めない文字を見つけるため
+  if (/^(var)?binary$|blob$/.test(base) && /^'.*[?\\\u0000-\u001f\u007f-\uffff]/s.test(text)) {
+    skip(`バイト列の値を正しく読めないので、取り込みません(${text})`);
+    return undefined;
+  }
+  return plainNumber(base, text) ?? normalizeString(text);
+}
+
+/** json は longtext の別名で、中身を確かめる CHECK 制約が付く */
+function isJson(c: Column, checks: Definition["checks"]): boolean {
+  return (
+    c.type === "longtext" &&
+    c.collation === "utf8mb4_bin" &&
+    checks.some((check) => isJsonCheck(check) && check.table === c.table && check.name === c.name)
+  );
+}
+const isJsonCheck = (check: Definition["checks"][number]): boolean =>
+  check.level === "Column" && check.clause === `json_valid(${quoted(check.name)})`;
+
+/** 普通のテーブルと外部キーの形にそろえる。表せないものは skip で知らせる */
+function prepare(
+  found: Definition,
+  skip: (kind: string, target: string, detail?: string) => void,
+): Definition {
+  const rowEnds = new Set(
+    found.columns.filter((c) => c.generation === "ROW END").map((c) => `${c.table}\n${c.name}`),
+  );
+  const periodKeys = new Set(found.periodKeys.map((k) => `${k.table}\n${k.name}`));
+  const periods = found.periods.filter((p) => !/^system_time$/i.test(p.name));
+  for (const p of found.periods) {
+    skip("期間(PERIOD)", `${p.table}.${p.name}`, `PERIOD FOR ${p.name} (${p.start}, ${p.end})`);
+  }
+
+  const tables = found.tables.map((t) => {
+    // MariaDB だけの指定は、引用符で囲まれて返る
+    for (const option of t.options?.match(/`[^`]+`=\S+/g) ?? []) skip("テーブルの指定", t.name, option);
+    if (t.type !== "SYSTEM VERSIONED") return t;
+    skip("テーブルの指定", t.name, "WITH SYSTEM VERSIONING");
+    return { ...t, type: "BASE TABLE" };
+  });
+
+  const json = new Set<string>();
+  const columns = found.columns.map((c) => {
+    const label = `${c.table}.${c.name}`;
+    // 圧縮の指定は、型のうしろにコメントで付く
+    const compressed = /\s*\/\*M!\d+ COMPRESSED\*\//;
+    if (compressed.test(c.type)) skip("カラムの指定", label, "COMPRESSED");
+    if (/WITHOUT SYSTEM VERSIONING/.test(c.extra ?? "")) {
+      skip("カラムの指定", label, "WITHOUT SYSTEM VERSIONING");
+    }
+    if (isJson(c, found.checks)) {
+      json.add(`${c.table}\n${c.name}`);
+      return { ...c, type: "json", collated: false };
+    }
+    return { ...c, type: c.type.replace(compressed, "") };
+  });
+
+  const checks = found.checks.filter(
+    (c) =>
+      !(isJsonCheck(c) && json.has(`${c.table}\n${c.name}`)) &&
+      // 期間を指定すると、始まりが終わりより前であることを確かめる CHECK 制約が付く
+      !(c.level === "Table" && periods.some((p) => p.table === c.table && p.name === c.name)),
+  );
+
+  const unique = new Set<string>();
+  const indexes = found.indexes.filter((i) => {
+    const key = `${i.table}\n${i.name}`;
+    if (periodKeys.has(key)) {
+      if (!unique.has(key))
+        skip(i.name === "PRIMARY" ? "主キー" : "制約", key.replace("\n", "."), "WITHOUT OVERLAPS");
+      unique.add(key);
+      return false;
+    }
+    // 履歴を持つテーブルでは、主キーとユニーク制約に、行の終わりの時刻が自動で加わる
+    return !(i.unique && i.position > 1 && rowEnds.has(`${i.table}\n${i.column}`));
+  });
+
+  const unreadable = new Set<string>();
+  for (const k of found.foreignKeys) {
+    if (k.onDelete === null || k.onUpdate === null) unreadable.add(`${k.table}.${k.name}`);
+  }
+  for (const name of unreadable) {
+    skip(
+      "外部キーの動作",
+      name,
+      "ON DELETE と ON UPDATE を、権限が足りずに読めませんでした。REFERENCES の権限があれば読めます",
+    );
+  }
+  return { ...found, tables, columns, checks, indexes };
+}
+
+export const MARIADB_SOURCE: Source = {
+  product: MARIADB,
+  query: QUERY,
+  judgeVersion,
+  prepare,
+  defaultOf,
+  plainExpression: (expression) => expression,
+  // 指定がない外部キーも RESTRICT と返るので、区別できない。働きは同じ
+  actions: { CASCADE: "cascade", "SET NULL": "setNull" },
+  unusedIndex: "IGNORED",
+};

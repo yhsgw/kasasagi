@@ -18,6 +18,12 @@ export interface Imported {
   skipped: Skipped[];
 }
 
+/** MySQL と MariaDB の、定義の読み方 */
+const sourceOf = async (database: "mysql" | "mariadb") =>
+  database === "mysql"
+    ? (await import("../../core/dialects/mysql/catalog.ts")).MYSQL_SOURCE
+    : (await import("../../core/dialects/mariadb/catalog.ts")).MARIADB_SOURCE;
+
 export async function importModel(request: ImportRequest): Promise<Imported> {
   const { database, name, schema, connection } = request;
   switch (database) {
@@ -31,12 +37,14 @@ export async function importModel(request: ImportRequest): Promise<Imported> {
     case "sqlite":
     case "bigquery":
       throw new ImportError("この種類の DB の定義は、ファイルから取り込んでください");
-    case "mysql": {
-      const [{ readDefinition }, { modelFromDefinition }] = await Promise.all([
+    case "mysql":
+    case "mariadb": {
+      const [{ readDefinition }, { modelFromDefinition }, source] = await Promise.all([
         import("./mysql.ts"),
         import("../../core/dialects/mysql/catalog.ts"),
+        sourceOf(database),
       ]);
-      return modelFromDefinition(name, await readDefinition(connection));
+      return modelFromDefinition(source, name, await readDefinition(source, connection));
     }
   }
 }
@@ -51,19 +59,21 @@ export async function importFiles(database: Database, name: string, files: File[
       ]);
       return modelFromSqlite(name, await readSqlite(files));
     }
-    case "mysql": {
-      const { judgeVersion, modelFromDefinition, parseDefinition } = await import(
-        "../../core/dialects/mysql/catalog.ts"
-      );
+    case "mysql":
+    case "mariadb": {
+      const [{ modelFromDefinition, parseDefinition }, source] = await Promise.all([
+        import("../../core/dialects/mysql/catalog.ts"),
+        sourceOf(database),
+      ]);
       const definition = parseDefinition((await files[0]?.text()) ?? "");
       if (!definition) {
         throw new ImportError(
           "ファイルを読めません。画面に出る SQL の結果を、そのまま保存したファイルを選んでください",
         );
       }
-      const { refused } = judgeVersion(definition.version);
+      const { refused } = source.judgeVersion(definition.version);
       if (refused) throw new ImportError(refused);
-      return modelFromDefinition(name, definition);
+      return modelFromDefinition(source, name, definition);
     }
     case "bigquery": {
       const { modelFromDefinition, parseDefinition } = await import(

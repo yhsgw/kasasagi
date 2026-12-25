@@ -52,5 +52,7 @@ updates:
       # サポートの長い版(LTS)を選んで手で上げる
       - dependency-name: "*mysql"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "*mariadb"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
       # レジストリにはなく、ビルドして作るイメージなので、探しに行かない
       - dependency-name: "kasasagi-*"

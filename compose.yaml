@@ -30,6 +30,7 @@ services:
       # テスト用 DB の場所。パスワードはない(下の db を参照)
       TEST_DATABASES: "db-new,db-18,db-old"
       TEST_MYSQL: "mysql-97,mysql-84"
+      TEST_MARIADB: "mariadb-123,mariadb-118,mariadb-114"
 
   e2e:
     <<: *source
@@ -42,6 +43,7 @@ services:
       NO_COLOR: "${NO_COLOR-1}"
       TEST_DATABASES: "db-new,db-18,db-old"
       TEST_MYSQL: "mysql-97,mysql-84"
+      TEST_MARIADB: "mariadb-123,mariadb-118,mariadb-114"
 
   # テスト用の PostgreSQL。サポート中の最新と最古、クラウドのサービスで使える最新の 18 で確認する。
   # データはメモリ上だけに置く。外に公開しない内部ネットワークなので、
@@ -89,3 +91,39 @@ services:
   mysql-84:
     <<: *mysql
     image: docker.io/library/mysql:8.4.13@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea
+
+  # テスト用の MariaDB。サポートの長い 3 つの版で確認する。証明書を指定しなければ、起動のときに自動で作られる
+  mariadb-123: &mariadb
+    image: mariadb:12.3.4@sha256:b34e1f2b9d369e43e98f3345357ad009bbbe05ccba97c83f1ee616b6f614d021
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    environment: { MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: "1" }
+    command:
+      - mariadbd
+      - --innodb-buffer-pool-size=64M
+      - --innodb-flush-log-at-trx-commit=0
+      - --innodb-doublewrite=OFF
+    tmpfs: [/var/lib/mysql]
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 1s
+      timeout: 3s
+      retries: 90
+  mariadb-118:
+    <<: *mariadb
+    image: docker.io/library/mariadb:11.8.10@sha256:2b25eed044d8a905fc485627cd479a424b44561ae5f5a39b63cc3e89edbb20d8
+  # 専用の認証局の証明書を、起動のときにコンテナの中で作る。別の名前は、証明書の名前との食い違いを確かめるため
+  mariadb-114:
+    <<: *mariadb
+    image: library/mariadb:11.4.14@sha256:a106fece95d9c406df814614fb6c7922df0687a04b38810c794223e12758eca0
+    networks: { default: { aliases: [mariadb-other-name] } }
+    entrypoint: ["sh", "/usr/local/bin/mariadb-tls.sh"]
+    volumes: ["./docker/mariadb-tls.sh:/usr/local/bin/mariadb-tls.sh:ro"]
+    command:
+      - mariadbd
+      - --innodb-buffer-pool-size=64M
+      - --innodb-flush-log-at-trx-commit=0
+      - --innodb-doublewrite=OFF
+      - --ssl-ca=/tmp/tls/ca.pem
+      - --ssl-cert=/tmp/tls/server.pem
+      - --ssl-key=/tmp/tls/server.key

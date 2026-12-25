@@ -2,13 +2,11 @@ import { writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Page } from "@playwright/test";
 import { generateDdl } from "../../src/core/dialects/index.ts";
-import { QUERY } from "../../src/core/dialects/mysql/query.ts";
 import { parseModel } from "../../src/core/file.ts";
-import { HOSTS, withDatabase } from "../db/mysql/server.ts";
-import { trickyMysql } from "../mysql-samples.ts";
+import { withDatabase } from "../db/mysql/server.ts";
+import { MARIADB_TARGET, MYSQL_TARGET } from "../db/mysql/target.ts";
 import { expect, test } from "./fixture.ts";
 
-const host = HOSTS[0] as string;
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
 test("新しいファイルでは DB を選んでから始める。Enter だけなら PostgreSQL になる", async ({
@@ -50,41 +48,61 @@ test("MySQL のモデルを作り、保存して、DDL にする", async ({ work
   await expect(page.getByLabel("DDL", { exact: true })).toHaveValue(/id bigint NOT NULL AUTO_INCREMENT/);
 });
 
-test("MySQL から、接続とファイルの両方で同じ内容を取り込める", async ({ workspace, page }) => {
-  await withDatabase(host, async (db, database) => {
-    await db.query(generateDdl(trickyMysql()));
-    await workspace.open(undefined, { MYSQL_USER: "root" }, ["--database", "mysql"]);
-    await button(page, "DB から取り込む").click();
-    await page.getByLabel("ホスト").fill(host);
-    await page.getByLabel("データベース").fill(database);
-    await button(page, "取り込む").click();
-    await expect(page.getByText("テーブル 4 件、リレーション 4 件を取り込みました。")).toBeVisible();
-    await expect(page.getByText("取り込めなかったものはありません。")).toBeVisible();
-    await button(page, "閉じる").click();
-    await workspace.save();
-    const saved = await workspace.read();
-    expect(saved).not.toContain(database);
+for (const { source, hosts, tricky } of [MYSQL_TARGET, MARIADB_TARGET]) {
+  const { database: kind, label } = source.product;
+  const host = hosts[0] as string;
+  const count = tricky().tables.length;
+  test(`${label} から、接続とファイルの両方で同じ内容を取り込める`, async ({ workspace, page }) => {
+    await withDatabase(host, async (db, database) => {
+      await db.query(generateDdl(tricky()));
+      await workspace.open(undefined, { MYSQL_USER: "root" }, ["--database", kind]);
+      await button(page, "DB から取り込む").click();
+      await page.getByLabel("ホスト").fill(host);
+      await page.getByLabel("データベース").fill(database);
+      await button(page, "取り込む").click();
+      await expect(page.getByText(`テーブル ${count} 件、リレーション 4 件を取り込みました。`)).toBeVisible();
+      await expect(page.getByText("取り込めなかったものはありません。")).toBeVisible();
+      await button(page, "閉じる").click();
+      await workspace.save();
+      const saved = await workspace.read();
+      expect(saved).not.toContain(database);
 
-    // 画面の SQL を自分で流した結果のファイルからも、同じモデルになる
-    await button(page, "DB から取り込む").click();
-    await page.getByRole("radio", { name: "ファイルから読む" }).check();
-    await expect(page.getByLabel("定義を読む SQL")).toHaveValue(QUERY);
-    const [rows] = await db.query({ sql: QUERY, rowsAsArray: true, typeCast: (f) => f.string("utf8") });
-    const path = join(dirname(workspace.path), "schema.json");
-    await writeFile(path, `${(rows as string[][])[0]?.[0]}\n`);
-    await page.getByLabel("読むファイル").setInputFiles(path);
-    await button(page, "置き換えて取り込む").click();
-    await expect(page.getByText("テーブル 4 件、リレーション 4 件を取り込みました。")).toBeVisible();
-    await button(page, "閉じる").click();
-    await expect(page.getByTestId("status")).toHaveText("未保存の変更あり");
-    await workspace.save();
-    expect(await workspace.read()).toBe(saved);
+      // 画面の SQL を自分で流した結果のファイルからも、同じモデルになる
+      await button(page, "DB から取り込む").click();
+      await page.getByRole("radio", { name: "ファイルから読む" }).check();
+      await expect(page.getByLabel("定義を読む SQL")).toHaveValue(source.query);
+      const [rows] = await db.query({
+        sql: source.query,
+        rowsAsArray: true,
+        typeCast: (f) => f.string("utf8"),
+      });
+      const path = join(dirname(workspace.path), "schema.json");
+      await writeFile(path, `${(rows as string[][])[0]?.[0]}\n`);
+      await page.getByLabel("読むファイル").setInputFiles(path);
+      await button(page, "置き換えて取り込む").click();
+      await expect(page.getByText(`テーブル ${count} 件、リレーション 4 件を取り込みました。`)).toBeVisible();
+      await button(page, "閉じる").click();
+      await expect(page.getByTestId("status")).toHaveText("未保存の変更あり");
+      await workspace.save();
+      expect(await workspace.read()).toBe(saved);
 
-    // 違うファイルなら、理由を示して図は変えない
-    await button(page, "DB から取り込む").click();
-    await page.getByRole("radio", { name: "ファイルから読む" }).check();
-    await page.getByLabel("読むファイル").setInputFiles(workspace.path);
-    await button(page, "置き換えて取り込む").click();
-    await expect(page.getByRole("alert")).toContainText("ファイルを読めません");
+      // 違うファイルなら、理由を示して図は変えない
+      await button(page, "DB から取り込む").click();
+      await page.getByRole("radio", { name: "ファイルから読む" }).check();
+      await page.getByLabel("読むファイル").setInputFiles(workspace.path);
+      await button(page, "置き換えて取り込む").click();
+      await expect(page.getByRole("alert")).toContainText("ファイルを読めません");
+    });
   });
+}
+
+test("MySQL のモデルで MariaDB につなぐと、選ぶ種類を示して止まる", async ({ workspace, page }) => {
+  await workspace.open(undefined, { MYSQL_USER: "root" }, ["--database", "mysql"]);
+  await button(page, "DB から取り込む").click();
+  await page.getByLabel("ホスト").fill(MARIADB_TARGET.hosts[0] as string);
+  await page.getByLabel("データベース").fill("mysql");
+  await button(page, "取り込む").click();
+  await expect(page.getByRole("alert")).toContainText(
+    "DB の種類に MariaDB を選んだモデルで取り込んでください",
+  );
 });

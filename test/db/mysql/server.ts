@@ -1,9 +1,13 @@
-// テスト用の MySQL に、テストごとの空のデータベースを用意する。
+// テスト用の MySQL と MariaDB に、テストごとの空のデータベースを用意する。
 import { type Connection, createConnection } from "mysql2/promise";
 
-const hosts = process.env.TEST_MYSQL?.split(",") ?? [];
-if (hosts.length === 0) throw new Error("TEST_MYSQL がありません。./dev test-db から実行してください");
-export const HOSTS: readonly string[] = hosts;
+function hostsOf(variable: string): readonly string[] {
+  const hosts = process.env[variable]?.split(",") ?? [];
+  if (hosts.length === 0) throw new Error(`${variable} がありません。./dev test-db から実行してください`);
+  return hosts;
+}
+export const HOSTS = hostsOf("TEST_MYSQL");
+export const MARIADB_HOSTS = hostsOf("TEST_MARIADB");
 
 let serial = 0;
 

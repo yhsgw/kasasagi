@@ -2,11 +2,12 @@
 import type { Database, Model } from "../model.ts";
 import { bigquery } from "./bigquery/index.ts";
 import type { Dialect } from "./dialect.ts";
+import { mariadb } from "./mariadb/index.ts";
 import { mysql } from "./mysql/index.ts";
 import { postgresql } from "./postgresql/index.ts";
 import { sqlite } from "./sqlite/index.ts";
 
-const DIALECTS: Record<Database, Dialect> = { postgresql, mysql, sqlite, bigquery };
+const DIALECTS: Record<Database, Dialect> = { postgresql, mysql, mariadb, sqlite, bigquery };
 
 export const dialectOf = (model: { database: Database }): Dialect => DIALECTS[model.database];
 
