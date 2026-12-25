@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Change } from "../core/changes.ts";
 import { addTable, deleteRelation, deleteTable, moveTables } from "../core/edit.ts";
 import type { NameMode } from "../core/geometry.ts";
-import { fillLayout } from "../core/layout.ts";
+import { align, arrange, fillLayout, placeNew } from "../core/layout.ts";
 import { own, type Position, relationKey } from "../core/model.ts";
 import type { ApiError } from "./api.ts";
 import { Diagram, type DiagramHandle } from "./diagram/Diagram.tsx";
@@ -24,21 +24,43 @@ type Popup =
   | { type: "import" }
   | { type: "relation"; parent: string; child: string };
 
+const ALIGN = [
+  ["left", "左にそろえる"],
+  ["top", "上にそろえる"],
+  ["even", "等間隔に並べる"],
+] as const;
+
 export function App() {
   const document = useDocument();
   const { doc, apply, attempt, remove, save, dirty, saving, notice } = document;
   const [mode, setMode] = useState<NameMode>("logical");
   const [selection, setSelection] = useState<Selection>(NOTHING);
+  /** 編集欄を開いているか。ドラッグで選んだだけでは開かない */
+  const [opened, setOpened] = useState(false);
   const [popup, setPopup] = useState<Popup>();
   /** 編集欄の最初の欄へ、フォーカスを移すところか */
   const [entering, setEntering] = useState(false);
   const diagram = useRef<DiagramHandle>(null);
   const editors = useEditorKeys();
+  const latestSelection = useRef(selection);
+  latestSelection.current = selection;
 
   const model = doc?.history.present;
   const table =
     selection.tables.length === 1 ? model?.tables.find((t) => t.name === selection.tables[0]) : undefined;
   const relation = model?.relations.find((r) => relationKey(r) === selection.relation);
+
+  if (opened && selection.tables.length === 0 && selection.relation === undefined) setOpened(false);
+
+  /** 選んで編集欄を開く。テーブルが見えていなければ、見える位置まで図を動かす */
+  const open = useCallback((target: { table: string } | { relation: string }) => {
+    setOpened(true);
+    if ("relation" in target) setSelection({ tables: [], relation: target.relation });
+    else {
+      setSelection({ tables: [target.table], relation: undefined });
+      diagram.current?.show(target.table);
+    }
+  }, []);
 
   const removeSelected = useCallback(() => {
     const { tables, relation } = selection;
@@ -57,7 +79,8 @@ export function App() {
     if (!change) return;
     const { tables, relations } = change;
     const relation = relations.length === 1 ? relations[0] : undefined;
-    if (tables.length > 0 || relation !== undefined) setSelection({ tables, relation });
+    // 並べ直しなど、多くのテーブルが変わったときは、選んでいたものをそのままにする
+    if (tables.length === 1 || relation !== undefined) setSelection({ tables, relation });
     diagram.current?.showChange(change);
     // 使っていた欄が、戻したことで消えたとき
     requestAnimationFrame(() => {
@@ -93,13 +116,21 @@ export function App() {
   const onAddTable = useCallback(() => {
     let name = "";
     apply((m) => {
-      const result = addTable(m, diagram.current?.freeSpot() ?? { x: 0, y: 0 });
+      const near = selection.tables.length === 1 ? selection.tables[0] : undefined;
+      const result = addTable(m, placeNew(m, near, diagram.current?.spot() ?? { x: 0, y: 0 }));
       name = result.name;
       return result.model;
     });
-    setSelection({ tables: [name], relation: undefined });
+    open({ table: name });
     setEntering(true);
-  }, [apply]);
+  }, [apply, open, selection.tables]);
+
+  const onArrange = useCallback(() => {
+    const names = selection.tables;
+    apply((m) => arrange(m, names));
+    if (names.length < 2) diagram.current?.showImported();
+    else diagram.current?.showChange({ tables: [...names], relations: [] });
+  }, [apply, selection.tables]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -135,17 +166,44 @@ export function App() {
           onAddTable();
         } else if (key === "enter" && !(e.target instanceof HTMLButtonElement)) {
           const focused = (e.target as HTMLElement).closest<HTMLElement>(".react-flow__node")?.dataset.id;
-          if (focused !== undefined) setSelection({ tables: [focused], relation: undefined });
-          if (focused !== undefined || selection.tables.length === 1 || selection.relation !== undefined) {
-            e.preventDefault();
-            setEntering(true);
-          }
+          const [only, ...rest] = selection.tables;
+          const name = focused ?? (rest.length === 0 ? only : undefined);
+          if (name !== undefined) open({ table: name });
+          else if (selection.relation !== undefined) open({ relation: selection.relation });
+          else return;
+          e.preventDefault();
+          setEntering(true);
+        } else if (e.shiftKey && e.code === "Digit1") {
+          diagram.current?.fit();
+        } else if (e.shiftKey && e.code === "Digit2") {
+          diagram.current?.fit(selection.tables);
         }
+      } else if (place.diagram && command && key === "a") {
+        e.preventDefault();
+        setSelection({ tables: model?.tables.map((t) => t.name) ?? [], relation: undefined });
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [save, undo, redo, travel, removeSelected, onAddTable, selection, popup, document.conflict]);
+  }, [
+    save,
+    undo,
+    redo,
+    travel,
+    removeSelected,
+    onAddTable,
+    open,
+    selection,
+    model,
+    popup,
+    document.conflict,
+  ]);
+
+  const onOpen = useCallback(() => {
+    setOpened(true);
+    const [name, ...rest] = latestSelection.current.tables;
+    if (name !== undefined && rest.length === 0) diagram.current?.show(name);
+  }, []);
 
   const onConnect = useCallback((parent: string, child: string) => {
     setPopup({ type: "relation", parent, child });
@@ -182,6 +240,14 @@ export function App() {
         >
           リレーションを追加
         </button>
+        <button
+          type="button"
+          disabled={model.tables.length === 0}
+          title="2 つ以上選んでいれば選んだテーブルだけを、そうでなければ全体を自動で並べます"
+          onClick={onArrange}
+        >
+          並べ直す
+        </button>
         <button type="button" onClick={() => setPopup({ type: "settings" })}>
           モデルの設定
         </button>
@@ -204,10 +270,7 @@ export function App() {
       <Sidebar
         tables={model.tables}
         selected={selection.tables}
-        onPick={(name) => {
-          setSelection({ tables: [name], relation: undefined });
-          diagram.current?.show(name);
-        }}
+        onPick={(name) => open({ table: name })}
         onAdd={onAddTable}
       />
       <main className="canvas">
@@ -219,10 +282,21 @@ export function App() {
           onSelect={setSelection}
           onMove={onMove}
           onConnect={onConnect}
+          onOpen={onOpen}
         />
+        {selection.tables.length > 1 && (
+          <fieldset className="align" aria-label="選んだテーブルの整列">
+            {selection.tables.length} テーブル
+            {ALIGN.map(([how, label]) => (
+              <button key={how} type="button" onClick={() => apply((m) => align(m, selection.tables, how))}>
+                {label}
+              </button>
+            ))}
+          </fieldset>
+        )}
         {model.tables.length === 0 && <p className="empty">左上の「テーブルを追加」から始めてください。</p>}
       </main>
-      {table && (
+      {opened && table && (
         <TableEditor
           key={editors.of(table.name)}
           model={model}
@@ -232,11 +306,11 @@ export function App() {
             editors.renamed(table.name, name);
             setSelection({ tables: [name], relation: undefined });
           }}
-          onPickRelation={(key) => setSelection({ tables: [], relation: key })}
+          onPickRelation={(key) => open({ relation: key })}
           onLeave={() => diagram.current?.focus(table.name)}
         />
       )}
-      {relation && (
+      {opened && relation && (
         <RelationEditor
           key={editors.of(relationKey(relation))}
           model={model}
@@ -269,10 +343,8 @@ export function App() {
           fileName={doc.fileName}
           onPick={(issue) => {
             setPopup(undefined);
-            setSelection({
-              tables: issue.table === undefined ? [] : [issue.table],
-              relation: issue.relation,
-            });
+            if (issue.table !== undefined) open({ table: issue.table });
+            else if (issue.relation !== undefined) open({ relation: issue.relation });
           }}
           onClose={() => setPopup(undefined)}
         />
@@ -284,7 +356,7 @@ export function App() {
           apply={apply}
           onCreated={(key) => {
             setPopup(undefined);
-            setSelection({ tables: [], relation: key });
+            open({ relation: key });
           }}
           onClose={() => setPopup(undefined)}
         />

@@ -29,8 +29,10 @@ const nodeTypes = { table: TableNode };
 const edgeTypes = { relation: RelationEdge };
 const NO_KEYS: ReadonlySet<string> = new Set();
 /** 開いた直後と取り込んだ直後の表示。文字が読めないほど縮小しないと入らない図は、左上から見せる */
-const FIRST_VIEW = { minZoom: 0.4, maxZoom: 1, padding: 0.1, startZoom: 0.6, margin: 40 };
+const FIRST_VIEW = { minZoom: 0.4, maxZoom: 1, padding: "5%", startZoom: 0.6, margin: 40 } as const;
 const ORIGIN: Position = { x: 0, y: 0 };
+const MIN_ZOOM = 0.05;
+const MAX_ZOOM = 2;
 
 export interface DiagramHandle {
   /** 図にフォーカスを移す。テーブルを指定すると、そのテーブルに移す */
@@ -41,8 +43,10 @@ export interface DiagramHandle {
   showChange(change: Pick<Change, "tables" | "relations">): void;
   /** 次に図の内容が変わったとき、開いた直後と同じ見せ方にする */
   showImported(): void;
-  /** 今見えている範囲で、新しいテーブルを置く場所 */
-  freeSpot(): Position;
+  /** 今見えている範囲の、左上寄りの位置 */
+  spot(): Position;
+  /** 指定したテーブルが収まるように表示する。省くと全体を表示する */
+  fit(tables?: readonly string[]): void;
 }
 
 export interface DiagramProps {
@@ -54,6 +58,8 @@ export interface DiagramProps {
   onSelect(update: (selection: Selection) => Selection): void;
   onMove(positions: Record<string, Position>): void;
   onConnect(parent: string, child: string): void;
+  /** クリックされた。ドラッグで動かしたときは呼ばない */
+  onOpen(): void;
 }
 
 /** テーブルごとの外部キー列。内容が同じなら、同じ Set を使い回して再描画を防ぐ */
@@ -86,10 +92,20 @@ function ShowAllIcon() {
   );
 }
 
+/** 四隅の中の四角で、選んだものを表す線 */
+function ShowSelectedIcon() {
+  return (
+    <svg viewBox="0 0 12 12" aria-hidden="true">
+      <path d="M1 3V1h2M9 1h2v2M11 9v2H9M3 11H1V9" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      <rect x="4" y="4" width="4" height="4" />
+    </svg>
+  );
+}
+
 type CacheKey = [Table, Model["domains"], NameMode, ReadonlySet<string>, Position, boolean];
 
 export function Diagram(props: DiagramProps) {
-  const { model, mode, selection, onSelect, onMove, onConnect, ref } = props;
+  const { model, mode, selection, onSelect, onMove, onConnect, onOpen, ref } = props;
   const [dragging, setDragging] = useState<Record<string, Position>>({});
   const flow = useRef<ReactFlowInstance<TableNodeType, RelationEdgeType>>(null);
   const container = useRef<HTMLDivElement>(null);
@@ -244,18 +260,24 @@ export function Diagram(props: DiagramProps) {
   }, [changed]);
 
   // 編集パネルが開くと図の範囲が狭くなるので、その描画が済んでから確かめる
-  const only = selection.tables.length === 1 ? selection.tables[0] : undefined;
+  const [shown, setShown] = useState<{ name: string }>();
   useEffect(() => {
-    if (only === undefined) return;
-    const frame = requestAnimationFrame(() => reveal(only));
+    if (!shown) return;
+    const frame = requestAnimationFrame(() => reveal(shown.name));
     return () => cancelAnimationFrame(frame);
-  }, [only, reveal]);
+  }, [shown, reveal]);
 
   // 標準の全体表示(fitView)は、全テーブルの実測が済むまで保留される。テーブルは選択や移動で
   // 未測定に戻り、画面の外では測られないので、計算で決めた寸法を使って自分で合わせる
-  const showAll = () => {
+  const fit = (names?: readonly string[]) => {
     const all = flow.current?.getNodes() ?? [];
-    if (all.length > 0) void flow.current?.fitBounds(flow.current.getNodesBounds(all));
+    const targets = names ? all.filter((n) => names.includes(n.id)) : all;
+    const area = container.current;
+    if (!area || !flow.current || targets.length === 0) return;
+    const bounds = flow.current.getNodesBounds(targets);
+    const [min, max] = [MIN_ZOOM, names ? 1 : MAX_ZOOM];
+    const { offsetWidth: width, offsetHeight: height } = area;
+    void flow.current.setViewport(getViewportForBounds(bounds, width, height, min, max, FIRST_VIEW.padding));
   };
 
   /** 読める大きさで全体が入るなら全体を、入らなければ左上から見せる */
@@ -298,25 +320,19 @@ export function Diagram(props: DiagramProps) {
       const node = table === undefined ? null : area?.querySelector(`[data-id="${CSS.escape(table)}"]`);
       ((node ?? area) as HTMLElement | null)?.focus({ preventScroll: true });
     },
-    show: reveal,
+    show: (name) => setShown({ name }),
+    fit,
     showChange: setChanged,
     showImported() {
       firstRequested.current = true;
     },
-    freeSpot() {
+    spot() {
       const area = container.current?.getBoundingClientRect();
       if (!area || !flow.current) return ORIGIN;
-      const { x, y } = flow.current.screenToFlowPosition({
+      return flow.current.screenToFlowPosition({
         x: area.x + area.width * 0.3,
         y: area.y + area.height * 0.25,
       });
-      const spot = { x: Math.round(x), y: Math.round(y) };
-      const taken = Object.values(model.layout);
-      while (taken.some((p) => Math.abs(p.x - spot.x) < 20 && Math.abs(p.y - spot.y) < 20)) {
-        spot.x += 40;
-        spot.y += 40;
-      }
-      return spot;
     },
   }));
 
@@ -339,8 +355,12 @@ export function Diagram(props: DiagramProps) {
       onEdgesChange={onEdgesChange}
       onConnect={(c) => onConnect(c.source, c.target)}
       onlyRenderVisibleElements
-      minZoom={0.05}
-      maxZoom={2}
+      onNodeClick={onOpen}
+      onEdgeClick={onOpen}
+      // つかんだテーブルを動かしている間は、図を動かさない
+      autoPanOnNodeDrag={false}
+      minZoom={MIN_ZOOM}
+      maxZoom={MAX_ZOOM}
       deleteKeyCode={null}
       connectionRadius={0}
       zoomOnDoubleClick={false}
@@ -349,11 +369,19 @@ export function Diagram(props: DiagramProps) {
       <Controls showInteractive={false} showFitView={false}>
         <ControlButton
           className="react-flow__controls-fitview"
-          title="Fit View"
-          aria-label="Fit View"
-          onClick={showAll}
+          title="全体を表示(Shift+1)"
+          aria-label="全体を表示"
+          onClick={() => fit()}
         >
           <ShowAllIcon />
+        </ControlButton>
+        <ControlButton
+          title="選んだテーブルを表示(Shift+2)"
+          aria-label="選んだテーブルを表示"
+          disabled={selection.tables.length === 0}
+          onClick={() => fit(selection.tables)}
+        >
+          <ShowSelectedIcon />
         </ControlButton>
       </Controls>
       {model.tables.length > 0 && <MiniMap pannable zoomable nodeColor="#8fa3b5" />}

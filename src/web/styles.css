@@ -208,6 +208,20 @@ button.danger {
 .canvas {
   position: relative;
 }
+.canvas .align {
+  display: flex;
+  position: absolute;
+  z-index: 5;
+  top: 10px;
+  left: 10px;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--surface);
+}
 .canvas .empty {
   position: absolute;
   inset: 40% 0 auto;
