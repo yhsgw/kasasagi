@@ -238,7 +238,7 @@ function convertView(
       skip(
         "データベース名の残るビュー",
         v.name,
-        `SELECT 文の中に ${database} という別名かカラムがあり、区別できないので、データベース名を外していません`,
+        `SELECT 文の中に ${database} という別名があり、区別できないので、データベース名を外していません`,
       );
     } else sql = plain;
   }

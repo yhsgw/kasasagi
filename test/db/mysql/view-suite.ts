@@ -131,6 +131,47 @@ export function testViews({ source, hosts, convert }: Target): void {
       });
     });
 
+    test("DB と同じ名前のテーブルがあっても、DB の名前だけを外し、別の名前の DB に作れる", async () => {
+      await withDatabase(host, async (db, name) => {
+        await withDatabase(host, async (outside, other) => {
+          await outside.query(`CREATE TABLE ${name} (id int); INSERT INTO ${name} VALUES (7);
+            CREATE TABLE mirror (id int); INSERT INTO mirror VALUES (8)`);
+          await db.query(`
+            CREATE TABLE ${name} (id int PRIMARY KEY, ${name} int);
+            CREATE TABLE b (${name}_id int);
+            CREATE VIEW v0 AS SELECT id FROM ${name};
+            CREATE VIEW v1 AS SELECT ${name}.id FROM ${name} WHERE ${name}.${name} > 1;
+            CREATE VIEW v2 AS SELECT s.id FROM ${name} s JOIN b ON b.${name}_id = s.id;
+            CREATE VIEW v3 AS SELECT ${name}.id FROM ${name} ${name} WHERE id IN (SELECT ${name}_id FROM b);
+            CREATE VIEW v4 AS SELECT x.id FROM (SELECT id FROM ${name}.${name}) x;
+            CREATE VIEW v5 AS SELECT o.id FROM ${other}.${name} o;
+            CREATE VIEW v6 AS SELECT ${name}.id FROM ${other}.${name};
+            CREATE VIEW mirror AS SELECT m.id FROM ${other}.mirror m`);
+          const { model, skipped } = await importFrom(host, name);
+          expect(skipped.map((s) => `${s.kind} ${s.name}`)).toEqual(["ビューの作成者 root@%"]);
+          for (const view of ["v0", "v1", "v2", "v3", "v4"])
+            expect(viewSources(model).get(view), view).toContain(name);
+          // 別の DB の、同じ名前のテーブルを読むビューを、循環とみなさない
+          expect(viewSources(model).get("mirror")).toEqual([]);
+          expect(errors(model)).toEqual([]);
+
+          await withDatabase(host, async (copy, database) => {
+            await copy.query(generateDdl(model));
+            // 元の DB がなくても動くことを、行の数ではなく中身で確かめる
+            await db.query(`DROP DATABASE ${name}`);
+            await copy.query(`INSERT INTO ${name} VALUES (1, 1), (2, 2); INSERT INTO b VALUES (2)`);
+            const ids: unknown[] = [];
+            for (const v of model.views) {
+              ids.push((await select(copy, `SELECT id FROM ${v.name} ORDER BY id`)).map((r) => r.id));
+            }
+            expect(ids).toEqual([[8], [1, 2], [2], [2], [2], [1, 2], [7], [7]]);
+            const again = await importFrom(host, database);
+            expect(again.model.views).toEqual(model.views);
+          });
+        });
+      });
+    });
+
     test("読めないビューと、表せない指定を、黙って落とさずに知らせる", async () => {
       await withDatabase(host, async (db, name) => {
         const user = `view_reader_${process.pid}`;

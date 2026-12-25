@@ -23,14 +23,17 @@ export function queryOf(database: Database, sql: readonly string[]): Query {
 /** 名前が指すもの。external は、モデルの外のスキーマのもの */
 export type Target = { name: string } | "missing" | "external";
 
+/** SELECT 文の中の名前が指すものを探す。reader は、その SELECT 文を持つビューの名前 */
+export type Find = (path: readonly Name[], reader: string) => Target;
+
 /** SELECT 文の中の名前から、モデルのテーブルかビューを探す関数を作る */
-export function targetFinder(model: Model): (path: readonly Name[]) => Target {
+export function targetFinder(model: Model): Find {
   const { names } = dialectOf(model).views;
   const all = [...model.tables, ...model.views].map((t) => t.name);
   const exact = new Set(all);
   const loose = new Map(all.map((n) => [n.toLowerCase(), n]));
   const same = (a: string, b: string) => (names === "exact" ? a === b : a.toLowerCase() === b.toLowerCase());
-  return (path) => {
+  return (path, reader) => {
     const last = path.at(-1);
     if (!last) return "missing";
     const qualifier = path.at(-2)?.text;
@@ -44,9 +47,9 @@ export function targetFinder(model: Model): (path: readonly Name[]) => Target {
       : names === "insensitive"
         ? loose.get(text.toLowerCase())
         : undefined;
-    if (found !== undefined) return { name: found };
-    // スキーマを決めていないモデルでは、別のスキーマのものかもしれない
+    // スキーマを決めていないモデルでは、別のスキーマのものかもしれない。自分と同じ名前なら、必ずそうなる
     const unknown = qualifier !== undefined && model.schema === undefined && model.database !== "sqlite";
+    if (found !== undefined && !(unknown && found === reader)) return { name: found };
     return unknown || SYSTEM_NAMES[model.database].test(last.text) ? "external" : "missing";
   };
 }
@@ -64,7 +67,7 @@ const SYSTEM_NAMES: Record<Database, RegExp> = {
 export function sourcesOf(model: Model, view: View, find = targetFinder(model)): string[] {
   const found = new Set<string>();
   for (const { path } of queryOf(model.database, view.sql).sources) {
-    const target = find(path);
+    const target = find(path, view.name);
     if (typeof target === "object") found.add(target.name);
   }
   return [...found];

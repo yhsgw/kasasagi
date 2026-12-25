@@ -53,7 +53,7 @@ export function viewsFrom(database: Database, defined: readonly DefinedView[], s
 
 /**
  * MySQL と MariaDB が返す文から、`データベース名`. の部分を外す。
- * データベースと同じ名前の別名やカラムがあると区別できないので、undefined を返す。
+ * データベースと同じ名前の別名があると区別できないので、undefined を返す。
  */
 export function withoutDatabase(database: Database, sql: string, name: string): string | undefined {
   const tokens = [...scan(sql, dialectOf({ database }).views.syntax)];
@@ -61,10 +61,10 @@ export function withoutDatabase(database: Database, sql: string, name: string): 
   let at = 0;
   for (const [i, t] of tokens.entries()) {
     if (t.kind !== "name" || t.value !== name) continue;
+    // 前に . があるものは、データベースの名前ではない。同じ名前のテーブルかカラム
+    if (tokens[i - 1]?.text === ".") continue;
     const dot = tokens[i + 1];
     if (dot?.text !== ".") return undefined;
-    // `データベース`.`同じ名前のテーブル`.`カラム` の、2 番目のもの
-    if (tokens[i - 1]?.text === ".") continue;
     out += sql.slice(at, t.start);
     at = dot.start + 1;
   }

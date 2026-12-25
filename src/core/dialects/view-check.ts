@@ -24,7 +24,7 @@ const label = (path: Source["path"]): string => path.map((n) => n.text).join("."
 /** DB だけの決まりは、own で調べる */
 export function checkViews(model: Model, issues: DesignIssue[], own: (context: ViewContext) => void): void {
   if (model.views.length === 0) return;
-  const find = targetFinder(model);
+  const findFor = targetFinder(model);
   const sources = viewSources(model);
   const { cyclic } = orderViews(model, sources);
   const columnsOf = new Map(
@@ -37,6 +37,7 @@ export function checkViews(model: Model, issues: DesignIssue[], own: (context: V
     const add: Add = (severity, message) =>
       issues.push({ severity, table: view.name, message: `${view.name}: ${message}` });
     const query = queryOf(model.database, view.sql);
+    const find: ViewContext["find"] = (path) => findFor(path, view.name);
     if (query.problem !== undefined) add("error", query.problem);
     if (cyclic.has(view.name)) {
       const others = (sources.get(view.name) ?? []).filter((n) => cyclic.has(n));
