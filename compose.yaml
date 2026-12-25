@@ -1,0 +1,63 @@
+# 開発用のコンテナ。直接ではなく ./dev から使う(UID/GID を実行時に渡すため)。
+# - Docker ソケットは渡さない。特権モードも使わない。
+# - ホストへの公開は 127.0.0.1 の 1 ポートだけ。DB は公開しない。
+name: kasasagi-dev
+
+x-hardening: &hardening
+  init: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+x-source: &source
+  <<: *hardening
+  # ファイルの所有者がホストの利用者になるよう、./dev が実行時に渡す
+  user: "${HOST_UID:?./dev から実行してください}:${HOST_GID:?./dev から実行してください}"
+  volumes:
+    - .:/work/app
+
+services:
+  dev:
+    <<: *source
+    image: kasasagi-dev:local
+    build: { context: ., dockerfile: docker/Dockerfile, target: dev }
+    cpus: "${DEV_CPUS:-2}"
+    mem_limit: 3g
+    ports:
+      - "127.0.0.1:${KASASAGI_DEV_PORT:-5173}:${KASASAGI_DEV_PORT:-5173}"
+    environment:
+      NO_COLOR: "${NO_COLOR-1}"
+      KASASAGI_DEV_PORT: "${KASASAGI_DEV_PORT:-5173}"
+      # テスト用 DB の場所。パスワードはない(下の db を参照)
+      TEST_DATABASES: "db-new,db-old"
+
+  e2e:
+    <<: *source
+    image: kasasagi-e2e:local
+    build: { context: ., dockerfile: docker/Dockerfile, target: e2e }
+    cpus: "${E2E_CPUS:-3}"
+    mem_limit: 4g
+    shm_size: 1g
+    environment:
+      NO_COLOR: "${NO_COLOR-1}"
+      TEST_DATABASES: "db-new,db-old"
+
+  # テスト用の PostgreSQL。サポート中の最新と最古で確認する。
+  # データはメモリ上だけに置く。外に公開しない内部ネットワークなので、
+  # パスワードなしで受け付け、認証情報をリポジトリに書かずに済ませる。
+  db-new: &db
+    image: postgres:19.0-trixie@sha256:a3b48114862b375a73475637947e96ac529f8833eb805f85e9b3c7257e5f03e8
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    environment: { POSTGRES_HOST_AUTH_METHOD: trust }
+    command: ["postgres", "-c", "fsync=off", "-c", "full_page_writes=off"]
+    tmpfs: [/var/lib/postgresql]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 1s
+      timeout: 3s
+      retries: 40
+  db-old:
+    <<: *db
+    # library/postgres は postgres と同じイメージ。名前を分けて、Dependabot に 2 つの版を別々に扱わせる
+    image: library/postgres:15.20-trixie@sha256:dc4093953f104054d485ef4829eb20b7e72d7aec8851de75408333d4002f9dcd
+    tmpfs: [/var/lib/postgresql/data]

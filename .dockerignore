@@ -1,0 +1,12 @@
+# イメージに必要なものだけを許可する(それ以外は、.env やログも含めてすべて除外)
+*
+!package.json
+!package-lock.json
+!.npmrc
+!tsconfig.json
+!vite.config.ts
+!src
+!examples
+**/.env
+**/.env.*
+**/*.log

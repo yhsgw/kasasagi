@@ -1,0 +1,516 @@
+:root {
+  --ink: #1f2a33;
+  --muted: #61707c;
+  --line: #cfd8df;
+  --surface: #fff;
+  --ground: #f4f7f9;
+  --accent: #0b6e6e;
+  --accent-soft: #dff0ef;
+  --danger: #b3261e;
+  --warn: #8a5a00;
+  color: var(--ink);
+  font:
+    13px / 1.5 system-ui,
+    "Hiragino Sans",
+    "Noto Sans JP",
+    "Noto Sans CJK JP",
+    sans-serif;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--ground);
+}
+h1,
+h2,
+h3 {
+  margin: 0;
+  font-size: 15px;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+button,
+select,
+input:not([type="checkbox"]),
+textarea {
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface);
+}
+button {
+  cursor: pointer;
+}
+button:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+button.danger {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.app {
+  display: grid;
+  height: 100vh;
+  grid-template: auto minmax(0, 1fr) auto / auto minmax(0, 1fr);
+  grid-template-areas: "toolbar toolbar" "sidebar canvas" "editor editor";
+}
+.toolbar {
+  grid-area: toolbar;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.toolbar label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.toolbar .status {
+  min-width: 8em;
+  color: var(--muted);
+}
+.canvas {
+  grid-area: canvas;
+  min-width: 0;
+  min-height: 0;
+}
+.message {
+  max-width: 760px;
+  margin: 10vh auto;
+  padding: 0 20px;
+}
+
+/* ---- ER 図。寸法は src/core/geometry.ts と合わせる ---- */
+.table-node {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border: 1px solid #7d8f9c;
+  border-radius: 5px;
+  background: var(--surface);
+  font-size: 12.5px;
+  line-height: 22px;
+}
+.table-node.selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.table-title {
+  height: 29px;
+  padding: 0 24px 0 10px;
+  overflow: hidden;
+  border-bottom: 1px solid var(--line);
+  background: #e6edf2;
+  font-weight: 600;
+  line-height: 29px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.table-row {
+  display: flex;
+  height: 22px;
+  padding-right: 9px;
+  white-space: nowrap;
+}
+.table-row .mark {
+  flex: none;
+  width: 30px;
+  text-align: center;
+  font-size: 9px;
+}
+.table-row .mark b + b {
+  display: none;
+}
+.mark .pk {
+  color: var(--accent);
+}
+.mark .fk {
+  color: var(--muted);
+}
+.table-row .column-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.table-row .column-name.required {
+  font-weight: 600;
+}
+.table-row .column-type {
+  margin-left: 12px;
+  color: var(--muted);
+}
+.react-flow .link-handle {
+  top: 15px;
+  right: 9px;
+  width: 11px;
+  height: 11px;
+  border: 2px solid #fff;
+  background: var(--accent);
+}
+/* ドラッグでつないでいる間だけ、テーブル全体を受け口にする */
+.react-flow .drop-area {
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 5px;
+  background: var(--accent);
+  opacity: 0;
+  transform: none;
+  pointer-events: none;
+}
+.react-flow .drop-area.connectionindicator {
+  pointer-events: all;
+}
+.react-flow .drop-area.connectionindicator:hover {
+  opacity: 0.25;
+}
+.relation path {
+  fill: none;
+  stroke: #566773;
+  stroke-width: 1.4;
+}
+.relation path.end {
+  fill: var(--ground);
+}
+.relation.selected path,
+.relation:hover path.line {
+  stroke: var(--accent);
+  stroke-width: 2.2;
+}
+
+.canvas {
+  position: relative;
+}
+.canvas .empty {
+  position: absolute;
+  inset: 40% 0 auto;
+  color: var(--muted);
+  text-align: center;
+  pointer-events: none;
+}
+
+/* ---- テーブル一覧 ---- */
+.sidebar {
+  grid-area: sidebar;
+  display: flex;
+  flex-direction: column;
+  width: 220px;
+  min-height: 0;
+  border-right: 1px solid var(--line);
+  background: var(--surface);
+}
+.sidebar-head {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+}
+.sidebar ul {
+  flex: 1;
+  margin: 0;
+  padding: 0 6px 10px;
+  overflow: auto;
+  list-style: none;
+}
+.sidebar li {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 27px;
+}
+.sidebar li button {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  width: 100%;
+  border-color: transparent;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.sidebar li button.current {
+  background: var(--accent-soft);
+}
+.sidebar small {
+  color: var(--muted);
+}
+.divider {
+  align-self: stretch;
+  border-left: 1px solid var(--line);
+}
+
+/* ---- 編集パネル ---- */
+.editor {
+  grid-area: editor;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 40vh;
+  padding: 10px 12px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+.editor-head,
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: end;
+}
+.editor-head input {
+  width: 230px;
+}
+.editor-head textarea {
+  width: 320px;
+}
+.editor-head > .danger {
+  margin-left: auto;
+}
+.editor-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.labeled {
+  display: grid;
+  gap: 2px;
+}
+.labeled > span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--line);
+}
+.tabs button {
+  border-color: transparent;
+  border-radius: 4px 4px 0 0;
+}
+.tabs button[aria-selected="true"] {
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+.grid {
+  width: 100%;
+  margin-bottom: 8px;
+  border-collapse: collapse;
+}
+.grid.narrow {
+  width: auto;
+  min-width: 360px;
+}
+.grid th {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  padding: 4px 6px;
+  background: #edf2f5;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+}
+.grid td {
+  padding: 2px 3px;
+  border-bottom: 1px solid var(--line);
+}
+.grid td.center {
+  text-align: center;
+}
+.grid td.buttons {
+  white-space: nowrap;
+}
+.grid td.buttons button + button {
+  margin-left: 4px;
+}
+.grid input[type="text"],
+.grid textarea,
+.grid select {
+  width: 100%;
+  min-width: 90px;
+}
+textarea {
+  display: block;
+  resize: vertical;
+}
+.keys {
+  display: grid;
+  gap: 16px;
+}
+.key-row,
+.picker,
+.picked {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.key-row {
+  margin: 6px 0;
+}
+.key-row > input {
+  width: 260px;
+}
+.picked {
+  padding: 2px 4px;
+  border-radius: 4px;
+  background: var(--ground);
+}
+.check {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.relation-list {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hint {
+  margin: 4px 0;
+  color: var(--muted);
+}
+.problem {
+  color: var(--danger);
+}
+
+/* ---- 通知とダイアログ ---- */
+.notice {
+  inset: 54px auto auto 50%;
+  margin: 0;
+  gap: 12px;
+  align-items: center;
+  max-width: 80vw;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--ink);
+  color: #fff;
+  transform: translateX(-50%);
+}
+.notice:popover-open {
+  display: flex;
+}
+.notice.error {
+  background: var(--danger);
+}
+.notice > button {
+  color: var(--ink);
+}
+.dialog {
+  width: min(94vw, 680px);
+  max-height: 90vh;
+  padding: 20px;
+  border: 0;
+  border-radius: 8px;
+}
+.dialog.wide {
+  width: min(94vw, 980px);
+}
+.dialog[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.dialog::backdrop {
+  background: rgb(20 30 38 / 45%);
+}
+.dialog p {
+  margin: 0;
+}
+.dialog-head,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+.actions {
+  justify-content: flex-end;
+}
+.issues {
+  display: grid;
+  gap: 4px;
+  max-height: 24vh;
+  margin: 6px 0 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+.issues li {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+.issues li b {
+  flex: none;
+  width: 4em;
+}
+.issues li b.error {
+  color: var(--danger);
+}
+.issues li b.warning {
+  color: var(--warn);
+}
+.issues li button {
+  border-color: transparent;
+  text-align: left;
+}
+.ddl {
+  width: 100%;
+  height: 50vh;
+  min-height: 120px;
+  font:
+    12.5px / 1.5 ui-monospace,
+    Menlo,
+    Consolas,
+    monospace;
+  white-space: pre;
+}
+.connection {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 14px;
+}
+.connection > p,
+.connection > .actions {
+  grid-column: 1 / -1;
+}
+.skipped {
+  max-height: 50vh;
+  overflow: auto;
+}
+.skipped ul {
+  margin: 4px 0 10px;
+  overflow-wrap: anywhere;
+}

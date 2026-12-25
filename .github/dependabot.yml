@@ -1,0 +1,53 @@
+# マイナーとパッチは 1 つの PR にまとめる。公開直後の版は、問題が見つかることがあるので 7 日待つ
+# (脆弱性の修正は待たない)。
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    open-pull-requests-limit: 3
+    groups:
+      npm:
+        update-types: [minor, patch]
+    ignore:
+      # 使っている Node.js のメジャー版に合わせる
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    open-pull-requests-limit: 2
+    groups:
+      actions:
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker
+    directory: /docker
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    open-pull-requests-limit: 2
+    groups:
+      docker:
+        update-types: [minor, patch]
+    ignore:
+      # Node.js は LTS を選んで手で上げる
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    open-pull-requests-limit: 2
+    groups:
+      docker-compose:
+        update-types: [minor, patch]
+    ignore:
+      # サポート中の最新と最古の版を選んで手で上げる
+      - dependency-name: "*postgres"
+        update-types: ["version-update:semver-major"]
+      # レジストリにはなく、ビルドして作るイメージなので、探しに行かない
+      - dependency-name: "kasasagi-*"

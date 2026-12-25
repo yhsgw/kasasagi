@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# kasasagi をコンテナで起動する。ホストに必要なのは Docker だけ。
+# macOS 標準の bash 3.2 でも動く書き方にしている。
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")" && pwd)
+image=kasasagi:local
+port=5178
+local_db=0
+file=
+
+usage() {
+  cat <<'TEXT'
+使い方: ./kasasagi <ファイル.kasasagi.json> [オプション]
+
+  ファイルがなければ、空のモデルから始める(保存したときに作る)
+
+  --port <番号>   使うポート(既定 5178)
+  --local-db      localhost の PostgreSQL から取り込めるようにする(Linux だけ)
+  -h, --help      この説明
+TEXT
+}
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --port) port=${2:?--port にはポート番号が必要です}; shift 2 ;;
+    --local-db) local_db=1; shift ;;
+    -h | --help) usage; exit 0 ;;
+    -*) echo "知らないオプションです: $1" >&2; usage >&2; exit 2 ;;
+    *)
+      [ -z "$file" ] || { echo "ファイルは 1 つだけ指定してください" >&2; exit 2; }
+      file=$1; shift ;;
+  esac
+done
+[ -n "$file" ] || { usage >&2; exit 2; }
+case "$port" in *[!0-9]* | "") echo "ポート番号が正しくありません: $port" >&2; exit 2 ;; esac
+[ -d "$(dirname "$file")" ] || { echo "フォルダがありません: $(dirname "$file")" >&2; exit 2; }
+folder=$(cd "$(dirname "$file")" && pwd)
+
+# ソースが変わっていなければ、キャッシュが効いてすぐ終わる
+if ! docker build --quiet --target app --tag "$image" --file "$root/docker/Dockerfile" "$root" >/dev/null; then
+  docker image inspect "$image" >/dev/null 2>&1 || exit 1
+  echo "イメージを更新できなかったので、前に作ったもので起動します" >&2
+fi
+
+args=(
+  run --rm --init
+  # 保存したファイルの所有者が、実行した人になるようにする
+  --user "$(id -u):$(id -g)"
+  --mount "type=bind,source=$folder,target=/data"
+  --read-only --tmpfs /tmp
+  --cap-drop ALL --security-opt no-new-privileges
+)
+[ -t 0 ] && [ -t 1 ] && args+=(--interactive --tty)
+
+# 接続情報は、値をコマンドラインに出さず、名前だけを指定して渡す
+for name in PGHOST PGPORT PGDATABASE PGUSER PGPASSWORD PGSSLMODE; do
+  [ -n "${!name:-}" ] && args+=(--env "$name")
+done
+pgpass=${PGPASSFILE:-$HOME/.pgpass}
+if [ -f "$pgpass" ]; then
+  args+=(--mount "type=bind,source=$pgpass,target=/run/pgpass,readonly" --env PGPASSFILE=/run/pgpass)
+fi
+
+if [ "$local_db" = 1 ]; then
+  if [ "$(uname -s)" != Linux ]; then
+    echo "--local-db は Linux 専用です。macOS では、取り込み画面のホストに host.docker.internal と入力してください" >&2
+    exit 2
+  fi
+  # ホストのネットワークをそのまま使う。待ち受けは 127.0.0.1 だけ
+  args+=(--network host --env KASASAGI_IN_CONTAINER=)
+  listen=127.0.0.1
+else
+  # コンテナの中では広く待ち受け、ホストでは 127.0.0.1 だけに公開する
+  args+=(--publish "127.0.0.1:$port:$port" --add-host host.docker.internal:host-gateway)
+  listen=0.0.0.0
+fi
+
+exec docker "${args[@]}" "$image" "/data/$(basename "$file")" --port "$port" --host "$listen"

@@ -1,0 +1,27 @@
+name: 動作の報告
+description: macOS など、未確認の環境で動いたかどうかを教えてください
+title: "動作の報告: "
+body:
+  - type: markdown
+    attributes:
+      value: 接続先や、実際の DB の定義は書かないでください。
+  - type: textarea
+    id: environment
+    attributes:
+      label: 環境
+      description: 分かる範囲で構いません。
+      placeholder: |
+        kasasagi のコミット:
+        OS と CPU(例: Apple Silicon):
+        ブラウザ:
+        Docker の版:
+        PostgreSQL の版(取り込みや DDL の場合):
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: 試したことと、その結果
+      description: 起動、編集、保存、DDL の生成、DB からの取り込みのうち、試したものを書いてください。
+    validations:
+      required: true

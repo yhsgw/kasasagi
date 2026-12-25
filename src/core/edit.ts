@@ -1,0 +1,439 @@
+// モデルの編集操作。どれも元のモデルを変えず、新しいモデルを返す。
+// 名前で参照しているので、改名と削除のときの参照の書き換えは、ここだけで行う。
+
+import {
+  type Column,
+  type Domain,
+  type Index,
+  type Model,
+  nameProblem,
+  type Position,
+  type PrimaryKey,
+  type Relation,
+  relationKey,
+  resolveType,
+  type Table,
+  typeProblem,
+  type Unique,
+} from "./model.ts";
+
+/** 利用者に見せる理由つきで、編集を断る */
+export class EditError extends Error {
+  override name = "EditError";
+}
+
+function assertName(name: string, taken: readonly string[], what: string): void {
+  const problem = nameProblem(name);
+  if (problem) throw new EditError(problem);
+  if (taken.includes(name)) throw new EditError(`${what}「${name}」は、すでにあります`);
+}
+
+function assertType(type: string): void {
+  const problem = typeProblem(type);
+  if (problem) throw new EditError(problem);
+}
+
+/** base、base_2、base_3 … のうち、使われていない最初の名前 */
+export function freeName(base: string, taken: Iterable<string>): string {
+  const used = new Set(taken);
+  if (!used.has(base)) return base;
+  let n = 2;
+  while (used.has(`${base}_${n}`)) n++;
+  return `${base}_${n}`;
+}
+
+const swap = (from: string, to: string) => (name: string) => (name === from ? to : name);
+const nonEmpty = <T>(items: T[]): T[] | undefined => (items.length > 0 ? items : undefined);
+
+export function findTable(model: Model, name: string): Table {
+  const table = model.tables.find((t) => t.name === name);
+  if (!table) throw new EditError(`テーブル「${name}」がありません`);
+  return table;
+}
+
+function mapTable(model: Model, name: string, change: (t: Table) => Table): Model {
+  findTable(model, name);
+  return { ...model, tables: model.tables.map((t) => (t.name === name ? change(t) : t)) };
+}
+
+// ---- モデル ----
+
+export function updateModelInfo(model: Model, patch: { name?: string; schema?: string }): Model {
+  if (patch.name !== undefined) assertName(patch.name, [], "");
+  if (patch.schema !== undefined) assertName(patch.schema, [], "");
+  return { ...model, ...patch };
+}
+
+// ---- テーブル ----
+
+export function addTable(model: Model, position: Position): { model: Model; name: string } {
+  const name = freeName(
+    "table_1",
+    model.tables.map((t) => t.name),
+  );
+  const table: Table = {
+    name,
+    columns: [{ name: "id", type: "bigint", notNull: true, identity: "always" }],
+    primaryKey: { columns: ["id"] },
+  };
+  return {
+    name,
+    model: moveTables({ ...model, tables: [...model.tables, table] }, { [name]: position }),
+  };
+}
+
+export function updateTable(
+  model: Model,
+  name: string,
+  patch: { logicalName?: string | undefined; comment?: string | undefined },
+): Model {
+  if (patch.logicalName !== undefined) assertName(patch.logicalName, [], "");
+  return mapTable(model, name, (t) => ({ ...t, ...patch }));
+}
+
+export function renameTable(model: Model, from: string, to: string): Model {
+  if (from === to) return model;
+  findTable(model, from);
+  assertName(
+    to,
+    model.tables.map((t) => t.name),
+    "テーブル",
+  );
+  const re = swap(from, to);
+  const relations = model.relations.map((r) =>
+    r.parent.table === from || r.child.table === from
+      ? {
+          ...r,
+          parent: { ...r.parent, table: re(r.parent.table) },
+          child: { ...r.child, table: re(r.child.table) },
+        }
+      : r,
+  );
+  return {
+    ...model,
+    tables: model.tables.map((t) => (t.name === from ? { ...t, name: to } : t)),
+    relations,
+    layout: Object.fromEntries(Object.entries(model.layout).map(([n, p]) => [re(n), p])),
+  };
+}
+
+export function deleteTable(model: Model, name: string): Model {
+  findTable(model, name);
+  return {
+    ...model,
+    tables: model.tables.filter((t) => t.name !== name),
+    relations: model.relations.filter((r) => r.parent.table !== name && r.child.table !== name),
+    layout: Object.fromEntries(Object.entries(model.layout).filter(([n]) => n !== name)),
+  };
+}
+
+export function moveTables(model: Model, positions: Record<string, Position>): Model {
+  const layout = { ...model.layout };
+  for (const [name, p] of Object.entries(positions)) {
+    findTable(model, name);
+    layout[name] = { x: Math.round(p.x), y: Math.round(p.y) };
+  }
+  return { ...model, layout };
+}
+
+// ---- カラム ----
+
+export function addColumn(model: Model, table: string): Model {
+  return mapTable(model, table, (t) => {
+    const name = freeName(
+      "column_1",
+      t.columns.map((c) => c.name),
+    );
+    return { ...t, columns: [...t.columns, { name, type: "text" }] };
+  });
+}
+
+export type ColumnPatch = Partial<Omit<Column, "name">>;
+
+export function updateColumn(model: Model, table: string, column: string, patch: ColumnPatch): Model {
+  if (patch.logicalName !== undefined) assertName(patch.logicalName, [], "");
+  if (patch.type !== undefined) assertType(patch.type);
+  if (patch.domain !== undefined && !model.domains.some((d) => d.name === patch.domain)) {
+    throw new EditError(`型ドメイン「${patch.domain}」がありません`);
+  }
+  return mapTable(model, table, (t) => ({
+    ...t,
+    columns: t.columns.map((c) => {
+      if (c.name !== column) return c;
+      const next = { ...c, ...patch };
+      // type と domain は、後から指定したほうだけを残す
+      if (patch.domain !== undefined) next.type = undefined;
+      else if (patch.type !== undefined) next.domain = undefined;
+      else if (next.type === undefined && next.domain === undefined) next.type = resolveType(model, c);
+      return next;
+    }),
+  }));
+}
+
+export function renameColumn(model: Model, table: string, from: string, to: string): Model {
+  if (from === to) return model;
+  const target = findTable(model, table);
+  assertName(
+    to,
+    target.columns.map((c) => c.name),
+    "カラム",
+  );
+  const re = swap(from, to);
+  const renamed = mapTable(model, table, (t) => ({
+    ...t,
+    columns: t.columns.map((c) => (c.name === from ? { ...c, name: to } : c)),
+    primaryKey: t.primaryKey && { ...t.primaryKey, columns: t.primaryKey.columns.map(re) },
+    uniques: t.uniques?.map((u) => ({ ...u, columns: u.columns.map(re) })),
+    indexes: t.indexes?.map((i) => ({ ...i, columns: i.columns.map((c) => ({ ...c, name: re(c.name) })) })),
+  }));
+  const fix = (end: Relation["parent"]) =>
+    end.table === table ? { ...end, columns: end.columns.map(re) } : end;
+  return {
+    ...renamed,
+    relations: model.relations.map((r) =>
+      r.parent.table === table || r.child.table === table
+        ? { ...r, parent: fix(r.parent), child: fix(r.child) }
+        : r,
+    ),
+  };
+}
+
+/**
+ * カラムを消す。そのカラムを使う制約、索引、リレーションは丸ごと消す
+ * (PostgreSQL の DROP COLUMN と同じ考え方。残りの列だけの制約は意味が変わるため)。
+ * 主キーは、残りの列があれば残す。
+ */
+export function deleteColumn(model: Model, table: string, column: string): Model {
+  const uses = (end: Relation["parent"]) => end.table === table && end.columns.includes(column);
+  const next = mapTable(model, table, (t) => ({
+    ...t,
+    columns: t.columns.filter((c) => c.name !== column),
+    primaryKey: withoutKeyColumn(t.primaryKey, column),
+    uniques: t.uniques && nonEmpty(t.uniques.filter((u) => !u.columns.includes(column))),
+    indexes: t.indexes && nonEmpty(t.indexes.filter((i) => !i.columns.some((c) => c.name === column))),
+  }));
+  return { ...next, relations: model.relations.filter((r) => !uses(r.parent) && !uses(r.child)) };
+}
+
+export function moveColumn(model: Model, table: string, column: string, by: -1 | 1): Model {
+  return mapTable(model, table, (t) => {
+    const from = t.columns.findIndex((c) => c.name === column);
+    const to = from + by;
+    if (from < 0 || to < 0 || to >= t.columns.length) return t;
+    const columns = [...t.columns];
+    columns.splice(to, 0, ...columns.splice(from, 1));
+    return { ...t, columns };
+  });
+}
+
+function withoutKeyColumn(pk: PrimaryKey | undefined, column: string): PrimaryKey | undefined {
+  const columns = pk?.columns.filter((c) => c !== column) ?? [];
+  return columns.length > 0 ? { ...pk, columns } : undefined;
+}
+
+export function setPrimaryKey(model: Model, table: string, column: string, on: boolean): Model {
+  return mapTable(model, table, (t) => {
+    if (!on) return { ...t, primaryKey: withoutKeyColumn(t.primaryKey, column) };
+    if (t.primaryKey?.columns.includes(column)) return t;
+    return {
+      ...t,
+      primaryKey: { ...t.primaryKey, columns: [...(t.primaryKey?.columns ?? []), column] },
+      columns: t.columns.map((c) => (c.name === column ? { ...c, notNull: true } : c)),
+    };
+  });
+}
+
+// ---- ユニーク制約とインデックス ----
+
+function assertColumns(t: Table, columns: readonly string[]): void {
+  if (columns.length === 0) throw new EditError("カラムを 1 つ以上選んでください");
+  if (new Set(columns).size !== columns.length) throw new EditError("同じカラムを 2 回は選べません");
+  for (const c of columns) {
+    if (!t.columns.some((x) => x.name === c)) throw new EditError(`カラム「${c}」がありません`);
+  }
+}
+
+/** 制約と索引の名前は、テーブル名と同じ名前空間にある */
+export function objectNames(model: Model): string[] {
+  return model.tables.flatMap((t) => [
+    t.name,
+    ...(t.uniques ?? []).map((u) => u.name),
+    ...(t.indexes ?? []).map((i) => i.name),
+  ]);
+}
+
+/** at の位置の要素を置き換える。at が末尾なら追加、value が undefined なら削除 */
+function replaceAt<T>(items: readonly T[], at: number, value: T | undefined): T[] | undefined {
+  const next = [...items];
+  next.splice(at, 1, ...(value === undefined ? [] : [value]));
+  return nonEmpty(next);
+}
+
+export function putUnique(model: Model, table: string, at: number, value: Unique | undefined): Model {
+  const t = findTable(model, table);
+  if (value) {
+    const own = t.uniques?.[at]?.name;
+    assertName(
+      value.name,
+      objectNames(model).filter((n) => n !== own),
+      "制約、索引、またはテーブル",
+    );
+    assertColumns(t, value.columns);
+  }
+  return mapTable(model, table, (x) => ({ ...x, uniques: replaceAt(x.uniques ?? [], at, value) }));
+}
+
+export function putIndex(model: Model, table: string, at: number, value: Index | undefined): Model {
+  const t = findTable(model, table);
+  if (value) {
+    const own = t.indexes?.[at]?.name;
+    assertName(
+      value.name,
+      objectNames(model).filter((n) => n !== own),
+      "制約、索引、またはテーブル",
+    );
+    assertColumns(
+      t,
+      value.columns.map((c) => c.name),
+    );
+  }
+  return mapTable(model, table, (x) => ({ ...x, indexes: replaceAt(x.indexes ?? [], at, value) }));
+}
+
+// ---- 型ドメイン ----
+
+export function addDomain(model: Model, domain: Domain): Model {
+  assertName(
+    domain.name,
+    model.domains.map((d) => d.name),
+    "型ドメイン",
+  );
+  assertType(domain.type);
+  return { ...model, domains: [...model.domains, domain] };
+}
+
+export function updateDomain(model: Model, name: string, next: Domain): Model {
+  assertName(
+    next.name,
+    model.domains.map((d) => d.name).filter((n) => n !== name),
+    "型ドメイン",
+  );
+  assertType(next.type);
+  const domains = model.domains.map((d) => (d.name === name ? next : d));
+  if (next.name === name) return { ...model, domains };
+  return { ...model, domains, tables: mapDomainUsers(model, name, (c) => ({ ...c, domain: next.name })) };
+}
+
+/** 型ドメインを消す。使っていたカラムには、元の型を直接書く */
+export function deleteDomain(model: Model, name: string): Model {
+  const type = model.domains.find((d) => d.name === name)?.type;
+  return {
+    ...model,
+    domains: model.domains.filter((d) => d.name !== name),
+    tables: mapDomainUsers(model, name, (c) => ({ ...c, domain: undefined, type })),
+  };
+}
+
+function mapDomainUsers(model: Model, domain: string, change: (c: Column) => Column): Table[] {
+  return model.tables.map((t) =>
+    t.columns.some((c) => c.domain === domain)
+      ? { ...t, columns: t.columns.map((c) => (c.domain === domain ? change(c) : c)) }
+      : t,
+  );
+}
+
+// ---- リレーション ----
+
+export interface RelationInput {
+  parent: string;
+  child: string;
+  /** 親のカラムと、対応する子のカラム。create が真なら、子にカラムを新しく作る */
+  pairs: { parent: string; child: string; create?: boolean }[];
+}
+
+/** 親のカラムに対応する、子の新しいカラムの名前の案。customers.id → customer_id */
+export function foreignKeyColumnName(parentTable: string, parentColumn: string): string {
+  if (parentColumn !== "id") return parentColumn;
+  const singular = /[^s]s$/.test(parentTable) ? parentTable.slice(0, -1) : parentTable;
+  return `${singular}_id`;
+}
+
+/** serial と identity は採番の指定なので、参照する側では元の整数型にする */
+export function referenceType(type: string): string {
+  const serial = new Map([
+    ["smallserial", "smallint"],
+    ["serial", "integer"],
+    ["bigserial", "bigint"],
+  ]);
+  return serial.get(type.toLowerCase()) ?? type;
+}
+
+export function addRelation(model: Model, input: RelationInput): { model: Model; key: string } {
+  const parent = findTable(model, input.parent);
+  const child = findTable(model, input.child);
+  if (input.pairs.length === 0) throw new EditError("カラムの対応を 1 つ以上決めてください");
+  const created: Column[] = [];
+  for (const pair of input.pairs) {
+    if (!pair.create) continue;
+    const from = parent.columns.find((c) => c.name === pair.parent);
+    if (!from) throw new EditError(`カラム「${pair.parent}」がありません`);
+    assertName(
+      pair.child,
+      [...child.columns, ...created].map((c) => c.name),
+      "カラム",
+    );
+    created.push({
+      name: pair.child,
+      logicalName: from.logicalName,
+      ...(from.domain !== undefined ? { domain: from.domain } : { type: referenceType(from.type ?? "") }),
+      notNull: input.parent === input.child ? undefined : true,
+    });
+  }
+  const next =
+    created.length > 0
+      ? mapTable(model, input.child, (t) => ({ ...t, columns: [...t.columns, ...created] }))
+      : model;
+  const columns = input.pairs.map((p) => p.child);
+  assertColumns(
+    parent,
+    input.pairs.map((p) => p.parent),
+  );
+  assertColumns(findTable(next, input.child), columns);
+  const siblings = model.relations.filter((r) => r.child.table === input.child).map((r) => r.name);
+  const relation: Relation = {
+    name: freeName([input.child, ...columns, "fkey"].join("_"), siblings),
+    parent: { table: input.parent, columns: input.pairs.map((p) => p.parent) },
+    child: { table: input.child, columns },
+    childCardinality: "0..n",
+  };
+  return { model: { ...next, relations: [...next.relations, relation] }, key: relationKey(relation) };
+}
+
+export type RelationPatch = Partial<Pick<Relation, "name" | "childCardinality" | "onDelete" | "onUpdate">>;
+
+/** リレーションの属性を変える。親と子を変えるときは、作り直す */
+export function updateRelation(
+  model: Model,
+  key: string,
+  patch: RelationPatch,
+): { model: Model; key: string } {
+  const target = model.relations.find((r) => relationKey(r) === key);
+  if (!target) throw new EditError("リレーションがありません");
+  if (patch.name !== undefined) {
+    const siblings = model.relations.filter((r) => r !== target && r.child.table === target.child.table);
+    assertName(
+      patch.name,
+      siblings.map((r) => r.name),
+      "リレーション",
+    );
+  }
+  const next = { ...target, ...patch };
+  return {
+    model: { ...model, relations: model.relations.map((r) => (r === target ? next : r)) },
+    key: relationKey(next),
+  };
+}
+
+export function deleteRelation(model: Model, key: string): Model {
+  return { ...model, relations: model.relations.filter((r) => relationKey(r) !== key) };
+}

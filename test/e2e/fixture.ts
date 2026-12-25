@@ -1,0 +1,89 @@
+// テストごとに、一時フォルダのファイルで本物のサーバーを起動する。
+import { type ChildProcess, spawn } from "node:child_process";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test as base, expect, type Locator, type Page } from "@playwright/test";
+
+export { expect };
+
+export const exampleText = await readFile("examples/shop.kasasagi.json", "utf8");
+
+export class Workspace {
+  readonly path: string;
+  readonly page: Page;
+  private readonly port: number;
+  private server: ChildProcess | undefined;
+  /** サーバーの出力。秘密の値が漏れていないかの確認にも使う */
+  output = "";
+
+  constructor(page: Page, path: string, port: number) {
+    this.page = page;
+    this.path = path;
+    this.port = port;
+  }
+
+  read = () => readFile(this.path, "utf8");
+
+  async open(content?: string, env: Record<string, string> = {}): Promise<void> {
+    if (content !== undefined) await writeFile(this.path, content);
+    const server = spawn("node", ["src/server/cli.ts", this.path, "--port", String(this.port)], {
+      env: { ...process.env, ...env },
+    });
+    this.server = server;
+    const url = await new Promise<string>((resolve, reject) => {
+      const onData = (chunk: Buffer) => {
+        this.output += chunk.toString();
+        const found = this.output.match(/http:\S+/);
+        if (found) resolve(found[0]);
+      };
+      server.stdout.on("data", onData);
+      server.stderr.on("data", onData);
+      server.on("exit", () => reject(new Error(`サーバーが終了した: ${this.output}`)));
+    });
+    await this.page.goto(url);
+  }
+
+  close(): void {
+    this.server?.kill("SIGTERM");
+  }
+
+  table = (name: string): Locator => this.page.locator(`.react-flow__node[data-id="${name}"]`);
+
+  async save(): Promise<void> {
+    await this.page.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(this.page.getByTestId("status")).toHaveText("保存済み");
+  }
+
+  /** テーブルの見出しをつかんで動かす */
+  async drag(name: string, dx: number, dy: number): Promise<void> {
+    const box = await this.table(name).boundingBox();
+    if (!box) throw new Error(`${name} が見えない`);
+    const { mouse } = this.page;
+    await mouse.move(box.x + 30, box.y + 12);
+    await mouse.down();
+    await mouse.move(box.x + 30 + dx / 2, box.y + 12 + dy / 2, { steps: 4 });
+    await mouse.move(box.x + 30 + dx, box.y + 12 + dy, { steps: 4 });
+    await mouse.up();
+  }
+}
+
+export const test = base.extend<{ workspace: Workspace }>({
+  workspace: async ({ page }, use, info) => {
+    const problems: string[] = [];
+    page.on("pageerror", (e) => problems.push(e.message));
+    page.on("console", (m) => {
+      if (m.type() === "error" && !/status of (4|502)/.test(m.text())) problems.push(m.text());
+    });
+    // 自分のサーバー以外への通信があれば、失敗にする
+    page.on("request", (r) => {
+      if (!/^(http:\/\/127\.0\.0\.1:|data:|blob:)/.test(r.url())) problems.push(`外部への通信: ${r.url()}`);
+    });
+    const dir = await mkdtemp(join(tmpdir(), "kasasagi-e2e-"));
+    const workspace = new Workspace(page, join(dir, "shop.kasasagi.json"), 6200 + info.parallelIndex);
+    await use(workspace);
+    workspace.close();
+    await rm(dir, { recursive: true });
+    expect(problems, "画面のエラーと外部への通信").toEqual([]);
+  },
+});

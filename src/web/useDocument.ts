@@ -1,0 +1,162 @@
+// 開いているファイルの状態。読み込み、編集の履歴、保存、他での変更の検出を受け持つ。
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { EditError } from "../core/edit.ts";
+import { type History, record, redo, startHistory, undo } from "../core/history.ts";
+import { fillLayout } from "../core/layout.ts";
+import type { Model } from "../core/model.ts";
+import { ApiError, openModel, saveModel } from "./api.ts";
+
+export interface Doc {
+  fileName: string;
+  revision: string | null;
+  saved: Model;
+  history: History<Model>;
+}
+
+export interface Notice {
+  text: string;
+  error: boolean;
+}
+
+/** 編集を適用する。断られたら理由を通知し、false を返す */
+export type Apply = (change: (model: Model) => Model) => boolean;
+
+type Action =
+  | { type: "open"; doc: Doc | undefined }
+  | { type: "edit"; model: Model }
+  | { type: "undo" }
+  | { type: "redo" }
+  | { type: "saved"; model: Model; revision: string };
+
+function reduce(doc: Doc | undefined, action: Action): Doc | undefined {
+  if (action.type === "open") return action.doc;
+  if (!doc) return doc;
+  switch (action.type) {
+    case "edit":
+      return { ...doc, history: record(doc.history, action.model) };
+    case "undo":
+      return { ...doc, history: undo(doc.history) };
+    case "redo":
+      return { ...doc, history: redo(doc.history) };
+    case "saved":
+      return { ...doc, saved: action.model, revision: action.revision };
+  }
+}
+
+export const isTyping = (target: EventTarget | null) =>
+  target instanceof HTMLInputElement ||
+  target instanceof HTMLTextAreaElement ||
+  target instanceof HTMLSelectElement;
+
+export function useDocument() {
+  const [doc, dispatchRaw] = useReducer(reduce, undefined);
+  const [openError, setOpenError] = useState<ApiError>();
+  const [notice, setNotice] = useState<Notice>();
+  const [conflict, setConflict] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  // 1 回の操作で編集が続けて起きても取りこぼさないよう、最新の状態を同期して持つ
+  const latest = useRef<Doc | undefined>(undefined);
+  const dispatch = useCallback((action: Action) => {
+    latest.current = reduce(latest.current, action);
+    dispatchRaw(action);
+  }, []);
+
+  const open = useCallback(async () => {
+    setConflict(false);
+    setNotice(undefined);
+    try {
+      const file = await openModel();
+      const model = fillLayout(file.model);
+      setOpenError(undefined);
+      dispatch({
+        type: "open",
+        doc: { fileName: file.fileName, revision: file.revision, saved: model, history: startHistory(model) },
+      });
+    } catch (e) {
+      dispatch({ type: "open", doc: undefined });
+      setOpenError(e as ApiError);
+    }
+  }, [dispatch]);
+
+  useEffect(() => {
+    void open();
+  }, [open]);
+
+  const apply: Apply = useCallback(
+    (change) => {
+      const present = latest.current?.history.present;
+      if (!present) return false;
+      try {
+        dispatch({ type: "edit", model: change(present) });
+        setNotice((n) => (n?.error ? undefined : n));
+        return true;
+      } catch (e) {
+        if (!(e instanceof EditError)) throw e;
+        setNotice({ text: e.message, error: true });
+        return false;
+      }
+    },
+    [dispatch],
+  );
+
+  const busy = useRef(false);
+  const save = useCallback(
+    async (overwrite = false) => {
+      // 入力中の内容を確定させてから、最新のモデルを保存する
+      if (isTyping(document.activeElement)) (document.activeElement as HTMLElement).blur();
+      const current = latest.current;
+      if (!current || busy.current) return;
+      busy.current = true;
+      setSaving(true);
+      try {
+        // 上書きするときは、今のファイルの版を取り直す
+        const base = overwrite ? (await openModel()).revision : current.revision;
+        const model = current.history.present;
+        const { revision } = await saveModel(model, base);
+        dispatch({ type: "saved", model, revision });
+        setConflict(false);
+        setNotice({ text: "保存しました", error: false });
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 409) setConflict(true);
+        else setNotice({ text: `保存できませんでした: ${(e as Error).message}`, error: true });
+      } finally {
+        busy.current = false;
+        setSaving(false);
+      }
+    },
+    [dispatch],
+  );
+
+  useEffect(() => {
+    if (!notice || notice.error) return;
+    const timer = setTimeout(() => setNotice(undefined), 2500);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
+  const dirty = doc !== undefined && doc.history.present !== doc.saved;
+
+  useEffect(() => {
+    document.title = doc ? `${dirty ? "● " : ""}${doc.fileName} - kasasagi` : "kasasagi";
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [doc, dirty]);
+
+  return {
+    doc,
+    openError,
+    open,
+    apply,
+    save,
+    saving,
+    dirty,
+    notice,
+    setNotice,
+    conflict,
+    keepEditing: useCallback(() => setConflict(false), []),
+    undo: useCallback(() => dispatch({ type: "undo" }), [dispatch]),
+    redo: useCallback(() => dispatch({ type: "redo" }), [dispatch]),
+  };
+}

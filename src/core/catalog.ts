@@ -1,0 +1,328 @@
+// PostgreSQL のカタログから読んだ内容を、モデルに変換する。DB への接続は含まない。
+import { defaultPrimaryKeyName } from "./check.ts";
+import { validateModel } from "./file.ts";
+import {
+  type Column,
+  type Domain,
+  emptyModel,
+  type Index,
+  type Model,
+  nameProblem,
+  type ReferentialAction,
+  type Relation,
+  type Table,
+  typeProblem,
+  type Unique,
+} from "./model.ts";
+import { canonicalType } from "./types.ts";
+
+export interface CatalogTable {
+  oid: number;
+  name: string;
+  kind: string;
+  isPartition: boolean;
+  inherits: boolean;
+  unlogged: boolean;
+  rowSecurity: boolean;
+  storage: boolean;
+  comment: string | null;
+}
+
+export interface CatalogColumn {
+  table: number;
+  number: number;
+  name: string;
+  type: string;
+  notNull: boolean;
+  identity: string;
+  generated: string;
+  default: string | null;
+  comment: string | null;
+  collated: boolean;
+  /** 型が DOMAIN のときだけ入る */
+  domain: { name: string; type: string; notNull: boolean; default: string | null; checked: boolean } | null;
+}
+
+export interface CatalogSequence {
+  table: number;
+  column: number;
+  /** この採番を使うデフォルト式。serial かどうかの判定に使う */
+  nextval: string;
+  customized: boolean;
+}
+
+export interface CatalogConstraint {
+  table: number;
+  name: string;
+  type: string;
+  columns: number[];
+  definition: string;
+  refTable: number;
+  refSchema: string | null;
+  refName: string | null;
+  refColumns: number[] | null;
+  onDelete: string;
+  onUpdate: string;
+  /** モデルで表せない指定。DEFERRABLE など */
+  extras: string[];
+}
+
+export interface CatalogIndex {
+  table: number;
+  name: string;
+  method: string;
+  unique: boolean;
+  columns: number[];
+  options: number[];
+  definition: string;
+  hasExpression: boolean;
+  partial: boolean;
+  defaultOperators: boolean;
+  extras: string[];
+}
+
+export interface CatalogOther {
+  kind: string;
+  name: string;
+}
+
+export interface Catalog {
+  schema: string;
+  tables: CatalogTable[];
+  columns: CatalogColumn[];
+  sequences: CatalogSequence[];
+  constraints: CatalogConstraint[];
+  indexes: CatalogIndex[];
+  others: CatalogOther[];
+}
+
+/** 取り込めなかったもの、または一部の指定が落ちたもの */
+export interface Skipped {
+  kind: string;
+  name: string;
+  detail: string;
+}
+
+const ACTIONS: Record<string, ReferentialAction | undefined> = {
+  r: "restrict",
+  c: "cascade",
+  n: "setNull",
+  d: "setDefault",
+};
+
+const SERIALS = new Map([
+  ["smallint", "smallserial"],
+  ["integer", "serial"],
+  ["bigint", "bigserial"],
+]);
+
+/** COMMENT ON の文字列を、論理名(1 行目)とコメント(2 行目以降)に分ける */
+export function parseComment(text: string | null): Pick<Table, "logicalName" | "comment"> {
+  if (text === null) return {};
+  const at = text.indexOf("\n");
+  const first = (at < 0 ? text : text.slice(0, at)).trim();
+  const rest = at < 0 ? "" : text.slice(at + 1);
+  // 論理名にできない文字があれば、全体をコメントとして残す
+  if (first !== "" && nameProblem(first)) return { comment: text };
+  return { ...(first === "" ? {} : { logicalName: first }), ...(rest === "" ? {} : { comment: rest }) };
+}
+
+export function modelFromCatalog(name: string, catalog: Catalog): { model: Model; skipped: Skipped[] } {
+  const skipped: Skipped[] = [];
+  const skip = (kind: string, target: string, detail: string) => skipped.push({ kind, name: target, detail });
+
+  const columnsOf = Map.groupBy(catalog.columns, (c) => c.table);
+  const sequences = new Map(catalog.sequences.map((s) => [`${s.table}.${s.column}`, s]));
+  const domains = new Map<string, Domain>();
+  const tables = new Map<number, Table>();
+
+  for (const t of catalog.tables) {
+    if (t.isPartition) {
+      skip("パーティション", t.name, "親のテーブルだけを取り込みます");
+      continue;
+    }
+    const columns = columnsOf.get(t.oid) ?? [];
+    const problem = [t.name, ...columns.map((c) => c.name)].map(nameProblem).find((p) => p !== undefined);
+    const badType = columns.find(
+      (c) => typeProblem(c.domain?.type ?? c.type) || (c.domain && nameProblem(c.domain.name)),
+    );
+    if (problem || badType) {
+      skip(
+        "テーブル",
+        t.name,
+        problem ? `名前を扱えません(${problem})` : `カラム ${badType?.name} の型を扱えません`,
+      );
+      continue;
+    }
+    if (t.kind === "p") skip("パーティションの定義", t.name, "普通のテーブルとして取り込みました");
+    if (t.inherits) skip("継承", t.name, "親から受け継ぐカラムも、このテーブルのものとして取り込みました");
+    if (t.unlogged) skip("テーブルの指定", t.name, "UNLOGGED");
+    if (t.rowSecurity) skip("テーブルの指定", t.name, "行レベルセキュリティ");
+    if (t.storage) skip("テーブルの指定", t.name, "表領域または格納パラメーター");
+    tables.set(t.oid, {
+      name: t.name,
+      ...parseComment(t.comment),
+      columns: columns.map((c) =>
+        convertColumn(t.name, c, sequences.get(`${t.oid}.${c.number}`), domains, skip),
+      ),
+    });
+  }
+
+  const columnNames = (table: number, numbers: readonly number[]): string[] => {
+    const byNumber = new Map(columnsOf.get(table)?.map((c) => [c.number, c.name]));
+    return numbers.map((n) => byNumber.get(n) ?? "");
+  };
+
+  for (const c of catalog.constraints) {
+    const table = tables.get(c.table);
+    if (!table) continue;
+    const label = `${table.name}.${c.name}`;
+    if (c.type === "c") skip("CHECK 制約", label, c.definition);
+    else if (c.type === "x") skip("排他制約", label, c.definition);
+    else if (c.type === "t") skip("制約トリガー", label, c.definition);
+    if (c.type !== "p" && c.type !== "u") continue;
+    if (nameProblem(c.name)) {
+      skip("制約", label, "名前を扱えません");
+      continue;
+    }
+    for (const extra of c.extras) skip("制約の指定", label, extra);
+    const columns = columnNames(c.table, c.columns);
+    if (c.type === "p") {
+      const isDefault = c.name === defaultPrimaryKeyName(table.name);
+      table.primaryKey = { ...(isDefault ? {} : { name: c.name }), columns };
+    } else {
+      const unique: Unique = { name: c.name, columns };
+      table.uniques = [...(table.uniques ?? []), unique];
+    }
+  }
+
+  for (const i of catalog.indexes) {
+    const table = tables.get(i.table);
+    if (!table) continue;
+    const reason = unsupportedIndex(i);
+    if (reason !== undefined) {
+      skip("インデックス", i.name, `${reason}: ${i.definition}`);
+      continue;
+    }
+    for (const extra of i.extras) skip("インデックスの指定", i.name, extra);
+    const index: Index = {
+      name: i.name,
+      ...(i.unique ? { unique: true } : {}),
+      columns: columnNames(i.table, i.columns).map((name, at) => ({
+        name,
+        ...(((i.options[at] ?? 0) & 1) === 1 ? { order: "desc" as const } : {}),
+      })),
+    };
+    table.indexes = [...(table.indexes ?? []), index];
+  }
+
+  // 多重度の判定にユニーク制約と索引を使うので、外部キーは最後に変換する
+  const relations: Relation[] = [];
+  for (const c of catalog.constraints) {
+    const child = tables.get(c.table);
+    if (c.type !== "f" || !child) continue;
+    const label = `${child.name}.${c.name}`;
+    const parent = tables.get(c.refTable);
+    if (!parent || nameProblem(c.name)) {
+      const target = `${c.refSchema}.${c.refName}`;
+      skip(
+        "外部キー",
+        label,
+        parent ? "名前を扱えません" : `参照先の ${target} が、取り込みの対象にありません`,
+      );
+      continue;
+    }
+    for (const extra of c.extras) skip("制約の指定", label, extra);
+    const columns = columnNames(c.table, c.columns);
+    const [onDelete, onUpdate] = [ACTIONS[c.onDelete], ACTIONS[c.onUpdate]];
+    relations.push({
+      name: c.name,
+      parent: { table: parent.name, columns: columnNames(c.refTable, c.refColumns ?? []) },
+      child: { table: child.name, columns },
+      childCardinality: atMostOne(child, columns) ? "0..1" : "0..n",
+      ...(onDelete ? { onDelete } : {}),
+      ...(onUpdate ? { onUpdate } : {}),
+    });
+  }
+
+  for (const o of catalog.others) skip(o.kind, o.name, "");
+
+  const model = validateModel({
+    ...emptyModel(name),
+    schema: catalog.schema,
+    domains: [...domains.values()],
+    tables: [...tables.values()],
+    relations,
+  });
+  return { model, skipped };
+}
+
+type Skip = (kind: string, target: string, detail: string) => void;
+
+function convertColumn(
+  table: string,
+  c: CatalogColumn,
+  sequence: CatalogSequence | undefined,
+  domains: Map<string, Domain>,
+  skip: Skip,
+): Column {
+  const label = `${table}.${c.name}`;
+  let type = canonicalType(c.type);
+  let expression = c.default ?? undefined;
+
+  if (c.generated !== "") {
+    skip("生成列の式", label, `GENERATED ALWAYS AS (${expression ?? ""})`);
+    expression = undefined;
+  }
+  const serial = SERIALS.get(type);
+  if (serial && sequence && c.identity === "" && expression === sequence.nextval) {
+    type = serial;
+    expression = undefined;
+  }
+  if (sequence?.customized) skip("採番の指定", label, "開始値、増分などの指定は取り込みません");
+  if (c.collated) skip("照合順序", label, "COLLATE の指定は取り込みません");
+
+  if (c.domain) {
+    const { domain } = c;
+    if (!domains.has(domain.name)) {
+      domains.set(domain.name, { name: domain.name, type: canonicalType(domain.type) });
+      const lost = [
+        domain.checked ? "CHECK" : "",
+        domain.notNull ? "NOT NULL" : "",
+        domain.default === null ? "" : `DEFAULT ${domain.default}`,
+      ].filter((s) => s !== "");
+      const detail = lost.length > 0 ? `${lost.join("、")} は取り込みません。` : "";
+      skip("DOMAIN", domain.name, `${detail}型ドメインとして取り込み、DDL では元の型に展開します`);
+    }
+  }
+
+  return {
+    name: c.name,
+    ...parseComment(c.comment),
+    ...(c.domain ? { domain: c.domain.name } : { type }),
+    ...(c.notNull ? { notNull: true } : {}),
+    ...(expression === undefined ? {} : { default: expression }),
+    ...(c.identity === "a" ? { identity: "always" as const } : {}),
+    ...(c.identity === "d" ? { identity: "byDefault" as const } : {}),
+  };
+}
+
+/** モデルで表せないインデックスなら、その理由。条件や式を落とすと意味が変わるので、全体を取り込まない */
+function unsupportedIndex(i: CatalogIndex): string | undefined {
+  if (i.hasExpression) return "式インデックス";
+  if (i.partial) return "部分インデックス";
+  if (i.method !== "btree") return `${i.method} インデックス`;
+  if (!i.defaultOperators) return "演算子クラスの指定";
+  if (nameProblem(i.name)) return "名前を扱えません";
+  return undefined;
+}
+
+/** 外部キーの列だけで子が 1 件に決まるなら、親 1 件に対する子は多くても 1 件 */
+function atMostOne(child: Table, columns: readonly string[]): boolean {
+  const keys = [
+    ...(child.primaryKey ? [child.primaryKey.columns] : []),
+    ...(child.uniques ?? []).map((u) => u.columns),
+    ...(child.indexes ?? []).filter((i) => i.unique).map((i) => i.columns.map((c) => c.name)),
+  ];
+  return keys.some((key) => key.every((c) => columns.includes(c)));
+}

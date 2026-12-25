@@ -1,0 +1,33 @@
+name: 不具合
+description: 動作がおかしいときは、こちらから知らせてください
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        パスワード、トークン(URL の `#token=` より後ろ)、接続先、実際の DB の定義は書かないでください。
+        脆弱性は、ここに書かず [SECURITY.md](https://github.com/yhsgw/kasasagi/blob/main/SECURITY.md) の方法で知らせてください。
+  - type: textarea
+    id: problem
+    attributes:
+      label: 起きたことと、期待した動作
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 再現の手順
+      description: モデルや DDL が必要なら、架空のテーブルで再現したものを貼ってください。
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: 環境
+      description: 分かる範囲で構いません。
+      placeholder: |
+        kasasagi のコミット:
+        OS:
+        ブラウザ:
+        Docker の版:
+        PostgreSQL の版(取り込みや DDL の場合):

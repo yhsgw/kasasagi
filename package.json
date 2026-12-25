@@ -1,0 +1,47 @@
+{
+  "name": "kasasagi",
+  "version": "0.1.0",
+  "private": true,
+  "description": "PostgreSQL 向けの ER 図モデリングツール(ローカルアプリ)",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=26.15.1 <27"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.ts",
+    "build": "vite build --configLoader native",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check --error-on-warnings .",
+    "format": "biome check --write .",
+    "test:unit": "vitest run --configLoader native --project unit",
+    "test:server": "vitest run --configLoader native --project server",
+    "test:db": "vitest run --configLoader native --project db",
+    "test:e2e": "playwright test",
+    "schema": "node scripts/write-json-schema.ts",
+    "bench": "node bench/format.ts"
+  },
+  "dependencies": {
+    "@hono/node-server": "2.2.0",
+    "hono": "5.0.5",
+    "pg": "8.23.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.12",
+    "@dagrejs/dagre": "3.1.5",
+    "@playwright/test": "1.66.1",
+    "@types/node": "26.6.12",
+    "@types/pg": "8.23.1",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.4.0",
+    "@xyflow/react": "13.1.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "typescript": "7.1.2",
+    "vite": "8.4.6",
+    "vitest": "5.1.2",
+    "yaml": "2.9.1"
+  }
+}

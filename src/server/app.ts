@@ -1,0 +1,136 @@
+// ローカルサーバー。画面の配信と、モデルファイルの読み書きだけを受け持つ。
+import { timingSafeEqual } from "node:crypto";
+import { serveStatic } from "@hono/node-server/serve-static";
+import { type Context, Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
+import * as z from "zod";
+import { modelFromCatalog } from "../core/catalog.ts";
+import { ModelFileError, parseModel, serializeModel, validateModel } from "../core/file.ts";
+import { emptyModel } from "../core/model.ts";
+import { ImportError, readCatalog } from "./import.ts";
+import { ConflictError, type ModelStore } from "./store.ts";
+
+export interface AppOptions {
+  store: ModelStore;
+  /** 起動ごとに作る合言葉。URL の # 以降で画面に渡す */
+  token: string;
+  /** ブラウザから見たポート番号 */
+  publicPort: number;
+  /** ビルド済みの画面の場所。開発時は Vite が配信するので省略する */
+  webRoot?: string;
+}
+
+const ImportRequest = z.strictObject({
+  name: z.string(),
+  schema: z.string(),
+  connection: z.strictObject({
+    host: z.string(),
+    port: z.string(),
+    database: z.string(),
+    user: z.string(),
+    password: z.string(),
+    tls: z.enum(["", "off", "encrypt", "verify"]),
+  }),
+});
+
+const MAX_BODY = 64 * 1024 * 1024;
+
+const CSP = [
+  "default-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data:",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
+  "frame-ancestors 'none'",
+].join("; ");
+
+function sameToken(given: string | undefined, expected: string): boolean {
+  const a = Buffer.from(given ?? "");
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+const fail = (c: Context, status: 400 | 403 | 409 | 413 | 422 | 500 | 502, error: string, more = {}) =>
+  c.json({ error, ...more }, status);
+
+export function createApp(options: AppOptions): Hono {
+  const { store, token, publicPort, webRoot } = options;
+  const hosts = new Set([`127.0.0.1:${publicPort}`, `localhost:${publicPort}`, `[::1]:${publicPort}`]);
+  const origins = new Set([...hosts].map((h) => `http://${h}`));
+  const app = new Hono();
+
+  app.onError((error, c) => {
+    if (error instanceof ConflictError) return fail(c, 409, error.message);
+    if (error instanceof ModelFileError) return fail(c, 422, error.message, { issues: error.issues });
+    if (error instanceof ImportError) return fail(c, 502, error.message);
+    // 詳しい内容は返さず、種類だけを記録する(要求の中身を記録に残さないため)
+    const code = (error as NodeJS.ErrnoException).code;
+    console.error(`エラー: ${error.name}${code ? ` (${code})` : ""}`);
+    return fail(c, 500, `処理に失敗しました${code ? `(${code})` : ""}`);
+  });
+
+  app.use(async (c, next) => {
+    // Host の確認は、悪意のあるサイトが、そのドメインを 127.0.0.1 に向ける攻撃への対策
+    if (!hosts.has(c.req.header("host") ?? "")) return fail(c, 403, "この宛先からは使えません");
+    await next();
+    c.header("Content-Security-Policy", CSP);
+    c.header("X-Content-Type-Options", "nosniff");
+    c.header("Referrer-Policy", "no-referrer");
+    c.header("Cross-Origin-Resource-Policy", "same-origin");
+  });
+
+  app.use("/api/*", async (c, next) => {
+    const origin = c.req.header("origin");
+    const changes = c.req.method !== "GET" && c.req.method !== "HEAD";
+    if (origin === undefined ? changes : !origins.has(origin)) {
+      return fail(c, 403, "他のサイトからは使えません");
+    }
+    if (!sameToken(c.req.header("x-kasasagi-token"), token)) {
+      return fail(c, 403, "起動時に表示された URL から開き直してください");
+    }
+    await next();
+    c.header("Cache-Control", "no-store");
+  });
+
+  app.use("/api/*", bodyLimit({ maxSize: MAX_BODY, onError: (c) => fail(c, 413, "データが大きすぎます") }));
+
+  app.get("/api/model", async (c) => {
+    const file = await store.read();
+    const name = store.fileName.replace(/\.kasasagi\.json$/, "") || "model";
+    return c.json({
+      fileName: store.fileName,
+      revision: file?.revision ?? null,
+      model: file ? parseModel(file.text) : emptyModel(name),
+    });
+  });
+
+  app.put("/api/model", async (c) => {
+    const body = await readJson(c);
+    const base = body?.baseRevision;
+    if (base !== null && typeof base !== "string") return fail(c, 400, "要求の形が正しくありません");
+    const text = serializeModel(validateModel(body?.model));
+    return c.json({ revision: await store.write(text, base) });
+  });
+
+  app.post("/api/import", async (c) => {
+    const body = ImportRequest.safeParse(await readJson(c));
+    if (!body.success) return fail(c, 400, "要求の形が正しくありません");
+    const { connection, schema, name } = body.data;
+    // 接続情報は、この処理の中だけで使う。保存も記録もしない
+    return c.json(modelFromCatalog(name, await readCatalog(connection, schema)));
+  });
+
+  app.all("/api/*", (c) => c.json({ error: "その機能はありません" }, 404));
+  if (webRoot !== undefined) app.use("*", serveStatic({ root: webRoot }));
+  return app;
+}
+
+async function readJson(c: Context): Promise<Record<string, unknown> | undefined> {
+  try {
+    const body: unknown = await c.req.json();
+    return typeof body === "object" && body !== null ? (body as Record<string, unknown>) : undefined;
+  } catch {
+    return undefined;
+  }
+}

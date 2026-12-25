@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# 開発用コマンドの入口。依存、ビルド、テストはすべてコンテナの中で動く。
+# macOS 標準の bash 3.2 でも動く書き方にしている。
+set -euo pipefail
+cd "$(dirname "$0")"
+
+HOST_UID=$(id -u)
+HOST_GID=$(id -g)
+export HOST_UID HOST_GID
+
+# コンテナに割り当てる CPU の数。Docker で使える数を超えると起動できないので、それ以下にする
+available=$(docker info --format '{{.NCPU}}' 2>/dev/null) || available=
+case "$available" in "" | 0 | *[!0-9]*) available=3 ;; esac
+at_most() { echo $(($1 < available ? $1 : available)); }
+export DEV_CPUS="${DEV_CPUS:-$(at_most 2)}" E2E_CPUS="${E2E_CPUS:-$(at_most 3)}"
+
+usage() {
+  cat <<'TEXT'
+使い方: ./dev <コマンド>
+
+  setup            開発用のイメージを作る(最初と、依存を変えたとき)
+  start [ファイル]  開発サーバーを起動する(既定: examples/shop.kasasagi.json)
+  check            lint、型検査、ビルド、全テストを実行する
+  fast             DB と画面を使わない検査だけを実行する
+  test-db          PostgreSQL を使うテストを実行する
+  test-e2e         画面テストを実行する
+  test-app         実行用イメージと起動スクリプト ./kasasagi を確認する
+  bench            保存形式の性能を測る
+  bench-screen     画面の性能を測る
+  format           コードを整形する
+  deps <引数>      npm install で依存を変え、lockfile を更新する
+  run <コマンド>   開発用コンテナの中で任意のコマンドを実行する
+  down             開発用のコンテナとネットワークを片付ける
+TEXT
+}
+
+# 進み具合の表示は省き、コマンドの結果だけを出す
+compose() { docker compose --progress quiet "$@"; }
+in_dev() { compose run --rm -T --no-deps dev "$@"; }
+
+# 複数の検査を並行して実行し、終わったものから結果を出す。1 つでも失敗したら失敗にする。
+# 引数は「名前=コマンド」。
+parallel() {
+  local logs pids names failed i name
+  logs=$(mktemp -d)
+  pids=() names=() failed=0
+  for i in "$@"; do
+    name=${i%%=*}
+    names+=("$name")
+    (eval "${i#*=}") >"$logs/$name" 2>&1 &
+    pids+=("$!")
+  done
+  for i in "${!pids[@]}"; do
+    if wait "${pids[$i]}"; then
+      echo "== OK   ${names[$i]}"
+    else
+      echo "== 失敗 ${names[$i]}"
+      failed=1
+    fi
+    sed 's/^/   /' "$logs/${names[$i]}"
+  done
+  rm -rf "$logs"
+  return "$failed"
+}
+
+db_up() { compose up -d --wait db-new db-old; }
+db_down() { compose rm -sf db-new db-old >/dev/null 2>&1 || true; }
+
+fast() {
+  parallel \
+    "lint=in_dev npm run -s lint" \
+    "typecheck=in_dev npm run -s typecheck" \
+    "unit=in_dev sh -c 'npm run -s test:unit && npm run -s test:server'"
+}
+
+# 1 段目で互いに依存しないものを、2 段目でビルド結果と DB が要るものを、それぞれ並行して動かす。
+# コンテナごとに CPU とメモリの上限を付けているので、並べても過負荷にはならない。
+check() {
+  local failed=0
+  trap db_down EXIT
+  parallel \
+    "lint=in_dev npm run -s lint" \
+    "typecheck=in_dev npm run -s typecheck" \
+    "unit=in_dev sh -c 'npm run -s test:unit && npm run -s test:server'" \
+    "build=in_dev npm run -s build" \
+    "db-start=db_up" || failed=1
+  parallel \
+    "db=in_dev npm run -s test:db" \
+    "e2e=compose run --rm -T --no-deps e2e npm run -s test:e2e" \
+    "app=scripts/test-app.sh" || failed=1
+  return "$failed"
+}
+
+command=${1:-help}
+[ $# -gt 0 ] && shift
+case "$command" in
+  setup) compose build dev e2e ;;
+  start) compose run --rm --no-deps --service-ports dev npm run -s dev -- "${1:-examples/shop.kasasagi.json}" ;;
+  check) check ;;
+  fast) fast ;;
+  test-db) trap db_down EXIT; db_up && in_dev npm run -s test:db -- "$@" ;;
+  test-e2e)
+    trap db_down EXIT
+    parallel "db-start=db_up" "build=in_dev npm run -s build"
+    compose run --rm -T --no-deps e2e npm run -s test:e2e -- "$@"
+    ;;
+  test-app) scripts/test-app.sh ;;
+  bench) in_dev npm run -s bench ;;
+  bench-screen)
+    in_dev npm run -s build
+    compose run --rm -T --no-deps e2e node bench/screen.ts
+    ;;
+  format) in_dev npm run -s format ;;
+  deps)
+    # lockfile だけを更新してから、イメージを作り直す
+    in_dev npm install --package-lock-only --ignore-scripts "$@"
+    compose build dev e2e
+    ;;
+  run) in_dev "$@" ;;
+  down) compose down --remove-orphans ;;
+  help | -h | --help) usage ;;
+  *) usage >&2; exit 2 ;;
+esac

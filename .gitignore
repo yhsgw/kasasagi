@@ -1,0 +1,47 @@
+# 依存とビルド結果
+node_modules/
+dist/
+
+# 環境ごとの設定と秘密情報
+.env
+.env.*
+!.env.example
+.pgpass
+*.pem
+*.key
+id_rsa*
+id_dsa*
+id_ecdsa*
+id_ed25519*
+
+# ログ、テスト結果、画面テストの出力
+*.log
+logs/
+coverage/
+test-results/
+playwright-report/
+blob-report/
+/tmp/
+
+# DB のデータとダンプ
+pgdata/
+*.dump
+*.backup
+
+# 試しに作ったモデルと、生成した DDL
+/data/
+/*.kasasagi.json
+/*.sql
+
+# エディタと OS
+.vscode/
+.idea/
+.DS_Store
+*.swp
+*.bak
+
+# 個人用の AI ツールの設定
+CLAUDE.local.md
+.claude/
+.codex/
+.mcp.json
