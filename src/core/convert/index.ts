@@ -16,6 +16,7 @@ import {
   type Unique,
 } from "../model.ts";
 import { convertDefault } from "./defaults.ts";
+import { defaultProblem } from "./functions.ts";
 import { type Common, leaveType, readType, writeType } from "./types.ts";
 
 export interface ConversionNote {
@@ -159,8 +160,11 @@ function convertColumn(source: Model, t: Table, c: Column, to: Database, keyed: 
   if (next.identity !== undefined) next.notNull = true;
   if (c.default !== undefined) {
     const changed = convertDefault(c.default, common, from, to);
-    if (changed === undefined) note("check", target, `デフォルトの式 ${c.default} を、そのまま残しました`);
-    else if (changed !== c.default) note("fixed", target, `デフォルト ${c.default} → ${changed}`);
+    if (changed === undefined) {
+      const problem = defaultProblem(c.default, from, to);
+      const left = `デフォルトの式 ${c.default} を、そのまま残しました`;
+      note(problem ? "stuck" : "check", target, problem ? `${left}。${problem}` : left);
+    } else if (changed !== c.default) note("fixed", target, `デフォルト ${c.default} → ${changed}`);
     next.default = changed ?? c.default;
   }
   if (to === "bigquery" && common?.kind === "array" && c.notNull) {
@@ -253,7 +257,7 @@ function convertRelations(source: Model, to: Database, note: Note): Relation[] {
 
 /** 変換した先で失敗する設計を、直せないものとして加える */
 function addProblems(model: Model, notes: ConversionNote[]): void {
-  const known = notes.filter((n) => n.status === "stuck").map((n) => n.target);
+  const known = notes.filter((n) => n.status === "stuck" && n.message.startsWith("型 ")).map((n) => n.target);
   const relations = new Map(model.relations.map((r) => [relationKey(r), `${r.child.table}.${r.name}`]));
   for (const issue of checkDesign(model)) {
     if (issue.severity !== "error") continue;

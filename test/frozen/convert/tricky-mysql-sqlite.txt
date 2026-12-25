@@ -105,10 +105,10 @@
 {"status":"fixed","target":"order.at","message":"デフォルト CURRENT_TIMESTAMP(3) → CURRENT_TIMESTAMP"}
 {"status":"check","target":"order.state","message":"デフォルトの式 'it''s' を、そのまま残しました"}
 {"status":"check","target":"shipments.total","message":"デフォルトの式 (1 + 2) を、そのまま残しました"}
-{"status":"check","target":"shipments.touched","message":"デフォルトの式 CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP を、そのまま残しました"}
-{"status":"check","target":"明細.bits","message":"デフォルトの式 b'101' を、そのまま残しました"}
+{"status":"stuck","target":"shipments.touched","message":"デフォルトの式 CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP を、そのまま残しました。SQLite では ON UPDATE の書き方を使えないので、DDL が失敗します"}
+{"status":"stuck","target":"明細.bits","message":"デフォルトの式 b'101' を、そのまま残しました。SQLite では b'…' の書き方を使えないので、DDL が失敗します"}
 {"status":"check","target":"shipments.data","message":"デフォルトの式 json_object() を、そのまま残しました"}
-{"status":"check","target":"shipments.u","message":"デフォルトの式 uuid() を、そのまま残しました"}
+{"status":"stuck","target":"shipments.u","message":"デフォルトの式 uuid() を、そのまま残しました。SQLite には uuid() がないので、テーブルは作れますが、値を省いて行を追加すると失敗します"}
 {"status":"check","target":"order.manager","message":"型 bigint unsigned → integer。符号なしの大きな値は入りません"}
 {"status":"check","target":"order.select","message":"型 bigint unsigned → integer。符号なしの大きな値は入りません"}
 {"status":"check","target":"shipments.o","message":"型 bigint unsigned → integer。符号なしの大きな値は入りません"}

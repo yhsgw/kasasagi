@@ -97,7 +97,7 @@
 {"status":"fixed","target":"order.at","message":"デフォルト CURRENT_TIMESTAMP → now()"}
 {"status":"check","target":"shipments.sum","message":"デフォルトの式 (1) + (2) を、そのまま残しました"}
 {"status":"check","target":"shipments.day","message":"デフォルトの式 date('now', '+1 day') を、そのまま残しました"}
-{"status":"check","target":"shipments.u","message":"デフォルトの式 lower(hex(randomblob(16))) を、そのまま残しました"}
+{"status":"stuck","target":"shipments.u","message":"デフォルトの式 lower(hex(randomblob(16))) を、そのまま残しました。PostgreSQL には hex()、randomblob() がないので、DDL が失敗します"}
 {"status":"check","target":"明細.raw","message":"デフォルトの式 x'00ff' を、そのまま残しました"}
 {"status":"fixed","target":"明細.raw","message":"型 blob → bytea"}
 {"status":"fixed","target":"order.at","message":"型 datetime → timestamp"}

@@ -56,7 +56,7 @@
 {"status":"dropped","target":"order","message":"クラスタリング(region, select)"}
 {"status":"fixed","target":"order.ordered_at","message":"デフォルト CURRENT_TIMESTAMP() → now()"}
 {"status":"fixed","target":"出荷.id","message":"デフォルト GENERATE_UUID() → gen_random_uuid()"}
-{"status":"check","target":"order.tags","message":"デフォルトの式 ['a', 'b'] を、そのまま残しました"}
+{"status":"stuck","target":"order.tags","message":"デフォルトの式 ['a', 'b'] を、そのまま残しました。PostgreSQL では […] の書き方を使えないので、DDL が失敗します"}
 {"status":"dropped","target":"sales_mart","message":"データセットの名前。必要なら「モデルの設定」で決めてください"}
 {"status":"dropped","target":"events","message":"パーティション(RANGE_BUCKET(bucket, GENERATE_ARRAY(0, 100, 10)))"}
 {"status":"dropped","target":"order","message":"パーティション(TIMESTAMP_TRUNC(ordered_at, MONTH))"}

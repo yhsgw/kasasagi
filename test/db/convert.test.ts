@@ -1,6 +1,7 @@
 // 別の DB の下書きから作った DDL が、本物の PostgreSQL と MySQL で通ることを確かめる。
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
+import { MISSING_FUNCTIONS } from "../../src/core/convert/functions.ts";
 import { convertModel } from "../../src/core/convert/index.ts";
 import { checkDesign, dialectOf, generateDdl } from "../../src/core/dialects/index.ts";
 import { parseModel } from "../../src/core/file.ts";
@@ -53,7 +54,34 @@ describe.each(POSTGRESQL)("%s", (host) => {
   });
 });
 
+describe.each(POSTGRESQL)("%s", (host) => {
+  test("ないと知らせる関数は、本当にない", async () => {
+    const names = [...MISSING_FUNCTIONS.postgresql];
+    await withPostgresql(host, async (db) => {
+      // 19 には、値を渡して型を変える uuid(bytea) がある。MySQL の uuid() に当たるものではない
+      const { rows } = await db.query(
+        "SELECT proname AS name FROM pg_proc WHERE proname = ANY($1) AND NOT (proname = 'uuid' AND pronargs > 0) UNION SELECT word FROM pg_get_keywords() WHERE word = ANY($1)",
+        [names],
+      );
+      expect(rows).toEqual([]);
+    });
+  });
+});
+
 describe.each(MYSQL)("%s", (host) => {
+  test("ないと知らせる関数は、本当になく、DDL が失敗する", async () => {
+    await withMysql(host, async (db) => {
+      for (const name of MISSING_FUNCTIONS.mysql) {
+        const error = await db.query(`CREATE TABLE t (c varchar(99) DEFAULT (${name}()))`).then(
+          () => undefined,
+          (e: { errno: number }) => e.errno,
+        );
+        // 3770 は知らない関数、1064 は、ほかの意味の語なので関数として書けないもの
+        expect(["datetime", "random"].includes(name) ? 1064 : 3770, name).toBe(error);
+      }
+    });
+  });
+
   test.each(SOURCES("mysql"))("下書きの DDL が通る: %s", async (_title, model) => {
     expect(errors(model)).toEqual([]);
     await withMysql(host, (db) => db.query(generateDdl(model)));

@@ -3,11 +3,19 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, test } from "vitest";
 import { convertDefault } from "../../src/core/convert/defaults.ts";
+import { SQLITE_FUNCTIONS } from "../../src/core/convert/functions.ts";
 import { type Conversion, convertModel } from "../../src/core/convert/index.ts";
 import { readType, writeType } from "../../src/core/convert/types.ts";
 import { checkDesign, dialectOf, generateDdl } from "../../src/core/dialects/index.ts";
 import { parseModel, serializeModel } from "../../src/core/file.ts";
-import { type Column, DATABASES, type Database, emptyModel, type Model } from "../../src/core/model.ts";
+import {
+  type Column,
+  DATABASES,
+  type Database,
+  emptyModel,
+  type Model,
+  type Table,
+} from "../../src/core/model.ts";
 import { trickyBigQuery } from "../bigquery-samples.ts";
 import { trickyMysql } from "../mysql-samples.ts";
 import { trickyModel } from "../samples.ts";
@@ -169,6 +177,117 @@ test("デフォルトの式", () => {
   for (const [expression, type, from, to, expected] of cases) {
     expect(convertDefault(expression, readType(type, from), from, to), `${expression} ${to}`).toBe(expected);
   }
+});
+
+/** 1 つのカラムだけのモデル */
+const single = (from: Database, type: string, expression: string): Model => ({
+  ...emptyModel("x", from),
+  tables: [
+    {
+      name: "t",
+      columns: [
+        { name: "a", type: "integer" },
+        { name: "c", type, default: expression },
+      ],
+    },
+  ],
+});
+test("変換先で失敗すると分かっているデフォルトは、直せないものになる", () => {
+  const cases: [Database, string, string, Database, string | undefined][] = [
+    ["postgresql", "uuid", "gen_random_uuid()", "sqlite", "gen_random_uuid()"],
+    ["postgresql", "uuid", "uuidv7()", "mysql", "uuidv7()"],
+    ["postgresql", "uuid", "uuidv7()", "bigquery", "uuidv7()"],
+    ["postgresql", "bigint", "nextval('s'::regclass)", "mysql", "::"],
+    ["postgresql", "text", "lower(my_function('a'))", "sqlite", "my_function()"],
+    ["postgresql", "text", "lower(my_function('a'))", "mysql", undefined],
+    ["postgresql", "text", "lower('uuid() :: ')", "sqlite", undefined],
+    ["postgresql", "text", "coalesce(cast(1 as varchar(3)), 'a')", "sqlite", undefined],
+    ["mysql", "binary(16)", "(uuid_to_bin(uuid()))", "postgresql", "uuid_to_bin()、uuid()"],
+    ["mysql", "timestamp", "CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP", "sqlite", "ON UPDATE"],
+    ["mysql", "varchar(9)", "concat('it\\'s ON UPDATE', 'a')", "postgresql", undefined],
+    ["mysql", "bit(3)", "b'101'", "sqlite", "b'…'"],
+    ["mysql", "bit(3)", "b'101'", "postgresql", undefined],
+    ["sqlite", "text", "lower(hex(randomblob(16)))", "postgresql", "hex()、randomblob()"],
+    ["sqlite", "text", "lower(hex(randomblob(16)))", "mysql", "randomblob()"],
+    ["bigquery", "ARRAY<STRING>", "['a', 'b']", "postgresql", "[…]"],
+  ];
+  for (const [from, type, expression, to, reason] of cases) {
+    const title = `${expression} ${from} → ${to}`;
+    const { model, notes } = convertModel(single(from, type, expression), to);
+    expect(model.tables[0]?.columns[1]?.default, title).toBe(expression);
+    const note = notes.find((n) => n.message.startsWith("デフォルト"));
+    expect(note?.status, title).toBe(reason === undefined ? "check" : "stuck");
+    if (reason === undefined) continue;
+    const { label } = dialectOf({ database: to });
+    const expected = reason.endsWith("()")
+      ? `${label} には ${reason} がない`
+      : `${label} では ${reason} の書き方を使えない`;
+    expect(note?.message, title).toContain(expected);
+  }
+});
+
+test("SQLite の下書きで、値を省いた追加が失敗するデフォルトを、残さず知らせる", () => {
+  const sources = [
+    ...others("sqlite").map((from) => TRICKY[from]()),
+    ...[
+      "gen_random_uuid()",
+      "uuidv4()",
+      "now()",
+      "random()",
+      "md5('a')",
+      "coalesce(null, 'a')",
+      "'a'::text",
+    ].map((e) => single("postgresql", "text", e)),
+    ...["uuid()", "rand()", "hex('a')", "json_object()", "(1 + 2)"].map((e) =>
+      single("mysql", "varchar(99)", e),
+    ),
+  ];
+  let failed = 0;
+  for (const source of sources) {
+    const { model, notes } = convertModel(source, "sqlite");
+    const stuck = notes.filter((n) => n.status === "stuck" && n.message.startsWith("デフォルト"));
+    for (const t of model.tables)
+      for (const c of t.columns) {
+        if (c.default === undefined) continue;
+        const db = new DatabaseSync(":memory:");
+        const alone = single("sqlite", "text", c.default);
+        let error = "";
+        try {
+          db.exec(generateDdl(alone));
+          db.exec("INSERT INTO t(a) VALUES (1)");
+        } catch (e) {
+          error = String(e);
+          failed++;
+        }
+        const target = `${t.name}.${c.name}`;
+        expect(
+          stuck.some((n) => n.target === target),
+          `${target} ${c.default} ${error}`,
+        ).toBe(error !== "");
+      }
+  }
+  expect(failed).toBeGreaterThan(5);
+});
+
+test("SQLite の関数の一覧は、本物と同じ", () => {
+  const rows = new DatabaseSync(":memory:")
+    .prepare("SELECT DISTINCT name FROM pragma_function_list WHERE type = 's'")
+    .all();
+  // 全文検索などの、特別なテーブルのための関数は含めない
+  const special =
+    /^(->|fts|geopoly_|rtree|sqlite_|bm25|highlight|snippet|match|offsets|optimize|load_extension)/;
+  const names = rows.map((r) => String(r.name)).filter((n) => !special.test(n));
+  expect([...SQLITE_FUNCTIONS].sort()).toEqual(names.sort());
+});
+
+test("直せないデフォルトがあるカラムでも、ほかの失敗する設計を隠さない", () => {
+  const source = single("postgresql", "text", "my_function()");
+  (source.tables[0] as Table).columns[1] = { name: "c$", type: "text", default: "uuidv7()" };
+  const { notes } = convertModel(source, "bigquery");
+  expect(notes.filter((n) => n.status === "stuck").map((n) => n.message)).toEqual([
+    expect.stringContaining("使えない記号"),
+    expect.stringContaining("uuidv7()"),
+  ]);
 });
 
 test("重複する名前と、変換先にない指定", () => {

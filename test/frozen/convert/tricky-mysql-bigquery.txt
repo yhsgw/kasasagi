@@ -96,7 +96,7 @@
 {"status":"fixed","target":"shipments.u","message":"デフォルト uuid() → GENERATE_UUID()"}
 {"status":"check","target":"order.state","message":"デフォルトの式 'it''s' を、そのまま残しました"}
 {"status":"check","target":"shipments.total","message":"デフォルトの式 (1 + 2) を、そのまま残しました"}
-{"status":"check","target":"shipments.touched","message":"デフォルトの式 CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP を、そのまま残しました"}
+{"status":"stuck","target":"shipments.touched","message":"デフォルトの式 CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP を、そのまま残しました。BigQuery では ON UPDATE の書き方を使えないので、DDL が失敗します"}
 {"status":"check","target":"明細.bits","message":"デフォルトの式 b'101' を、そのまま残しました"}
 {"status":"check","target":"shipments.data","message":"デフォルトの式 json_object() を、そのまま残しました"}
 {"status":"dropped","target":"order.order_uk","message":"ユニーク制約"}

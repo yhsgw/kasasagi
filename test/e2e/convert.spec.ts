@@ -22,6 +22,10 @@ test("別の DB の下書きを、変えたものの一覧と一緒に作る。�
   ]);
   await expect(page.getByRole("region", { name: "直せないもの" })).toContainText("text[]");
   await expect(page.getByRole("region", { name: "確認が必要なもの" })).toContainText("order.at");
+  await page.getByLabel("変換先の DB").selectOption("sqlite");
+  await expect(page.getByRole("region", { name: "直せないもの" })).toContainText(
+    "値を省いて行を追加すると失敗します",
+  );
   await page.getByLabel("変換先の DB").selectOption("bigquery");
   await expect(page.getByRole("region", { name: "落としたもの" })).toContainText("order.order_uk");
 

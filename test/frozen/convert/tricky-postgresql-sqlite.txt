@@ -92,7 +92,7 @@
 {"status":"fixed","target":"明細.code","message":"デフォルト 'abc'::bpchar → 'abc'"}
 {"status":"fixed","target":"no_key.x","message":"デフォルト '{}'::jsonb → '{}'"}
 {"status":"fixed","target":"order.at","message":"デフォルト now() → CURRENT_TIMESTAMP"}
-{"status":"check","target":"shipments.u","message":"デフォルトの式 gen_random_uuid() を、そのまま残しました"}
+{"status":"stuck","target":"shipments.u","message":"デフォルトの式 gen_random_uuid() を、そのまま残しました。SQLite には gen_random_uuid() がないので、テーブルは作れますが、値を省いて行を追加すると失敗します"}
 {"status":"fixed","target":"order.manager","message":"型 bigint → integer"}
 {"status":"fixed","target":"order.select","message":"型 bigint → integer"}
 {"status":"fixed","target":"shipments.o","message":"型 bigint → integer"}
