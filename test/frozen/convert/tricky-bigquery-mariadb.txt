@@ -1,0 +1,78 @@
+{
+  "format": "kasasagi",
+  "formatVersion": 2,
+  "name": "tricky",
+  "database": "mariadb",
+  "tables": [
+    {
+      "name": "events",
+      "columns": [
+        { "name": "bucket", "type": "bigint" },
+        { "name": "payload", "type": "json" }
+      ]
+    },
+    {
+      "name": "logs",
+      "columns": [
+        { "name": "line", "type": "longtext" }
+      ]
+    },
+    {
+      "name": "order",
+      "logicalName": "注文 \"引用符\" と 'q'",
+      "comment": "1 行目 \\n は改行ではない\n2 行目 */ -- 続き\t終わり",
+      "columns": [
+        { "name": "select", "logicalName": "番号", "type": "bigint", "notNull": true, "identity": "byDefault" },
+        { "name": "region", "type": "varchar(10)", "notNull": true, "comment": "論理名なし\n2 行目" },
+        { "name": "金額", "type": "decimal(12,2)", "default": "0" },
+        { "name": "ordered_at", "type": "timestamp(6)", "notNull": true, "default": "CURRENT_TIMESTAMP(6)" },
+        { "name": "tags", "type": "ARRAY", "default": "['a', 'b']" },
+        { "name": "lines", "logicalName": "明細", "type": "ARRAY" }
+      ],
+      "primaryKey": { "columns": ["select", "region"] }
+    },
+    {
+      "name": "出荷",
+      "columns": [
+        { "name": "id", "type": "varchar(255)", "notNull": true, "default": "uuid()" },
+        { "name": "order", "type": "bigint" },
+        { "name": "region", "type": "varchar(255)" },
+        { "name": "day", "type": "date" },
+        { "name": "valid", "type": "RANGE" }
+      ],
+      "primaryKey": { "columns": ["id"] }
+    }
+  ],
+  "relations": [
+    {
+      "name": "出荷 fk",
+      "parent": { "table": "order", "columns": ["select", "region"] },
+      "child": { "table": "出荷", "columns": ["order", "region"] },
+      "childCardinality": "0..n"
+    }
+  ]
+}
+{"status":"dropped","target":"order","message":"クラスタリング(region, select)"}
+{"status":"fixed","target":"order.ordered_at","message":"デフォルト CURRENT_TIMESTAMP() → CURRENT_TIMESTAMP(6)"}
+{"status":"fixed","target":"出荷.id","message":"デフォルト GENERATE_UUID() → uuid()"}
+{"status":"stuck","target":"order.tags","message":"デフォルトの式 ['a', 'b'] を、そのまま残しました。MariaDB では […] の書き方を使えないので、DDL が失敗します"}
+{"status":"dropped","target":"sales_mart","message":"データセットの名前。必要なら「モデルの設定」で決めてください"}
+{"status":"dropped","target":"events","message":"パーティション(RANGE_BUCKET(bucket, GENERATE_ARRAY(0, 100, 10)))"}
+{"status":"dropped","target":"order","message":"パーティション(TIMESTAMP_TRUNC(ordered_at, MONTH))"}
+{"status":"dropped","target":"logs","message":"パーティション(_PARTITIONDATE)"}
+{"status":"dropped","target":"出荷","message":"パーティション(day)"}
+{"status":"stuck","target":"order.tags","message":"型 ARRAY<STRING> に当たるものがありません。仮に ARRAY と書きました"}
+{"status":"stuck","target":"order.lines","message":"型 ARRAY<STRUCT<sku STRING NOT NULL, qty INT64, `単 価` NUMERIC, opts STRUCT<gift BOOL>>> に当たるものがありません。仮に ARRAY と書きました"}
+{"status":"fixed","target":"出荷.day","message":"型 DATE → date"}
+{"status":"fixed","target":"events.bucket","message":"型 INT64 → bigint"}
+{"status":"fixed","target":"order.select","message":"型 INT64 → bigint"}
+{"status":"fixed","target":"出荷.order","message":"型 INT64 → bigint"}
+{"status":"fixed","target":"events.payload","message":"型 JSON → json"}
+{"status":"fixed","target":"order.金額","message":"型 NUMERIC(12, 2) → decimal(12,2)"}
+{"status":"stuck","target":"出荷.valid","message":"型 RANGE<DATE> に当たるものがありません。仮に RANGE と書きました"}
+{"status":"fixed","target":"logs.line","message":"型 STRING → longtext"}
+{"status":"check","target":"出荷.id","message":"型 STRING → varchar(255)。キーや索引に使うので、長さを仮に決めました"}
+{"status":"check","target":"出荷.region","message":"型 STRING → varchar(255)。キーや索引に使うので、長さを仮に決めました"}
+{"status":"fixed","target":"order.region","message":"型 STRING(10) → varchar(10)"}
+{"status":"check","target":"order.ordered_at","message":"型 TIMESTAMP → timestamp(6)。11.4 では 2038 年 1 月、新しい版でも 2106 年 2 月までの時刻しか入りません"}
+{"status":"fixed","target":"order.select","message":"自動採番は、値を指定した追加も受け付けるようになります"}

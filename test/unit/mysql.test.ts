@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { checkDesign, generateDdl } from "../../src/core/dialects/index.ts";
 import { ident } from "../../src/core/dialects/mysql/ddl.ts";
+import { MYSQL } from "../../src/core/dialects/mysql/product.ts";
 import { canonicalType, comparable, typeError, typeProblem } from "../../src/core/dialects/mysql/types.ts";
 import { parseModel, serializeModel } from "../../src/core/file.ts";
 import { emptyModel, type Model } from "../../src/core/model.ts";
@@ -35,7 +36,7 @@ test("設計の検査", async () => {
 });
 
 test("識別子は、必要なときだけ引用符で囲む", () => {
-  expect(["orders", "Order_1", "order", "顧客", "a`b", "1a", "library"].map(ident)).toEqual([
+  expect(["orders", "Order_1", "order", "顧客", "a`b", "1a", "library"].map((n) => ident(n, MYSQL))).toEqual([
     "orders",
     "Order_1",
     "`order`",
@@ -83,8 +84,8 @@ describe("型", () => {
     expect(good.map(typeProblem)).toEqual(good.map(() => undefined));
   });
   test("ほかの DB の型には、代わりを示す", () => {
-    expect(typeError("uuid")).toMatch(/char\(36\)/);
-    expect(typeError("jsonb")).toMatch(/json/);
+    expect(typeError("uuid", MYSQL)).toMatch(/char\(36\)/);
+    expect(typeError("jsonb", MYSQL)).toMatch(/json/);
   });
   test("参照できる組み合わせ", () => {
     expect(comparable("bigint unsigned", "bigint")).toBe("impossible");

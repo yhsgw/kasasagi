@@ -16,7 +16,7 @@ usage() {
 
   ファイルがなければ、空のモデルから始める(保存したときに作る)
 
-  --database <種類>  新しいモデルの DB(postgresql、mysql、sqlite、bigquery)。省くと画面で選ぶ
+  --database <種類>  新しいモデルの DB(postgresql、mysql、mariadb、sqlite、bigquery)。省くと画面で選ぶ
   --port <番号>      使うポート(既定 5178)
   --local-db         localhost の DB から取り込めるようにする(Linux だけ)
   -h, --help         この説明
@@ -89,7 +89,7 @@ case "$kind" in "" | postgresql)
   fi
   ;;
 esac
-case "$kind" in "" | mysql)
+case "$kind" in "" | mysql | mariadb)
   pass MYSQL_HOST MYSQL_TCP_PORT MYSQL_DATABASE MYSQL_USER MYSQL_PWD
   pass_certificate MYSQL_SSL_CA
   ;;

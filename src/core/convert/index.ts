@@ -1,6 +1,7 @@
 // モデルを、別の DB のモデルに変換する。元のモデルは変えない。
 // 変換だけで移行が終わることはないので、直したものと直せなかったものを、必ず一緒に返す。
 import { checkDesign, dialectOf } from "../dialects/index.ts";
+import { isPlainDefault } from "../dialects/mysql/ddl.ts";
 import {
   type Column,
   compare,
@@ -16,6 +17,7 @@ import {
   type Unique,
 } from "../model.ts";
 import { convertDefault } from "./defaults.ts";
+import { isMysqlFamily, isSibling } from "./family.ts";
 import { defaultProblem } from "./functions.ts";
 import { type Common, leaveType, readType, writeType } from "./types.ts";
 
@@ -99,6 +101,8 @@ function convertType(
   target: string,
   note: Note,
 ): string {
+  // MySQL と MariaDB の間では、両方にある型をそのまま使う
+  if (isSibling(from, to) && dialectOf({ database: to }).typeError(type) === undefined) return type;
   const common = readType(type, from);
   const written = common && writeType(common, to, keyed);
   if (!written) {
@@ -140,8 +144,8 @@ function convertTable(
   };
   if (!storage && partitionBy !== undefined) note("dropped", t.name, `パーティション(${partitionBy})`);
   if (!storage && clusterBy !== undefined) note("dropped", t.name, `クラスタリング(${clusterBy.join(", ")})`);
-  // MySQL と BigQuery の主キーには、名前を付けられない
-  if (t.primaryKey?.name !== undefined && (to === "mysql" || to === "bigquery")) {
+  // MySQL、MariaDB、BigQuery の主キーには、名前を付けられない
+  if (t.primaryKey?.name !== undefined && (isMysqlFamily(to) || to === "bigquery")) {
     note("dropped", t.name, `主キーの名前(${t.primaryKey.name})`);
     table.primaryKey = { columns: t.primaryKey.columns };
   }
@@ -158,7 +162,7 @@ function convertColumn(source: Model, t: Table, c: Column, to: Database, keyed: 
 
   next.identity = convertIdentity(source, t, c, common, to, note);
   if (next.identity !== undefined) next.notNull = true;
-  if (c.default !== undefined) {
+  if (c.default !== undefined && !(isSibling(from, to) && isPlainDefault(c.default))) {
     const changed = convertDefault(c.default, common, from, to);
     if (changed === undefined) {
       const problem = defaultProblem(c.default, from, to);
@@ -182,6 +186,7 @@ function convertIdentity(
   to: Database,
   note: Note,
 ): Column["identity"] {
+  if (isSibling(source.database, to)) return c.identity;
   const target = place(t, c);
   const only = t.primaryKey?.columns.length === 1 && t.primaryKey.columns[0] === c.name;
   const serial = common?.kind === "integer" && common.serial === true;
@@ -227,12 +232,12 @@ function nameKeeper(source: Model, to: Database, note: Note) {
 
 function convertRelations(source: Model, to: Database, note: Note): Relation[] {
   const dialect = dialectOf({ database: to });
-  // MySQL の外部キーの名前は、データベースの中で重複できない
+  // MySQL と、12.1 より前の MariaDB では、外部キーの名前がデータベースの中で重複できない
   const used = new Set<string>();
   return source.relations.map((r) => {
     const target = `${r.child.table}.${r.name}`;
     const next: Relation = { ...r };
-    if (to === "mysql") {
+    if (isMysqlFamily(to)) {
       const key = (n: string) => n.toLowerCase();
       if (used.has(key(r.name))) {
         next.name = `${r.child.table}_${r.name}`;

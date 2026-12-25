@@ -1,0 +1,51 @@
+// MariaDB が MySQL と違うところ。
+import { COMMON_HINTS, COMMON_TYPES, type Product, words } from "../mysql/product.ts";
+
+export const MARIADB: Product = {
+  database: "mariadb",
+  label: "MariaDB",
+  versions: "12.3、11.8、11.4",
+  // 3 つの版で 1 語ずつテーブル名にして確かめた、失敗する語のすべて
+  reserved: words(`
+    accessible add all alter analyze and as asc asensitive before between bigint binary blob both by
+    call cascade case change char character check collate column condition constraint continue
+    conversion convert create cross current_date current_path current_role current_time
+    current_timestamp current_user cursor databases day_hour day_microsecond day_minute day_second dec
+    decimal declare default delayed delete delete_domain_id desc describe deterministic distinct
+    distinctrow div do_domain_ids double drop dual each else elseif enclosed escaped except exists exit
+    explain false fetch float float4 float8 for force foreign from fulltext grant group having
+    high_priority hour_microsecond hour_minute hour_second if ignore ignore_domain_ids in index infile
+    inner inout insensitive insert int int1 int2 int3 int4 int8 integer intersect interval into is
+    iterate join key keys kill leading leave left like limit linear lines load localtime localtimestamp
+    lock long longblob longtext loop low_priority master_demote_to_replica master_demote_to_slave
+    master_ssl_verify_server_cert match maxvalue mediumblob mediumint mediumtext middleint
+    minute_microsecond minute_second mod modifies natural no_write_to_binlog not null numeric offset on
+    optimize optionally or order out outer outfile over page_checksum parse_vcol_expr partition portion
+    precision primary procedure purge range read read_write reads real recursive ref_system_id
+    references regexp release rename repeat replace require resignal restrict return returning revoke
+    right rlike rows schemas second_microsecond select sensitive separator set show signal smallint
+    spatial specific sql sql_after_gtids sql_before_gtids sql_big_result sql_calc_found_rows
+    sql_small_result sqlexception sqlstate sqlwarning ssl starting stats_auto_recalc stats_persistent
+    stats_sample_pages straight_join table terminated then tinyblob tinyint tinytext to trailing trigger
+    true undo union unique unlock unsigned update usage use using utc_date utc_time utc_timestamp values
+    varbinary varchar varcharacter varying vector when where while with write xor year_month zerofill
+  `),
+  types: words(`${COMMON_TYPES} uuid inet4 inet6 xmltype`),
+  typeNames: new Map([["geomcollection", "geometrycollection"]]),
+  needsLength: new Set(["vector"]),
+  hints: new Map([...COMMON_HINTS, ["inet", "inet6"], ["number", "decimal"], ["varchar2", "varchar"]]),
+  recentTypes: new Map([
+    ["vector", "VECTOR 型は MariaDB 11.7 以降の型です。11.4 では使えません"],
+    ["xmltype", "XMLTYPE 型は MariaDB 12.3 以降の型です。11.8 と 11.4 では使えません"],
+  ]),
+  maxScale: 38,
+  maxKeyColumns: 32,
+  strictNowDigits: false,
+  timestampLimit: "11.4 では 2038 年 1 月、新しい版でも 2106 年 2 月までの時刻しか入りません",
+  allowsLongKeys: true,
+  duplicateRelation: {
+    severity: "warning",
+    message:
+      "外部キーの名前が、別のテーブルの外部キーと重複しています。MariaDB 11.8 と 11.4 では、データベースの中で重複できず、DDL が失敗します",
+  },
+};

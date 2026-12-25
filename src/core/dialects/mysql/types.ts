@@ -1,4 +1,5 @@
-// MySQL の型の名前。別名をそろえ、比較と検査ができるようにする。
+// MySQL と MariaDB の型の名前。別名をそろえ、比較と検査ができるようにする。
+import type { Product } from "./product.ts";
 
 /** 別名 → information_schema が返す名前 */
 const ALIASES = new Map(
@@ -53,16 +54,6 @@ const MODIFIERS = new Map(
 
 const INTEGERS: Record<string, number> = { tinyint: 1, smallint: 2, mediumint: 3, int: 4, bigint: 8 };
 
-/** MySQL 9.7 に、はじめからある型(別名をそろえたあとの名前) */
-export const BUILTIN_TYPES: ReadonlySet<string> = new Set(
-  (
-    "tinyint|smallint|mediumint|int|bigint|decimal|float|double|bit|boolean|serial|" +
-    "date|time|datetime|timestamp|year|char|varchar|binary|varbinary|" +
-    "tinytext|text|mediumtext|longtext|tinyblob|blob|mediumblob|longblob|enum|set|json|vector|" +
-    "geometry|point|linestring|polygon|multipoint|multilinestring|multipolygon|geomcollection"
-  ).split("|"),
-);
-
 export const ALIAS_NAMES: readonly string[] = [...ALIASES.keys()];
 
 export interface ParsedType {
@@ -95,7 +86,7 @@ export function parseType(type: string): ParsedType {
   let base = ALIASES.get(rest) ?? rest;
   if (base === "tinyint" && modifier === "1" && !unsigned)
     return { base: "boolean", modifier: undefined, unsigned };
-  // 整数の表示幅は意味を持たず、MySQL も保存しない
+  // 整数の表示幅は意味を持たず、DB にとっても同じ型になる
   if (base in INTEGERS && modifier !== undefined && /^\d+$/.test(modifier)) modifier = undefined;
   if (base === "year" && modifier === "4") modifier = undefined;
   // float(n) は、精度によって float か double になる
@@ -132,35 +123,18 @@ export function typeProblem(type: string): string | undefined {
   return undefined;
 }
 
-/** ほかの DB の型を書いたときの、代わりの案 */
-const HINTS = new Map(
-  Object.entries({
-    timestamptz: "timestamp",
-    "timestamp with time zone": "timestamp",
-    timetz: "time",
-    uuid: "char(36)",
-    jsonb: "json",
-    bytea: "longblob",
-    clob: "longtext",
-    money: "decimal(19,4)",
-    inet: "varchar(45)",
-    bigserial: "bigint と自動採番",
-    smallserial: "smallint と自動採番",
-    string: "varchar",
-    int64: "bigint",
-  }),
-);
-
 /** 型の誤り。DDL を流すと失敗するものを返す */
-export function typeError(type: string): string | undefined {
+export function typeError(type: string, product: Product): string | undefined {
   const { base, modifier, unsigned } = parseType(type);
   const open = type.replace(/'(?:[^']|'')*'/g, "");
   if ((open.match(/\(/g)?.length ?? 0) !== (open.match(/\)/g)?.length ?? 0)) {
     return `型 ${type} の括弧が閉じていません`;
   }
-  if (!BUILTIN_TYPES.has(base)) {
-    const hint = HINTS.get(base);
-    return `型 ${type} は MySQL にありません${hint ? `。${hint} などを使ってください` : ""}`;
+  const renamed = product.typeNames.get(base);
+  const written = type.trim().toLowerCase();
+  if (!product.types.has(base) || (renamed !== undefined && written !== renamed)) {
+    const hint = renamed ?? product.hints.get(base);
+    return `型 ${type} は ${product.label} にありません${hint ? `。${hint} などを使ってください` : ""}`;
   }
   if (base === "enum" || base === "set") {
     return VALUES.test(type.trim())
@@ -171,8 +145,10 @@ export function typeError(type: string): string | undefined {
     return `型 ${base} に、unsigned は付けられません`;
   }
   const rule = MODIFIERS.get(base);
-  if (modifier === undefined) {
-    return rule?.needed ? `型 ${base} には、${base}(255) のように長さを書いてください` : undefined;
+  if (modifier === undefined || (product.needsLength.has(base) && !open.includes("("))) {
+    return rule?.needed || product.needsLength.has(base)
+      ? `型 ${base} には、${base}(255) のように長さを書いてください`
+      : undefined;
   }
   // float(M,D) と double(M,D) は、非推奨だが使える
   if ((base === "float" || base === "double") && /^\d+,\d+$/.test(modifier)) return undefined;
@@ -187,8 +163,8 @@ export function typeError(type: string): string | undefined {
   if (first < rule.min || first > rule.max) {
     return `型 ${type} の括弧の値は、${rule.min} から ${rule.max} の範囲で指定してください`;
   }
-  if (base === "decimal" && (second > 30 || second > first)) {
-    return `型 ${type} の小数の桁数は、30 以下で、全体の桁数以下にしてください`;
+  if (base === "decimal" && (second > product.maxScale || second > first)) {
+    return `型 ${type} の小数の桁数は、${product.maxScale} 以下で、全体の桁数以下にしてください`;
   }
   return undefined;
 }
@@ -208,6 +184,9 @@ export function comparable(parent: string, child: string): "same" | "differs" | 
   if (canonicalType(parent) === canonicalType(child)) return "same";
   // 日時の小数点以下の桁数と、boolean と tinyint の書き方の違いは、参照を妨げない
   const base = (t: ParsedType) => (t.base === "boolean" ? "tinyint" : t.base);
+  // MariaDB の uuid などは、中身がバイト列なので、違う型どうしでも参照できてしまう
+  const bytes = (t: ParsedType) => binary(t) || /^(uuid|inet[46])$/.test(t.base);
+  if (base(a) !== base(b) && bytes(a) && bytes(b)) return "differs";
   if (base(a) !== base(b)) return "impossible";
   if (a.base === "decimal") return "differs";
   return a.unsigned === b.unsigned ? "same" : "impossible";
@@ -245,6 +224,11 @@ export function byteSize(type: string): number {
       return n;
     case "varbinary":
       return n + (n > 255 ? 2 : 1);
+    case "uuid":
+    case "inet6":
+      return 16;
+    case "inet4":
+      return 4;
     case "enum":
       return 2;
     case "set":
@@ -257,6 +241,6 @@ export function byteSize(type: string): number {
 
 /** 長さを決めない限り、索引やキーに使えない型 */
 export const isLarge = (type: string): boolean =>
-  /(text|blob)$|^(json|vector|geometry|point|linestring|polygon|multi.*|geomcollection)$/.test(
+  /(text|blob)$|^(json|vector|xmltype|geometry|point|linestring|polygon|multi.*|geomcollection)$/.test(
     parseType(type).base,
   );

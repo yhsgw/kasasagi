@@ -17,6 +17,7 @@ import {
   type Table,
 } from "../../src/core/model.ts";
 import { trickyBigQuery } from "../bigquery-samples.ts";
+import { trickyMariadb } from "../mariadb-samples.ts";
 import { trickyMysql } from "../mysql-samples.ts";
 import { trickyModel } from "../samples.ts";
 import { trickySqlite } from "../sqlite-samples.ts";
@@ -31,7 +32,8 @@ const text = ({ model, notes }: Conversion) =>
 
 const TRICKY: Record<Database, () => Model> = {
   postgresql: trickyModel,
-  mysql: trickyMysql,
+  mysql: () => trickyMysql(),
+  mariadb: () => trickyMariadb(),
   sqlite: trickySqlite,
   bigquery: trickyBigQuery,
 };
@@ -50,9 +52,9 @@ describe.each(EXAMPLES)("例 %s", (name) => {
     if (to === "sqlite") new DatabaseSync(":memory:").exec(generateDdl(result.model));
   });
 
-  test("4 つの DB を一周しても、名前とつながりは変わらない", () => {
+  test("すべての DB を一周しても、名前とつながりは変わらない", () => {
     let model = example(name);
-    for (const to of ["mysql", "sqlite", "bigquery", "postgresql"] as const) {
+    for (const to of ["mysql", "mariadb", "sqlite", "bigquery", "postgresql"] as const) {
       model = convertModel(model, to).model;
       expect(errors(model), to).toEqual([]);
     }
@@ -143,6 +145,11 @@ test("型", () => {
     ["varchar", "postgresql", "sqlite", "text"],
     ["char(300)", "postgresql", "mysql", "varchar(300)"],
     ["constructor", "sqlite", "postgresql", undefined],
+    ["uuid", "postgresql", "mariadb", "uuid"],
+    ["uuid", "mariadb", "postgresql", "uuid"],
+    ["uuid", "mariadb", "mysql", "char(36)"],
+    ["numeric(50,38)", "postgresql", "mariadb", "decimal(50,38)"],
+    ["inet6", "mariadb", "postgresql", undefined],
   ];
   for (const [type, from, to, expected] of cases)
     expect(convert(type, from, to), `${type} ${from} → ${to}`).toBe(expected);
@@ -173,6 +180,9 @@ test("デフォルトの式", () => {
     ["'{}'::text[]", "text[]", "postgresql", "bigquery", "[]"],
     ["nextval('s'::regclass)", "bigint", "postgresql", "mysql", undefined],
     ["1 + 2", "integer", "postgresql", "mysql", undefined],
+    ["gen_random_uuid()", "uuid", "postgresql", "mariadb", "uuid()"],
+    ["'a\\'b\\\\'", "varchar(9)", "mariadb", "postgresql", "'a''b\\'"],
+    ["now()", "timestamptz(3)", "postgresql", "mariadb", "CURRENT_TIMESTAMP(3)"],
   ];
   for (const [expression, type, from, to, expected] of cases) {
     expect(convertDefault(expression, readType(type, from), from, to), `${expression} ${to}`).toBe(expected);
@@ -210,6 +220,14 @@ test("変換先で失敗すると分かっているデフォルトは、直せ�
     ["sqlite", "text", "lower(hex(randomblob(16)))", "postgresql", "hex()、randomblob()"],
     ["sqlite", "text", "lower(hex(randomblob(16)))", "mysql", "randomblob()"],
     ["bigquery", "ARRAY<STRING>", "['a', 'b']", "postgresql", "[…]"],
+    ["mysql", "binary(16)", "(uuid_to_bin(uuid()))", "mariadb", "uuid_to_bin()"],
+    ["mariadb", "uuid", "uuid_v7()", "mysql", "uuid_v7()"],
+    ["mariadb", "varchar(99)", "concat(current_timestamp(), 'a')", "postgresql", "CURRENT_TIMESTAMP()"],
+    ["mariadb", "varchar(99)", "concat(current_timestamp(), 'a')", "mysql", undefined],
+    ["mysql", "datetime", "(now() + interval 1 day)", "postgresql", "INTERVAL 1 DAY"],
+    ["mariadb", "uuid", "uuid_v7()", "postgresql", "uuid_v7()"],
+    ["postgresql", "bigint", "nextval('s')", "mariadb", "nextval('…')"],
+    ["mariadb", "timestamp", "CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP", "sqlite", "ON UPDATE"],
   ];
   for (const [from, type, expression, to, reason] of cases) {
     const title = `${expression} ${from} → ${to}`;
@@ -219,7 +237,7 @@ test("変換先で失敗すると分かっているデフォルトは、直せ�
     expect(note?.status, title).toBe(reason === undefined ? "check" : "stuck");
     if (reason === undefined) continue;
     const { label } = dialectOf({ database: to });
-    const expected = reason.endsWith("()")
+    const expected = /^[a-z_0-9]+\(\)/.test(reason)
       ? `${label} には ${reason} がない`
       : `${label} では ${reason} の書き方を使えない`;
     expect(note?.message, title).toContain(expected);
@@ -338,4 +356,22 @@ test("SQLite の、指定のない自動の番号を、自動採番にする", (
     { name: "id", type: "bigint", notNull: true, identity: "byDefault" },
   ]);
   expect(notes).toContainEqual(expect.objectContaining({ status: "check", target: "t.id" }));
+});
+
+test("MySQL と MariaDB の間では、両方で使えるものを書き換えず、違うものだけを知らせる", () => {
+  const model = trickyMysql();
+  const { model: next, notes } = convertModel(model, "mariadb");
+  expect(next.tables).toEqual(model.tables);
+  expect(notes.map((n) => [n.status, n.target])).toEqual([
+    ["check", "shipments.total"],
+    ["check", "shipments.data"],
+  ]);
+  const back = convertModel(trickyMariadb(), "mysql");
+  const changed = back.notes.filter((n) => n.message.startsWith("型 ")).map((n) => [n.target, n.status]);
+  expect(changed).toEqual([
+    ["returning.exact", "check"],
+    ["returning.v4", "stuck"],
+    ["returning.offset", "stuck"],
+    ["returning.id", "check"],
+  ]);
 });

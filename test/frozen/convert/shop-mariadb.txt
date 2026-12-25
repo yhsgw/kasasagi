@@ -1,0 +1,56 @@
+{
+  "format": "kasasagi",
+  "formatVersion": 2,
+  "name": "shop",
+  "database": "mariadb",
+  "domains": [
+    { "name": "金額", "type": "decimal(12,0)" }
+  ],
+  "tables": [
+    {
+      "name": "customers",
+      "logicalName": "顧客",
+      "columns": [
+        { "name": "id", "logicalName": "顧客ID", "type": "bigint", "notNull": true, "identity": "byDefault" },
+        { "name": "email", "logicalName": "メールアドレス", "type": "varchar(255)", "notNull": true }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "uniques": [
+        { "name": "customers_email_key", "columns": ["email"] }
+      ]
+    },
+    {
+      "name": "orders",
+      "logicalName": "注文",
+      "columns": [
+        { "name": "id", "logicalName": "注文ID", "type": "bigint", "notNull": true, "identity": "byDefault" },
+        { "name": "customer_id", "logicalName": "顧客ID", "type": "bigint", "notNull": true },
+        { "name": "total", "logicalName": "合計金額", "domain": "金額", "notNull": true, "default": "0" },
+        { "name": "ordered_at", "logicalName": "注文日時", "type": "timestamp(6)", "notNull": true, "default": "CURRENT_TIMESTAMP(6)" }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "indexes": [
+        { "name": "orders_customer_id_idx", "columns": [{ "name": "customer_id" }, { "name": "ordered_at", "order": "desc" }] }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "name": "orders_customer_id_fkey",
+      "parent": { "table": "customers", "columns": ["id"] },
+      "child": { "table": "orders", "columns": ["customer_id"] },
+      "childCardinality": "0..n",
+      "onDelete": "restrict"
+    }
+  ],
+  "layout": {
+    "customers": { "x": 80, "y": 80 },
+    "orders": { "x": 420, "y": 80 }
+  }
+}
+{"status":"fixed","target":"orders.ordered_at","message":"デフォルト now() → CURRENT_TIMESTAMP(6)"}
+{"status":"fixed","target":"型ドメイン 金額","message":"型 numeric(12,0) → decimal(12,0)"}
+{"status":"check","target":"customers.email","message":"型 text → varchar(255)。キーや索引に使うので、長さを仮に決めました"}
+{"status":"check","target":"orders.ordered_at","message":"型 timestamptz → timestamp(6)。11.4 では 2038 年 1 月、新しい版でも 2106 年 2 月までの時刻しか入りません"}
+{"status":"fixed","target":"customers.id","message":"自動採番は、値を指定した追加も受け付けるようになります"}
+{"status":"fixed","target":"orders.id","message":"自動採番は、値を指定した追加も受け付けるようになります"}

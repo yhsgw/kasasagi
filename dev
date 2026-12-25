@@ -63,7 +63,7 @@ parallel() {
   return "$failed"
 }
 
-DATABASES=(db-new db-18 db-old mysql-97 mysql-84)
+DATABASES=(db-new db-18 db-old mysql-97 mysql-84 mariadb-123 mariadb-118 mariadb-114)
 db_up() { compose up -d --wait "${DATABASES[@]}"; }
 db_down() { compose rm -sf "${DATABASES[@]}" >/dev/null 2>&1 || true; }
 

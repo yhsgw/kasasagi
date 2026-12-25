@@ -100,7 +100,10 @@ for kind in sqlite bigquery; do
   out=$(passed "$work/new.kasasagi.json" --database "$kind")
   case "$out" in *PGHOST* | *MYSQL_* | *pgpass*) fail "$kind のモデルに、余計なものを渡している" ;; esac
 done
-out=$(passed "$work/new.kasasagi.json" --database mysql)
-case "$out" in *PGHOST*) fail "新しい MySQL のモデルに、余計な環境変数を渡している" ;; esac
-case "$out" in *"--database mysql"*) ;; *) fail "DB の種類が伝わらない" ;; esac
+for kind in mysql mariadb; do
+  out=$(passed "$work/new.kasasagi.json" --database "$kind")
+  case "$out" in *PGHOST*) fail "新しい $kind のモデルに、余計な環境変数を渡している" ;; esac
+  case "$out" in *"--env MYSQL_HOST --env MYSQL_PWD"*) ;; *) fail "$kind の環境変数を渡していない" ;; esac
+  case "$out" in *"--database $kind"*) ;; *) fail "DB の種類が伝わらない" ;; esac
+done
 echo "OK: DB の種類ごとの環境変数"

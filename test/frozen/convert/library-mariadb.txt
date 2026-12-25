@@ -1,0 +1,173 @@
+{
+  "format": "kasasagi",
+  "formatVersion": 2,
+  "name": "library",
+  "database": "mariadb",
+  "domains": [
+    { "name": "ISBN", "type": "char(13)", "comment": "ハイフンなしの 13 桁" },
+    { "name": "名称", "type": "varchar(200)" },
+    { "name": "日時", "type": "timestamp(6)" }
+  ],
+  "tables": [
+    {
+      "name": "authors",
+      "logicalName": "著者",
+      "columns": [
+        { "name": "id", "logicalName": "著者ID", "type": "bigint", "notNull": true, "identity": "byDefault" },
+        { "name": "name", "logicalName": "著者名", "domain": "名称", "notNull": true }
+      ],
+      "primaryKey": { "columns": ["id"] }
+    },
+    {
+      "name": "book_authors",
+      "logicalName": "書籍の著者",
+      "columns": [
+        { "name": "book_id", "logicalName": "書籍ID", "type": "bigint", "notNull": true },
+        { "name": "author_id", "logicalName": "著者ID", "type": "bigint", "notNull": true },
+        { "name": "display_order", "logicalName": "表示順", "type": "smallint", "notNull": true, "default": "1" }
+      ],
+      "primaryKey": { "columns": ["book_id", "author_id"] },
+      "indexes": [
+        { "name": "book_authors_author_id_idx", "columns": [{ "name": "author_id" }] }
+      ]
+    },
+    {
+      "name": "books",
+      "logicalName": "書籍",
+      "columns": [
+        { "name": "id", "logicalName": "書籍ID", "type": "bigint", "notNull": true, "identity": "byDefault" },
+        { "name": "publisher_id", "logicalName": "出版社ID", "type": "bigint", "notNull": true },
+        { "name": "isbn", "logicalName": "ISBN", "domain": "ISBN", "comment": "ISBN のない本は空にする" },
+        { "name": "title", "logicalName": "書名", "domain": "名称", "notNull": true },
+        { "name": "published_on", "logicalName": "出版日", "type": "date" }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "uniques": [
+        { "name": "books_isbn_key", "columns": ["isbn"] }
+      ],
+      "indexes": [
+        { "name": "books_publisher_id_idx", "columns": [{ "name": "publisher_id" }] }
+      ]
+    },
+    {
+      "name": "copies",
+      "logicalName": "蔵書",
+      "comment": "書籍 1 冊ごとの現物",
+      "columns": [
+        { "name": "id", "logicalName": "蔵書ID", "type": "bigint", "notNull": true, "identity": "byDefault" },
+        { "name": "book_id", "logicalName": "書籍ID", "type": "bigint", "notNull": true },
+        { "name": "label", "logicalName": "管理番号", "type": "varchar(20)", "notNull": true },
+        { "name": "shelf", "logicalName": "棚", "type": "varchar(20)" }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "uniques": [
+        { "name": "copies_label_key", "columns": ["label"] }
+      ],
+      "indexes": [
+        { "name": "copies_book_id_idx", "columns": [{ "name": "book_id" }] }
+      ]
+    },
+    {
+      "name": "loans",
+      "logicalName": "貸出",
+      "columns": [
+        { "name": "id", "logicalName": "貸出ID", "type": "bigint", "notNull": true, "identity": "byDefault" },
+        { "name": "copy_id", "logicalName": "蔵書ID", "type": "bigint", "notNull": true },
+        { "name": "member_id", "logicalName": "利用者ID", "type": "bigint", "notNull": true },
+        { "name": "loaned_at", "logicalName": "貸出日時", "domain": "日時", "notNull": true, "default": "CURRENT_TIMESTAMP(6)" },
+        { "name": "due_on", "logicalName": "返却期限", "type": "date", "notNull": true },
+        { "name": "returned_at", "logicalName": "返却日時", "domain": "日時", "comment": "貸出中は空にする" }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "indexes": [
+        { "name": "loans_copy_id_idx", "columns": [{ "name": "copy_id" }] },
+        { "name": "loans_member_id_idx", "columns": [{ "name": "member_id" }, { "name": "loaned_at", "order": "desc" }] }
+      ]
+    },
+    {
+      "name": "members",
+      "logicalName": "利用者",
+      "columns": [
+        { "name": "id", "logicalName": "利用者ID", "type": "bigint", "notNull": true, "identity": "byDefault" },
+        { "name": "card_number", "logicalName": "利用者カード番号", "type": "char(8)", "notNull": true },
+        { "name": "name", "logicalName": "氏名", "domain": "名称", "notNull": true },
+        { "name": "joined_at", "logicalName": "登録日時", "domain": "日時", "notNull": true, "default": "CURRENT_TIMESTAMP(6)" }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "uniques": [
+        { "name": "members_card_number_key", "columns": ["card_number"] }
+      ]
+    },
+    {
+      "name": "publishers",
+      "logicalName": "出版社",
+      "columns": [
+        { "name": "id", "logicalName": "出版社ID", "type": "bigint", "notNull": true, "identity": "byDefault" },
+        { "name": "name", "logicalName": "出版社名", "domain": "名称", "notNull": true }
+      ],
+      "primaryKey": { "columns": ["id"] }
+    }
+  ],
+  "relations": [
+    {
+      "name": "book_authors_author_id_fkey",
+      "parent": { "table": "authors", "columns": ["id"] },
+      "child": { "table": "book_authors", "columns": ["author_id"] },
+      "childCardinality": "0..n",
+      "onDelete": "restrict"
+    },
+    {
+      "name": "book_authors_book_id_fkey",
+      "parent": { "table": "books", "columns": ["id"] },
+      "child": { "table": "book_authors", "columns": ["book_id"] },
+      "childCardinality": "0..n",
+      "onDelete": "cascade"
+    },
+    {
+      "name": "books_publisher_id_fkey",
+      "parent": { "table": "publishers", "columns": ["id"] },
+      "child": { "table": "books", "columns": ["publisher_id"] },
+      "childCardinality": "0..n",
+      "onDelete": "restrict"
+    },
+    {
+      "name": "copies_book_id_fkey",
+      "parent": { "table": "books", "columns": ["id"] },
+      "child": { "table": "copies", "columns": ["book_id"] },
+      "childCardinality": "0..n",
+      "onDelete": "restrict"
+    },
+    {
+      "name": "loans_copy_id_fkey",
+      "parent": { "table": "copies", "columns": ["id"] },
+      "child": { "table": "loans", "columns": ["copy_id"] },
+      "childCardinality": "0..n",
+      "onDelete": "restrict"
+    },
+    {
+      "name": "loans_member_id_fkey",
+      "parent": { "table": "members", "columns": ["id"] },
+      "child": { "table": "loans", "columns": ["member_id"] },
+      "childCardinality": "0..n",
+      "onDelete": "restrict"
+    }
+  ],
+  "layout": {
+    "authors": { "x": 80, "y": 300 },
+    "book_authors": { "x": 580, "y": 260 },
+    "books": { "x": 320, "y": 80 },
+    "copies": { "x": 580, "y": 80 },
+    "loans": { "x": 880, "y": 80 },
+    "members": { "x": 580, "y": 400 },
+    "publishers": { "x": 80, "y": 80 }
+  }
+}
+{"status":"fixed","target":"loans.loaned_at","message":"デフォルト now() → CURRENT_TIMESTAMP(6)"}
+{"status":"fixed","target":"members.joined_at","message":"デフォルト now() → CURRENT_TIMESTAMP(6)"}
+{"status":"check","target":"型ドメイン 日時","message":"型 timestamptz → timestamp(6)。11.4 では 2038 年 1 月、新しい版でも 2106 年 2 月までの時刻しか入りません"}
+{"status":"fixed","target":"authors.id","message":"自動採番は、値を指定した追加も受け付けるようになります"}
+{"status":"fixed","target":"books.id","message":"自動採番は、値を指定した追加も受け付けるようになります"}
+{"status":"fixed","target":"copies.id","message":"自動採番は、値を指定した追加も受け付けるようになります"}
+{"status":"fixed","target":"loans.id","message":"自動採番は、値を指定した追加も受け付けるようになります"}
+{"status":"fixed","target":"members.id","message":"自動採番は、値を指定した追加も受け付けるようになります"}
+{"status":"fixed","target":"publishers.id","message":"自動採番は、値を指定した追加も受け付けるようになります"}

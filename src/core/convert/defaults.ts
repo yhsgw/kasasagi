@@ -1,6 +1,7 @@
 // デフォルトの式の変換。値と、現在時刻などの決まった式だけを直す。
 import { isWrapped } from "../dialects/expression.ts";
 import type { Database } from "../model.ts";
+import { isMysqlFamily } from "./family.ts";
 import type { Common } from "./types.ts";
 
 type Value =
@@ -21,25 +22,23 @@ function unquote(text: string, from: Database): string | undefined {
   if (from === "postgresql" || from === "sqlite") {
     return /^'(?:[^']|'')*'$/.test(text) ? text.slice(1, -1).replaceAll("''", "'") : undefined;
   }
-  const pattern =
-    from === "mysql" ? /^'(?:[^'\\]|''|\\.)*'$/s : /^(?:'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*")$/;
+  const family = isMysqlFamily(from);
+  const pattern = family ? /^'(?:[^'\\]|''|\\.)*'$/s : /^(?:'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*")$/;
   if (!pattern.test(text)) return undefined;
   let known = true;
-  const value = text
-    .slice(1, -1)
-    .replace(from === "mysql" ? /''|\\(.)/gs : /\\(.)/g, (_, escaped?: string) => {
-      if (escaped === undefined) return "'";
-      const found = Object.hasOwn(ESCAPES, escaped) ? ESCAPES[escaped] : undefined;
-      if (found === undefined) known = false;
-      return found ?? "";
-    });
+  const value = text.slice(1, -1).replace(family ? /''|\\(.)/gs : /\\(.)/g, (_, escaped?: string) => {
+    if (escaped === undefined) return "'";
+    const found = Object.hasOwn(ESCAPES, escaped) ? ESCAPES[escaped] : undefined;
+    if (found === undefined) known = false;
+    return found ?? "";
+  });
   return known ? value : undefined;
 }
 
 function quote(value: string, to: Database): string {
   if (to === "postgresql" || to === "sqlite") return `'${value.replaceAll("'", "''")}'`;
   const escaped = value.replaceAll("\\", "\\\\");
-  if (to === "mysql") return `'${escaped.replaceAll("'", "''")}'`;
+  if (isMysqlFamily(to)) return `'${escaped.replaceAll("'", "''")}'`;
   const text = escaped
     .replaceAll("'", "\\'")
     .replaceAll("\n", "\\n")
@@ -50,7 +49,7 @@ function quote(value: string, to: Database): string {
 
 function read(expression: string, from: Database): Value | undefined {
   let text = expression.trim();
-  while (isWrapped(text, from === "mysql" ? "backslash" : "doubled")) text = text.slice(1, -1).trim();
+  while (isWrapped(text, isMysqlFamily(from) ? "backslash" : "doubled")) text = text.slice(1, -1).trim();
   // PostgreSQL は、値のうしろに型を付けて返す
   const cast =
     from === "postgresql" &&
@@ -65,22 +64,27 @@ function read(expression: string, from: Database): Value | undefined {
   return string === undefined ? undefined : { kind: "string", text: string };
 }
 
+// 桁数は、カラムと同じでなければならない
+const mysqlNow = (c: { digits: number }) =>
+  c.digits === 0 ? "CURRENT_TIMESTAMP" : `CURRENT_TIMESTAMP(${c.digits})`;
 const NOW: Record<Database, (c: Common & { kind: "timestamp" }) => string> = {
   postgresql: () => "now()",
-  // 桁数は、カラムと同じでなければならない
-  mysql: (c) => (c.digits === 0 ? "CURRENT_TIMESTAMP" : `CURRENT_TIMESTAMP(${c.digits})`),
+  mysql: mysqlNow,
+  mariadb: mysqlNow,
   sqlite: () => "CURRENT_TIMESTAMP",
   bigquery: (c) => (c.zone ? "CURRENT_TIMESTAMP()" : "CURRENT_DATETIME()"),
 };
 const TODAY: Record<Database, string> = {
   postgresql: "CURRENT_DATE",
   mysql: "curdate()",
+  mariadb: "curdate()",
   sqlite: "CURRENT_DATE",
   bigquery: "CURRENT_DATE()",
 };
 const UUID: Record<Database, string | undefined> = {
   postgresql: "gen_random_uuid()",
   mysql: "uuid()",
+  mariadb: "uuid()",
   // 決まった書き方がない
   sqlite: undefined,
   bigquery: "GENERATE_UUID()",

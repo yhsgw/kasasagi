@@ -1,6 +1,7 @@
 // そのまま残したデフォルトの式が、変換先で失敗すると分かっているかを調べる。
 import { dialectOf } from "../dialects/index.ts";
 import type { Database } from "../model.ts";
+import { isMysqlFamily } from "./family.ts";
 
 const words = (text: string): ReadonlySet<string> => new Set(text.trim().split(/\s+/));
 
@@ -23,13 +24,21 @@ export const SQLITE_FUNCTIONS = words(`
 /** デフォルトによく使う関数のうち、その DB にないもの。ここにない関数は、あるかどうかが分からない */
 export const MISSING_FUNCTIONS: Record<Exclude<Database, "sqlite">, ReadonlySet<string>> = {
   postgresql: words(`
-    uuid uuid_short uuid_to_bin bin_to_uuid generate_uuid random_bytes randomblob zeroblob rand hex unhex
+    uuid uuid_short uuid_v4 uuid_v7 sys_guid uuid_to_bin bin_to_uuid generate_uuid random_bytes randomblob zeroblob rand hex unhex
     curdate curtime sysdate utc_date utc_time utc_timestamp unix_timestamp from_unixtime
     current_datetime datetime strftime julianday unixepoch
   `),
   mysql: words(`
     gen_random_uuid uuidv4 uuidv7 uuid_generate_v4 generate_uuid gen_random_bytes randomblob zeroblob random to_hex
     nextval currval clock_timestamp statement_timestamp transaction_timestamp
+    current_datetime datetime strftime julianday unixepoch
+    json_build_object json_build_array jsonb_build_object jsonb_build_array jsonb_object jsonb_array to_jsonb
+    uuid_v4 uuid_v7 sys_guid
+  `),
+  mariadb: words(`
+    gen_random_uuid uuidv4 uuidv7 uuid_generate_v4 generate_uuid gen_random_bytes randomblob zeroblob random to_hex
+    uuid_to_bin bin_to_uuid is_uuid
+    currval clock_timestamp statement_timestamp transaction_timestamp
     current_datetime datetime strftime julianday unixepoch
     json_build_object json_build_array jsonb_build_object jsonb_build_array jsonb_object jsonb_array to_jsonb
   `),
@@ -46,9 +55,13 @@ export const MISSING_FUNCTIONS: Record<Exclude<Database, "sqlite">, ReadonlySet<
 /** 決まった DB でしか使えない書き方 */
 const SYNTAX: [RegExp, string, Database[]][] = [
   [/::/, "::", ["postgresql"]],
-  [/\bon\s+update\b/i, "ON UPDATE", ["mysql"]],
+  [/\bon\s+update\b/i, "ON UPDATE", ["mysql", "mariadb"]],
   [/^\(*\[/, "[…]", ["bigquery"]],
-  [/\bb''/i, "b'…'", ["postgresql", "mysql", "bigquery"]],
+  [/\bb''/i, "b'…'", ["postgresql", "mysql", "mariadb", "bigquery"]],
+  [/\binterval\s+[\d(]/i, "INTERVAL 1 DAY", ["mysql", "mariadb", "bigquery"]],
+  [/\bcurrent_(timestamp|date|time)\s*\(\s*\)/i, "CURRENT_TIMESTAMP()", ["mysql", "mariadb", "bigquery"]],
+  // MariaDB のシーケンスは、名前を文字列で書けない
+  [/\bnextval\s*\(\s*''/i, "nextval('…')", ["postgresql", "mysql", "sqlite", "bigquery"]],
 ];
 
 /** 関数ではないのに、うしろに括弧を書ける語 */
@@ -60,7 +73,7 @@ const CALL = /(?<![\p{L}\p{N}_$]|\bas\s+|::\s*)([\p{L}_][\p{L}\p{N}_$]*)\s*\(/gi
 /** 引用符の中身を消す */
 function withoutQuoted(expression: string, from: Database): string {
   const pattern =
-    from === "mysql" || from === "bigquery"
+    isMysqlFamily(from) || from === "bigquery"
       ? /(['"`])(?:\\.|(?!\1)[^\\])*(?:\1|$)/gs
       : /(['"`])(?:(?!\1).)*(?:\1|$)/gs;
   return expression.replace(pattern, "$1$1");

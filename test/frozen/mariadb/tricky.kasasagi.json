@@ -1,0 +1,121 @@
+{
+  "format": "kasasagi",
+  "formatVersion": 2,
+  "name": "tricky",
+  "database": "mariadb",
+  "tables": [
+    {
+      "name": "no_key",
+      "columns": [
+        { "name": "x", "type": "longtext" }
+      ]
+    },
+    {
+      "name": "order",
+      "logicalName": "注文 '引用符' \\ と \"記号\"",
+      "comment": "1 行目\n2 行目 'x'; -- コメントではない\n\n空行のあと \\",
+      "columns": [
+        { "name": "select", "logicalName": "番号", "type": "bigint unsigned", "notNull": true, "identity": "byDefault" },
+        { "name": "Mixed Case", "type": "varchar(20)", "notNull": true, "comment": "論理名なし" },
+        { "name": "quote`d", "type": "decimal(12,2)", "default": "0" },
+        { "name": "金額", "type": "decimal(12,0)", "notNull": true },
+        { "name": "state", "type": "enum('a','b c','it''s')", "notNull": true, "default": "'it''s'" },
+        { "name": "tags", "type": "set('x','y')" },
+        { "name": "at", "type": "datetime(3)", "notNull": true, "default": "CURRENT_TIMESTAMP(3)" },
+        { "name": "price$", "type": "double" },
+        { "name": "manager", "type": "bigint unsigned" }
+      ],
+      "primaryKey": { "columns": ["select"] },
+      "uniques": [
+        { "name": "order_uk", "columns": ["Mixed Case", "金額"] },
+        { "name": "shared", "columns": ["manager"] }
+      ],
+      "indexes": [
+        { "name": "Order Idx", "columns": [{ "name": "at", "order": "desc" }, { "name": "quote`d" }] },
+        { "name": "order_unique_idx", "unique": true, "columns": [{ "name": "金額", "order": "desc" }, { "name": "at" }] }
+      ]
+    },
+    {
+      "name": "returning",
+      "columns": [
+        { "name": "id", "type": "uuid", "notNull": true, "default": "uuid()" },
+        { "name": "offset", "type": "inet6", "default": "'::1'" },
+        { "name": "v4", "type": "inet4" },
+        { "name": "place", "type": "geometrycollection" },
+        { "name": "long", "type": "text", "default": "'it''s \\\\ x'" },
+        { "name": "`json`", "type": "json", "notNull": true, "default": "'[]'" },
+        { "name": "日本 語", "type": "json" },
+        { "name": "exact", "type": "decimal(50,38)", "default": "0.5" },
+        { "name": "later", "type": "datetime", "default": "(current_timestamp() + interval 1 day)" },
+        { "name": "literal", "type": "varchar(10)", "default": "'NULL'" }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "uniques": [
+        { "name": "long_uk", "columns": ["long", "v4"] }
+      ]
+    },
+    {
+      "name": "shipments",
+      "columns": [
+        { "name": "id", "type": "int", "notNull": true, "identity": "byDefault" },
+        { "name": "o", "type": "bigint unsigned" },
+        { "name": "n", "type": "int" },
+        { "name": "u", "type": "char(36)", "default": "uuid()" },
+        { "name": "body", "type": "text", "default": "'it''s'" },
+        { "name": "data", "type": "json", "default": "json_object()" },
+        { "name": "total", "type": "int", "default": "(1 + 2)" },
+        { "name": "previous", "type": "int" },
+        { "name": "touched", "type": "timestamp", "notNull": true, "default": "CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP" },
+        { "name": "seen", "type": "timestamp" }
+      ],
+      "primaryKey": { "columns": ["id"] }
+    },
+    {
+      "name": "明細",
+      "logicalName": "注文明細",
+      "columns": [
+        { "name": "order", "type": "bigint unsigned", "notNull": true },
+        { "name": "no", "type": "int", "notNull": true },
+        { "name": "code", "type": "char(3)", "default": "'a\\\\b'" },
+        { "name": "flag", "type": "boolean", "notNull": true, "default": "true" },
+        { "name": "bits", "type": "bit(3)", "default": "b'101'" },
+        { "name": "raw", "type": "varbinary(16)" },
+        { "name": "empty", "type": "varchar(10)", "notNull": true, "default": "''" },
+        { "name": "day", "type": "date", "default": "'2020-01-02'" }
+      ],
+      "primaryKey": { "columns": ["order", "no"] },
+      "indexes": [
+        { "name": "shared", "columns": [{ "name": "code" }] }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "name": "composite",
+      "parent": { "table": "明細", "columns": ["order", "no"] },
+      "child": { "table": "shipments", "columns": ["o", "n"] },
+      "childCardinality": "0..n"
+    },
+    {
+      "name": "meisai_fk",
+      "parent": { "table": "order", "columns": ["select"] },
+      "child": { "table": "明細", "columns": ["order"] },
+      "childCardinality": "0..n",
+      "onDelete": "cascade",
+      "onUpdate": "cascade"
+    },
+    {
+      "name": "previous",
+      "parent": { "table": "shipments", "columns": ["id"] },
+      "child": { "table": "shipments", "columns": ["previous"] },
+      "childCardinality": "0..n"
+    },
+    {
+      "name": "self",
+      "parent": { "table": "order", "columns": ["select"] },
+      "child": { "table": "order", "columns": ["manager"] },
+      "childCardinality": "0..1",
+      "onDelete": "setNull"
+    }
+  ]
+}

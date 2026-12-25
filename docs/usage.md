@@ -12,7 +12,7 @@
 
 | オプション | 内容 |
 |---|---|
-| `--database <種類>` | 新しいモデルの DB を `postgresql`、`mysql`、`sqlite`、`bigquery` のどれかで指定します。省くと、開いた画面で選びます |
+| `--database <種類>` | 新しいモデルの DB を `postgresql`、`mysql`、`mariadb`、`sqlite`、`bigquery` のどれかで指定します。省くと、開いた画面で選びます |
 | `--port <番号>` | 使うポートを変えます。既定は 5178 です |
 | `--local-db` | [localhost の DB](#localhost-の-db) から取り込めるようにします(Linux だけ) |
 | `--help` | 説明を表示します |
@@ -23,7 +23,7 @@
 
 ファイルがないときは、はじめに DB の種類を選びます。使える型、DDL、検査の内容が、これで決まります。テーブルと型ドメインを作る前なら、「モデルの設定」で変えられます。
 
-DB ごとの決まりと接続のしかたは、[PostgreSQL](databases/postgresql.md)、[MySQL](databases/mysql.md)、[SQLite と Cloudflare D1](databases/sqlite.md)、[BigQuery](databases/bigquery.md) を見てください。
+DB ごとの決まりと接続のしかたは、[PostgreSQL](databases/postgresql.md)、[MySQL](databases/mysql.md)、[MariaDB](databases/mariadb.md)、[SQLite と Cloudflare D1](databases/sqlite.md)、[BigQuery](databases/bigquery.md) を見てください。
 
 ### 更新と削除
 
@@ -101,7 +101,7 @@ macOS では、`Ctrl` を `Cmd`、`Alt` を `Option`、`Delete` を `Fn+Delete` 
 
 - **物理名**は、DB でのテーブルやカラムの名前です。**論理名**は図に表示する名前で、DDL ではコメントになります。
 - **型**には、候補にないものも直接入力できます。
-- **自動採番**は、PostgreSQL では identity 列(`GENERATED … AS IDENTITY`)、MySQL では `AUTO_INCREMENT`、SQLite では `AUTOINCREMENT`、BigQuery では identity 列になります。
+- **自動採番**は、PostgreSQL では identity 列(`GENERATED … AS IDENTITY`)、MySQL と MariaDB では `AUTO_INCREMENT`、SQLite では `AUTOINCREMENT`、BigQuery では identity 列になります。
 - ユニーク制約とインデックスは、「ユニーク制約・インデックス」のタブで編集します。
 - 名前を変えると、それを使っている制約、インデックス、リレーションも合わせて書き換わります。
 - 使えない値を入力すると、欄のそばに理由が出ます。直すか `Esc` で取り消すまで、保存はできません。
@@ -114,7 +114,7 @@ macOS では、`Ctrl` を `Cmd`、`Alt` を `Option`、`Delete` を `Fn+Delete` 
 
 1. 図で `N` を押すと、新しいテーブルの物理名に移ります。名前を入力し、`Tab` で論理名へ進みます。
 2. `Enter` を押すと、カラムの空の行に移ります。
-3. 物理名、論理名、型の順に、`Tab` で進みながら入力します。型を省くと、PostgreSQL と SQLite では `text`、MySQL では `varchar(255)`、BigQuery では `STRING` になります。
+3. 物理名、論理名、型の順に、`Tab` で進みながら入力します。型を省くと、PostgreSQL と SQLite では `text`、MySQL と MariaDB では `varchar(255)`、BigQuery では `STRING` になります。
 4. `Enter` を押すと、次の空の行に移ります。空のまま `Enter` を押すと、図に戻ります。
 
 行の順番は、`Alt+↑` `Alt+↓` か、左端のつまみのドラッグで変えられます。
@@ -166,11 +166,11 @@ macOS では、`Ctrl` を `Cmd`、`Alt` を `Option`、`Delete` を `Fn+Delete` 
 
 ### 接続先の指定
 
-空欄の項目には、起動したときの環境変数の値が使われます。使える環境変数は DB の種類で違います([PostgreSQL](databases/postgresql.md#環境変数)、[MySQL](databases/mysql.md#db-に接続して取り込む))。
+空欄の項目には、起動したときの環境変数の値が使われます。使える環境変数は DB の種類で違います([PostgreSQL](databases/postgresql.md#環境変数)、[MySQL](databases/mysql.md#db-に接続して取り込む)、[MariaDB](databases/mariadb.md#db-に接続して取り込む))。
 
-ネットワーク越しの DB に接続するときは、「通信の暗号化(TLS)」で、証明書も確かめる設定を選んでください。専用の認証局の証明書を使う DB や、Cloud SQL と Aurora に接続する手順は、DB ごとの説明にあります。
+ネットワーク越しの DB に接続するときは、「通信の暗号化(TLS)」で、証明書も確かめる設定を選んでください。専用の認証局の証明書を使う DB や、クラウドの DB に接続する手順は、DB ごとの説明にあります。
 
-MySQL では、DB に接続する代わりに、[書き出したファイル](databases/mysql.md#ファイルから取り込む)からも取り込めます。SQLite では、[DB のファイル](databases/sqlite.md#ファイルから取り込む)を、BigQuery では、[`bq` コマンドで書き出したファイル](databases/bigquery.md#定義を取り込む)を選びます。
+MySQL と MariaDB では、DB に接続する代わりに、書き出したファイル([MySQL](databases/mysql.md#ファイルから取り込む)、[MariaDB](databases/mariadb.md#ファイルから取り込む))からも取り込めます。SQLite では、[DB のファイル](databases/sqlite.md#ファイルから取り込む)を、BigQuery では、[`bq` コマンドで書き出したファイル](databases/bigquery.md#定義を取り込む)を選びます。
 
 ### パスワードのファイル(PostgreSQL)
 
@@ -205,7 +205,7 @@ kasasagi と同じ PC で動いている DB に接続するときの手順です
 
 ## 別の DB の下書き
 
-今のモデルをもとに、別の DB のモデルを新しいファイルとして作れます。PostgreSQL、MySQL、SQLite、BigQuery の間で使えます。今のモデルとファイルは変わりません。
+今のモデルをもとに、別の DB のモデルを新しいファイルとして作れます。PostgreSQL、MySQL、MariaDB、SQLite、BigQuery の間で使えます。今のモデルとファイルは変わりません。
 
 1. 「モデルの設定」で「別の DB の下書きを作る」を押し、変換先の DB を選びます。
 2. 表示された一覧を確かめ、下書きを保存します。
@@ -220,7 +220,7 @@ kasasagi と同じ PC で動いている DB に接続するときの手順です
 | 確認が必要なもの | 意味や範囲が変わる型、`now()` などの決まった式ではないデフォルト |
 | 直したもの | 型の名前、`now()` などのデフォルト、重複する名前 |
 
-例のモデルから作った下書きの DDL は、PostgreSQL、MySQL、SQLite で通ることを自動で確かめています。BigQuery では確かめていません。データの移行は行いません。
+例のモデルから作った下書きの DDL は、PostgreSQL、MySQL、MariaDB、SQLite で通ることを自動で確かめています。BigQuery では確かめていません。データの移行は行いません。
 
 ## 保存と git での管理
 

@@ -1,0 +1,139 @@
+{
+  "format": "kasasagi",
+  "formatVersion": 2,
+  "name": "x",
+  "database": "mariadb",
+  "tables": [
+    {
+      "name": "history",
+      "columns": [
+        { "name": "id", "type": "int", "notNull": true },
+        { "name": "x", "type": "int" }
+      ],
+      "primaryKey": { "columns": ["id"] }
+    },
+    {
+      "name": "history_columns",
+      "columns": [
+        { "name": "id", "type": "int", "notNull": true },
+        { "name": "x", "type": "int" },
+        { "name": "s", "type": "timestamp(6)", "notNull": true },
+        { "name": "e", "type": "timestamp(6)", "notNull": true }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "uniques": [
+        { "name": "x", "columns": ["x"] }
+      ]
+    },
+    {
+      "name": "items",
+      "columns": [
+        { "name": "id", "type": "int", "notNull": true, "identity": "byDefault" },
+        { "name": "name", "type": "varchar(200)" },
+        { "name": "price", "type": "decimal(8,2)", "default": "1.5" },
+        { "name": "doubled", "type": "decimal(10,2)" },
+        { "name": "hidden", "type": "int" },
+        { "name": "label", "type": "varchar(20)" },
+        { "name": "touched", "type": "timestamp" },
+        { "name": "place", "type": "point", "notNull": true },
+        { "name": "number", "type": "int" },
+        { "name": "packed", "type": "varchar(900)", "default": "'x'" },
+        { "name": "wide", "type": "varchar(900)" },
+        { "name": "data", "logicalName": "JSON のまま", "type": "json", "default": "'{}'" },
+        { "name": "checked", "type": "longtext" },
+        { "name": "own", "type": "longtext" },
+        { "name": "parent_id", "type": "int" },
+        { "name": "outside_id", "type": "int" }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "indexes": [
+        { "name": "items_comment", "columns": [{ "name": "label" }] },
+        { "name": "items_ignored", "columns": [{ "name": "price" }] },
+        { "name": "items_outside", "columns": [{ "name": "outside_id" }] }
+      ]
+    },
+    {
+      "name": "logs",
+      "columns": [
+        { "name": "id", "type": "int" },
+        { "name": "at", "type": "date" }
+      ]
+    },
+    {
+      "name": "packed_pages",
+      "columns": [
+        { "name": "id", "type": "int", "notNull": true }
+      ],
+      "primaryKey": { "columns": ["id"] }
+    },
+    {
+      "name": "parent",
+      "columns": [
+        { "name": "id", "type": "int", "notNull": true },
+        { "name": "code", "type": "varchar(10)", "notNull": true }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "uniques": [
+        { "name": "parent_code", "columns": ["code"] }
+      ]
+    },
+    {
+      "name": "plain",
+      "columns": [
+        { "name": "id", "type": "int", "notNull": true }
+      ],
+      "primaryKey": { "columns": ["id"] }
+    },
+    {
+      "name": "stays",
+      "columns": [
+        { "name": "room", "type": "int" },
+        { "name": "since", "type": "date", "notNull": true },
+        { "name": "until", "type": "date", "notNull": true }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "name": "items_parent",
+      "parent": { "table": "parent", "columns": ["id"] },
+      "child": { "table": "items", "columns": ["parent_id"] },
+      "childCardinality": "0..n"
+    }
+  ]
+}
+{"kind":"CHECK 制約","name":"items.checked","detail":"json_valid(`checked`) and json_length(`checked`) > 0"}
+{"kind":"CHECK 制約","name":"items.items_label","detail":"`label` <> 'it\\'s \\\\'"}
+{"kind":"CHECK 制約","name":"items.own","detail":"json_valid(`own`)"}
+{"kind":"CHECK 制約","name":"items.price","detail":"`price` > 0"}
+{"kind":"CHECK 制約","name":"stays.stays_order","detail":"`since` < `until`"}
+{"kind":"イベント","name":"nightly","detail":""}
+{"kind":"インデックス","name":"items.items_long","detail":"カラムの先頭だけのインデックス"}
+{"kind":"インデックス","name":"items.items_part","detail":"カラムの先頭だけのインデックス"}
+{"kind":"インデックス","name":"items.items_place","detail":"SPATIAL インデックス"}
+{"kind":"インデックス","name":"items.items_text","detail":"FULLTEXT インデックス"}
+{"kind":"インデックスの指定","name":"items.items_comment","detail":"COMMENT 説明"}
+{"kind":"インデックスの指定","name":"items.items_ignored","detail":"IGNORED"}
+{"kind":"カラムの指定","name":"history.x","detail":"WITHOUT SYSTEM VERSIONING"}
+{"kind":"カラムの指定","name":"items.hidden","detail":"INVISIBLE"}
+{"kind":"カラムの指定","name":"items.packed","detail":"COMPRESSED"}
+{"kind":"カラムの指定","name":"items.touched","detail":"ON UPDATE CURRENT_TIMESTAMP"}
+{"kind":"シーケンス","name":"numbers","detail":""}
+{"kind":"テーブルの指定","name":"history","detail":"WITH SYSTEM VERSIONING"}
+{"kind":"テーブルの指定","name":"history_columns","detail":"WITH SYSTEM VERSIONING"}
+{"kind":"テーブルの指定","name":"packed_pages","detail":"`PAGE_COMPRESSED`='1'"}
+{"kind":"テーブルの指定","name":"plain","detail":"ENGINE = Aria"}
+{"kind":"デフォルト","name":"items.number","detail":"シーケンスを使うので、取り込みません(nextval(`DB`.`numbers`))"}
+{"kind":"トリガー","name":"items.items_trigger","detail":""}
+{"kind":"パーティションの定義","name":"logs","detail":"普通のテーブルとして取り込みました"}
+{"kind":"ビュー","name":"item_names","detail":""}
+{"kind":"制約","name":"stays.stays_uk","detail":"WITHOUT OVERLAPS"}
+{"kind":"外部キー","name":"items.items_outside","detail":"参照先の DB_other.outside が、取り込みの対象にありません"}
+{"kind":"期間(PERIOD)","name":"history_columns.SYSTEM_TIME","detail":"PERIOD FOR SYSTEM_TIME (s, e)"}
+{"kind":"期間(PERIOD)","name":"stays.stay","detail":"PERIOD FOR stay (since, until)"}
+{"kind":"照合順序","name":"items.checked","detail":"COLLATE の指定は取り込みません"}
+{"kind":"照合順序","name":"items.label","detail":"COLLATE の指定は取り込みません"}
+{"kind":"生成列の式","name":"history_columns.e","detail":"GENERATED ALWAYS AS (ROW END)"}
+{"kind":"生成列の式","name":"history_columns.s","detail":"GENERATED ALWAYS AS (ROW START)"}
+{"kind":"生成列の式","name":"items.doubled","detail":"GENERATED ALWAYS AS (`price` * 2)"}
+{"kind":"関数・プロシージャ","name":"touch","detail":""}
