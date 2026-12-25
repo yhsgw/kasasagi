@@ -1,6 +1,6 @@
 // 出力に、端末や CI への命令が残らないこと。
 import { expect, test } from "vitest";
-import { hasCommands, safeJson, safeLine, safeLines, visible } from "../../src/cli/safe-text.ts";
+import { hasCommands, safeJson, safeLine, safeLines, visible } from "../../src/core/compare/safe-text.ts";
 
 test.each([
   ["::error::x", "\\u003a:error::x"],
