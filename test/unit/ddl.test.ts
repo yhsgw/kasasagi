@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
+import { commentText } from "../../src/core/dialects/comment.ts";
 import { checkDesign, defaultPrimaryKeyName } from "../../src/core/dialects/postgresql/check.ts";
-import { commentText, generateDdl, ident } from "../../src/core/dialects/postgresql/ddl.ts";
+import { generateDdl, ident } from "../../src/core/dialects/postgresql/ddl.ts";
 import { canonicalType, referenceType, typeMistake } from "../../src/core/dialects/postgresql/types.ts";
 import { parseModel, serializeModel, validateModel } from "../../src/core/file.ts";
 import { emptyModel, type Model } from "../../src/core/model.ts";

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { ModelFileError, migrate, parseModel, serializeModel } from "../../src/core/file.ts";
+import { ModelFileError, parseModel, serializeModel } from "../../src/core/file.ts";
 import { jsonSchemaText } from "../../src/core/json-schema.ts";
 import { emptyModel, type Model } from "../../src/core/model.ts";
 
@@ -102,7 +102,7 @@ describe("読み込みで拒否するもの", () => {
     ["小数の座標", (m) => (m.layout.orders.x = 0.5), /layout\.orders\.x/],
     ["型への文の混入", (m) => (m.tables[0].columns[0].type = "int; drop table x"), /型に使えない文字/],
     ["名前の中の改行", (m) => (m.tables[0].name = "a\nb"), /制御文字/],
-    ["新しい版", (m) => (m.formatVersion = 2), /新しい形式/],
+    ["新しい版", (m) => (m.formatVersion = 3), /新しい形式/],
     ["版の番号がない", (m) => delete m.formatVersion, /formatVersion/],
     ["別の形式", (m) => (m.format = "x"), /kasasagi のファイルではありません/],
   ];
@@ -124,16 +124,43 @@ describe("読み込みで拒否するもの", () => {
   });
 });
 
-describe("古い版からの変換", () => {
-  test("1 版ずつ順に変換する", () => {
-    const steps = {
-      1: (r: Record<string, unknown>) => ({ ...r, a: 1 }),
-      2: (r: Record<string, unknown>) => ({ ...r, b: (r.a as number) + 1 }),
-    };
-    expect(migrate({ formatVersion: 1 }, steps, 3)).toEqual({ formatVersion: 3, a: 1, b: 2 });
+describe("DB の種類と、形式の版", () => {
+  const model = (more: object) =>
+    JSON.stringify({
+      format: "kasasagi",
+      formatVersion: 2,
+      name: "x",
+      database: "mysql",
+      tables: [],
+      ...more,
+    });
+
+  test("PostgreSQL のファイルは版 1 のまま、ほかの DB は版 2 で書く", () => {
+    expect(emptyModel("x").formatVersion).toBe(1);
+    expect(serializeModel(emptyModel("x", "mysql"))).toMatch(
+      /"formatVersion": 2,\n {2}"name": "x",\n {2}"database": "mysql",\n {2}"tables"/,
+    );
   });
-  test("変換方法がなければエラー", () => {
-    expect(() => migrate({ formatVersion: 1 }, {}, 2)).toThrow(/変換方法/);
+  test("データベース名は省ける。書いたものは残る", () => {
+    expect(parseModel(model({})).schema).toBeUndefined();
+    expect(serializeModel(parseModel(model({ schema: "shop" })))).toContain('"schema": "shop"');
+  });
+  test("版と DB の種類が合わなければ、直し方を示す", () => {
+    expect(issuesOf(model({ formatVersion: 1 }))).toMatch(/"mysql" のファイルでは、formatVersion に 2/);
+    expect(issuesOf({ ...example(), formatVersion: 2 })).toMatch(
+      /"postgresql" のファイルでは、formatVersion に 1/,
+    );
+  });
+  test("知らない DB の種類は、使える値を示す", () => {
+    expect(issuesOf(model({ database: "other" }))).toMatch(/database: .*"postgresql"、"mysql"/);
+  });
+  test("使える型の文字と自動採番の種類は、DB によって違う", () => {
+    const column = (more: object) =>
+      model({ tables: [{ name: "t", columns: [{ name: "c", type: "int", ...more }] }] });
+    parseModel(column({ type: "enum('a','b c')", identity: undefined }));
+    expect(issuesOf(column({ type: "enum('a;b')" }))).toMatch(/型に使えない文字/);
+    expect(issuesOf(column({ type: "int'" }))).toMatch(/型に使えない文字/);
+    expect(issuesOf(column({ identity: "always" }))).toMatch(/identity/);
   });
 });
 

@@ -1,345 +1,690 @@
 {
-  "title": "kasasagi モデルファイル(.kasasagi.json)バージョン 1",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "type": "object",
-  "properties": {
-    "format": {
-      "type": "string",
-      "const": "kasasagi"
-    },
-    "formatVersion": {
-      "type": "number",
-      "const": 1
-    },
-    "name": {
-      "type": "string",
-      "description": "モデルの名前"
-    },
-    "database": {
-      "type": "string",
-      "const": "postgresql"
-    },
-    "schema": {
-      "type": "string",
-      "description": "PostgreSQL のスキーマ名"
-    },
-    "domains": {
-      "default": [],
-      "type": "array",
-      "items": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string",
-            "description": "物理名"
-          },
-          "type": {
-            "type": "string",
-            "description": "PostgreSQL の型"
-          },
-          "comment": {
-            "type": "string",
-            "minLength": 1
-          }
+  "title": "kasasagi モデルファイル(.kasasagi.json)",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "format": {
+          "type": "string",
+          "const": "kasasagi"
         },
-        "required": [
-          "name",
-          "type"
-        ],
-        "additionalProperties": false
-      }
-    },
-    "tables": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string",
-            "description": "物理名"
-          },
-          "logicalName": {
-            "type": "string",
-            "description": "論理名(1 行)"
-          },
-          "comment": {
-            "type": "string",
-            "minLength": 1
-          },
-          "columns": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "name": {
-                  "type": "string",
-                  "description": "物理名"
-                },
-                "logicalName": {
-                  "type": "string",
-                  "description": "論理名(1 行)"
-                },
-                "type": {
-                  "description": "type と domain は、どちらか一方だけを書く",
-                  "type": "string"
-                },
-                "domain": {
-                  "description": "domains にある型ドメインの名前",
-                  "type": "string"
-                },
-                "notNull": {
-                  "type": "boolean"
-                },
-                "default": {
-                  "description": "デフォルト値の SQL 式",
-                  "type": "string",
-                  "minLength": 1
-                },
-                "identity": {
-                  "type": "string",
-                  "enum": [
-                    "always",
-                    "byDefault"
-                  ]
-                },
-                "comment": {
-                  "type": "string",
-                  "minLength": 1
-                }
-              },
-              "required": [
-                "name"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "primaryKey": {
+        "formatVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "name": {
+          "type": "string",
+          "description": "モデルの名前"
+        },
+        "database": {
+          "type": "string",
+          "const": "postgresql"
+        },
+        "schema": {
+          "type": "string",
+          "description": "PostgreSQL のスキーマ名"
+        },
+        "domains": {
+          "default": [],
+          "type": "array",
+          "items": {
             "type": "object",
             "properties": {
               "name": {
-                "description": "省略すると PostgreSQL の既定の名前になる",
-                "type": "string"
+                "type": "string",
+                "description": "物理名"
               },
-              "columns": {
-                "minItems": 1,
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "description": "物理名"
-                }
+              "type": {
+                "type": "string",
+                "description": "PostgreSQL の型"
+              },
+              "comment": {
+                "type": "string",
+                "minLength": 1
               }
             },
             "required": [
-              "columns"
+              "name",
+              "type"
             ],
             "additionalProperties": false
-          },
-          "uniques": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "name": {
-                  "type": "string",
-                  "description": "物理名"
-                },
-                "columns": {
-                  "minItems": 1,
-                  "type": "array",
-                  "items": {
-                    "type": "string",
-                    "description": "物理名"
-                  }
+          }
+        },
+        "tables": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "物理名"
+              },
+              "logicalName": {
+                "type": "string",
+                "description": "論理名(1 行)"
+              },
+              "comment": {
+                "type": "string",
+                "minLength": 1
+              },
+              "columns": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "description": "物理名"
+                    },
+                    "logicalName": {
+                      "type": "string",
+                      "description": "論理名(1 行)"
+                    },
+                    "type": {
+                      "description": "type と domain は、どちらか一方だけを書く",
+                      "type": "string"
+                    },
+                    "domain": {
+                      "description": "domains にある型ドメインの名前",
+                      "type": "string"
+                    },
+                    "notNull": {
+                      "type": "boolean"
+                    },
+                    "default": {
+                      "description": "デフォルト値の SQL 式",
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "identity": {
+                      "type": "string",
+                      "enum": [
+                        "always",
+                        "byDefault"
+                      ]
+                    },
+                    "comment": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ],
+                  "additionalProperties": false
                 }
               },
-              "required": [
-                "name",
-                "columns"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "indexes": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "name": {
-                  "type": "string",
-                  "description": "物理名"
+              "primaryKey": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "description": "省略すると DB の既定の名前になる",
+                    "type": "string"
+                  },
+                  "columns": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "description": "物理名"
+                    }
+                  }
                 },
-                "unique": {
-                  "type": "boolean"
-                },
-                "columns": {
-                  "minItems": 1,
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "name": {
+                "required": [
+                  "columns"
+                ],
+                "additionalProperties": false
+              },
+              "uniques": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "description": "物理名"
+                    },
+                    "columns": {
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
                         "type": "string",
                         "description": "物理名"
-                      },
-                      "order": {
-                        "type": "string",
-                        "enum": [
-                          "asc",
-                          "desc"
-                        ]
                       }
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "columns"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "indexes": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "description": "物理名"
                     },
-                    "required": [
-                      "name"
-                    ],
-                    "additionalProperties": false
+                    "unique": {
+                      "type": "boolean"
+                    },
+                    "columns": {
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string",
+                            "description": "物理名"
+                          },
+                          "order": {
+                            "type": "string",
+                            "enum": [
+                              "asc",
+                              "desc"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "name"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "columns"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "name",
+              "columns"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "relations": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "外部キー制約の名前"
+              },
+              "parent": {
+                "type": "object",
+                "properties": {
+                  "table": {
+                    "type": "string",
+                    "description": "物理名"
+                  },
+                  "columns": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "description": "物理名"
+                    }
                   }
-                }
+                },
+                "required": [
+                  "table",
+                  "columns"
+                ],
+                "additionalProperties": false
               },
-              "required": [
-                "name",
-                "columns"
-              ],
-              "additionalProperties": false
-            }
-          }
-        },
-        "required": [
-          "name",
-          "columns"
-        ],
-        "additionalProperties": false
-      }
-    },
-    "relations": {
-      "default": [],
-      "type": "array",
-      "items": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string",
-            "description": "外部キー制約の名前"
-          },
-          "parent": {
-            "type": "object",
-            "properties": {
-              "table": {
+              "child": {
+                "type": "object",
+                "properties": {
+                  "table": {
+                    "type": "string",
+                    "description": "物理名"
+                  },
+                  "columns": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "description": "物理名"
+                    }
+                  }
+                },
+                "required": [
+                  "table",
+                  "columns"
+                ],
+                "additionalProperties": false
+              },
+              "childCardinality": {
                 "type": "string",
-                "description": "物理名"
+                "enum": [
+                  "1",
+                  "0..1",
+                  "0..n",
+                  "1..n"
+                ],
+                "description": "親 1 件に対する子の件数"
               },
-              "columns": {
-                "minItems": 1,
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "description": "物理名"
-                }
+              "onDelete": {
+                "type": "string",
+                "enum": [
+                  "noAction",
+                  "restrict",
+                  "cascade",
+                  "setNull",
+                  "setDefault"
+                ]
+              },
+              "onUpdate": {
+                "type": "string",
+                "enum": [
+                  "noAction",
+                  "restrict",
+                  "cascade",
+                  "setNull",
+                  "setDefault"
+                ]
               }
             },
             "required": [
-              "table",
-              "columns"
+              "name",
+              "parent",
+              "child",
+              "childCardinality"
             ],
             "additionalProperties": false
+          }
+        },
+        "layout": {
+          "default": {},
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
           },
-          "child": {
+          "additionalProperties": {
             "type": "object",
             "properties": {
-              "table": {
-                "type": "string",
-                "description": "物理名"
+              "x": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
               },
-              "columns": {
-                "minItems": 1,
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "description": "物理名"
-                }
+              "y": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
               }
             },
             "required": [
-              "table",
-              "columns"
+              "x",
+              "y"
             ],
             "additionalProperties": false
-          },
-          "childCardinality": {
-            "type": "string",
-            "enum": [
-              "1",
-              "0..1",
-              "0..n",
-              "1..n"
-            ],
-            "description": "親 1 件に対する子の件数"
-          },
-          "onDelete": {
-            "type": "string",
-            "enum": [
-              "noAction",
-              "restrict",
-              "cascade",
-              "setNull",
-              "setDefault"
-            ]
-          },
-          "onUpdate": {
-            "type": "string",
-            "enum": [
-              "noAction",
-              "restrict",
-              "cascade",
-              "setNull",
-              "setDefault"
-            ]
           }
-        },
-        "required": [
-          "name",
-          "parent",
-          "child",
-          "childCardinality"
-        ],
-        "additionalProperties": false
-      }
-    },
-    "layout": {
-      "default": {},
-      "type": "object",
-      "propertyNames": {
-        "type": "string"
+        }
       },
-      "additionalProperties": {
-        "type": "object",
-        "properties": {
-          "x": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "y": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
+      "required": [
+        "format",
+        "formatVersion",
+        "name",
+        "database",
+        "schema",
+        "tables"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "format": {
+          "type": "string",
+          "const": "kasasagi"
+        },
+        "formatVersion": {
+          "type": "number",
+          "const": 2
+        },
+        "name": {
+          "type": "string",
+          "description": "モデルの名前"
+        },
+        "database": {
+          "type": "string",
+          "const": "mysql"
+        },
+        "schema": {
+          "type": "string",
+          "description": "MySQL のデータベース名。省略すると、DDL は接続中のデータベースに作る"
+        },
+        "domains": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "物理名"
+              },
+              "type": {
+                "type": "string",
+                "description": "MySQL の型"
+              },
+              "comment": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "name",
+              "type"
+            ],
+            "additionalProperties": false
           }
         },
-        "required": [
-          "x",
-          "y"
-        ],
-        "additionalProperties": false
-      }
+        "tables": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "物理名"
+              },
+              "logicalName": {
+                "type": "string",
+                "description": "論理名(1 行)"
+              },
+              "comment": {
+                "type": "string",
+                "minLength": 1
+              },
+              "columns": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "description": "物理名"
+                    },
+                    "logicalName": {
+                      "type": "string",
+                      "description": "論理名(1 行)"
+                    },
+                    "type": {
+                      "description": "type と domain は、どちらか一方だけを書く",
+                      "type": "string"
+                    },
+                    "domain": {
+                      "description": "domains にある型ドメインの名前",
+                      "type": "string"
+                    },
+                    "notNull": {
+                      "type": "boolean"
+                    },
+                    "default": {
+                      "description": "デフォルト値の SQL 式",
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "identity": {
+                      "type": "string",
+                      "enum": [
+                        "byDefault"
+                      ]
+                    },
+                    "comment": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "primaryKey": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "description": "省略すると DB の既定の名前になる",
+                    "type": "string"
+                  },
+                  "columns": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "description": "物理名"
+                    }
+                  }
+                },
+                "required": [
+                  "columns"
+                ],
+                "additionalProperties": false
+              },
+              "uniques": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "description": "物理名"
+                    },
+                    "columns": {
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "description": "物理名"
+                      }
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "columns"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "indexes": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "description": "物理名"
+                    },
+                    "unique": {
+                      "type": "boolean"
+                    },
+                    "columns": {
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string",
+                            "description": "物理名"
+                          },
+                          "order": {
+                            "type": "string",
+                            "enum": [
+                              "asc",
+                              "desc"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "name"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "columns"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "name",
+              "columns"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "relations": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "外部キー制約の名前"
+              },
+              "parent": {
+                "type": "object",
+                "properties": {
+                  "table": {
+                    "type": "string",
+                    "description": "物理名"
+                  },
+                  "columns": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "description": "物理名"
+                    }
+                  }
+                },
+                "required": [
+                  "table",
+                  "columns"
+                ],
+                "additionalProperties": false
+              },
+              "child": {
+                "type": "object",
+                "properties": {
+                  "table": {
+                    "type": "string",
+                    "description": "物理名"
+                  },
+                  "columns": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "description": "物理名"
+                    }
+                  }
+                },
+                "required": [
+                  "table",
+                  "columns"
+                ],
+                "additionalProperties": false
+              },
+              "childCardinality": {
+                "type": "string",
+                "enum": [
+                  "1",
+                  "0..1",
+                  "0..n",
+                  "1..n"
+                ],
+                "description": "親 1 件に対する子の件数"
+              },
+              "onDelete": {
+                "type": "string",
+                "enum": [
+                  "noAction",
+                  "restrict",
+                  "cascade",
+                  "setNull",
+                  "setDefault"
+                ]
+              },
+              "onUpdate": {
+                "type": "string",
+                "enum": [
+                  "noAction",
+                  "restrict",
+                  "cascade",
+                  "setNull",
+                  "setDefault"
+                ]
+              }
+            },
+            "required": [
+              "name",
+              "parent",
+              "child",
+              "childCardinality"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "layout": {
+          "default": {},
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "y": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "x",
+              "y"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "format",
+        "formatVersion",
+        "name",
+        "database",
+        "tables"
+      ],
+      "additionalProperties": false
     }
-  },
-  "required": [
-    "format",
-    "formatVersion",
-    "name",
-    "database",
-    "schema",
-    "tables"
-  ],
-  "additionalProperties": false
+  ]
 }

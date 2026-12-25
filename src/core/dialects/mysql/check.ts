@@ -1,0 +1,226 @@
+// 設計の誤りを、DDL を流す前に見つける。
+import {
+  type Column,
+  compare,
+  type Model,
+  type Relation,
+  relationKey,
+  resolveType,
+  type Table,
+} from "../../model.ts";
+import { commentText } from "../comment.ts";
+import type { DesignIssue } from "../dialect.ts";
+import { hasRequired, isReferable, relationTables } from "../keys.ts";
+import { nowPrecision, parseDefault } from "./ddl.ts";
+import {
+  byteSize,
+  comparable,
+  isInteger,
+  isLarge,
+  isSerial,
+  parseType,
+  referenceType,
+  typeError,
+} from "./types.ts";
+
+const MAX_IDENTIFIER = 64;
+const MAX_COMMENT = { table: 2048, column: 1024 };
+const MAX_COLUMNS = 1017;
+const MAX_ROW = 65535;
+const MAX_KEY = 3072;
+const MAX_KEY_COLUMNS = 16;
+/** ファイル名の上限 255 から、拡張子 .ibd を除いた長さ */
+const MAX_FILE_NAME = 251;
+
+/** テーブル名は、記号と日本語などを符号に直してファイル名になる。その長さ */
+function fileNameLength(name: string): number {
+  let length = 0;
+  for (const ch of name) {
+    if (/[A-Za-z0-9_]/.test(ch)) length += 1;
+    // アクセント付きの文字やギリシャ文字などは、短い符号になる
+    else if (/[\u00c0-\u05ff\u1e00-\u1fff\uff21-\uff5a]/.test(ch)) length += 3;
+    else length += 5;
+  }
+  return length;
+}
+
+const sameName = (name: string): string => name.toLowerCase();
+
+type Add = (severity: DesignIssue["severity"], message: string) => void;
+
+export function checkDesign(model: Model): DesignIssue[] {
+  const issues: DesignIssue[] = [];
+  if (model.schema !== undefined)
+    checkName(model.schema, (severity, message) => issues.push({ severity, message }));
+  const tables = [...model.tables].sort((a, b) => compare(a.name, b.name));
+  const seen = new Map<string, string>();
+  for (const t of tables) {
+    const add: Add = (severity, message) =>
+      issues.push({ severity, table: t.name, message: `${t.name}: ${message}` });
+    const other = seen.get(sameName(t.name));
+    if (other !== undefined) {
+      add(
+        "warning",
+        `テーブル ${other} と、大文字と小文字だけが違います。DB の設定によっては、同じ名前とみなされます`,
+      );
+    }
+    seen.set(sameName(t.name), t.name);
+    checkTable(model, t, add);
+  }
+  const names = new Set<string>();
+  for (const r of model.relations) {
+    const add: Add = (severity, message) =>
+      issues.push({ severity, relation: relationKey(r), message: `${r.name}: ${message}` });
+    if (names.has(sameName(r.name))) {
+      add("error", "外部キーの名前が重複しています。MySQL では、データベースの中で重複できません");
+    }
+    names.add(sameName(r.name));
+    checkName(r.name, add);
+    checkRelation(model, r, add);
+  }
+  return issues.sort((a, b) => compare(a.severity, b.severity));
+}
+
+function checkName(name: string, add: Add): void {
+  const length = [...name].length;
+  if (length > MAX_IDENTIFIER) add("error", `名前「${name}」は ${MAX_IDENTIFIER} 文字を超えるので使えません`);
+  if (/[\u{10000}-\u{10ffff}]/u.test(name))
+    add("error", `名前「${name}」に、絵文字などの使えない文字があります`);
+}
+
+function checkTable(model: Model, t: Table, add: Add): void {
+  checkName(t.name, add);
+  if ([...t.name].length <= MAX_IDENTIFIER && fileNameLength(t.name) > MAX_FILE_NAME) {
+    add("error", "テーブル名が長すぎます。日本語だけの名前は 50 文字までです");
+  }
+  if (t.columns.length === 0)
+    add("error", "カラムがありません。MySQL では、カラムのないテーブルを作れません");
+  else if (!t.primaryKey) add("warning", "主キーがありません");
+  if (t.columns.length > MAX_COLUMNS) add("error", `カラムが ${MAX_COLUMNS} 個を超えています`);
+  if ([...(commentText(t) ?? "")].length > MAX_COMMENT.table) {
+    add("error", `論理名とコメントが、合わせて ${MAX_COMMENT.table} 文字を超えています`);
+  }
+
+  const columns = new Set<string>();
+  for (const c of t.columns) {
+    if (columns.has(sameName(c.name)))
+      add("error", `カラム ${c.name} の名前が、大文字と小文字だけの違いで重複しています`);
+    columns.add(sameName(c.name));
+    checkName(c.name, add);
+    checkColumn(resolveType(model, c), c, (s, m) => add(s, `${c.name}: ${m}`));
+  }
+  const row = t.columns.reduce((sum, c) => sum + byteSize(resolveType(model, c)), 0);
+  if (row > MAX_ROW)
+    add("error", `1 行の大きさが ${MAX_ROW} バイトを超えます。長い文字列は text にしてください`);
+
+  checkKeys(model, t, add);
+}
+
+function checkColumn(type: string, c: Column, add: Add): void {
+  const mistake = typeError(type);
+  if (mistake) add("error", mistake);
+  const { base, modifier } = parseType(type);
+  if (base === "vector") {
+    add("warning", "VECTOR 型は MySQL 9.0 以降の型です。Aurora MySQL などの 8.4 では使えません");
+  }
+  if (c.identity !== undefined && !isInteger(type)) add("error", "自動採番にできるのは整数の型だけです");
+  if (c.default !== undefined) {
+    if (c.identity !== undefined) add("error", "自動採番とデフォルトは一緒に使えません");
+    if (isSerial(type)) add("error", `${type} とデフォルトは一緒に使えません`);
+    const { onUpdate } = parseDefault(c.default);
+    if (onUpdate !== undefined) {
+      if (!/^(datetime|timestamp)$/.test(base))
+        add("error", "ON UPDATE を使えるのは datetime と timestamp だけです");
+      else if (nowPrecision(onUpdate) !== Number(modifier ?? 0)) {
+        add("error", "ON UPDATE の現在時刻の桁数を、型の桁数と同じにしてください");
+      }
+    }
+  }
+  if ([...(commentText(c) ?? "")].length > MAX_COMMENT.column) {
+    add("error", `論理名とコメントが、合わせて ${MAX_COMMENT.column} 文字を超えています`);
+  }
+}
+
+function checkKeys(model: Model, t: Table, add: Add): void {
+  const keys = [
+    ...(t.primaryKey ? [{ name: "主キー", columns: t.primaryKey.columns }] : []),
+    ...(t.uniques ?? []).map((u) => ({ name: `ユニーク制約 ${u.name}`, id: u.name, columns: u.columns })),
+    ...(t.indexes ?? []).map((i) => ({
+      name: `インデックス ${i.name}`,
+      id: i.name,
+      columns: i.columns.map((c) => c.name),
+    })),
+  ];
+  const names = new Set<string>();
+  for (const key of keys) {
+    if ("id" in key && key.id !== undefined) {
+      checkName(key.id, add);
+      if (sameName(key.id) === "primary")
+        add("error", `${key.name} の名前 PRIMARY は、主キーのために予約されています`);
+      if (names.has(sameName(key.id))) add("error", `制約とインデックスの名前「${key.id}」が重複しています`);
+      names.add(sameName(key.id));
+    }
+    const types = key.columns.map((n) => {
+      const column = t.columns.find((c) => c.name === n);
+      return column ? resolveType(model, column) : "";
+    });
+    const large = types.findIndex(isLarge);
+    if (large >= 0)
+      add("error", `${key.name}に、${types[large]} 型のカラム ${key.columns[large]} は使えません`);
+    else if (types.reduce((sum, type) => sum + keySize(type), 0) > MAX_KEY) {
+      add("error", `${key.name} の大きさが、上限の ${MAX_KEY} バイトを超えます(1 文字を 4 バイトで計算)`);
+    }
+    if (key.columns.length > MAX_KEY_COLUMNS)
+      add("error", `${key.name} のカラムは ${MAX_KEY_COLUMNS} 個までです`);
+  }
+
+  const numbered = t.columns.filter((c) => c.identity !== undefined || isSerial(resolveType(model, c)));
+  if (numbered.length > 1) add("error", "自動採番のカラムは、テーブルに 1 つだけ作れます");
+  for (const c of numbered) {
+    if (!isSerial(resolveType(model, c)) && !keys.some((key) => key.columns[0] === c.name)) {
+      add("error", `${c.name}: 自動採番のカラムは、主キーかインデックスの先頭に置いてください`);
+    }
+  }
+}
+
+/** キーの中での大きさ。可変長の長さの分は数えない */
+function keySize(type: string): number {
+  const { base, modifier } = parseType(type);
+  if (base === "varchar") return Number(modifier ?? 0) * 4;
+  if (base === "varbinary") return Number(modifier ?? 0);
+  return byteSize(type);
+}
+
+function checkRelation(model: Model, r: Relation, add: Add): void {
+  const { parent, child } = relationTables(model, r);
+  if (!parent || !child) return;
+  if (!isReferable(parent, r.parent.columns)) {
+    add(
+      "error",
+      `参照先の ${parent.name}(${r.parent.columns.join(", ")}) が、主キーでもユニークでもありません`,
+    );
+  }
+  r.parent.columns.forEach((name, i) => {
+    const from = parent.columns.find((c) => c.name === name);
+    const to = child.columns.find((c) => c.name === r.child.columns[i]);
+    if (!from || !to) return;
+    const [a, b] = [referenceType(resolveType(model, from)), referenceType(resolveType(model, to))];
+    if (typeError(a) || typeError(b) || isLarge(a) || isLarge(b)) return;
+    const result = comparable(a, b);
+    if (result === "differs") {
+      add("warning", `${parent.name}.${name}(${a})と ${child.name}.${to.name}(${b})は、桁数か符号が違います`);
+    }
+    if (result !== "impossible") return;
+    add(
+      "error",
+      `${parent.name}.${name}(${a})と ${child.name}.${to.name}(${b})は型が合わず、参照できません。数値は、大きさと符号も同じにしてください`,
+    );
+  });
+
+  const actions = [r.onDelete, r.onUpdate];
+  if (actions.includes("setNull") && hasRequired(child, r))
+    add("error", "SET NULL ですが、子のカラムが必須です");
+  if (actions.includes("setDefault")) {
+    add("warning", "SET DEFAULT は、MySQL では働きません。親を変えると、外部キーの違反で失敗します");
+  }
+}

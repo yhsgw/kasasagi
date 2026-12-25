@@ -34,7 +34,7 @@ export function defaultPrimaryKeyName(table: string): string {
 
 export function checkDesign(model: Model): DesignIssue[] {
   const issues: DesignIssue[] = [];
-  if (model.schema.startsWith("pg_")) {
+  if (model.schema?.startsWith("pg_")) {
     issues.push({
       severity: "error",
       message: `スキーマ名「${model.schema}」は、PostgreSQL が予約しています`,

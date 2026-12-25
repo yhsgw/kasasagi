@@ -11,12 +11,13 @@ import {
   type ReferentialAction,
   type Relation,
   type Table,
-  typeProblem,
   type Unique,
 } from "../../model.ts";
+import { parseComment } from "../comment.ts";
 import type { Skipped } from "../dialect.ts";
+import { atMostOne } from "../keys.ts";
 import { defaultPrimaryKeyName } from "./check.ts";
-import { canonicalType } from "./types.ts";
+import { canonicalType, typeProblem } from "./types.ts";
 
 export interface CatalogTable {
   oid: number;
@@ -110,17 +111,6 @@ const SERIALS = new Map([
   ["integer", "serial"],
   ["bigint", "bigserial"],
 ]);
-
-/** COMMENT ON の文字列を、論理名(1 行目)とコメント(2 行目以降)に分ける */
-export function parseComment(text: string | null): Pick<Table, "logicalName" | "comment"> {
-  if (text === null) return {};
-  const at = text.indexOf("\n");
-  const first = (at < 0 ? text : text.slice(0, at)).trim();
-  const rest = at < 0 ? "" : text.slice(at + 1);
-  // 論理名にできない文字があれば、全体をコメントとして残す
-  if (first !== "" && nameProblem(first)) return { comment: text };
-  return { ...(first === "" ? {} : { logicalName: first }), ...(rest === "" ? {} : { comment: rest }) };
-}
 
 export function modelFromCatalog(name: string, catalog: Catalog): { model: Model; skipped: Skipped[] } {
   const skipped: Skipped[] = [];
@@ -310,14 +300,4 @@ function unsupportedIndex(i: CatalogIndex): string | undefined {
   if (!i.defaultOperators) return "演算子クラスの指定";
   if (nameProblem(i.name)) return "名前を扱えません";
   return undefined;
-}
-
-/** 外部キーの列だけで子が 1 件に決まるなら、親 1 件に対する子は多くても 1 件 */
-function atMostOne(child: Table, columns: readonly string[]): boolean {
-  const keys = [
-    ...(child.primaryKey ? [child.primaryKey.columns] : []),
-    ...(child.uniques ?? []).map((u) => u.columns),
-    ...(child.indexes ?? []).filter((i) => i.unique).map((i) => i.columns.map((c) => c.name)),
-  ];
-  return keys.some((key) => key.every((c) => columns.includes(c)));
 }

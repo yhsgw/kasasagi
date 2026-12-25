@@ -1,0 +1,89 @@
+import { writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import type { Page } from "@playwright/test";
+import { generateDdl } from "../../src/core/dialects/index.ts";
+import { QUERY } from "../../src/core/dialects/mysql/query.ts";
+import { parseModel } from "../../src/core/file.ts";
+import { HOSTS, withDatabase } from "../db/mysql/server.ts";
+import { trickyMysql } from "../mysql-samples.ts";
+import { expect, test } from "./fixture.ts";
+
+const host = HOSTS[0] as string;
+const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+
+test("新しいファイルでは DB を選んでから始める。Enter だけなら PostgreSQL になる", async ({
+  workspace,
+  page,
+}) => {
+  await workspace.open(undefined, {}, []);
+  const dialog = page.getByRole("dialog", { name: "どの DB のモデルを作りますか" });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(dialog).toBeHidden();
+  await expect(page.locator(".toolbar .database")).toHaveText("PostgreSQL");
+  // テーブルを作る前なら、設定で変えられる
+  await button(page, "モデルの設定").click();
+  await page.getByLabel("DB の種類").selectOption("MySQL");
+  await button(page, "閉じる").click();
+  await expect(page.locator(".toolbar .database")).toHaveText("MySQL");
+});
+
+test("MySQL のモデルを作り、保存して、DDL にする", async ({ workspace, page }) => {
+  await workspace.open(undefined, {}, []);
+  await page.getByRole("radio", { name: "MySQL" }).check();
+  await button(page, "始める").click();
+  await button(page, "テーブルを追加").click();
+  await expect(workspace.table("table_1")).toBeVisible();
+  await workspace.save();
+  expect(parseModel(await workspace.read())).toMatchObject({
+    formatVersion: 2,
+    database: "mysql",
+    tables: [{ columns: [{ name: "id", type: "bigint", identity: "byDefault" }] }],
+  });
+
+  await button(page, "モデルの設定").click();
+  await expect(page.getByLabel("DB の種類")).toBeDisabled();
+  await button(page, "閉じる").click();
+  await button(page, "DDL を作る").click();
+  await expect(page.getByRole("dialog", { name: "DDL(MySQL)" })).toBeVisible();
+  await expect(page.getByLabel("DDL", { exact: true })).toHaveValue(/id bigint NOT NULL AUTO_INCREMENT/);
+});
+
+test("MySQL から、接続とファイルの両方で同じ内容を取り込める", async ({ workspace, page }) => {
+  await withDatabase(host, async (db, database) => {
+    await db.query(generateDdl(trickyMysql()));
+    await workspace.open(undefined, { MYSQL_USER: "root" }, ["--database", "mysql"]);
+    await button(page, "DB から取り込む").click();
+    await page.getByLabel("ホスト").fill(host);
+    await page.getByLabel("データベース").fill(database);
+    await button(page, "取り込む").click();
+    await expect(page.getByText("テーブル 4 件、リレーション 4 件を取り込みました。")).toBeVisible();
+    await expect(page.getByText("取り込めなかったものはありません。")).toBeVisible();
+    await button(page, "閉じる").click();
+    await workspace.save();
+    const saved = await workspace.read();
+    expect(saved).not.toContain(database);
+
+    // 画面の SQL を自分で流した結果のファイルからも、同じモデルになる
+    await button(page, "DB から取り込む").click();
+    await page.getByRole("radio", { name: "ファイルから読む" }).check();
+    await expect(page.getByLabel("定義を読む SQL")).toHaveValue(QUERY);
+    const [rows] = await db.query({ sql: QUERY, rowsAsArray: true, typeCast: (f) => f.string("utf8") });
+    const path = join(dirname(workspace.path), "schema.json");
+    await writeFile(path, `${(rows as string[][])[0]?.[0]}\n`);
+    await page.getByLabel("読むファイル").setInputFiles(path);
+    await button(page, "置き換えて取り込む").click();
+    await expect(page.getByText("テーブル 4 件、リレーション 4 件を取り込みました。")).toBeVisible();
+    await button(page, "閉じる").click();
+    await expect(page.getByTestId("status")).toHaveText("未保存の変更あり");
+    await workspace.save();
+    expect(await workspace.read()).toBe(saved);
+
+    // 違うファイルなら、理由を示して図は変えない
+    await button(page, "DB から取り込む").click();
+    await page.getByRole("radio", { name: "ファイルから読む" }).check();
+    await page.getByLabel("読むファイル").setInputFiles(workspace.path);
+    await button(page, "置き換えて取り込む").click();
+    await expect(page.getByRole("alert")).toContainText("ファイルを読めません");
+  });
+});

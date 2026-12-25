@@ -13,7 +13,6 @@ export function KeysEditor({ table, apply, attempt }: Editing & { table: Table }
     apply((m) => edit.putUnique(m, table.name, at, value));
   const putIndex = (at: number, value: Index | undefined) =>
     apply((m) => edit.putIndex(m, table.name, at, value));
-  /** 制約と索引の名前は、テーブルをまたいで重複できない */
   const newName = (suffix: string) => (taken: string[]) =>
     edit.freeName(`${table.name}_${first}_${suffix}`, taken);
 
@@ -50,7 +49,7 @@ export function KeysEditor({ table, apply, attempt }: Editing & { table: Table }
           onClick={() =>
             apply((m) =>
               edit.putUnique(m, table.name, uniques.length, {
-                name: newName("key")(edit.objectNames(m)),
+                name: newName("key")(edit.objectNames(m, table.name)),
                 columns: [first as string],
               }),
             )
@@ -100,7 +99,7 @@ export function KeysEditor({ table, apply, attempt }: Editing & { table: Table }
           onClick={() =>
             apply((m) =>
               edit.putIndex(m, table.name, indexes.length, {
-                name: newName("idx")(edit.objectNames(m)),
+                name: newName("idx")(edit.objectNames(m, table.name)),
                 columns: [{ name: first as string }],
               }),
             )

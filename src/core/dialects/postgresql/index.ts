@@ -2,7 +2,7 @@ import { REFERENTIAL_ACTIONS } from "../../model.ts";
 import type { Dialect } from "../dialect.ts";
 import { checkDesign, typeError } from "./check.ts";
 import { generateDdl } from "./ddl.ts";
-import { referenceType } from "./types.ts";
+import { referenceType, typeProblem } from "./types.ts";
 
 export const postgresql: Dialect = {
   label: "PostgreSQL",
@@ -30,6 +30,7 @@ export const postgresql: Dialect = {
     "text[]",
   ],
   defaultType: "text",
+  domainExample: "numeric(12,0)",
   keyColumn: { type: "bigint", notNull: true, identity: "always" },
   identities: [
     ["always", "常に採番"],
@@ -37,9 +38,30 @@ export const postgresql: Dialect = {
   ],
   onDelete: REFERENTIAL_ACTIONS,
   onUpdate: REFERENTIAL_ACTIONS,
-  schemaLabel: "PostgreSQL のスキーマ",
+  schema: { label: "PostgreSQL のスキーマ", description: "PostgreSQL のスキーマ名", required: true },
+  importing: {
+    connection: {
+      fallback: "kasasagi を起動したときの環境変数か ~/.pgpass の値",
+      fields: [
+        ["host", "ホスト", "PGHOST"],
+        ["port", "ポート", "PGPORT(既定 5432)"],
+        ["database", "データベース", "PGDATABASE"],
+        ["user", "ユーザー", "PGUSER"],
+        ["password", "パスワード", "PGPASSWORD / ~/.pgpass"],
+      ],
+      tls: [
+        ["", "環境変数 PGSSLMODE に従う(なければ暗号化しない)"],
+        ["verify", "暗号化し、サーバーの証明書も確かめる"],
+        ["encrypt", "暗号化する(証明書は確かめない)"],
+        ["off", "暗号化しない"],
+      ],
+      schema: true,
+    },
+  },
+  indexScope: "schema",
   generateDdl,
   checkDesign,
+  typeProblem,
   typeError,
   referenceType,
 };

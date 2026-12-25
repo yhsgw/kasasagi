@@ -22,7 +22,7 @@ usage() {
   start [ファイル]  開発サーバーを起動する(既定: examples/shop.kasasagi.json)
   check            lint、型検査、ビルド、全テストを実行する
   fast             DB と画面を使わない検査だけを実行する
-  test-db          PostgreSQL を使うテストを実行する
+  test-db          テスト用の DB を使うテストを実行する
   test-e2e         画面テストを実行する
   test-app         実行用イメージと起動スクリプト ./kasasagi を確認する
   bench            保存形式の性能を測る
@@ -63,7 +63,7 @@ parallel() {
   return "$failed"
 }
 
-DATABASES=(db-new db-18 db-old)
+DATABASES=(db-new db-18 db-old mysql-97 mysql-84)
 db_up() { compose up -d --wait "${DATABASES[@]}"; }
 db_down() { compose rm -sf "${DATABASES[@]}" >/dev/null 2>&1 || true; }
 

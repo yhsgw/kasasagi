@@ -9,6 +9,7 @@ import {
   resolveType,
   type Table,
 } from "../../model.ts";
+import { commentText } from "../comment.ts";
 
 /** 引用符なしではテーブル名やカラム名に使えない語(PostgreSQL 19 の pg_get_keywords() から) */
 export const RESERVED: ReadonlySet<string> = new Set(
@@ -46,18 +47,9 @@ const ACTIONS: Record<ReferentialAction, string> = {
   setDefault: "SET DEFAULT",
 };
 
-/**
- * COMMENT ON に入れる文字列。1 行目が論理名、2 行目以降がコメント。
- * 論理名がなければ 1 行目を空にして、読み戻すときに区別できるようにする。
- */
-export function commentText(item: { logicalName?: string | undefined; comment?: string | undefined }) {
-  if (item.logicalName === undefined && item.comment === undefined) return undefined;
-  return item.comment === undefined ? item.logicalName : `${item.logicalName ?? ""}\n${item.comment}`;
-}
-
 export function generateDdl(model: Model): string {
-  const qualify = (name: string) =>
-    model.schema === "public" ? ident(name) : `${ident(model.schema)}.${ident(name)}`;
+  const schema = model.schema ?? "public";
+  const qualify = (name: string) => (schema === "public" ? ident(name) : `${ident(schema)}.${ident(name)}`);
   const tables = [...model.tables].sort((a, b) => compare(a.name, b.name));
   const relations = [...model.relations].sort(
     (a, b) => compare(a.child.table, b.child.table) || compare(a.name, b.name),
@@ -65,7 +57,7 @@ export function generateDdl(model: Model): string {
 
   const sections = [
     `-- モデル: ${model.name}\n-- PostgreSQL 用。kasasagi で生成`,
-    model.schema === "public" ? "" : `CREATE SCHEMA IF NOT EXISTS ${ident(model.schema)};`,
+    schema === "public" ? "" : `CREATE SCHEMA IF NOT EXISTS ${ident(schema)};`,
     ...tables.map((t) => [createTable(model, t, qualify), ...comments(t, qualify)].join("\n")),
     // 外部キーはユニークなインデックスも参照できるので、インデックスを先に作る
     tables.flatMap((t) => (t.indexes ?? []).map((i) => createIndex(t, i, qualify))).join("\n"),

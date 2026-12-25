@@ -51,7 +51,7 @@ describe.each(HOSTS)("%s", (host) => {
   ])("往復すると元の定義に一致する: %s", async (_title, model) => {
     await withDatabase(host, async (db, database) => {
       await db.query(generateDdl(model));
-      const { model: back, skipped } = await importFrom(host, database, model.schema, model.name);
+      const { model: back, skipped } = await importFrom(host, database, model.schema as string, model.name);
       expect(comparableForm(back)).toBe(comparableForm(model));
       expect(skipped).toEqual([]);
     });

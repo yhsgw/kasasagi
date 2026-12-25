@@ -1,19 +1,14 @@
-import { useState } from "react";
-import type { Skipped } from "../../core/dialects/dialect.ts";
+import { type ReactNode, useState } from "react";
+import type { ConnectionForm, Importing, Skipped } from "../../core/dialects/dialect.ts";
 import { dialectOf } from "../../core/dialects/index.ts";
 import type { Model } from "../../core/model.ts";
-import { type ApiError, type ConnectionForm, importModel } from "../api.ts";
+import { type ApiError, type Imported, importFiles, importModel } from "../api.ts";
 import { Dialog } from "./fields.tsx";
 
 const EMPTY: ConnectionForm = { host: "", port: "", database: "", user: "", password: "", tls: "" };
 
-const FIELDS: [keyof ConnectionForm, string, string][] = [
-  ["host", "ホスト", "PGHOST"],
-  ["port", "ポート", "PGPORT(既定 5432)"],
-  ["database", "データベース", "PGDATABASE"],
-  ["user", "ユーザー", "PGUSER"],
-  ["password", "パスワード", "PGPASSWORD / ~/.pgpass"],
-];
+/** 取り込みを実行する。失敗の表示と、終わったあとの切り替えは、呼ばれた側で受け持つ */
+type Run = (load: () => Promise<Imported>) => Promise<void>;
 
 export function ImportDialog(props: {
   model: Model;
@@ -21,21 +16,20 @@ export function ImportDialog(props: {
   onImported(model: Model): void;
   onClose(): void;
 }) {
-  // 接続情報はこの画面の中だけで持ち、閉じると消える
-  const [form, setForm] = useState(EMPTY);
-  const [schema, setSchema] = useState(props.model.schema);
+  const { label, importing } = dialectOf(props.model);
+  const { connection, file } = importing;
+  const [fromFile, setFromFile] = useState(connection === undefined);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<{ tables: number; relations: number; skipped: Skipped[] }>();
 
   if (result) return <ImportResult {...result} onClose={props.onClose} />;
 
-  const run = async () => {
+  const run: Run = async (load) => {
     setBusy(true);
     setError("");
     try {
-      const { model, skipped } = await importModel(form, schema.trim(), props.model.name);
-      setForm(EMPTY);
+      const { model, skipped } = await load();
       props.onImported(model);
       setResult({ tables: model.tables.length, relations: model.relations.length, skipped });
     } catch (e) {
@@ -46,21 +40,76 @@ export function ImportDialog(props: {
   };
 
   const replacing = props.model.tables.length > 0;
+  const footer = (
+    <>
+      {replacing && (
+        <p className="problem">
+          今の図({props.model.tables.length} テーブル)を置き換えます。「元に戻す」で戻せます。
+        </p>
+      )}
+      {error !== "" && (
+        <p className="problem" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="actions">
+        <button type="submit" className="primary" disabled={busy}>
+          {busy ? "読んでいます…" : replacing ? "置き換えて取り込む" : "取り込む"}
+        </button>
+      </div>
+    </>
+  );
+  const choose = (value: boolean) => {
+    setError("");
+    setFromFile(value);
+  };
   return (
-    <Dialog title={`${dialectOf(props.model).label} から取り込む`} onClose={props.onClose}>
+    <Dialog title={`${label} から取り込む`} onClose={props.onClose}>
+      {connection && file && (
+        <fieldset className="choices" aria-label="取り込み方">
+          <label>
+            <input type="radio" checked={!fromFile} onChange={() => choose(false)} />
+            DB に接続する
+          </label>
+          <label>
+            <input type="radio" checked={fromFile} onChange={() => choose(true)} />
+            ファイルから読む
+          </label>
+        </fieldset>
+      )}
+      {connection && !fromFile && (
+        <ConnectionFields {...props} connection={connection} run={run} footer={footer} />
+      )}
+      {file && fromFile && <FileFields {...props} file={file} run={run} footer={footer} />}
+    </Dialog>
+  );
+}
+
+function ConnectionFields(props: {
+  model: Model;
+  connection: NonNullable<Importing["connection"]>;
+  run: Run;
+  footer: ReactNode;
+}) {
+  const { model, connection } = props;
+  // 接続情報はこの画面の中だけで持ち、閉じると消える
+  const [form, setForm] = useState(EMPTY);
+  const [schema, setSchema] = useState(model.schema ?? "");
+  return (
+    <>
       <p className="hint">
-        テーブルの定義だけを読み取り専用で読みます。接続情報は保存しません。空欄の項目には、kasasagi
-        を起動したときの環境変数か ~/.pgpass の値を使います。
+        テーブルの定義だけを読み取り専用で読みます。接続情報は保存しません。空欄の項目には、
+        {connection.fallback}を使います。
       </p>
       <form
         className="connection"
         autoComplete="off"
         onSubmit={(e) => {
           e.preventDefault();
-          void run();
+          void props.run(() => importModel(model.database, form, schema.trim(), model.name));
         }}
       >
-        {FIELDS.map(([key, label, placeholder]) => (
+        {connection.fields.map(([key, label, placeholder]) => (
           <label className="labeled" key={key}>
             <span>{label}</span>
             <input
@@ -79,33 +128,74 @@ export function ImportDialog(props: {
             value={form.tls}
             onChange={(e) => setForm({ ...form, tls: e.target.value as ConnectionForm["tls"] })}
           >
-            <option value="">環境変数 PGSSLMODE に従う(なければ暗号化しない)</option>
-            <option value="verify">暗号化し、サーバーの証明書も確かめる</option>
-            <option value="encrypt">暗号化する(証明書は確かめない)</option>
-            <option value="off">暗号化しない</option>
+            {connection.tls.map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
           </select>
         </label>
-        <label className="labeled">
-          <span>スキーマ</span>
-          <input type="text" required value={schema} onChange={(e) => setSchema(e.target.value)} />
-        </label>
-        {replacing && (
-          <p className="problem">
-            今の図({props.model.tables.length} テーブル)を置き換えます。「元に戻す」で戻せます。
-          </p>
+        {connection.schema && (
+          <label className="labeled">
+            <span>スキーマ</span>
+            <input type="text" required value={schema} onChange={(e) => setSchema(e.target.value)} />
+          </label>
         )}
-        {error !== "" && (
-          <p className="problem" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="actions">
-          <button type="submit" className="primary" disabled={busy}>
-            {busy ? "読んでいます…" : replacing ? "置き換えて取り込む" : "取り込む"}
-          </button>
-        </div>
+        {props.footer}
       </form>
-    </Dialog>
+    </>
+  );
+}
+
+function FileFields(props: {
+  model: Model;
+  file: NonNullable<Importing["file"]>;
+  run: Run;
+  footer: ReactNode;
+}) {
+  const { model, file } = props;
+  const [files, setFiles] = useState<File[]>([]);
+  const [copied, setCopied] = useState("");
+  const { query } = file;
+  const copy = (text: string) =>
+    navigator.clipboard.writeText(text).then(
+      () => setCopied("コピーしました"),
+      () => setCopied("コピーできませんでした。文を選んでコピーしてください"),
+    );
+  return (
+    <form
+      className="from-file"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void props.run(() => importFiles(model.database, files, model.name));
+      }}
+    >
+      <p className="hint">{file.hint}</p>
+      {query !== undefined && (
+        <>
+          <textarea aria-label="定義を読む SQL" readOnly value={query} spellCheck={false} />
+          <div className="actions">
+            <span role="status">{copied}</span>
+            <button type="button" onClick={() => void copy(query)}>
+              SQL をコピー
+            </button>
+          </div>
+        </>
+      )}
+      <p className="hint">コマンドの例</p>
+      <pre className="command">{file.command}</pre>
+      <label className="labeled">
+        <span>読むファイル</span>
+        <input
+          type="file"
+          required
+          accept={file.accept}
+          multiple={file.multiple}
+          onChange={(e) => setFiles([...(e.target.files ?? [])])}
+        />
+      </label>
+      {props.footer}
+    </form>
   );
 }
 

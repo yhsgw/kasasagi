@@ -99,6 +99,19 @@ export function canonicalType(type: string): string {
 export const isSerial = (type: string): boolean => /^(small|big)?serial$/.test(canonicalType(type));
 export const isInteger = (type: string): boolean => /^(smallint|integer|bigint)$/.test(canonicalType(type));
 
+/**
+ * 型の書き方として受け付けられないときに理由を返す。
+ * 型は DDL にそのまま出るので、文の区切りやコメントになる文字は認めない。
+ */
+export function typeProblem(type: string): string | undefined {
+  if (type.trim() === "") return "型を入力してください";
+  if (type !== type.trim()) return "型の前後に空白は使えません";
+  if (!/^[\p{L}\p{N}_$ ."(),[\]-]+$/u.test(type) || type.includes("--")) {
+    return "型に使えない文字が含まれています";
+  }
+  return undefined;
+}
+
 /** serial と identity は採番の指定なので、参照する側では元の整数型にする */
 export function referenceType(type: string): string {
   const serial = new Map([

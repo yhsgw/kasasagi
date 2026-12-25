@@ -29,6 +29,7 @@ services:
       KASASAGI_DEV_PORT: "${KASASAGI_DEV_PORT:-5173}"
       # テスト用 DB の場所。パスワードはない(下の db を参照)
       TEST_DATABASES: "db-new,db-18,db-old"
+      TEST_MYSQL: "mysql-97,mysql-84"
 
   e2e:
     <<: *source
@@ -40,6 +41,7 @@ services:
     environment:
       NO_COLOR: "${NO_COLOR-1}"
       TEST_DATABASES: "db-new,db-18,db-old"
+      TEST_MYSQL: "mysql-97,mysql-84"
 
   # テスト用の PostgreSQL。サポート中の最新と最古、クラウドのサービスで使える最新の 18 で確認する。
   # データはメモリ上だけに置く。外に公開しない内部ネットワークなので、
@@ -64,3 +66,26 @@ services:
     <<: *db
     image: library/postgres:15.20-trixie@sha256:dc4093953f104054d485ef4829eb20b7e72d7aec8851de75408333d4002f9dcd
     tmpfs: [/var/lib/postgresql/data]
+
+  # テスト用の MySQL。クラウドのサービスが対応する、サポートの長い 2 つの版で確認する
+  mysql-97: &mysql
+    image: mysql:9.7.4@sha256:5f4a2cb7e07ec00c119d129fea05b4f6013017ff1967eec9754c33dbb076be96
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 768m
+    environment: { MYSQL_ALLOW_EMPTY_PASSWORD: "1" }
+    command:
+      - --skip-log-bin
+      - --skip-performance-schema
+      - --skip-mysqlx
+      - --innodb-buffer-pool-size=64M
+      - --innodb-flush-log-at-trx-commit=0
+      - --innodb-doublewrite=OFF
+    tmpfs: [/var/lib/mysql]
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+      interval: 1s
+      timeout: 3s
+      retries: 90
+  mysql-84:
+    <<: *mysql
+    image: docker.io/library/mysql:8.4.13@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea

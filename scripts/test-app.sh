@@ -49,7 +49,7 @@ check() { # 引数: 名前 ポート オプション…
 
   # CA 証明書のファイルが、コンテナの中から読めること。読めないと、つなぐ前に別のエラーになる
   if [ -n "${PGSSLROOTCERT:-}" ]; then
-    printf '%s' '{"name":"x","schema":"public","connection":{"host":"127.0.0.1","port":"9","database":"x","user":"x","password":"","tls":"verify"}}' >"$work/request"
+    printf '%s' '{"database":"postgresql","name":"x","schema":"public","connection":{"host":"127.0.0.1","port":"9","database":"x","user":"x","password":"","tls":"verify"}}' >"$work/request"
     [ "$(status -X POST -H "x-kasasagi-token: $token" -H "Origin: $base" --data-binary "@$work/request" "$base/api/import")" = 502 ] || fail "$name: 取り込みの応答が違う"
     grep -q '接続を断られました' "$work/body" || fail "$name: CA 証明書を読めない"
   fi
@@ -77,3 +77,21 @@ grep -q 'CA 証明書のファイルがありません' "$work/log-ca" || fail "
 ./kasasagi README.md --port 5193 >"$work/log-bad" 2>&1 && fail "違う種類のファイルを受け付けてしまう"
 grep -q '.kasasagi.json で終わる' "$work/log-bad" || fail "断る理由が出ない"
 echo "OK: 正しくない指定を断る"
+
+# DB の種類ごとに、使う環境変数だけが渡ること。docker の代わりに、引数を出すだけのものを使う
+mkdir "$work/bin"
+printf '#!/bin/sh\n[ "$1" = run ] && echo "$@"\nexit 0\n' >"$work/bin/docker"
+chmod +x "$work/bin/docker"
+passed() { # 引数: ファイル オプション…
+  PATH="$work/bin:$PATH" PGHOST=a PGPASSWORD=himitsu MYSQL_HOST=b MYSQL_PWD=himitsu ./kasasagi "$@"
+}
+printf '{\n  "database": "mysql"\n}\n' >"$work/m.kasasagi.json"
+out=$(passed "$work/m.kasasagi.json")
+case "$out" in *PGHOST* | *PGPASSWORD* | *himitsu*) fail "MySQL のモデルに、余計な環境変数を渡している" ;; esac
+case "$out" in *"--env MYSQL_HOST --env MYSQL_PWD"*) ;; *) fail "MySQL の環境変数を渡していない" ;; esac
+out=$(passed examples/shop.kasasagi.json)
+case "$out" in *MYSQL_* | *himitsu*) fail "PostgreSQL のモデルに、余計な環境変数を渡している" ;; esac
+out=$(passed "$work/new.kasasagi.json" --database mysql)
+case "$out" in *PGHOST*) fail "新しい MySQL のモデルに、余計な環境変数を渡している" ;; esac
+case "$out" in *"--database mysql"*) ;; *) fail "DB の種類が伝わらない" ;; esac
+echo "OK: DB の種類ごとの環境変数"

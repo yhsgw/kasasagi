@@ -2,16 +2,19 @@
 import {
   type Column,
   compare,
+  DATABASES,
   type Domain,
   FORMAT,
   FORMAT_VERSION,
+  formatVersionOf,
   type Index,
+  isDatabase,
   type Model,
   type Relation,
   relationKey,
   type Table,
 } from "./model.ts";
-import { ModelSchema } from "./schema.ts";
+import { modelSchema } from "./schema.ts";
 
 export interface FileIssue {
   /** 問題のある場所。例: tables[3](orders).columns[0] */
@@ -29,20 +32,6 @@ export class ModelFileError extends Error {
 }
 
 type Raw = Record<string, unknown>;
-/** 版 n のデータを版 n+1 に変換する関数を、キー n に置く */
-export type Migrations = Record<number, (raw: Raw) => Raw>;
-const MIGRATIONS: Migrations = {};
-
-export function migrate(raw: Raw, migrations: Migrations, target: number): Raw {
-  let current = raw;
-  for (let v = raw.formatVersion as number; v < target; v++) {
-    const step = migrations[v];
-    if (!step) throw new ModelFileError(`形式バージョン ${v} からの変換方法がありません`);
-    current = { ...step(current), formatVersion: v + 1 };
-  }
-  return current;
-}
-
 export function parseModel(text: string): Model {
   let raw: unknown;
   try {
@@ -62,12 +51,25 @@ export function parseModel(text: string): Model {
       `このファイルは新しい形式(バージョン ${version})です。このツールが扱えるのは ${FORMAT_VERSION} までです。ツールを更新してください`,
     );
   }
-  return validateModel(migrate(raw as Raw, MIGRATIONS, FORMAT_VERSION));
+  const { database } = raw as Raw;
+  if (isDatabase(database) && version !== formatVersionOf(database)) {
+    throw new ModelFileError(
+      `database が "${database}" のファイルでは、formatVersion に ${formatVersionOf(database)} を書いてください`,
+    );
+  }
+  return validateModel(raw);
 }
 
 /** 形と参照の両方を検証する。問題があれば ModelFileError を投げる */
 export function validateModel(raw: unknown): Model {
-  const result = ModelSchema.safeParse(raw);
+  const database = typeof raw === "object" && raw !== null ? (raw as Raw).database : undefined;
+  if (database !== undefined && !isDatabase(database)) {
+    const known = DATABASES.map((d) => `"${d}"`).join("、");
+    throw new ModelFileError("ファイルの内容に誤りがあります", [
+      { path: "database", message: `対応している値は ${known} です` },
+    ]);
+  }
+  const result = modelSchema(database ?? "postgresql").safeParse(raw);
   if (!result.success) {
     throw new ModelFileError(
       "ファイルの内容に誤りがあります",

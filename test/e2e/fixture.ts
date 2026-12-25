@@ -25,9 +25,14 @@ export class Workspace {
 
   read = () => readFile(this.path, "utf8");
 
-  async open(content?: string, env: Record<string, string> = {}): Promise<void> {
+  /** args を省くと、新しいファイルは PostgreSQL のモデルになる */
+  async open(
+    content?: string,
+    env: Record<string, string> = {},
+    args = ["--database", "postgresql"],
+  ): Promise<void> {
     if (content !== undefined) await writeFile(this.path, content);
-    const server = spawn("node", ["src/server/cli.ts", this.path, "--port", String(this.port)], {
+    const server = spawn("node", ["src/server/cli.ts", this.path, "--port", String(this.port), ...args], {
       env: { ...process.env, ...env },
     });
     this.server = server;

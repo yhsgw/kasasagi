@@ -1,0 +1,84 @@
+// 定義を JSON の 1 行で返す問い合わせ。DB に直接つなぐときも、利用者が自分で流すときも、同じものを使う。
+// 読むのは information_schema だけで、テーブルのデータは読まない。
+
+/** 問い合わせの結果の印。別の JSON を読み込んだときに見分ける */
+export const RESULT_MARK = "kasasagi-mysql-1";
+
+const list = (fields: Record<string, string>, from: string) =>
+  `(SELECT JSON_ARRAYAGG(JSON_OBJECT(${Object.entries(fields)
+    .map(([key, column]) => `'${key}', ${column}`)
+    .join(", ")}))\n     FROM information_schema.${from})`;
+
+export const QUERY = `SELECT JSON_OBJECT(
+  'format', '${RESULT_MARK}',
+  'version', VERSION(),
+  'database', DATABASE(),
+  'tables', ${list(
+    {
+      name: "TABLE_NAME",
+      type: "TABLE_TYPE",
+      engine: "ENGINE",
+      options: "CREATE_OPTIONS",
+      comment: "TABLE_COMMENT",
+    },
+    "TABLES WHERE TABLE_SCHEMA = DATABASE()",
+  )},
+  'columns', ${list(
+    {
+      table: "c.TABLE_NAME",
+      position: "c.ORDINAL_POSITION",
+      name: "c.COLUMN_NAME",
+      type: "c.COLUMN_TYPE",
+      nullable: "c.IS_NULLABLE",
+      default: "c.COLUMN_DEFAULT",
+      extra: "c.EXTRA",
+      generation: "c.GENERATION_EXPRESSION",
+      comment: "c.COLUMN_COMMENT",
+      collated: "c.COLLATION_NAME IS NOT NULL AND c.COLLATION_NAME <> t.TABLE_COLLATION",
+    },
+    `COLUMNS c JOIN information_schema.TABLES t
+       ON t.TABLE_SCHEMA = c.TABLE_SCHEMA AND t.TABLE_NAME = c.TABLE_NAME WHERE c.TABLE_SCHEMA = DATABASE()`,
+  )},
+  'indexes', ${list(
+    {
+      table: "TABLE_NAME",
+      name: "INDEX_NAME",
+      position: "SEQ_IN_INDEX",
+      unique: "NON_UNIQUE = 0",
+      column: "COLUMN_NAME",
+      expression: "EXPRESSION",
+      order: "COLLATION",
+      part: "SUB_PART",
+      type: "INDEX_TYPE",
+      visible: "IS_VISIBLE",
+      comment: "INDEX_COMMENT",
+    },
+    "STATISTICS WHERE TABLE_SCHEMA = DATABASE()",
+  )},
+  'foreignKeys', ${list(
+    {
+      table: "k.TABLE_NAME",
+      name: "k.CONSTRAINT_NAME",
+      position: "k.ORDINAL_POSITION",
+      column: "k.COLUMN_NAME",
+      parentSchema: "k.REFERENCED_TABLE_SCHEMA",
+      parent: "k.REFERENCED_TABLE_NAME",
+      parentColumn: "k.REFERENCED_COLUMN_NAME",
+      onDelete: "r.DELETE_RULE",
+      onUpdate: "r.UPDATE_RULE",
+    },
+    `KEY_COLUMN_USAGE k LEFT JOIN information_schema.REFERENTIAL_CONSTRAINTS r
+       ON r.CONSTRAINT_SCHEMA = k.CONSTRAINT_SCHEMA AND r.CONSTRAINT_NAME = k.CONSTRAINT_NAME AND r.TABLE_NAME = k.TABLE_NAME
+    WHERE k.TABLE_SCHEMA = DATABASE() AND k.REFERENCED_TABLE_NAME IS NOT NULL`,
+  )},
+  'checks', ${list(
+    { table: "t.TABLE_NAME", name: "c.CONSTRAINT_NAME", clause: "c.CHECK_CLAUSE" },
+    `CHECK_CONSTRAINTS c JOIN information_schema.TABLE_CONSTRAINTS t
+       ON t.CONSTRAINT_SCHEMA = c.CONSTRAINT_SCHEMA AND t.CONSTRAINT_NAME = c.CONSTRAINT_NAME AND t.CONSTRAINT_TYPE = 'CHECK'
+    WHERE c.CONSTRAINT_SCHEMA = DATABASE()`,
+  )},
+  'triggers', ${list({ table: "EVENT_OBJECT_TABLE", name: "TRIGGER_NAME" }, "TRIGGERS WHERE TRIGGER_SCHEMA = DATABASE()")},
+  'routines', ${list({ name: "ROUTINE_NAME" }, "ROUTINES WHERE ROUTINE_SCHEMA = DATABASE()")},
+  'events', ${list({ name: "EVENT_NAME" }, "EVENTS WHERE EVENT_SCHEMA = DATABASE()")}
+) AS definition;
+`;

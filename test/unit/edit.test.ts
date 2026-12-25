@@ -278,3 +278,17 @@ test("元に戻す・やり直し", () => {
   h = record(record(h, 10), 11, true);
   expect(undo(h).present).toBe(9);
 });
+
+test("DB の種類は、何も作っていないときだけ選び直せる", () => {
+  const model = edit.chooseDatabase(emptyModel("x"), "mysql");
+  expect(model).toEqual(emptyModel("x", "mysql"));
+  expect(edit.chooseDatabase(model, "postgresql")).toEqual(emptyModel("x"));
+  const added = edit.addTable(model, { x: 0, y: 0 }).model;
+  expect(added.tables[0]?.columns[0]).toEqual({
+    name: "id",
+    type: "bigint",
+    notNull: true,
+    identity: "byDefault",
+  });
+  expect(() => edit.chooseDatabase(added, "postgresql")).toThrow(/DB の種類/);
+});

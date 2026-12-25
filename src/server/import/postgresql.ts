@@ -9,7 +9,15 @@ import type {
   CatalogSequence,
   CatalogTable,
 } from "../../core/dialects/postgresql/catalog.ts";
-import { type ConnectionInput, explainConnection, ImportError, readAuthority } from "./connection.ts";
+import {
+  type ConnectionInput,
+  explainConnection,
+  ImportError,
+  isLocal,
+  LOCAL_FROM_CONTAINER,
+  portNumber,
+  readAuthority,
+} from "./connection.ts";
 
 const AUTHORITY = "PGSSLROOTCERT";
 
@@ -26,10 +34,7 @@ async function tlsOptions(tls: ConnectionInput["tls"]): Promise<pg.ClientConfig[
 
 /** 空の項目は、PG* 環境変数、~/.pgpass、PostgreSQL の既定値の順に補う */
 export async function readCatalog(input: ConnectionInput, schema: string): Promise<Catalog> {
-  const port = input.port ? Number(input.port) : undefined;
-  if (port !== undefined && !(Number.isInteger(port) && port > 0 && port < 65536)) {
-    throw new ImportError("ポート番号が正しくありません");
-  }
+  const port = portNumber(input.port);
   const ssl = await tlsOptions(input.tls);
   const client = new pg.Client({
     ...(input.host ? { host: input.host } : {}),
@@ -59,8 +64,6 @@ export async function readCatalog(input: ConnectionInput, schema: string): Promi
   }
 }
 
-const isLocal = (host: string | undefined) => /^(localhost|127\.|::1$)/.test(host ?? "localhost");
-
 function explain(error: unknown, host: string | undefined): string {
   // 名前から複数のアドレスが見つかったときは、まとめたエラーになる
   const e = (error instanceof AggregateError ? error.errors[0] : error) as Error & { code?: string };
@@ -70,7 +73,7 @@ function explain(error: unknown, host: string | undefined): string {
     "3D000": "データベースがありません",
   };
   if (e.code === "ECONNREFUSED" && process.env.KASASAGI_IN_CONTAINER && isLocal(host)) {
-    return "接続を断られました。kasasagi はコンテナの中で動いているので、そのままでは localhost の PostgreSQL に接続できません。README の「localhost の PostgreSQL から取り込む」を見てください";
+    return LOCAL_FROM_CONTAINER;
   }
   const reason = explainConnection(e.code, AUTHORITY) ?? (e.code && known[e.code]);
   if (reason) return reason;

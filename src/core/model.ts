@@ -15,10 +15,24 @@ export type {
 } from "./schema.ts";
 
 export const FORMAT = "kasasagi";
-export const FORMAT_VERSION = 1;
+
+export const DATABASES = ["postgresql", "mysql"] as const;
+export type Database = (typeof DATABASES)[number];
+export const isDatabase = (value: unknown): value is Database => DATABASES.some((d) => d === value);
+
+/** 扱えるいちばん新しい版 */
+export const FORMAT_VERSION = 2;
+/**
+ * ファイルに書く版。その内容を読むのに必要な、いちばん古い版にする。
+ * PostgreSQL のモデルは版 1 のままで、古い kasasagi でも開ける。
+ */
+export const formatVersionOf = (database: Database): 1 | 2 => (database === "postgresql" ? 1 : 2);
 
 export const REFERENTIAL_ACTIONS = ["noAction", "restrict", "cascade", "setNull", "setDefault"] as const;
 export type ReferentialAction = (typeof REFERENTIAL_ACTIONS)[number];
+
+/** 自動採番の種類。always は、値を指定した INSERT を断る */
+export type Identity = "always" | "byDefault";
 
 export const CARDINALITIES = ["0..1", "1", "0..n", "1..n"] as const;
 export type Cardinality = (typeof CARDINALITIES)[number];
@@ -41,19 +55,6 @@ export function nameProblem(name: string): string | undefined {
   return undefined;
 }
 
-/**
- * 型の書き方として受け付けられないときに理由を返す。
- * 型は DDL にそのまま出るので、文の区切りやコメントになる文字は認めない。
- */
-export function typeProblem(type: string): string | undefined {
-  if (type.trim() === "") return "型を入力してください";
-  if (type !== type.trim()) return "型の前後に空白は使えません";
-  if (!/^[\p{L}\p{N}_$ ."(),[\]-]+$/u.test(type) || type.includes("--")) {
-    return "型に使えない文字が含まれています";
-  }
-  return undefined;
-}
-
 /** リレーションを一意に指す文字列。制約名は子テーブルの中で一意 */
 export function relationKey(r: Pick<Relation, "name" | "child">): string {
   return JSON.stringify([r.child.table, r.name]);
@@ -69,13 +70,13 @@ export function own<T>(record: Readonly<Record<string, T>>, key: string): T | un
   return Object.hasOwn(record, key) ? record[key] : undefined;
 }
 
-export function emptyModel(name: string): Model {
+export function emptyModel(name: string, database: Database = "postgresql"): Model {
   return {
     format: FORMAT,
-    formatVersion: FORMAT_VERSION,
+    formatVersion: formatVersionOf(database),
     name,
-    database: "postgresql",
-    schema: "public",
+    database,
+    ...(database === "postgresql" ? { schema: "public" } : {}),
     domains: [],
     tables: [],
     relations: [],

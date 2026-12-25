@@ -38,12 +38,13 @@ const UNTRUSTED = new Set([
   "CERT_SIGNATURE_FAILURE",
 ]);
 
+const untrusted = (authorityVariable: string) =>
+  `サーバーの証明書を確かめられませんでした。DB が専用の認証局を使っているときは、その CA 証明書のファイルを環境変数 ${authorityVariable} に指定して、kasasagi を起動し直してください`;
+
 /** どの DB でも共通の、つながらない理由。分からなければ undefined を返す */
 export function explainConnection(code: string | undefined, authorityVariable: string): string | undefined {
   if (code === undefined) return undefined;
-  if (UNTRUSTED.has(code)) {
-    return `サーバーの証明書を確かめられませんでした。DB が専用の認証局を使っているときは、その CA 証明書のファイルを環境変数 ${authorityVariable} に指定して、kasasagi を起動し直してください`;
-  }
+  if (UNTRUSTED.has(code)) return untrusted(authorityVariable);
   const known: Record<string, string> = {
     ENOTFOUND: "ホストが見つかりません",
     EAI_AGAIN: "ホストが見つかりません",
@@ -52,4 +53,27 @@ export function explainConnection(code: string | undefined, authorityVariable: s
     CERT_HAS_EXPIRED: "サーバーの証明書の期限が切れています",
   };
   return known[code];
+}
+
+export function portNumber(text: string | undefined): number | undefined {
+  if (!text) return undefined;
+  const port = Number(text);
+  if (Number.isInteger(port) && port > 0 && port < 65536) return port;
+  throw new ImportError("ポート番号が正しくありません");
+}
+
+export const isLocal = (host: string | undefined) => /^(localhost|127\.|::1$)/.test(host ?? "localhost");
+
+export const LOCAL_FROM_CONTAINER =
+  "接続を断られました。kasasagi はコンテナの中で動いているので、そのままでは localhost の DB に接続できません。README の「localhost の DB から取り込む」を見てください";
+
+/** TLS の失敗を文章だけで知らせるライブラリのための説明 */
+export function explainTls(message: string, authorityVariable: string): string | undefined {
+  if (/altnames/i.test(message)) return explainConnection("ERR_TLS_CERT_ALTNAME_INVALID", authorityVariable);
+  if (/certificate has expired/i.test(message))
+    return explainConnection("CERT_HAS_EXPIRED", authorityVariable);
+  if (/self-signed certificate|unable to (get|verify)|signature failure/i.test(message)) {
+    return untrusted(authorityVariable);
+  }
+  return undefined;
 }

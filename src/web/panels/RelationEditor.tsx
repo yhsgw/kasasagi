@@ -27,6 +27,12 @@ const ACTION_LABELS: Record<ReferentialAction, string> = {
   setDefault: "SET DEFAULT(子の値をデフォルトにする)",
 };
 
+/** 選べる動作。今の値が選べないものでも、見えるように加える */
+function actionsOf(model: Model, field: "onDelete" | "onUpdate", now: ReferentialAction | undefined) {
+  const actions = dialectOf(model)[field];
+  return now === undefined || actions.includes(now) ? actions : [...actions, now];
+}
+
 export function RelationEditor(
   props: Editing & {
     model: Model;
@@ -56,7 +62,7 @@ export function RelationEditor(
         value={relation[field] ?? "noAction"}
         onChange={(e) => update({ [field]: e.target.value as ReferentialAction })}
       >
-        {dialectOf(model)[field].map((a) => (
+        {actionsOf(model, field, relation[field]).map((a) => (
           <option key={a} value={a}>
             {ACTION_LABELS[a]}
           </option>
