@@ -167,7 +167,12 @@ export function useDocument() {
   const save = useCallback(
     async (overwrite = false) => {
       // 入力中の内容を確定させてから、最新のモデルを保存する
-      if (isTyping(document.activeElement)) (document.activeElement as HTMLElement).blur();
+      const field = document.activeElement;
+      if (isTyping(field)) {
+        // 打ちかけの文字を確定し、続けて入力できるようフォーカスは戻す
+        (field as HTMLElement).blur();
+        (field as HTMLElement).focus();
+      }
       const current = latest.current;
       if (!current || busy.current) return;
       // 見えている値と違うものを保存しないよう、断られた値を先に直してもらう

@@ -554,6 +554,52 @@ textarea {
   font-size: 12px;
 }
 
+.search-box {
+  width: 100%;
+  padding: 8px 10px;
+  font-size: 15px;
+}
+.search-hits {
+  max-height: 50vh;
+  margin-top: 8px;
+  overflow: auto;
+}
+.search-hits [role="option"] {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 5px 10px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.search-hits [role="option"]:hover {
+  background: var(--ground);
+}
+.search-hits [aria-selected="true"] {
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.search-hits small {
+  color: var(--muted);
+}
+.search-hits span small {
+  margin-left: 10px;
+}
+.keys {
+  margin: 6px 0 14px;
+}
+.keys > div {
+  display: flex;
+  gap: 12px;
+  padding: 2px 0;
+}
+.keys dt {
+  width: 200px;
+}
+.keys dd {
+  margin: 0;
+}
+
 /* ---- 通知とダイアログ ---- */
 .notice {
   inset: 54px auto auto 50%;

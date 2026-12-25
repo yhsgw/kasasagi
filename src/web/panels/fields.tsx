@@ -100,8 +100,15 @@ export function Dialog(props: { title: string; onClose(): void; wide?: boolean; 
   const id = useId();
   useEffect(() => {
     const dialog = ref.current;
+    const before = document.activeElement;
     if (dialog && !dialog.open) dialog.showModal();
-    return () => dialog?.close();
+    return () => {
+      dialog?.close();
+      // 閉じるときには要素がもう外れていて、ブラウザはフォーカスを元に戻さない
+      if (document.activeElement === document.body && before instanceof HTMLElement) {
+        before.focus({ preventScroll: true });
+      }
+    };
   }, []);
   return (
     <dialog

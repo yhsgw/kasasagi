@@ -28,7 +28,12 @@ const ACTION_LABELS: Record<ReferentialAction, string> = {
 };
 
 export function RelationEditor(
-  props: Editing & { model: Model; relation: Relation; onChanged(key: string): void },
+  props: Editing & {
+    model: Model;
+    relation: Relation;
+    onChanged(key: string): void;
+    onGo(table: string): void;
+  },
 ) {
   const { model, relation, apply, attempt } = props;
   const key = relationKey(relation);
@@ -88,8 +93,18 @@ export function RelationEditor(
         <table className="grid narrow">
           <thead>
             <tr>
-              <th>親: {relation.parent.table}</th>
-              <th>子: {relation.child.table}</th>
+              {(["parent", "child"] as const).map((side) => (
+                <th key={side}>
+                  {side === "parent" ? "親: " : "子: "}
+                  <button
+                    type="button"
+                    aria-label={`${relation[side].table} へ移る`}
+                    onClick={() => props.onGo(relation[side].table)}
+                  >
+                    {relation[side].table}
+                  </button>
+                </th>
+              ))}
             </tr>
           </thead>
           <tbody>

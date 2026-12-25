@@ -19,6 +19,8 @@ export function TableEditor(
     table: Table;
     onRenamed(name: string): void;
     onPickRelation(key: string): void;
+    /** ほかのテーブルへ移る */
+    onGo(table: string): void;
     /** 編集欄を離れて、図へ戻る */
     onLeave(): void;
   },
@@ -84,13 +86,20 @@ export function TableEditor(
           <ColumnsEditor {...props} toBlank={toBlank} onArrived={() => setToBlank(false)} />
         )}
         {tab === "keys" && <KeysEditor {...props} />}
-        {tab === "relations" && <RelationList model={model} table={table} onPick={props.onPickRelation} />}
+        {tab === "relations" && (
+          <RelationList model={model} table={table} onPick={props.onPickRelation} onGo={props.onGo} />
+        )}
       </div>
     </section>
   );
 }
 
-function RelationList(props: { model: Model; table: Table; onPick(key: string): void }) {
+function RelationList(props: {
+  model: Model;
+  table: Table;
+  onPick(key: string): void;
+  onGo(table: string): void;
+}) {
   const { name } = props.table;
   const related = props.model.relations.filter((r) => r.parent.table === name || r.child.table === name);
   if (related.length === 0) {
@@ -100,13 +109,27 @@ function RelationList(props: { model: Model; table: Table; onPick(key: string): 
       </p>
     );
   }
-  const end = (e: Relation["parent"]) => `${e.table}(${e.columns.join(", ")})`;
+  const end = (e: Relation["parent"]) => {
+    const columns = `(${e.columns.join(", ")})`;
+    if (e.table === name) return e.table + columns;
+    return (
+      <>
+        <button type="button" aria-label={`${e.table} へ移る`} onClick={() => props.onGo(e.table)}>
+          {e.table}
+        </button>
+        {columns}
+      </>
+    );
+  };
   return (
     <ul className="relation-list">
       {related.map((r) => (
         <li key={relationKey(r)}>
-          <button type="button" onClick={() => props.onPick(relationKey(r))}>
+          <span>
             {end(r.parent)} → {end(r.child)}
+          </span>
+          <button type="button" onClick={() => props.onPick(relationKey(r))}>
+            この行を編集
           </button>
         </li>
       ))}

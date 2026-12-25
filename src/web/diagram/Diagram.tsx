@@ -23,7 +23,14 @@ import {
   useState,
 } from "react";
 import type { Change } from "../../core/changes.ts";
-import { type Detail, displayName, type NameMode, shownColumns, tableSize } from "../../core/geometry.ts";
+import {
+  columnOffset,
+  type Detail,
+  displayName,
+  type NameMode,
+  shownColumns,
+  tableSize,
+} from "../../core/geometry.ts";
 import {
   type Model,
   own,
@@ -43,6 +50,8 @@ const NO_KEYS: ReadonlySet<string> = new Set();
 /** 開いた直後と取り込んだ直後の表示。文字が読めないほど縮小しないと入らない図は、左上から見せる */
 const FIRST_VIEW = { minZoom: 0.4, maxZoom: 1, padding: "5%", startZoom: 0.6, margin: 40 } as const;
 const ORIGIN: Position = { x: 0, y: 0 };
+/** 探したテーブルを出すときの倍率の範囲 */
+const READABLE = { min: 0.7, max: 1.2 };
 const MIN_ZOOM = 0.05;
 const MAX_ZOOM = 2;
 
@@ -51,6 +60,8 @@ export interface DiagramHandle {
   focus(table?: string): void;
   /** テーブルが見える位置まで図を動かす */
   show(table: string): void;
+  /** テーブルを読める大きさで中央に出し、フォーカスを移す */
+  go(table: string, column?: string): void;
   /** 元に戻すなどで変わったところが、すべて見える位置まで図を動かす */
   showChange(change: Pick<Change, "tables" | "relations">): void;
   /** 次に図の内容が変わったとき、開いた直後と同じ見せ方にする */
@@ -65,14 +76,16 @@ export interface DiagramProps {
   model: Model;
   mode: NameMode;
   detail: Detail;
+  /** 強調するカラム */
+  spot?: { table: string; column: string } | undefined;
   selection: Selection;
   ref?: Ref<DiagramHandle>;
   /** テーブルと線の選択は続けて別々に届くので、最新の状態からの更新として渡す */
   onSelect(update: (selection: Selection) => Selection): void;
   onMove(positions: Record<string, Position>): void;
   onConnect(parent: string, child: string): void;
-  /** クリックされた。ドラッグで動かしたときは呼ばない */
-  onOpen(): void;
+  /** クリックされた。1 つだけ選んだテーブルなら、その名前を渡す。ドラッグで動かしたときは呼ばない */
+  onOpen(table: string | undefined): void;
 }
 
 /** テーブルごとの外部キー列。内容が同じなら、同じ Set を使い回して再描画を防ぐ */
@@ -141,7 +154,7 @@ function OverviewNames({ container }: { container: RefObject<HTMLDivElement | nu
 }
 
 export function Diagram(props: DiagramProps) {
-  const { model, mode, detail, selection, onSelect, onMove, onConnect, onOpen, ref } = props;
+  const { model, mode, detail, spot, selection, onSelect, onMove, onConnect, onOpen, ref } = props;
   const [dragging, setDragging] = useState<Record<string, Position>>({});
   const flow = useRef<ReactFlowInstance<TableNodeType, RelationEdgeType>>(null);
   const container = useRef<HTMLDivElement>(null);
@@ -173,6 +186,7 @@ export function Diagram(props: DiagramProps) {
   const cache = useRef(new Map<string, { key: CacheKey; node: TableNodeType }>());
   const nodes = useMemo(() => {
     const marked = new Map<string, readonly string[]>();
+    if (spot) marked.set(spot.table, [spot.column]);
     if (pointed) {
       const { parent, child } = pointed;
       marked.set(parent.table, parent.columns);
@@ -226,7 +240,7 @@ export function Diagram(props: DiagramProps) {
     });
     cache.current = next;
     return list;
-  }, [model, mode, detail, foreignKeys, dragging, selection.tables, related, pointed]);
+  }, [model, mode, detail, foreignKeys, dragging, selection.tables, related, pointed, spot]);
 
   // 変わっていないリレーションは同じオブジェクトを返し、描き直しを変更箇所だけに抑える
   const edgeCache = useRef(new Map<Relation, RelationEdgeType>());
@@ -366,6 +380,31 @@ export function Diagram(props: DiagramProps) {
     return () => cancelAnimationFrame(frame);
   }, [shown, reveal]);
 
+  const [goal, setGoal] = useState<{ name: string; column?: string | undefined }>();
+  useEffect(() => {
+    if (!goal) return;
+    let frame = 0;
+    // 画面の外にあったテーブルは、図が動いたあとで描かれる。描かれるまで、少しの間だけ待つ
+    const focus = (left: number) => {
+      const node = container.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(goal.name)}"]`);
+      if (node) node.focus({ preventScroll: true });
+      else if (left > 0) frame = requestAnimationFrame(() => focus(left - 1));
+    };
+    frame = requestAnimationFrame(() => {
+      const node = flow.current?.getNode(goal.name);
+      const area = container.current;
+      if (!node || !area || !flow.current) return;
+      const zoom = Math.min(Math.max(flow.current.getZoom(), READABLE.min), READABLE.max);
+      const [width, height] = [node.width ?? 0, node.height ?? 0];
+      // 図より背の高いテーブルは上端から、カラムを探したときはその行を中央に出す
+      const row = goal.column === undefined ? undefined : columnOffset(node.data.columns, goal.column);
+      const top = Math.min(height / 2, area.offsetHeight / 2 / zoom - 12);
+      void flow.current.setCenter(node.position.x + width / 2, node.position.y + (row ?? top), { zoom });
+      focus(30);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [goal]);
+
   // 標準の全体表示(fitView)は、全テーブルの実測が済むまで保留される。テーブルは選択や移動で
   // 未測定に戻り、画面の外では測られないので、計算で決めた寸法を使って自分で合わせる
   const fit = (names?: readonly string[]) => {
@@ -420,6 +459,7 @@ export function Diagram(props: DiagramProps) {
       ((node ?? area) as HTMLElement | null)?.focus({ preventScroll: true });
     },
     show: (name) => setShown({ name }),
+    go: (name, column) => setGoal({ name, column }),
     fit,
     showChange: setChanged,
     showImported() {
@@ -466,8 +506,8 @@ export function Diagram(props: DiagramProps) {
       onEdgesChange={onEdgesChange}
       onConnect={(c) => onConnect(c.source, c.target)}
       onlyRenderVisibleElements
-      onNodeClick={onOpen}
-      onEdgeClick={onOpen}
+      onNodeClick={(e, node) => onOpen(e.ctrlKey || e.metaKey || e.shiftKey ? undefined : node.id)}
+      onEdgeClick={() => onOpen(undefined)}
       // つかんだテーブルを動かしている間は、図を動かさない
       autoPanOnNodeDrag={false}
       minZoom={MIN_ZOOM}

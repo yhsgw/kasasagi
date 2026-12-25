@@ -132,7 +132,11 @@ test("Delete キーで選んだものを消す。入力欄の中では消さな�
   await expect(workspace.table("orders")).toHaveCount(1);
 
   await page.getByRole("tab", { name: "リレーション" }).click();
-  await page.getByRole("button", { name: "customers(id) → orders(customer_id)" }).click();
+  await page
+    .getByRole("listitem")
+    .filter({ hasText: "customers(id) → orders(customer_id)" })
+    .getByRole("button", { name: "この行を編集" })
+    .click();
   await expect(field(page, "制約の名前")).toHaveValue("orders_customer_id_fkey");
   await field(page, "子の件数").selectOption("1..n");
   await page
