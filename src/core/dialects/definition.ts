@@ -86,6 +86,8 @@ export function modelFromTables(
         skip("外部キー", label, `参照先の ${f.parent} が、取り込みの対象にありません`);
       else if (f.parentColumns.some((n) => !tables.get(f.parent)?.columns.some((c) => c.name === n)))
         skip("外部キー", label, `参照先のカラムが ${f.parent} にありません`);
+      else if (f.columns.some((n) => !child.columns.some((c) => c.name === n)))
+        skip("外部キー", label, "権限がなく、見えないカラムがあります");
       else if (nameProblem(f.name)) skip("外部キー", label, "名前を扱えません");
       else {
         relations.push({

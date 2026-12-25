@@ -16,6 +16,8 @@ export interface ImportRequest {
 export interface Imported {
   model: Model;
   skipped: Skipped[];
+  /** 権限が足りず、見えていないものがあるかもしれない */
+  partial?: true;
 }
 
 /** MySQL と MariaDB の、定義の読み方 */
