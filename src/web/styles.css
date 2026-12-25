@@ -101,6 +101,15 @@ button.danger {
   min-width: 8em;
   color: var(--muted);
 }
+/* 幅 1280 の画面でも、1 段に収める */
+@media (max-width: 1400px) {
+  .toolbar {
+    gap: 5px;
+  }
+  .toolbar button {
+    padding-inline: 6px;
+  }
+}
 .canvas {
   grid-area: canvas;
   min-width: 0;
