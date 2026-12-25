@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { type Adopted, adopt } from "../../core/compare/adopt.ts";
 import type { Plan } from "../../core/compare/choose.ts";
 import type { Report } from "../../core/compare/evaluate.ts";
+import { visible } from "../../core/compare/safe-text.ts";
 import { EditError } from "../../core/edit.ts";
 import type { Model } from "../../core/model.ts";
 import { Dialog } from "../panels/fields.tsx";
@@ -118,7 +119,7 @@ export function AdoptBar(props: {
       )}
       {problem !== undefined && (
         <p className="problem" role="alert">
-          {problem}
+          {visible(problem)}
         </p>
       )}
       {asking && <EffectsDialog {...asking} onRun={() => run(asking)} onClose={() => setAsking(undefined)} />}
