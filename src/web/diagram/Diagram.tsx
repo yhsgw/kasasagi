@@ -321,24 +321,34 @@ export function Diagram(props: DiagramProps) {
 
   const [changed, setChanged] = useState<Pick<Change, "tables" | "relations">>();
 
-  /** テーブルが見えていなければ、見える位置まで図を動かす */
-  const reveal = useCallback((name: string) => {
-    const node = flow.current?.getNode(name);
-    const area = container.current?.getBoundingClientRect();
-    if (!node || !area || !flow.current) return;
-    const { x, y, zoom } = flow.current.getViewport();
-    const [width, height] = [node.width ?? 0, node.height ?? 0];
-    const left = node.position.x * zoom + x;
-    const top = node.position.y * zoom + y;
-    const outside = left < 0 || top < 0 || left + 40 > area.width || top + 40 > area.height;
-    if (outside) {
-      const center = { x: node.position.x + width / 2, y: node.position.y + height / 2 };
-      void flow.current.setCenter(center.x, center.y, { zoom: Math.max(zoom, 0.6) });
-      return;
-    }
-    const over = Math.min(top + height * zoom + 12 - area.height, top - 12);
-    if (over > 0) void flow.current.setViewport({ x, y: y - over, zoom });
+  /** 図の中央に出す。編集欄が開いた直後は React Flow の持つ寸法が古いので、実際の広さから計算する */
+  const centerAt = useCallback((x: number, y: number, zoom: number) => {
+    const area = container.current;
+    if (!area) return;
+    const { offsetWidth: width, offsetHeight: height } = area;
+    void flow.current?.setViewport({ x: width / 2 - x * zoom, y: height / 2 - y * zoom, zoom });
   }, []);
+
+  /** テーブルが見えていなければ、見える位置まで図を動かす */
+  const reveal = useCallback(
+    (name: string) => {
+      const node = flow.current?.getNode(name);
+      const area = container.current?.getBoundingClientRect();
+      if (!node || !area || !flow.current) return;
+      const { x, y, zoom } = flow.current.getViewport();
+      const [width, height] = [node.width ?? 0, node.height ?? 0];
+      const left = node.position.x * zoom + x;
+      const top = node.position.y * zoom + y;
+      const outside = left < 0 || top < 0 || left + 40 > area.width || top + 40 > area.height;
+      if (outside) {
+        centerAt(node.position.x + width / 2, node.position.y + height / 2, Math.max(zoom, 0.6));
+        return;
+      }
+      const over = Math.min(top + height * zoom + 12 - area.height, top - 12);
+      if (over > 0) void flow.current.setViewport({ x, y: y - over, zoom });
+    },
+    [centerAt],
+  );
 
   /** 指定したテーブルが見えていなければ、全部が入るように図を動かす。読めないほどには縮小しない */
   const revealAll = useCallback(
@@ -362,48 +372,49 @@ export function Diagram(props: DiagramProps) {
     [reveal],
   );
 
-  // 変わったあとの図と、編集パネルが開いたあとの広さで確かめる
+  // 図を動かす依頼は、モデルや編集欄の変更と一緒に画面へ反映し、その直後の effect で済ませる。
+  // この時点で、図は新しいテーブルを、DOM は編集欄が開いたあとの広さを持っている。次の描画まで
+  // 待つと、その前に名前が変わったり別の操作が来たりしたときに、対象を見失う
   // biome-ignore lint/correctness/useExhaustiveDependencies: 頼まれたときに 1 回だけ動かすため
   useEffect(() => {
     if (!changed) return;
     const linked = model.relations.filter((r) => changed.relations.includes(relationKey(r)));
     const names = [...changed.tables, ...linked.flatMap((r) => [r.parent.table, r.child.table])];
-    const frame = requestAnimationFrame(() => revealAll(names));
-    return () => cancelAnimationFrame(frame);
+    revealAll(names);
+    // 使っていた欄が、戻したことで消えたとき
+    if (document.activeElement === document.body) container.current?.focus({ preventScroll: true });
   }, [changed]);
 
-  // 編集パネルが開くと図の範囲が狭くなるので、その描画が済んでから確かめる
   const [shown, setShown] = useState<{ name: string }>();
   useEffect(() => {
-    if (!shown) return;
-    const frame = requestAnimationFrame(() => reveal(shown.name));
-    return () => cancelAnimationFrame(frame);
+    if (shown) reveal(shown.name);
   }, [shown, reveal]);
 
   const [goal, setGoal] = useState<{ name: string; column?: string | undefined }>();
   useEffect(() => {
-    if (!goal) return;
+    const area = container.current;
+    const node = goal && flow.current?.getNode(goal.name);
+    if (!node || !area || !flow.current) return;
+    const zoom = Math.min(Math.max(flow.current.getZoom(), READABLE.min), READABLE.max);
+    const [width, height] = [node.width ?? 0, node.height ?? 0];
+    // 図より背の高いテーブルは上端から、カラムを探したときはその行を中央に出す
+    const row = goal.column === undefined ? undefined : columnOffset(node.data.columns, goal.column);
+    const top = Math.min(height / 2, area.offsetHeight / 2 / zoom - 12);
+    centerAt(node.position.x + width / 2, node.position.y + (row ?? top), zoom);
+
+    // 続けて打つキーが前の欄に入らないよう、まず図に移る。画面の外にあったテーブルは、図が動いた
+    // あとで描かれるので、少しの間だけ待つ。その間にほかへ移っていたら、フォーカスを奪わない
+    area.focus({ preventScroll: true });
     let frame = 0;
-    // 画面の外にあったテーブルは、図が動いたあとで描かれる。描かれるまで、少しの間だけ待つ
     const focus = (left: number) => {
-      const node = container.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(goal.name)}"]`);
-      if (node) node.focus({ preventScroll: true });
+      if (document.activeElement !== area) return;
+      const drawn = area.querySelector<HTMLElement>(`[data-id="${CSS.escape(goal.name)}"]`);
+      if (drawn) drawn.focus({ preventScroll: true });
       else if (left > 0) frame = requestAnimationFrame(() => focus(left - 1));
     };
-    frame = requestAnimationFrame(() => {
-      const node = flow.current?.getNode(goal.name);
-      const area = container.current;
-      if (!node || !area || !flow.current) return;
-      const zoom = Math.min(Math.max(flow.current.getZoom(), READABLE.min), READABLE.max);
-      const [width, height] = [node.width ?? 0, node.height ?? 0];
-      // 図より背の高いテーブルは上端から、カラムを探したときはその行を中央に出す
-      const row = goal.column === undefined ? undefined : columnOffset(node.data.columns, goal.column);
-      const top = Math.min(height / 2, area.offsetHeight / 2 / zoom - 12);
-      void flow.current.setCenter(node.position.x + width / 2, node.position.y + (row ?? top), { zoom });
-      focus(30);
-    });
+    focus(30);
     return () => cancelAnimationFrame(frame);
-  }, [goal]);
+  }, [goal, centerAt]);
 
   // 標準の全体表示(fitView)は、全テーブルの実測が済むまで保留される。テーブルは選択や移動で
   // 未測定に戻り、画面の外では測られないので、計算で決めた寸法を使って自分で合わせる
@@ -442,15 +453,10 @@ export function Diagram(props: DiagramProps) {
     });
   }, []);
 
-  // 新しいテーブルが図に渡ったあとでないと、全体の大きさが決まらない
-  const firstRequested = useRef(false);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: nodes が変わったあとに動かすため
+  const [replaced, setReplaced] = useState<object>();
   useEffect(() => {
-    if (!firstRequested.current) return;
-    firstRequested.current = false;
-    const frame = requestAnimationFrame(showFirst);
-    return () => cancelAnimationFrame(frame);
-  }, [nodes, showFirst]);
+    if (replaced) showFirst();
+  }, [replaced, showFirst]);
 
   useImperativeHandle(ref, () => ({
     focus(table) {
@@ -462,9 +468,7 @@ export function Diagram(props: DiagramProps) {
     go: (name, column) => setGoal({ name, column }),
     fit,
     showChange: setChanged,
-    showImported() {
-      firstRequested.current = true;
-    },
+    showImported: () => setReplaced({}),
     spot() {
       const area = container.current?.getBoundingClientRect();
       if (!area || !flow.current) return ORIGIN;

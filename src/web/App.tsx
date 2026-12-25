@@ -119,10 +119,6 @@ export function App() {
     // 並べ直しなど、多くのテーブルが変わったときは、選んでいたものをそのままにする
     if (tables.length === 1 || relation !== undefined) setSelection({ tables, relation });
     diagram.current?.showChange(change);
-    // 使っていた欄が、戻したことで消えたとき
-    requestAnimationFrame(() => {
-      if (window.document.activeElement === window.document.body) diagram.current?.focus();
-    });
   }, []);
 
   useEffect(() => {
