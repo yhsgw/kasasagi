@@ -68,8 +68,8 @@
 |---|---|
 | `format`、`formatVersion` | 形式の名前と版です。`database` が `"postgresql"` なら `1`、ほかの DB なら `2` です |
 | `name` | モデルの名前 |
-| `database` | DB の種類。`"postgresql"`、`"mysql"`、`"sqlite"`、`"bigquery"` のいずれかです |
-| `schema` | PostgreSQL ではスキーマ名です。MySQL ではデータベース名で、省けます。BigQuery ではデータセット名で、省けます。SQLite では書きません |
+| `database` | DB の種類。`"postgresql"`、`"mysql"`、`"mariadb"`、`"sqlite"`、`"bigquery"` のいずれかです |
+| `schema` | PostgreSQL ではスキーマ名です。MySQL と MariaDB ではデータベース名で、省けます。BigQuery ではデータセット名で、省けます。SQLite では書きません |
 | `domains` | 型ドメイン。名前と、元になる型 |
 | `tables` | テーブル。カラム、主キー、ユニーク制約、インデックスを含みます |
 | `relations` | 外部キー。親と子のテーブル、カラムの対応、子の件数、削除と更新のときの動作 |
