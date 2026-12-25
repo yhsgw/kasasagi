@@ -1,0 +1,35 @@
+{"severity":"error","message":"スキーマ名「pg_broken」は、PostgreSQL が予約しています"}
+{"severity":"error","table":"child","message":"child のインデックスとテーブル parent の名前「parent」が重複しています"}
+{"severity":"error","table":"child","message":"child のインデックスとテーブル 長い名前長い名前長い名前長い名前長い名前長い名前 の名前「長い名前長い名前長い名前長い名前長い名前長い名前」が重複しています"}
+{"severity":"error","table":"parent","message":"parent の主キーとchild の主キーの名前「parent_pkey」が重複しています"}
+{"severity":"error","table":"numbering","message":"numbering: a: 自動採番にできるのは smallint、integer、bigint だけです"}
+{"severity":"error","table":"numbering","message":"numbering: b: 自動採番とデフォルトは一緒に使えません"}
+{"severity":"error","table":"numbering","message":"numbering: c: serial とデフォルトは一緒に使えません"}
+{"severity":"error","table":"types","message":"types: t0: 型 text に、括弧の指定は付けられません"}
+{"severity":"error","table":"types","message":"types: t1: 型 varchar(0) の括弧の値は、1 から 10485760 の範囲で指定してください"}
+{"severity":"error","table":"types","message":"types: t2: 型 numeric(0) の括弧の値は、1 から 1000 の範囲で指定してください"}
+{"severity":"error","table":"types","message":"types: t3: 型 numeric(1,2,3) の括弧の指定が正しくありません"}
+{"severity":"error","table":"types","message":"types: t4: 型 integer に、括弧の指定は付けられません"}
+{"severity":"error","table":"types","message":"types: t5: 型 varchar(300 の括弧が閉じていません"}
+{"severity":"error","relation":"[\"child\",\"impossible\"]","message":"impossible: parent.id(bigint)と child.b(uuid)は型が合わず、参照できません"}
+{"severity":"error","relation":"[\"child\",\"not_unique\"]","message":"not_unique: 参照先の parent(at) が、主キーでもユニークでもありません"}
+{"severity":"error","relation":"[\"child\",\"child_u\"]","message":"child_u: child の別の制約と名前が重複しています"}
+{"severity":"warning","table":"child","message":"child: 名前「長い名前長い名前長い名前長い名前長い名前長い名前」は 63 バイトを超えるので、途中で切られます"}
+{"severity":"warning","table":"empty","message":"empty: カラムがありません"}
+{"severity":"warning","table":"numbering","message":"numbering: 主キーがありません"}
+{"severity":"warning","table":"types","message":"types: 主キーがありません"}
+{"severity":"warning","table":"types","message":"types: t6: 型 timestamp(9) の括弧の値は、0 から 6 の範囲で指定してください"}
+{"severity":"warning","table":"types","message":"types: t7: 型 interval(9) の括弧の値は、0 から 6 の範囲で指定してください"}
+{"severity":"warning","table":"types","message":"types: t9: 型 citext は組み込みの型ではありません。DB に用意しておいてください"}
+{"severity":"warning","table":"types","message":"types: t10: 型 public.mood は組み込みの型ではありません。DB に用意しておいてください"}
+{"severity":"warning","table":"types","message":"types: t11: 型 \"My Type\" は組み込みの型ではありません。DB に用意しておいてください"}
+{"severity":"warning","table":"長い名前長い名前長い名前長い名前長い名前長い名前","message":"長い名前長い名前長い名前長い名前長い名前長い名前: 名前「長い名前長い名前長い名前長い名前長い名前長い名前」は 63 バイトを超えるので、途中で切られます"}
+{"severity":"warning","table":"長い名前長い名前長い名前長い名前長い名前長い名前","message":"長い名前長い名前長い名前長い名前長い名前長い名前: 名前「長い名前長い名前長い名前長い名前長い名前長い名前」は 63 バイトを超えるので、途中で切られます"}
+{"severity":"warning","table":"長い名前長い名前長い名前長い名前長い名前長い名前","message":"長い名前長い名前長い名前長い名前長い名前長い名前: 主キーがありません"}
+{"severity":"warning","relation":"[\"child\",\"narrow\"]","message":"narrow: parent.id(bigint)と child.a(integer)の型が違います"}
+{"severity":"warning","relation":"[\"child\",\"narrow\"]","message":"narrow: SET NULL ですが、子のカラムが必須なので、実行時に失敗します"}
+{"severity":"warning","relation":"[\"child\",\"narrow\"]","message":"narrow: SET DEFAULT ですが、子のカラムにデフォルトがないので、実行時に失敗します"}
+{"severity":"warning","relation":"[\"child\",\"not_unique\"]","message":"not_unique: parent.at(timestamptz)と child.d(date)の型が違います"}
+{"severity":"warning","relation":"[\"child\",\"child_u\"]","message":"child_u: parent.code(varchar(10))と child.c(text)の型が違います"}
+{"severity":"warning","relation":"[\"child\",\"長い名前長い名前長い名前長い名前長い名前長い名前\"]","message":"長い名前長い名前長い名前長い名前長い名前長い名前: 名前が 63 バイトを超えるので、途中で切られます"}
+{"severity":"warning","relation":"[\"child\",\"長い名前長い名前長い名前長い名前長い名前長い名前\"]","message":"長い名前長い名前長い名前長い名前長い名前長い名前: parent.code(varchar(10))と child.c(text)の型が違います"}

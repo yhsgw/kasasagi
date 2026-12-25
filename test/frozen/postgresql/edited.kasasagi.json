@@ -1,0 +1,43 @@
+{
+  "format": "kasasagi",
+  "formatVersion": 1,
+  "name": "edited",
+  "database": "postgresql",
+  "schema": "public",
+  "tables": [
+    {
+      "name": "orders",
+      "columns": [
+        { "name": "id", "type": "bigserial", "notNull": true }
+      ],
+      "primaryKey": { "columns": ["id"] }
+    },
+    {
+      "name": "table_1",
+      "columns": [
+        { "name": "id", "type": "bigint", "notNull": true, "identity": "always" },
+        { "name": "column_1", "type": "text" },
+        { "name": "order_id", "type": "bigint", "notNull": true }
+      ],
+      "primaryKey": { "columns": ["id"] }
+    }
+  ],
+  "relations": [
+    {
+      "name": "table_1_id_fkey",
+      "parent": { "table": "table_1", "columns": ["id"] },
+      "child": { "table": "table_1", "columns": ["id"] },
+      "childCardinality": "0..n"
+    },
+    {
+      "name": "table_1_order_id_fkey",
+      "parent": { "table": "orders", "columns": ["id"] },
+      "child": { "table": "table_1", "columns": ["order_id"] },
+      "childCardinality": "0..n"
+    }
+  ],
+  "layout": {
+    "orders": { "x": 0, "y": 0 },
+    "table_1": { "x": 400, "y": 0 }
+  }
+}

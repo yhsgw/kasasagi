@@ -1,0 +1,33 @@
+{
+  "format": "kasasagi",
+  "formatVersion": 1,
+  "name": "builtin",
+  "database": "postgresql",
+  "schema": "public",
+  "tables": [
+    {
+      "name": "constructor",
+      "columns": [
+        { "name": "valueOf", "type": "integer", "notNull": true },
+        { "name": "constructor", "type": "integer" }
+      ],
+      "primaryKey": { "columns": ["valueOf"] }
+    },
+    {
+      "name": "toString",
+      "columns": [
+        { "name": "valueOf", "type": "integer", "notNull": true },
+        { "name": "constructor", "type": "integer" }
+      ],
+      "primaryKey": { "columns": ["valueOf"] }
+    }
+  ],
+  "relations": [
+    {
+      "name": "hasOwnProperty",
+      "parent": { "table": "constructor", "columns": ["valueOf"] },
+      "child": { "table": "toString", "columns": ["constructor"] },
+      "childCardinality": "0..n"
+    }
+  ]
+}

@@ -1,0 +1,100 @@
+{
+  "format": "kasasagi",
+  "formatVersion": 1,
+  "name": "imported",
+  "database": "postgresql",
+  "schema": "public",
+  "domains": [
+    { "name": "email", "type": "varchar(100)" }
+  ],
+  "tables": [
+    {
+      "name": "child",
+      "columns": [
+        { "name": "id", "type": "integer", "notNull": true },
+        { "name": "extra", "type": "integer" }
+      ]
+    },
+    {
+      "name": "customized",
+      "columns": [
+        { "name": "id", "type": "integer", "notNull": true, "identity": "always" }
+      ]
+    },
+    {
+      "name": "items",
+      "columns": [
+        { "name": "id", "type": "serial", "notNull": true },
+        { "name": "parent_id", "type": "integer" },
+        { "name": "other_id", "type": "integer" },
+        { "name": "code", "type": "text" },
+        { "name": "label", "type": "text" },
+        { "name": "mail", "domain": "email" },
+        { "name": "feeling", "type": "public.mood" },
+        { "name": "price", "type": "integer" },
+        { "name": "doubled", "type": "integer" },
+        { "name": "during", "type": "tstzrange" }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "uniques": [
+        { "name": "items_code_key", "columns": ["code"] }
+      ],
+      "indexes": [
+        { "name": "items_include", "columns": [{ "name": "code" }] },
+        { "name": "items_nulls", "columns": [{ "name": "code", "order": "desc" }] }
+      ]
+    },
+    {
+      "name": "logs",
+      "columns": [
+        { "name": "at", "type": "date", "notNull": true }
+      ]
+    },
+    {
+      "name": "parent",
+      "columns": [
+        { "name": "id", "type": "integer", "notNull": true }
+      ],
+      "primaryKey": { "columns": ["id"] }
+    }
+  ],
+  "relations": [
+    {
+      "name": "items_parent_fkey",
+      "parent": { "table": "parent", "columns": ["id"] },
+      "child": { "table": "items", "columns": ["parent_id"] },
+      "childCardinality": "0..n"
+    }
+  ]
+}
+{"kind":"テーブル","name":"bad\nname","detail":"名前を扱えません(名前に改行などの制御文字は使えません)"}
+{"kind":"継承","name":"child","detail":"親から受け継ぐカラムも、このテーブルのものとして取り込みました"}
+{"kind":"採番の指定","name":"customized.id","detail":"開始値、増分などの指定は取り込みません"}
+{"kind":"テーブルの指定","name":"items","detail":"行レベルセキュリティ"}
+{"kind":"照合順序","name":"items.label","detail":"COLLATE の指定は取り込みません"}
+{"kind":"DOMAIN","name":"email","detail":"CHECK は取り込みません。型ドメインとして取り込み、DDL では元の型に展開します"}
+{"kind":"生成列の式","name":"items.doubled","detail":"GENERATED ALWAYS AS ((price * 2))"}
+{"kind":"パーティションの定義","name":"logs","detail":"普通のテーブルとして取り込みました"}
+{"kind":"テーブルの指定","name":"logs","detail":"行レベルセキュリティ"}
+{"kind":"パーティション","name":"logs_2026","detail":"親のテーブルだけを取り込みます"}
+{"kind":"制約の指定","name":"items.items_code_key","detail":"NULLS NOT DISTINCT"}
+{"kind":"排他制約","name":"items.items_no_overlap","detail":"EXCLUDE USING gist (code WITH =, during WITH &&)"}
+{"kind":"CHECK 制約","name":"items.items_price_check","detail":"CHECK ((price > 0))"}
+{"kind":"インデックス","name":"items_expr","detail":"式インデックス: CREATE INDEX items_expr ON public.items USING btree (lower(code))"}
+{"kind":"インデックス","name":"items_hash","detail":"hash インデックス: CREATE INDEX items_hash ON public.items USING hash (code)"}
+{"kind":"インデックスの指定","name":"items_include","detail":"INCLUDE"}
+{"kind":"インデックスの指定","name":"items_nulls","detail":"NULLS FIRST / LAST"}
+{"kind":"インデックス","name":"items_part","detail":"部分インデックス: CREATE INDEX items_part ON public.items USING btree (code) WHERE (price > 1)"}
+{"kind":"インデックス","name":"items_pattern","detail":"演算子クラスの指定: CREATE INDEX items_pattern ON public.items USING btree (code text_pattern_ops)"}
+{"kind":"外部キー","name":"items.items_other_fkey","detail":"参照先の other.t が、取り込みの対象にありません"}
+{"kind":"制約の指定","name":"items.items_parent_fkey","detail":"DEFERRABLE"}
+{"kind":"制約の指定","name":"items.items_parent_fkey","detail":"MATCH FULL"}
+{"kind":"シーケンス","name":"loose_seq","detail":""}
+{"kind":"トリガー","name":"items.items_trigger","detail":""}
+{"kind":"ビュー","name":"item_names","detail":""}
+{"kind":"マテリアライズドビュー","name":"item_cache","detail":""}
+{"kind":"ルール","name":"items.items_rule","detail":""}
+{"kind":"拡張統計情報","name":"items_stats","detail":""}
+{"kind":"独自の型","name":"mood","detail":""}
+{"kind":"行レベルセキュリティのポリシー","name":"items.items_policy","detail":""}
+{"kind":"関数・プロシージャ","name":"touch()","detail":""}

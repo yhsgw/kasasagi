@@ -1,0 +1,108 @@
+{
+  "format": "kasasagi",
+  "formatVersion": 1,
+  "name": "broken",
+  "database": "postgresql",
+  "schema": "pg_broken",
+  "tables": [
+    {
+      "name": "child",
+      "columns": [
+        { "name": "a", "type": "integer", "notNull": true },
+        { "name": "b", "type": "uuid" },
+        { "name": "c", "type": "text" },
+        { "name": "d", "type": "date", "notNull": true }
+      ],
+      "primaryKey": { "name": "parent_pkey", "columns": ["a"] },
+      "uniques": [
+        { "name": "child_u", "columns": ["b"] }
+      ],
+      "indexes": [
+        { "name": "parent", "columns": [{ "name": "b" }] },
+        { "name": "長い名前長い名前長い名前長い名前長い名前長い名前", "unique": true, "columns": [{ "name": "c", "order": "desc" }] }
+      ]
+    },
+    {
+      "name": "empty",
+      "columns": []
+    },
+    {
+      "name": "numbering",
+      "columns": [
+        { "name": "a", "type": "text", "identity": "always" },
+        { "name": "b", "type": "integer", "default": "1", "identity": "byDefault" },
+        { "name": "c", "type": "serial", "default": "1" }
+      ]
+    },
+    {
+      "name": "parent",
+      "columns": [
+        { "name": "id", "type": "bigint", "notNull": true },
+        { "name": "code", "type": "varchar(10)" },
+        { "name": "at", "type": "timestamptz" }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "uniques": [
+        { "name": "parent_code_key", "columns": ["code"] }
+      ]
+    },
+    {
+      "name": "types",
+      "columns": [
+        { "name": "t0", "type": "text(3)" },
+        { "name": "t1", "type": "varchar(0)" },
+        { "name": "t2", "type": "numeric(0)" },
+        { "name": "t3", "type": "numeric(1,2,3)" },
+        { "name": "t4", "type": "integer(4)" },
+        { "name": "t5", "type": "varchar(300" },
+        { "name": "t6", "type": "timestamp(9)" },
+        { "name": "t7", "type": "interval(9)" },
+        { "name": "t8", "type": "interval year to month" },
+        { "name": "t9", "type": "citext" },
+        { "name": "t10", "type": "public.mood" },
+        { "name": "t11", "type": "\"My Type\"" },
+        { "name": "t12", "type": "integer[][]" }
+      ]
+    },
+    {
+      "name": "長い名前長い名前長い名前長い名前長い名前長い名前",
+      "columns": [
+        { "name": "長い名前長い名前長い名前長い名前長い名前長い名前", "type": "text" }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "name": "child_u",
+      "parent": { "table": "parent", "columns": ["code"] },
+      "child": { "table": "child", "columns": ["c"] },
+      "childCardinality": "0..n"
+    },
+    {
+      "name": "impossible",
+      "parent": { "table": "parent", "columns": ["id"] },
+      "child": { "table": "child", "columns": ["b"] },
+      "childCardinality": "0..n"
+    },
+    {
+      "name": "narrow",
+      "parent": { "table": "parent", "columns": ["id"] },
+      "child": { "table": "child", "columns": ["a"] },
+      "childCardinality": "0..n",
+      "onDelete": "setNull",
+      "onUpdate": "setDefault"
+    },
+    {
+      "name": "not_unique",
+      "parent": { "table": "parent", "columns": ["at"] },
+      "child": { "table": "child", "columns": ["d"] },
+      "childCardinality": "0..n"
+    },
+    {
+      "name": "長い名前長い名前長い名前長い名前長い名前長い名前",
+      "parent": { "table": "parent", "columns": ["code"] },
+      "child": { "table": "child", "columns": ["c"] },
+      "childCardinality": "0..n"
+    }
+  ]
+}

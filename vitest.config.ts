@@ -12,6 +12,8 @@ export default defineConfig({
     fsModuleCachePath: "/tmp/vitest",
     maxWorkers: 2,
     reporters: ["dot"],
+    // 比べる相手のファイルを、テストのついでに作ったり書き換えたりしない
+    update: "none",
     projects: [
       project("unit"),
       project("server"),

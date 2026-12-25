@@ -1,0 +1,51 @@
+{
+  "format": "kasasagi",
+  "formatVersion": 1,
+  "name": "shop",
+  "database": "postgresql",
+  "schema": "public",
+  "domains": [
+    { "name": "金額", "type": "numeric(12,0)" }
+  ],
+  "tables": [
+    {
+      "name": "customers",
+      "logicalName": "顧客",
+      "columns": [
+        { "name": "id", "logicalName": "顧客ID", "type": "bigint", "notNull": true, "identity": "always" },
+        { "name": "email", "logicalName": "メールアドレス", "type": "text", "notNull": true }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "uniques": [
+        { "name": "customers_email_key", "columns": ["email"] }
+      ]
+    },
+    {
+      "name": "orders",
+      "logicalName": "注文",
+      "columns": [
+        { "name": "id", "logicalName": "注文ID", "type": "bigint", "notNull": true, "identity": "always" },
+        { "name": "customer_id", "logicalName": "顧客ID", "type": "bigint", "notNull": true },
+        { "name": "total", "logicalName": "合計金額", "domain": "金額", "notNull": true, "default": "0" },
+        { "name": "ordered_at", "logicalName": "注文日時", "type": "timestamptz", "notNull": true, "default": "now()" }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "indexes": [
+        { "name": "orders_customer_id_idx", "columns": [{ "name": "customer_id" }, { "name": "ordered_at", "order": "desc" }] }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "name": "orders_customer_id_fkey",
+      "parent": { "table": "customers", "columns": ["id"] },
+      "child": { "table": "orders", "columns": ["customer_id"] },
+      "childCardinality": "0..n",
+      "onDelete": "restrict"
+    }
+  ],
+  "layout": {
+    "customers": { "x": 80, "y": 80 },
+    "orders": { "x": 420, "y": 80 }
+  }
+}

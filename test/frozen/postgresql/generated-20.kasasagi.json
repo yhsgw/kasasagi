@@ -1,0 +1,676 @@
+{
+  "format": "kasasagi",
+  "formatVersion": 1,
+  "name": "generated_20",
+  "database": "postgresql",
+  "schema": "public",
+  "domains": [
+    { "name": "金額", "type": "numeric(12,0)" }
+  ],
+  "tables": [
+    {
+      "name": "table_00000",
+      "logicalName": "業務テーブル0",
+      "columns": [
+        { "name": "id", "logicalName": "ID", "type": "bigint", "notNull": true, "identity": "always" },
+        { "name": "name_0", "logicalName": "名称0", "type": "text", "notNull": true },
+        { "name": "code_1", "logicalName": "管理コード1", "type": "varchar(20)", "notNull": true },
+        { "name": "amount_2", "logicalName": "金額2", "domain": "金額", "notNull": true, "default": "0" },
+        { "name": "note_3", "logicalName": "備考3", "type": "text", "comment": "画面には表示しない" },
+        { "name": "is_active_4", "logicalName": "有効フラグ4", "type": "boolean", "notNull": true, "default": "true" },
+        { "name": "created_at_5", "logicalName": "作成日時5", "type": "timestamptz", "notNull": true, "default": "now()" },
+        { "name": "due_on_6", "logicalName": "期限日6", "type": "date" },
+        { "name": "name_7", "logicalName": "名称7", "type": "text", "notNull": true },
+        { "name": "code_8", "logicalName": "管理コード8", "type": "varchar(20)", "notNull": true },
+        { "name": "amount_9", "logicalName": "金額9", "domain": "金額", "notNull": true, "default": "0" },
+        { "name": "note_10", "logicalName": "備考10", "type": "text", "comment": "画面には表示しない" },
+        { "name": "is_active_11", "logicalName": "有効フラグ11", "type": "boolean", "notNull": true, "default": "true" },
+        { "name": "created_at_12", "logicalName": "作成日時12", "type": "timestamptz", "notNull": true, "default": "now()" },
+        { "name": "due_on_13", "logicalName": "期限日13", "type": "date" }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "uniques": [
+        { "name": "table_00000_code_key", "columns": ["code_1"] }
+      ]
+    },
+    {
+      "name": "table_00001",
+      "logicalName": "業務テーブル1",
+      "columns": [
+        { "name": "id", "logicalName": "ID", "type": "bigint", "notNull": true, "identity": "always" },
+        { "name": "name_0", "logicalName": "名称0", "type": "text", "notNull": true },
+        { "name": "code_1", "logicalName": "管理コード1", "type": "varchar(20)", "notNull": true },
+        { "name": "amount_2", "logicalName": "金額2", "domain": "金額", "notNull": true, "default": "0" },
+        { "name": "note_3", "logicalName": "備考3", "type": "text", "comment": "画面には表示しない" },
+        { "name": "is_active_4", "logicalName": "有効フラグ4", "type": "boolean", "notNull": true, "default": "true" },
+        { "name": "created_at_5", "logicalName": "作成日時5", "type": "timestamptz", "notNull": true, "default": "now()" },
+        { "name": "due_on_6", "logicalName": "期限日6", "type": "date" },
+        { "name": "name_7", "logicalName": "名称7", "type": "text", "notNull": true },
+        { "name": "code_8", "logicalName": "管理コード8", "type": "varchar(20)", "notNull": true },
+        { "name": "amount_9", "logicalName": "金額9", "domain": "金額", "notNull": true, "default": "0" },
+        { "name": "note_10", "logicalName": "備考10", "type": "text", "comment": "画面には表示しない" },
+        { "name": "is_active_11", "logicalName": "有効フラグ11", "type": "boolean", "notNull": true, "default": "true" },
+        { "name": "created_at_12", "logicalName": "作成日時12", "type": "timestamptz", "notNull": true, "default": "now()" }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "uniques": [
+        { "name": "table_00001_code_key", "columns": ["code_1"] }
+      ]
+    },
+    {
+      "name": "table_00002",
+      "logicalName": "業務テーブル2",
+      "columns": [
+        { "name": "id", "logicalName": "ID", "type": "bigint", "notNull": true, "identity": "always" },
+        { "name": "ref_1_id", "logicalName": "参照1", "type": "bigint", "notNull": true },
+        { "name": "ref_2_id", "logicalName": "参照2", "type": "bigint", "notNull": true },
+        { "name": "ref_3_id", "logicalName": "参照3", "type": "bigint", "notNull": true },
+        { "name": "name_0", "logicalName": "名称0", "type": "text", "notNull": true },
+        { "name": "code_1", "logicalName": "管理コード1", "type": "varchar(20)", "notNull": true },
+        { "name": "amount_2", "logicalName": "金額2", "domain": "金額", "notNull": true, "default": "0" },
+        { "name": "note_3", "logicalName": "備考3", "type": "text", "comment": "画面には表示しない" },
+        { "name": "is_active_4", "logicalName": "有効フラグ4", "type": "boolean", "notNull": true, "default": "true" },
+        { "name": "created_at_5", "logicalName": "作成日時5", "type": "timestamptz", "notNull": true, "default": "now()" },
+        { "name": "due_on_6", "logicalName": "期限日6", "type": "date" },
+        { "name": "name_7", "logicalName": "名称7", "type": "text", "notNull": true },
+        { "name": "code_8", "logicalName": "管理コード8", "type": "varchar(20)", "notNull": true },
+        { "name": "amount_9", "logicalName": "金額9", "domain": "金額", "notNull": true, "default": "0" },
+        { "name": "note_10", "logicalName": "備考10", "type": "text", "comment": "画面には表示しない" },
+        { "name": "is_active_11", "logicalName": "有効フラグ11", "type": "boolean", "notNull": true, "default": "true" }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "uniques": [
+        { "name": "table_00002_code_key", "columns": ["code_1"] }
+      ],
+      "indexes": [
+        { "name": "table_00002_ref_1_id_idx", "columns": [{ "name": "ref_1_id" }] },
+        { "name": "table_00002_ref_2_id_idx", "columns": [{ "name": "ref_2_id" }] },
+        { "name": "table_00002_ref_3_id_idx", "columns": [{ "name": "ref_3_id" }] }
+      ]
+    },
+    {
+      "name": "table_00003",
+      "logicalName": "業務テーブル3",
+      "columns": [
+        { "name": "id", "logicalName": "ID", "type": "bigint", "notNull": true, "identity": "always" },
+        { "name": "name_0", "logicalName": "名称0", "type": "text", "notNull": true },
+        { "name": "code_1", "logicalName": "管理コード1", "type": "varchar(20)", "notNull": true },
+        { "name": "amount_2", "logicalName": "金額2", "domain": "金額", "notNull": true, "default": "0" },
+        { "name": "note_3", "logicalName": "備考3", "type": "text", "comment": "画面には表示しない" },
+        { "name": "is_active_4", "logicalName": "有効フラグ4", "type": "boolean", "notNull": true, "default": "true" },
+        { "name": "created_at_5", "logicalName": "作成日時5", "type": "timestamptz", "notNull": true, "default": "now()" },
+        { "name": "due_on_6", "logicalName": "期限日6", "type": "date" },
+        { "name": "name_7", "logicalName": "名称7", "type": "text", "notNull": true },
+        { "name": "code_8", "logicalName": "管理コード8", "type": "varchar(20)", "notNull": true }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "uniques": [
+        { "name": "table_00003_code_key", "columns": ["code_1"] }
+      ]
+    },
+    {
+      "name": "table_00004",
+      "logicalName": "業務テーブル4",
+      "columns": [
+        { "name": "id", "logicalName": "ID", "type": "bigint", "notNull": true, "identity": "always" },
+        { "name": "ref_1_id", "logicalName": "参照1", "type": "bigint", "notNull": true },
+        { "name": "name_0", "logicalName": "名称0", "type": "text", "notNull": true },
+        { "name": "code_1", "logicalName": "管理コード1", "type": "varchar(20)", "notNull": true },
+        { "name": "amount_2", "logicalName": "金額2", "domain": "金額", "notNull": true, "default": "0" },
+        { "name": "note_3", "logicalName": "備考3", "type": "text", "comment": "画面には表示しない" },
+        { "name": "is_active_4", "logicalName": "有効フラグ4", "type": "boolean", "notNull": true, "default": "true" },
+        { "name": "created_at_5", "logicalName": "作成日時5", "type": "timestamptz", "notNull": true, "default": "now()" },
+        { "name": "due_on_6", "logicalName": "期限日6", "type": "date" },
+        { "name": "name_7", "logicalName": "名称7", "type": "text", "notNull": true },
+        { "name": "code_8", "logicalName": "管理コード8", "type": "varchar(20)", "notNull": true },
+        { "name": "amount_9", "logicalName": "金額9", "domain": "金額", "notNull": true, "default": "0" }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "uniques": [
+        { "name": "table_00004_code_key", "columns": ["code_1"] }
+      ],
+      "indexes": [
+        { "name": "table_00004_ref_1_id_idx", "columns": [{ "name": "ref_1_id" }] }
+      ]
+    },
+    {
+      "name": "table_00005",
+      "logicalName": "業務テーブル5",
+      "columns": [
+        { "name": "id", "logicalName": "ID", "type": "bigint", "notNull": true, "identity": "always" },
+        { "name": "name_0", "logicalName": "名称0", "type": "text", "notNull": true },
+        { "name": "code_1", "logicalName": "管理コード1", "type": "varchar(20)", "notNull": true },
+        { "name": "amount_2", "logicalName": "金額2", "domain": "金額", "notNull": true, "default": "0" },
+        { "name": "note_3", "logicalName": "備考3", "type": "text", "comment": "画面には表示しない" },
+        { "name": "is_active_4", "logicalName": "有効フラグ4", "type": "boolean", "notNull": true, "default": "true" },
+        { "name": "created_at_5", "logicalName": "作成日時5", "type": "timestamptz", "notNull": true, "default": "now()" },
+        { "name": "due_on_6", "logicalName": "期限日6", "type": "date" },
+        { "name": "name_7", "logicalName": "名称7", "type": "text", "notNull": true }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "uniques": [
+        { "name": "table_00005_code_key", "columns": ["code_1"] }
+      ]
+    },
+    {
+      "name": "table_00006",
+      "logicalName": "業務テーブル6",
+      "columns": [
+        { "name": "id", "logicalName": "ID", "type": "bigint", "notNull": true, "identity": "always" },
+        { "name": "ref_1_id", "logicalName": "参照1", "type": "bigint" },
+        { "name": "name_0", "logicalName": "名称0", "type": "text", "notNull": true },
+        { "name": "code_1", "logicalName": "管理コード1", "type": "varchar(20)", "notNull": true },
+        { "name": "amount_2", "logicalName": "金額2", "domain": "金額", "notNull": true, "default": "0" },
+        { "name": "note_3", "logicalName": "備考3", "type": "text", "comment": "画面には表示しない" },
+        { "name": "is_active_4", "logicalName": "有効フラグ4", "type": "boolean", "notNull": true, "default": "true" },
+        { "name": "created_at_5", "logicalName": "作成日時5", "type": "timestamptz", "notNull": true, "default": "now()" },
+        { "name": "due_on_6", "logicalName": "期限日6", "type": "date" },
+        { "name": "name_7", "logicalName": "名称7", "type": "text", "notNull": true },
+        { "name": "code_8", "logicalName": "管理コード8", "type": "varchar(20)", "notNull": true },
+        { "name": "amount_9", "logicalName": "金額9", "domain": "金額", "notNull": true, "default": "0" }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "uniques": [
+        { "name": "table_00006_code_key", "columns": ["code_1"] }
+      ],
+      "indexes": [
+        { "name": "table_00006_ref_1_id_idx", "columns": [{ "name": "ref_1_id" }] }
+      ]
+    },
+    {
+      "name": "table_00007",
+      "logicalName": "業務テーブル7",
+      "columns": [
+        { "name": "id", "logicalName": "ID", "type": "bigint", "notNull": true, "identity": "always" },
+        { "name": "ref_1_id", "logicalName": "参照1", "type": "bigint" },
+        { "name": "ref_2_id", "logicalName": "参照2", "type": "bigint", "notNull": true },
+        { "name": "name_0", "logicalName": "名称0", "type": "text", "notNull": true },
+        { "name": "code_1", "logicalName": "管理コード1", "type": "varchar(20)", "notNull": true },
+        { "name": "amount_2", "logicalName": "金額2", "domain": "金額", "notNull": true, "default": "0" },
+        { "name": "note_3", "logicalName": "備考3", "type": "text", "comment": "画面には表示しない" },
+        { "name": "is_active_4", "logicalName": "有効フラグ4", "type": "boolean", "notNull": true, "default": "true" },
+        { "name": "created_at_5", "logicalName": "作成日時5", "type": "timestamptz", "notNull": true, "default": "now()" },
+        { "name": "due_on_6", "logicalName": "期限日6", "type": "date" },
+        { "name": "name_7", "logicalName": "名称7", "type": "text", "notNull": true },
+        { "name": "code_8", "logicalName": "管理コード8", "type": "varchar(20)", "notNull": true },
+        { "name": "amount_9", "logicalName": "金額9", "domain": "金額", "notNull": true, "default": "0" },
+        { "name": "note_10", "logicalName": "備考10", "type": "text", "comment": "画面には表示しない" },
+        { "name": "is_active_11", "logicalName": "有効フラグ11", "type": "boolean", "notNull": true, "default": "true" },
+        { "name": "created_at_12", "logicalName": "作成日時12", "type": "timestamptz", "notNull": true, "default": "now()" },
+        { "name": "due_on_13", "logicalName": "期限日13", "type": "date" },
+        { "name": "name_14", "logicalName": "名称14", "type": "text", "notNull": true },
+        { "name": "code_15", "logicalName": "管理コード15", "type": "varchar(20)", "notNull": true },
+        { "name": "amount_16", "logicalName": "金額16", "domain": "金額", "notNull": true, "default": "0" }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "uniques": [
+        { "name": "table_00007_code_key", "columns": ["code_1"] }
+      ],
+      "indexes": [
+        { "name": "table_00007_ref_1_id_idx", "columns": [{ "name": "ref_1_id" }] },
+        { "name": "table_00007_ref_2_id_idx", "columns": [{ "name": "ref_2_id" }] }
+      ]
+    },
+    {
+      "name": "table_00008",
+      "logicalName": "業務テーブル8",
+      "columns": [
+        { "name": "id", "logicalName": "ID", "type": "bigint", "notNull": true, "identity": "always" },
+        { "name": "name_0", "logicalName": "名称0", "type": "text", "notNull": true },
+        { "name": "code_1", "logicalName": "管理コード1", "type": "varchar(20)", "notNull": true },
+        { "name": "amount_2", "logicalName": "金額2", "domain": "金額", "notNull": true, "default": "0" },
+        { "name": "note_3", "logicalName": "備考3", "type": "text", "comment": "画面には表示しない" },
+        { "name": "is_active_4", "logicalName": "有効フラグ4", "type": "boolean", "notNull": true, "default": "true" },
+        { "name": "created_at_5", "logicalName": "作成日時5", "type": "timestamptz", "notNull": true, "default": "now()" },
+        { "name": "due_on_6", "logicalName": "期限日6", "type": "date" },
+        { "name": "name_7", "logicalName": "名称7", "type": "text", "notNull": true },
+        { "name": "code_8", "logicalName": "管理コード8", "type": "varchar(20)", "notNull": true },
+        { "name": "amount_9", "logicalName": "金額9", "domain": "金額", "notNull": true, "default": "0" },
+        { "name": "note_10", "logicalName": "備考10", "type": "text", "comment": "画面には表示しない" },
+        { "name": "is_active_11", "logicalName": "有効フラグ11", "type": "boolean", "notNull": true, "default": "true" },
+        { "name": "created_at_12", "logicalName": "作成日時12", "type": "timestamptz", "notNull": true, "default": "now()" },
+        { "name": "due_on_13", "logicalName": "期限日13", "type": "date" },
+        { "name": "name_14", "logicalName": "名称14", "type": "text", "notNull": true }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "uniques": [
+        { "name": "table_00008_code_key", "columns": ["code_1"] }
+      ]
+    },
+    {
+      "name": "table_00009",
+      "logicalName": "業務テーブル9",
+      "columns": [
+        { "name": "id", "logicalName": "ID", "type": "bigint", "notNull": true, "identity": "always" },
+        { "name": "name_0", "logicalName": "名称0", "type": "text", "notNull": true },
+        { "name": "code_1", "logicalName": "管理コード1", "type": "varchar(20)", "notNull": true },
+        { "name": "amount_2", "logicalName": "金額2", "domain": "金額", "notNull": true, "default": "0" },
+        { "name": "note_3", "logicalName": "備考3", "type": "text", "comment": "画面には表示しない" },
+        { "name": "is_active_4", "logicalName": "有効フラグ4", "type": "boolean", "notNull": true, "default": "true" },
+        { "name": "created_at_5", "logicalName": "作成日時5", "type": "timestamptz", "notNull": true, "default": "now()" },
+        { "name": "due_on_6", "logicalName": "期限日6", "type": "date" },
+        { "name": "name_7", "logicalName": "名称7", "type": "text", "notNull": true },
+        { "name": "code_8", "logicalName": "管理コード8", "type": "varchar(20)", "notNull": true },
+        { "name": "amount_9", "logicalName": "金額9", "domain": "金額", "notNull": true, "default": "0" },
+        { "name": "note_10", "logicalName": "備考10", "type": "text", "comment": "画面には表示しない" }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "uniques": [
+        { "name": "table_00009_code_key", "columns": ["code_1"] }
+      ]
+    },
+    {
+      "name": "table_00010",
+      "logicalName": "業務テーブル10",
+      "columns": [
+        { "name": "id", "logicalName": "ID", "type": "bigint", "notNull": true, "identity": "always" },
+        { "name": "ref_1_id", "logicalName": "参照1", "type": "bigint", "notNull": true },
+        { "name": "name_0", "logicalName": "名称0", "type": "text", "notNull": true },
+        { "name": "code_1", "logicalName": "管理コード1", "type": "varchar(20)", "notNull": true },
+        { "name": "amount_2", "logicalName": "金額2", "domain": "金額", "notNull": true, "default": "0" },
+        { "name": "note_3", "logicalName": "備考3", "type": "text", "comment": "画面には表示しない" },
+        { "name": "is_active_4", "logicalName": "有効フラグ4", "type": "boolean", "notNull": true, "default": "true" },
+        { "name": "created_at_5", "logicalName": "作成日時5", "type": "timestamptz", "notNull": true, "default": "now()" },
+        { "name": "due_on_6", "logicalName": "期限日6", "type": "date" },
+        { "name": "name_7", "logicalName": "名称7", "type": "text", "notNull": true },
+        { "name": "code_8", "logicalName": "管理コード8", "type": "varchar(20)", "notNull": true },
+        { "name": "amount_9", "logicalName": "金額9", "domain": "金額", "notNull": true, "default": "0" },
+        { "name": "note_10", "logicalName": "備考10", "type": "text", "comment": "画面には表示しない" },
+        { "name": "is_active_11", "logicalName": "有効フラグ11", "type": "boolean", "notNull": true, "default": "true" },
+        { "name": "created_at_12", "logicalName": "作成日時12", "type": "timestamptz", "notNull": true, "default": "now()" }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "uniques": [
+        { "name": "table_00010_code_key", "columns": ["code_1"] }
+      ],
+      "indexes": [
+        { "name": "table_00010_ref_1_id_idx", "columns": [{ "name": "ref_1_id" }] }
+      ]
+    },
+    {
+      "name": "table_00011",
+      "logicalName": "業務テーブル11",
+      "columns": [
+        { "name": "id", "logicalName": "ID", "type": "bigint", "notNull": true, "identity": "always" },
+        { "name": "name_0", "logicalName": "名称0", "type": "text", "notNull": true },
+        { "name": "code_1", "logicalName": "管理コード1", "type": "varchar(20)", "notNull": true },
+        { "name": "amount_2", "logicalName": "金額2", "domain": "金額", "notNull": true, "default": "0" },
+        { "name": "note_3", "logicalName": "備考3", "type": "text", "comment": "画面には表示しない" },
+        { "name": "is_active_4", "logicalName": "有効フラグ4", "type": "boolean", "notNull": true, "default": "true" },
+        { "name": "created_at_5", "logicalName": "作成日時5", "type": "timestamptz", "notNull": true, "default": "now()" },
+        { "name": "due_on_6", "logicalName": "期限日6", "type": "date" },
+        { "name": "name_7", "logicalName": "名称7", "type": "text", "notNull": true },
+        { "name": "code_8", "logicalName": "管理コード8", "type": "varchar(20)", "notNull": true },
+        { "name": "amount_9", "logicalName": "金額9", "domain": "金額", "notNull": true, "default": "0" }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "uniques": [
+        { "name": "table_00011_code_key", "columns": ["code_1"] }
+      ]
+    },
+    {
+      "name": "table_00012",
+      "logicalName": "業務テーブル12",
+      "columns": [
+        { "name": "id", "logicalName": "ID", "type": "bigint", "notNull": true, "identity": "always" },
+        { "name": "name_0", "logicalName": "名称0", "type": "text", "notNull": true },
+        { "name": "code_1", "logicalName": "管理コード1", "type": "varchar(20)", "notNull": true },
+        { "name": "amount_2", "logicalName": "金額2", "domain": "金額", "notNull": true, "default": "0" },
+        { "name": "note_3", "logicalName": "備考3", "type": "text", "comment": "画面には表示しない" },
+        { "name": "is_active_4", "logicalName": "有効フラグ4", "type": "boolean", "notNull": true, "default": "true" },
+        { "name": "created_at_5", "logicalName": "作成日時5", "type": "timestamptz", "notNull": true, "default": "now()" },
+        { "name": "due_on_6", "logicalName": "期限日6", "type": "date" },
+        { "name": "name_7", "logicalName": "名称7", "type": "text", "notNull": true },
+        { "name": "code_8", "logicalName": "管理コード8", "type": "varchar(20)", "notNull": true },
+        { "name": "amount_9", "logicalName": "金額9", "domain": "金額", "notNull": true, "default": "0" },
+        { "name": "note_10", "logicalName": "備考10", "type": "text", "comment": "画面には表示しない" },
+        { "name": "is_active_11", "logicalName": "有効フラグ11", "type": "boolean", "notNull": true, "default": "true" },
+        { "name": "created_at_12", "logicalName": "作成日時12", "type": "timestamptz", "notNull": true, "default": "now()" },
+        { "name": "due_on_13", "logicalName": "期限日13", "type": "date" }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "uniques": [
+        { "name": "table_00012_code_key", "columns": ["code_1"] }
+      ]
+    },
+    {
+      "name": "table_00013",
+      "logicalName": "業務テーブル13",
+      "columns": [
+        { "name": "id", "logicalName": "ID", "type": "bigint", "notNull": true, "identity": "always" },
+        { "name": "ref_1_id", "logicalName": "参照1", "type": "bigint" },
+        { "name": "ref_2_id", "logicalName": "参照2", "type": "bigint", "notNull": true },
+        { "name": "ref_3_id", "logicalName": "参照3", "type": "bigint" },
+        { "name": "name_0", "logicalName": "名称0", "type": "text", "notNull": true },
+        { "name": "code_1", "logicalName": "管理コード1", "type": "varchar(20)", "notNull": true },
+        { "name": "amount_2", "logicalName": "金額2", "domain": "金額", "notNull": true, "default": "0" },
+        { "name": "note_3", "logicalName": "備考3", "type": "text", "comment": "画面には表示しない" },
+        { "name": "is_active_4", "logicalName": "有効フラグ4", "type": "boolean", "notNull": true, "default": "true" },
+        { "name": "created_at_5", "logicalName": "作成日時5", "type": "timestamptz", "notNull": true, "default": "now()" },
+        { "name": "due_on_6", "logicalName": "期限日6", "type": "date" },
+        { "name": "name_7", "logicalName": "名称7", "type": "text", "notNull": true },
+        { "name": "code_8", "logicalName": "管理コード8", "type": "varchar(20)", "notNull": true },
+        { "name": "amount_9", "logicalName": "金額9", "domain": "金額", "notNull": true, "default": "0" },
+        { "name": "note_10", "logicalName": "備考10", "type": "text", "comment": "画面には表示しない" },
+        { "name": "is_active_11", "logicalName": "有効フラグ11", "type": "boolean", "notNull": true, "default": "true" },
+        { "name": "created_at_12", "logicalName": "作成日時12", "type": "timestamptz", "notNull": true, "default": "now()" },
+        { "name": "due_on_13", "logicalName": "期限日13", "type": "date" },
+        { "name": "name_14", "logicalName": "名称14", "type": "text", "notNull": true },
+        { "name": "code_15", "logicalName": "管理コード15", "type": "varchar(20)", "notNull": true },
+        { "name": "amount_16", "logicalName": "金額16", "domain": "金額", "notNull": true, "default": "0" }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "uniques": [
+        { "name": "table_00013_code_key", "columns": ["code_1"] }
+      ],
+      "indexes": [
+        { "name": "table_00013_ref_1_id_idx", "columns": [{ "name": "ref_1_id" }] },
+        { "name": "table_00013_ref_2_id_idx", "columns": [{ "name": "ref_2_id" }] },
+        { "name": "table_00013_ref_3_id_idx", "columns": [{ "name": "ref_3_id" }] }
+      ]
+    },
+    {
+      "name": "table_00014",
+      "logicalName": "業務テーブル14",
+      "columns": [
+        { "name": "id", "logicalName": "ID", "type": "bigint", "notNull": true, "identity": "always" },
+        { "name": "ref_1_id", "logicalName": "参照1", "type": "bigint", "notNull": true },
+        { "name": "ref_2_id", "logicalName": "参照2", "type": "bigint", "notNull": true },
+        { "name": "ref_3_id", "logicalName": "参照3", "type": "bigint" },
+        { "name": "name_0", "logicalName": "名称0", "type": "text", "notNull": true },
+        { "name": "code_1", "logicalName": "管理コード1", "type": "varchar(20)", "notNull": true },
+        { "name": "amount_2", "logicalName": "金額2", "domain": "金額", "notNull": true, "default": "0" },
+        { "name": "note_3", "logicalName": "備考3", "type": "text", "comment": "画面には表示しない" },
+        { "name": "is_active_4", "logicalName": "有効フラグ4", "type": "boolean", "notNull": true, "default": "true" },
+        { "name": "created_at_5", "logicalName": "作成日時5", "type": "timestamptz", "notNull": true, "default": "now()" },
+        { "name": "due_on_6", "logicalName": "期限日6", "type": "date" },
+        { "name": "name_7", "logicalName": "名称7", "type": "text", "notNull": true },
+        { "name": "code_8", "logicalName": "管理コード8", "type": "varchar(20)", "notNull": true }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "uniques": [
+        { "name": "table_00014_code_key", "columns": ["code_1"] }
+      ],
+      "indexes": [
+        { "name": "table_00014_ref_1_id_idx", "columns": [{ "name": "ref_1_id" }] },
+        { "name": "table_00014_ref_2_id_idx", "columns": [{ "name": "ref_2_id" }] },
+        { "name": "table_00014_ref_3_id_idx", "columns": [{ "name": "ref_3_id" }] }
+      ]
+    },
+    {
+      "name": "table_00015",
+      "logicalName": "業務テーブル15",
+      "columns": [
+        { "name": "id", "logicalName": "ID", "type": "bigint", "notNull": true, "identity": "always" },
+        { "name": "ref_1_id", "logicalName": "参照1", "type": "bigint", "notNull": true },
+        { "name": "ref_2_id", "logicalName": "参照2", "type": "bigint", "notNull": true },
+        { "name": "name_0", "logicalName": "名称0", "type": "text", "notNull": true },
+        { "name": "code_1", "logicalName": "管理コード1", "type": "varchar(20)", "notNull": true },
+        { "name": "amount_2", "logicalName": "金額2", "domain": "金額", "notNull": true, "default": "0" },
+        { "name": "note_3", "logicalName": "備考3", "type": "text", "comment": "画面には表示しない" },
+        { "name": "is_active_4", "logicalName": "有効フラグ4", "type": "boolean", "notNull": true, "default": "true" },
+        { "name": "created_at_5", "logicalName": "作成日時5", "type": "timestamptz", "notNull": true, "default": "now()" },
+        { "name": "due_on_6", "logicalName": "期限日6", "type": "date" },
+        { "name": "name_7", "logicalName": "名称7", "type": "text", "notNull": true },
+        { "name": "code_8", "logicalName": "管理コード8", "type": "varchar(20)", "notNull": true },
+        { "name": "amount_9", "logicalName": "金額9", "domain": "金額", "notNull": true, "default": "0" },
+        { "name": "note_10", "logicalName": "備考10", "type": "text", "comment": "画面には表示しない" },
+        { "name": "is_active_11", "logicalName": "有効フラグ11", "type": "boolean", "notNull": true, "default": "true" }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "uniques": [
+        { "name": "table_00015_code_key", "columns": ["code_1"] }
+      ],
+      "indexes": [
+        { "name": "table_00015_ref_1_id_idx", "columns": [{ "name": "ref_1_id" }] },
+        { "name": "table_00015_ref_2_id_idx", "columns": [{ "name": "ref_2_id" }] }
+      ]
+    },
+    {
+      "name": "table_00016",
+      "logicalName": "業務テーブル16",
+      "columns": [
+        { "name": "id", "logicalName": "ID", "type": "bigint", "notNull": true, "identity": "always" },
+        { "name": "ref_1_id", "logicalName": "参照1", "type": "bigint", "notNull": true },
+        { "name": "name_0", "logicalName": "名称0", "type": "text", "notNull": true },
+        { "name": "code_1", "logicalName": "管理コード1", "type": "varchar(20)", "notNull": true },
+        { "name": "amount_2", "logicalName": "金額2", "domain": "金額", "notNull": true, "default": "0" },
+        { "name": "note_3", "logicalName": "備考3", "type": "text", "comment": "画面には表示しない" },
+        { "name": "is_active_4", "logicalName": "有効フラグ4", "type": "boolean", "notNull": true, "default": "true" },
+        { "name": "created_at_5", "logicalName": "作成日時5", "type": "timestamptz", "notNull": true, "default": "now()" },
+        { "name": "due_on_6", "logicalName": "期限日6", "type": "date" },
+        { "name": "name_7", "logicalName": "名称7", "type": "text", "notNull": true }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "uniques": [
+        { "name": "table_00016_code_key", "columns": ["code_1"] }
+      ],
+      "indexes": [
+        { "name": "table_00016_ref_1_id_idx", "columns": [{ "name": "ref_1_id" }] }
+      ]
+    },
+    {
+      "name": "table_00017",
+      "logicalName": "業務テーブル17",
+      "columns": [
+        { "name": "id", "logicalName": "ID", "type": "bigint", "notNull": true, "identity": "always" },
+        { "name": "ref_1_id", "logicalName": "参照1", "type": "bigint", "notNull": true },
+        { "name": "ref_2_id", "logicalName": "参照2", "type": "bigint" },
+        { "name": "ref_3_id", "logicalName": "参照3", "type": "bigint", "notNull": true },
+        { "name": "name_0", "logicalName": "名称0", "type": "text", "notNull": true },
+        { "name": "code_1", "logicalName": "管理コード1", "type": "varchar(20)", "notNull": true },
+        { "name": "amount_2", "logicalName": "金額2", "domain": "金額", "notNull": true, "default": "0" },
+        { "name": "note_3", "logicalName": "備考3", "type": "text", "comment": "画面には表示しない" },
+        { "name": "is_active_4", "logicalName": "有効フラグ4", "type": "boolean", "notNull": true, "default": "true" },
+        { "name": "created_at_5", "logicalName": "作成日時5", "type": "timestamptz", "notNull": true, "default": "now()" },
+        { "name": "due_on_6", "logicalName": "期限日6", "type": "date" },
+        { "name": "name_7", "logicalName": "名称7", "type": "text", "notNull": true },
+        { "name": "code_8", "logicalName": "管理コード8", "type": "varchar(20)", "notNull": true },
+        { "name": "amount_9", "logicalName": "金額9", "domain": "金額", "notNull": true, "default": "0" },
+        { "name": "note_10", "logicalName": "備考10", "type": "text", "comment": "画面には表示しない" }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "uniques": [
+        { "name": "table_00017_code_key", "columns": ["code_1"] }
+      ],
+      "indexes": [
+        { "name": "table_00017_ref_1_id_idx", "columns": [{ "name": "ref_1_id" }] },
+        { "name": "table_00017_ref_2_id_idx", "columns": [{ "name": "ref_2_id" }] },
+        { "name": "table_00017_ref_3_id_idx", "columns": [{ "name": "ref_3_id" }] }
+      ]
+    },
+    {
+      "name": "table_00018",
+      "logicalName": "業務テーブル18",
+      "columns": [
+        { "name": "id", "logicalName": "ID", "type": "bigint", "notNull": true, "identity": "always" },
+        { "name": "name_0", "logicalName": "名称0", "type": "text", "notNull": true },
+        { "name": "code_1", "logicalName": "管理コード1", "type": "varchar(20)", "notNull": true },
+        { "name": "amount_2", "logicalName": "金額2", "domain": "金額", "notNull": true, "default": "0" },
+        { "name": "note_3", "logicalName": "備考3", "type": "text", "comment": "画面には表示しない" },
+        { "name": "is_active_4", "logicalName": "有効フラグ4", "type": "boolean", "notNull": true, "default": "true" },
+        { "name": "created_at_5", "logicalName": "作成日時5", "type": "timestamptz", "notNull": true, "default": "now()" },
+        { "name": "due_on_6", "logicalName": "期限日6", "type": "date" },
+        { "name": "name_7", "logicalName": "名称7", "type": "text", "notNull": true },
+        { "name": "code_8", "logicalName": "管理コード8", "type": "varchar(20)", "notNull": true }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "uniques": [
+        { "name": "table_00018_code_key", "columns": ["code_1"] }
+      ]
+    },
+    {
+      "name": "table_00019",
+      "logicalName": "業務テーブル19",
+      "columns": [
+        { "name": "id", "logicalName": "ID", "type": "bigint", "notNull": true, "identity": "always" },
+        { "name": "name_0", "logicalName": "名称0", "type": "text", "notNull": true },
+        { "name": "code_1", "logicalName": "管理コード1", "type": "varchar(20)", "notNull": true },
+        { "name": "amount_2", "logicalName": "金額2", "domain": "金額", "notNull": true, "default": "0" },
+        { "name": "note_3", "logicalName": "備考3", "type": "text", "comment": "画面には表示しない" },
+        { "name": "is_active_4", "logicalName": "有効フラグ4", "type": "boolean", "notNull": true, "default": "true" },
+        { "name": "created_at_5", "logicalName": "作成日時5", "type": "timestamptz", "notNull": true, "default": "now()" },
+        { "name": "due_on_6", "logicalName": "期限日6", "type": "date" },
+        { "name": "name_7", "logicalName": "名称7", "type": "text", "notNull": true },
+        { "name": "code_8", "logicalName": "管理コード8", "type": "varchar(20)", "notNull": true },
+        { "name": "amount_9", "logicalName": "金額9", "domain": "金額", "notNull": true, "default": "0" },
+        { "name": "note_10", "logicalName": "備考10", "type": "text", "comment": "画面には表示しない" }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "uniques": [
+        { "name": "table_00019_code_key", "columns": ["code_1"] }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "name": "table_00002_ref_1_id_fkey",
+      "parent": { "table": "table_00001", "columns": ["id"] },
+      "child": { "table": "table_00002", "columns": ["ref_1_id"] },
+      "childCardinality": "0..n"
+    },
+    {
+      "name": "table_00002_ref_2_id_fkey",
+      "parent": { "table": "table_00001", "columns": ["id"] },
+      "child": { "table": "table_00002", "columns": ["ref_2_id"] },
+      "childCardinality": "0..n"
+    },
+    {
+      "name": "table_00002_ref_3_id_fkey",
+      "parent": { "table": "table_00000", "columns": ["id"] },
+      "child": { "table": "table_00002", "columns": ["ref_3_id"] },
+      "childCardinality": "0..n",
+      "onDelete": "cascade"
+    },
+    {
+      "name": "table_00004_ref_1_id_fkey",
+      "parent": { "table": "table_00000", "columns": ["id"] },
+      "child": { "table": "table_00004", "columns": ["ref_1_id"] },
+      "childCardinality": "0..n"
+    },
+    {
+      "name": "table_00006_ref_1_id_fkey",
+      "parent": { "table": "table_00003", "columns": ["id"] },
+      "child": { "table": "table_00006", "columns": ["ref_1_id"] },
+      "childCardinality": "0..n",
+      "onDelete": "cascade"
+    },
+    {
+      "name": "table_00007_ref_1_id_fkey",
+      "parent": { "table": "table_00003", "columns": ["id"] },
+      "child": { "table": "table_00007", "columns": ["ref_1_id"] },
+      "childCardinality": "0..n",
+      "onDelete": "cascade"
+    },
+    {
+      "name": "table_00007_ref_2_id_fkey",
+      "parent": { "table": "table_00005", "columns": ["id"] },
+      "child": { "table": "table_00007", "columns": ["ref_2_id"] },
+      "childCardinality": "0..n"
+    },
+    {
+      "name": "table_00010_ref_1_id_fkey",
+      "parent": { "table": "table_00002", "columns": ["id"] },
+      "child": { "table": "table_00010", "columns": ["ref_1_id"] },
+      "childCardinality": "0..n"
+    },
+    {
+      "name": "table_00013_ref_1_id_fkey",
+      "parent": { "table": "table_00003", "columns": ["id"] },
+      "child": { "table": "table_00013", "columns": ["ref_1_id"] },
+      "childCardinality": "0..n"
+    },
+    {
+      "name": "table_00013_ref_2_id_fkey",
+      "parent": { "table": "table_00005", "columns": ["id"] },
+      "child": { "table": "table_00013", "columns": ["ref_2_id"] },
+      "childCardinality": "0..n"
+    },
+    {
+      "name": "table_00013_ref_3_id_fkey",
+      "parent": { "table": "table_00012", "columns": ["id"] },
+      "child": { "table": "table_00013", "columns": ["ref_3_id"] },
+      "childCardinality": "0..n"
+    },
+    {
+      "name": "table_00014_ref_1_id_fkey",
+      "parent": { "table": "table_00013", "columns": ["id"] },
+      "child": { "table": "table_00014", "columns": ["ref_1_id"] },
+      "childCardinality": "0..n",
+      "onDelete": "cascade"
+    },
+    {
+      "name": "table_00014_ref_2_id_fkey",
+      "parent": { "table": "table_00012", "columns": ["id"] },
+      "child": { "table": "table_00014", "columns": ["ref_2_id"] },
+      "childCardinality": "0..n"
+    },
+    {
+      "name": "table_00014_ref_3_id_fkey",
+      "parent": { "table": "table_00007", "columns": ["id"] },
+      "child": { "table": "table_00014", "columns": ["ref_3_id"] },
+      "childCardinality": "0..n"
+    },
+    {
+      "name": "table_00015_ref_1_id_fkey",
+      "parent": { "table": "table_00014", "columns": ["id"] },
+      "child": { "table": "table_00015", "columns": ["ref_1_id"] },
+      "childCardinality": "0..n"
+    },
+    {
+      "name": "table_00015_ref_2_id_fkey",
+      "parent": { "table": "table_00002", "columns": ["id"] },
+      "child": { "table": "table_00015", "columns": ["ref_2_id"] },
+      "childCardinality": "0..n",
+      "onDelete": "cascade"
+    },
+    {
+      "name": "table_00016_ref_1_id_fkey",
+      "parent": { "table": "table_00010", "columns": ["id"] },
+      "child": { "table": "table_00016", "columns": ["ref_1_id"] },
+      "childCardinality": "0..n"
+    },
+    {
+      "name": "table_00017_ref_1_id_fkey",
+      "parent": { "table": "table_00014", "columns": ["id"] },
+      "child": { "table": "table_00017", "columns": ["ref_1_id"] },
+      "childCardinality": "0..n",
+      "onDelete": "cascade"
+    },
+    {
+      "name": "table_00017_ref_2_id_fkey",
+      "parent": { "table": "table_00005", "columns": ["id"] },
+      "child": { "table": "table_00017", "columns": ["ref_2_id"] },
+      "childCardinality": "0..n",
+      "onDelete": "cascade"
+    },
+    {
+      "name": "table_00017_ref_3_id_fkey",
+      "parent": { "table": "table_00002", "columns": ["id"] },
+      "child": { "table": "table_00017", "columns": ["ref_3_id"] },
+      "childCardinality": "0..n"
+    }
+  ],
+  "layout": {
+    "table_00000": { "x": 0, "y": 0 },
+    "table_00001": { "x": 340, "y": 0 },
+    "table_00002": { "x": 680, "y": 0 },
+    "table_00003": { "x": 1020, "y": 0 },
+    "table_00004": { "x": 1360, "y": 0 },
+    "table_00005": { "x": 0, "y": 520 },
+    "table_00006": { "x": 340, "y": 520 },
+    "table_00007": { "x": 680, "y": 520 },
+    "table_00008": { "x": 1020, "y": 520 },
+    "table_00009": { "x": 1360, "y": 520 },
+    "table_00010": { "x": 0, "y": 1040 },
+    "table_00011": { "x": 340, "y": 1040 },
+    "table_00012": { "x": 680, "y": 1040 },
+    "table_00013": { "x": 1020, "y": 1040 },
+    "table_00014": { "x": 1360, "y": 1040 },
+    "table_00015": { "x": 0, "y": 1560 },
+    "table_00016": { "x": 340, "y": 1560 },
+    "table_00017": { "x": 680, "y": 1560 },
+    "table_00018": { "x": 1020, "y": 1560 },
+    "table_00019": { "x": 1360, "y": 1560 }
+  }
+}

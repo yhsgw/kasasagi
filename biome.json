@@ -8,6 +8,7 @@
       "!package-lock.json",
       "!examples",
       "!schema",
+      "!test/frozen",
       "!test-results",
       "!playwright-report"
     ]
