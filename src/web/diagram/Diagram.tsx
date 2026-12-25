@@ -11,6 +11,7 @@ import {
   Position as Side,
 } from "@xyflow/react";
 import { type Ref, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import type { Change } from "../../core/changes.ts";
 import { type NameMode, tableSize } from "../../core/geometry.ts";
 import {
   type Model,
@@ -34,6 +35,8 @@ const ORIGIN: Position = { x: 0, y: 0 };
 export interface DiagramHandle {
   /** テーブルが見える位置まで図を動かす */
   show(table: string): void;
+  /** 元に戻すなどで変わったところが、すべて見える位置まで図を動かす */
+  showChange(change: Pick<Change, "tables" | "relations">): void;
   /** 次に図の内容が変わったとき、開いた直後と同じ見せ方にする */
   showImported(): void;
   /** 今見えている範囲で、新しいテーブルを置く場所 */
@@ -185,6 +188,8 @@ export function Diagram(props: DiagramProps) {
     [onSelect],
   );
 
+  const [changed, setChanged] = useState<Pick<Change, "tables" | "relations">>();
+
   /** テーブルが見えていなければ、見える位置まで図を動かす */
   const reveal = useCallback((name: string) => {
     const node = flow.current?.getNode(name);
@@ -203,6 +208,38 @@ export function Diagram(props: DiagramProps) {
     const over = Math.min(top + height * zoom + 12 - area.height, top - 12);
     if (over > 0) void flow.current.setViewport({ x, y: y - over, zoom });
   }, []);
+
+  /** 指定したテーブルが見えていなければ、全部が入るように図を動かす。読めないほどには縮小しない */
+  const revealAll = useCallback(
+    (names: readonly string[]) => {
+      const area = container.current;
+      const targets = names.flatMap((n) => flow.current?.getNode(n) ?? []);
+      if (!area || !flow.current || targets.length === 0) return;
+      const bounds = flow.current.getNodesBounds(targets);
+      const { x, y, zoom } = flow.current.getViewport();
+      const inside =
+        bounds.x * zoom + x >= 0 &&
+        bounds.y * zoom + y >= 0 &&
+        (bounds.x + bounds.width) * zoom + x <= area.offsetWidth &&
+        (bounds.y + bounds.height) * zoom + y <= area.offsetHeight;
+      if (inside) return;
+      const { minZoom, padding } = FIRST_VIEW;
+      const view = getViewportForBounds(bounds, area.offsetWidth, area.offsetHeight, 0, zoom, padding);
+      if (view.zoom >= Math.min(zoom, minZoom)) void flow.current.setViewport(view);
+      else reveal((targets[0] as TableNodeType).id);
+    },
+    [reveal],
+  );
+
+  // 変わったあとの図と、編集パネルが開いたあとの広さで確かめる
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 頼まれたときに 1 回だけ動かすため
+  useEffect(() => {
+    if (!changed) return;
+    const linked = model.relations.filter((r) => changed.relations.includes(relationKey(r)));
+    const names = [...changed.tables, ...linked.flatMap((r) => [r.parent.table, r.child.table])];
+    const frame = requestAnimationFrame(() => revealAll(names));
+    return () => cancelAnimationFrame(frame);
+  }, [changed]);
 
   // 編集パネルが開くと図の範囲が狭くなるので、その描画が済んでから確かめる
   const only = selection.tables.length === 1 ? selection.tables[0] : undefined;
@@ -255,6 +292,7 @@ export function Diagram(props: DiagramProps) {
 
   useImperativeHandle(ref, () => ({
     show: reveal,
+    showChange: setChanged,
     showImported() {
       firstRequested.current = true;
     },

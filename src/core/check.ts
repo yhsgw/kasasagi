@@ -85,15 +85,21 @@ function checkTable(model: Model, t: Table, issues: DesignIssue[]): void {
   for (const c of t.columns) checkColumn(resolveType(model, c), c, (s, m) => add(s, `${c.name}: ${m}`));
 }
 
+/** DDL が失敗する型の誤り */
+export function typeError(type: string): string | undefined {
+  // 時刻の精度が大きすぎるときは、PostgreSQL は警告を出して上限に直すだけで、失敗はしない
+  const adjusted = isBuiltin(type) && /^(time|interval)/.test(canonicalType(type));
+  return adjusted ? undefined : typeMistake(type);
+}
+
 function checkColumn(
   type: string,
   c: Column,
   add: (severity: DesignIssue["severity"], message: string) => void,
 ): void {
   const mistake = typeMistake(type);
-  // 時刻の精度が大きすぎるときは、PostgreSQL は警告を出して上限に直すだけで、失敗はしない
-  if (mistake) add(/^(time|interval)/.test(canonicalType(type)) ? "warning" : "error", mistake);
-  if (!isBuiltin(type))
+  if (mistake) add(typeError(type) ? "error" : "warning", mistake);
+  else if (!isBuiltin(type))
     add("warning", `型 ${type} は組み込みの型ではありません。DB に用意しておいてください`);
   if (c.identity !== undefined && !isInteger(type)) {
     add("error", "自動採番にできるのは smallint、integer、bigint だけです");

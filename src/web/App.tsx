@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { Change } from "../core/changes.ts";
 import { addTable, deleteRelation, deleteTable, moveTables } from "../core/edit.ts";
 import type { NameMode } from "../core/geometry.ts";
 import { fillLayout } from "../core/layout.ts";
 import { own, type Position, relationKey } from "../core/model.ts";
 import type { ApiError } from "./api.ts";
 import { Diagram, type DiagramHandle } from "./diagram/Diagram.tsx";
+import { guardNativeUndo, isUnfinished } from "./nativeUndo.ts";
 import { DdlDialog } from "./panels/DdlDialog.tsx";
 import { Dialog } from "./panels/fields.tsx";
 import { ImportDialog } from "./panels/ImportDialog.tsx";
@@ -24,11 +26,12 @@ type Popup =
 
 export function App() {
   const document = useDocument();
-  const { doc, apply, save, undo, redo, dirty, saving, notice } = document;
+  const { doc, apply, attempt, remove, save, dirty, saving, notice } = document;
   const [mode, setMode] = useState<NameMode>("logical");
   const [selection, setSelection] = useState<Selection>(NOTHING);
   const [popup, setPopup] = useState<Popup>();
   const diagram = useRef<DiagramHandle>(null);
+  const editors = useEditorKeys();
 
   const model = doc?.history.present;
   const table =
@@ -36,13 +39,29 @@ export function App() {
   const relation = model?.relations.find((r) => relationKey(r) === selection.relation);
 
   const removeSelected = useCallback(() => {
-    apply((m) => {
-      const existing = selection.tables.filter((n) => m.tables.some((t) => t.name === n));
-      const next = existing.reduce(deleteTable, m);
-      return selection.relation === undefined ? next : deleteRelation(next, selection.relation);
-    });
+    const { tables, relation } = selection;
+    if (relation !== undefined) apply((m) => deleteRelation(m, relation));
+    else if (tables.length > 0) {
+      const what = tables.length === 1 ? (tables[0] as string) : `${tables.length} テーブル`;
+      remove(what, (m) => tables.filter((n) => m.tables.some((t) => t.name === n)).reduce(deleteTable, m));
+    }
     setSelection(NOTHING);
-  }, [apply, selection]);
+  }, [apply, remove, selection]);
+
+  /** 元に戻したところ、やり直したところを選んで見せる */
+  const { undo, redo } = document;
+  const travel = useCallback((change: Change | undefined) => {
+    if (!change) return;
+    const { tables, relations } = change;
+    const relation = relations.length === 1 ? relations[0] : undefined;
+    if (tables.length > 0 || relation !== undefined) setSelection({ tables, relation });
+    diagram.current?.showChange(change);
+  }, []);
+
+  useEffect(() => {
+    window.addEventListener("beforeinput", guardNativeUndo, true);
+    return () => window.removeEventListener("beforeinput", guardNativeUndo, true);
+  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -52,18 +71,19 @@ export function App() {
       if (command && key === "s") {
         e.preventDefault();
         void save();
-      } else if (command && (key === "z" || key === "y") && !typing) {
-        // 入力欄の中では、ブラウザの「元に戻す」に任せる
+      } else if (command && (key === "z" || key === "y") && !e.isComposing) {
+        // 打ちかけの文字は、ブラウザの「元に戻す」に任せる
+        if (isUnfinished(e.target)) return;
         e.preventDefault();
-        if (key === "y" || e.shiftKey) redo();
-        else undo();
+        if (popup && popup.type !== "settings") return;
+        travel(key === "y" || e.shiftKey ? redo() : undo());
       } else if (key === "delete" && !typing && !popup) {
         removeSelected();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [save, undo, redo, removeSelected, popup]);
+  }, [save, undo, redo, travel, removeSelected, popup]);
 
   const onMove = useCallback(
     (positions: Record<string, Position>) =>
@@ -96,6 +116,7 @@ export function App() {
   }
   if (!doc || !model) return <main className="message">読み込んでいます…</main>;
 
+  const editing = { apply, attempt, remove };
   const first = selection.tables[0] ?? model.tables[0]?.name;
   return (
     <div className="app">
@@ -107,10 +128,10 @@ export function App() {
         <button type="button" className="primary" disabled={!dirty || saving} onClick={() => void save()}>
           保存
         </button>
-        <button type="button" disabled={doc.history.past.length === 0} onClick={undo}>
+        <button type="button" disabled={doc.history.past.length === 0} onClick={() => travel(undo())}>
           元に戻す
         </button>
-        <button type="button" disabled={doc.history.future.length === 0} onClick={redo}>
+        <button type="button" disabled={doc.history.future.length === 0} onClick={() => travel(redo())}>
           やり直す
         </button>
         <span className="divider" />
@@ -163,24 +184,32 @@ export function App() {
       </main>
       {table && (
         <TableEditor
+          key={editors.of(table.name)}
           model={model}
           table={table}
-          apply={apply}
-          onRenamed={(name) => setSelection({ tables: [name], relation: undefined })}
+          {...editing}
+          onRenamed={(name) => {
+            editors.renamed(table.name, name);
+            setSelection({ tables: [name], relation: undefined });
+          }}
           onPickRelation={(key) => setSelection({ tables: [], relation: key })}
         />
       )}
       {relation && (
         <RelationEditor
+          key={editors.of(relationKey(relation))}
           model={model}
           relation={relation}
-          apply={apply}
-          onChanged={(key) => setSelection({ tables: [], relation: key })}
+          {...editing}
+          onChanged={(key) => {
+            editors.renamed(relationKey(relation), key);
+            setSelection({ tables: [], relation: key });
+          }}
         />
       )}
 
       {popup?.type === "settings" && (
-        <SettingsDialog model={model} apply={apply} onClose={() => setPopup(undefined)} />
+        <SettingsDialog model={model} {...editing} onClose={() => setPopup(undefined)} />
       )}
       {popup?.type === "import" && (
         <ImportDialog
@@ -242,6 +271,11 @@ export function App() {
           role={notice.error ? "alert" : "status"}
         >
           {notice.text}
+          {notice.undoable && (
+            <button type="button" onClick={() => travel(undo())}>
+              元に戻す
+            </button>
+          )}
           {notice.error && (
             <button type="button" onClick={() => document.setNotice(undefined)}>
               閉じる
@@ -251,6 +285,24 @@ export function App() {
       )}
     </div>
   );
+}
+
+/**
+ * 編集欄の React の key。改名しても同じ値を保ち、入力のフォーカスを失わない。
+ * 別のものを選んだときは違う値になり、打ちかけの文字を持ち越さない。
+ */
+function useEditorKeys() {
+  const [keys] = useState(() => new Map<string, string>());
+  const count = useRef(0);
+  const of = (name: string) => keys.get(name) ?? name;
+  return {
+    of,
+    renamed(from: string, to: string) {
+      const key = of(from);
+      keys.set(from, `${from} ${++count.current}`);
+      keys.set(to, key);
+    },
+  };
 }
 
 function OpenFailure({ error, onRetry }: { error: ApiError; onRetry: () => void }) {

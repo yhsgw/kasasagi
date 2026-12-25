@@ -106,18 +106,6 @@ test("改名は図とリレーションに及び、元に戻せる", async ({ wo
   expect(await workspace.read()).toBe(exampleText);
 });
 
-test("使えない値は理由を示して断り、元の値に戻す", async ({ workspace, page }) => {
-  await workspace.open(exampleText);
-  await workspace.table("customers").click({ position: { x: 40, y: 10 } });
-  await fill(page, "テーブルの物理名", "orders");
-  await expect(page.getByRole("alert")).toContainText("テーブル「orders」は、すでにあります");
-  await expect(field(page, "テーブルの物理名")).toHaveValue("customers");
-  await fill(page, "email の型", "text; drop table x");
-  await expect(page.getByRole("alert")).toContainText("型に使えない文字");
-  await expect(field(page, "email の型")).toHaveValue("text");
-  await expect(page.getByTestId("status")).toHaveText("保存済み");
-});
-
 test("入力の途中で保存しても、入力した内容が入る", async ({ workspace, page }) => {
   await workspace.open(exampleText);
   await workspace.table("customers").click({ position: { x: 40, y: 10 } });

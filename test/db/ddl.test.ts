@@ -65,6 +65,8 @@ describe.each(HOSTS)("%s", (host) => {
       ["varchar(0)", { type: "varchar(0)" }],
       ["numeric(0)", { type: "numeric(0)" }],
       ["integer(4)", { type: "integer(4)" }],
+      ["varchar(300", { type: "varchar(300" }],
+      ["timestamp(3", { type: "timestamp(3" }],
     ];
     await withDatabase(host, async (db) => {
       for (const [title, column] of broken) {

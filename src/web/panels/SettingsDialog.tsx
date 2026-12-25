@@ -1,10 +1,12 @@
 import { useState } from "react";
+import { typeError } from "../../core/check.ts";
 import * as edit from "../../core/edit.ts";
 import type { Model } from "../../core/model.ts";
-import type { Apply } from "../useDocument.ts";
+import type { Editing } from "../useDocument.ts";
 import { Dialog, Labeled, optional, TextField } from "./fields.tsx";
 
-export function SettingsDialog({ model, apply, onClose }: { model: Model; apply: Apply; onClose(): void }) {
+export function SettingsDialog(props: Editing & { model: Model; onClose(): void }) {
+  const { model, apply, attempt, onClose } = props;
   const [name, setName] = useState("");
   const [type, setType] = useState("");
   const uses = (domain: string) =>
@@ -16,14 +18,14 @@ export function SettingsDialog({ model, apply, onClose }: { model: Model; apply:
           <TextField
             label="モデルの名前"
             value={model.name}
-            onCommit={(v) => apply((m) => edit.updateModelInfo(m, { name: v }))}
+            onCommit={(v) => attempt((m) => edit.updateModelInfo(m, { name: v }))}
           />
         </Labeled>
         <Labeled label="PostgreSQL のスキーマ">
           <TextField
             label="PostgreSQL のスキーマ"
             value={model.schema}
-            onCommit={(v) => apply((m) => edit.updateModelInfo(m, { schema: v }))}
+            onCommit={(v) => attempt((m) => edit.updateModelInfo(m, { schema: v }))}
           />
         </Labeled>
       </div>
@@ -42,7 +44,7 @@ export function SettingsDialog({ model, apply, onClose }: { model: Model; apply:
         <tbody>
           {model.domains.map((d, i) => {
             const update = (patch: Partial<typeof d>) =>
-              apply((m) => edit.updateDomain(m, d.name, { ...d, ...patch }));
+              attempt((m) => edit.updateDomain(m, d.name, { ...d, ...patch }));
             return (
               <tr key={i}>
                 <td>
@@ -56,6 +58,7 @@ export function SettingsDialog({ model, apply, onClose }: { model: Model; apply:
                   <TextField
                     label={`型ドメイン ${d.name} の型`}
                     value={d.type}
+                    problem={typeError(d.type)}
                     onCommit={(v) => update({ type: v })}
                   />
                 </td>

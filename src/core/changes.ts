@@ -1,0 +1,86 @@
+// 編集の前後のモデルを比べて、何が変わったかを短い言葉で表す。
+// 編集は変えたところだけを作り直すので、同じオブジェクトなら変わっていないとみなせる。
+import { type Model, own, relationKey, type Table } from "./model.ts";
+
+export interface Change {
+  /** 変わったテーブルのうち、変えたあとのモデルにあるもの */
+  tables: string[];
+  /** テーブルの内容は変わらず、リレーションだけが変わったときの relationKey の値 */
+  relations: string[];
+  text: string;
+}
+
+const label = (t: Table): string => t.logicalName ?? t.name;
+
+function moved(a: Model, b: Model, name: string): boolean {
+  const [p, q] = [own(a.layout, name), own(b.layout, name)];
+  return p?.x !== q?.x || p?.y !== q?.y;
+}
+
+/**
+ * from から to へ変わったところ。undone は、from が編集後、to が編集前(元に戻したとき)なら真。
+ * 追加や削除は、利用者が行った編集の向きで表す。
+ */
+export function describeChange(from: Model, to: Model, undone = true): Change {
+  const old = new Map(from.tables.map((t) => [t.name, t]));
+  const now = new Map(to.tables.map((t) => [t.name, t]));
+  const gone = from.tables.filter((t) => !now.has(t.name));
+  const changed: Table[] = [];
+  const appeared: Table[] = [];
+  for (const t of to.tables) {
+    const before = old.get(t.name);
+    if (before) {
+      if (before !== t || moved(from, to, t.name)) changed.push(t);
+      continue;
+    }
+    // 名前だけが変わったテーブルは、カラムの並びが同じものを指したまま残る
+    const renamed = gone.findIndex((g) => g.columns === t.columns);
+    if (renamed < 0) appeared.push(t);
+    else {
+      gone.splice(renamed, 1);
+      changed.push(t);
+    }
+  }
+
+  const found = new Set([...changed, ...appeared]);
+  const tables = to.tables.filter((t) => found.has(t)).map((t) => t.name);
+  const count = found.size + gone.length;
+  if (count > 0) {
+    const [added, deleted] = undone ? [gone, appeared] : [appeared, gone];
+    const what = count === 1 ? label([...found, ...gone][0] as Table) : `${count} テーブル`;
+    const how = added.length === count ? " の追加" : deleted.length === count ? " の削除" : "";
+    return { tables, relations: [], text: what + how };
+  }
+
+  const known = new Set(from.relations);
+  const left = new Set(to.relations);
+  const relations = to.relations.filter((r) => !known.has(r));
+  const all = relations.length > 0 ? relations : from.relations.filter((r) => !left.has(r));
+  if (all.length > 0) {
+    const text = all.length === 1 ? `リレーション ${all[0]?.name}` : `リレーション ${all.length} 本`;
+    return { tables: [], relations: relations.map(relationKey), text };
+  }
+  return { tables: [], relations: [], text: from.domains === to.domains ? "モデルの設定" : "型ドメイン" };
+}
+
+/** 削除したもののほかに、一緒に消えたもの。なければ undefined */
+export function lostByRemoval(before: Model, after: Model): string | undefined {
+  const left = new Set(after.relations.map(relationKey));
+  const survivors = new Map(after.tables.map((t) => [t.name, t]));
+  const relations = before.relations.filter(
+    (r) => !left.has(relationKey(r)) && (r.parent.table !== r.child.table || survivors.has(r.child.table)),
+  ).length;
+  let [uniques, indexes] = [0, 0];
+  for (const t of before.tables) {
+    const now = survivors.get(t.name);
+    if (!now) continue;
+    uniques += (t.uniques?.length ?? 0) - (now.uniques?.length ?? 0);
+    indexes += (t.indexes?.length ?? 0) - (now.indexes?.length ?? 0);
+  }
+  const lost = [
+    relations > 0 && `リレーション ${relations} 本`,
+    uniques > 0 && `ユニーク制約 ${uniques} 個`,
+    indexes > 0 && `インデックス ${indexes} 個`,
+  ].filter((x) => x !== false);
+  return lost.length > 0 ? lost.join("、") : undefined;
+}

@@ -4,8 +4,10 @@ import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState 
 interface TextFieldProps {
   label: string;
   value: string | undefined;
-  /** 入力欄を離れたとき、または Enter で呼ぶ。1 文字ごとには呼ばない */
-  onCommit(value: string): void;
+  /** 入力欄を離れたとき、または Enter で呼ぶ。1 文字ごとには呼ばない。断るときは理由を返す */
+  onCommit(value: string): string | undefined;
+  /** 確定した値にある誤り。値は変えずに、欄のそばに示す */
+  problem?: string | undefined;
   placeholder?: string;
   list?: string;
   multiline?: boolean;
@@ -14,29 +16,44 @@ interface TextFieldProps {
   autoFocus?: boolean;
 }
 
+interface Draft {
+  text: string;
+  /** 打ち始めたときの値。元に戻すなどで値が変わったら、打ちかけの文字は捨てる */
+  base: string;
+  /** 断られた理由。直すか Esc で取り消すまで、打った文字と一緒に残す */
+  rejected?: string | undefined;
+}
+
 /** 確定するまで元の値を変えない入力欄。Esc で入力を取り消す */
 export function TextField(props: TextFieldProps) {
   const value = props.value ?? "";
-  const [draft, setDraft] = useState<string>();
+  const [kept, setDraft] = useState<Draft>();
+  const draft = kept?.base === value ? kept : undefined;
   const cancelled = useRef(false);
+  const id = useId();
+  const problem = draft ? draft.rejected : props.problem;
   // 改行を含む値を 1 行の入力欄に入れると改行が消えるので、複数行の欄に切り替える
   const multiline = props.multiline === true || value.includes("\n");
 
   const shared = {
     "aria-label": props.label,
-    value: draft ?? value,
+    value: draft?.text ?? value,
+    "aria-invalid": problem !== undefined,
+    "aria-describedby": problem === undefined ? undefined : id,
+    "data-unfinished": draft !== undefined && draft.text !== value,
+    "data-rejected": draft?.rejected,
     placeholder: props.placeholder,
     disabled: props.disabled,
     autoFocus: props.autoFocus,
     onFocus: (e: { currentTarget: HTMLInputElement | HTMLTextAreaElement }) => {
       if (props.autoFocus) e.currentTarget.select();
     },
-    onChange: (e: { target: { value: string } }) => setDraft(e.target.value),
+    onChange: (e: { target: { value: string } }) => setDraft({ text: e.target.value, base: value }),
     onBlur: () => {
-      const next = draft;
-      setDraft(undefined);
-      if (!cancelled.current && next !== undefined && next !== value) props.onCommit(next);
+      const text = cancelled.current ? value : (draft?.text ?? value);
       cancelled.current = false;
+      const rejected = text === value ? undefined : props.onCommit(text);
+      setDraft(rejected === undefined ? undefined : { text, base: value, rejected });
     },
     onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
       if (e.nativeEvent.isComposing) return;
@@ -49,8 +66,20 @@ export function TextField(props: TextFieldProps) {
       }
     },
   };
-  if (multiline) return <textarea rows={Math.min(value.split("\n").length, 4)} {...shared} />;
-  return <input type="text" spellCheck={false} autoComplete="off" list={props.list} {...shared} />;
+  return (
+    <>
+      {multiline ? (
+        <textarea rows={Math.min(value.split("\n").length, 4)} {...shared} />
+      ) : (
+        <input type="text" spellCheck={false} autoComplete="off" list={props.list} {...shared} />
+      )}
+      {problem !== undefined && (
+        <span className="field-problem" id={id} role="alert">
+          {problem}
+        </span>
+      )}
+    </>
+  );
 }
 
 export function Labeled({ label, children }: { label: string; children: ReactNode }) {

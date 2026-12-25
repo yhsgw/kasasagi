@@ -1,7 +1,8 @@
 import { useState } from "react";
+import { typeError } from "../../core/check.ts";
 import * as edit from "../../core/edit.ts";
 import { type Model, type Relation, relationKey, resolveType, type Table } from "../../core/model.ts";
-import type { Apply } from "../useDocument.ts";
+import type { Editing } from "../useDocument.ts";
 import { Labeled, optional, TextField } from "./fields.tsx";
 import { KeysEditor } from "./KeysEditor.tsx";
 
@@ -37,14 +38,15 @@ const TABS: [Tab, string][] = [
   ["relations", "リレーション"],
 ];
 
-export function TableEditor(props: {
-  model: Model;
-  table: Table;
-  apply: Apply;
-  onRenamed(name: string): void;
-  onPickRelation(key: string): void;
-}) {
-  const { model, table, apply } = props;
+export function TableEditor(
+  props: Editing & {
+    model: Model;
+    table: Table;
+    onRenamed(name: string): void;
+    onPickRelation(key: string): void;
+  },
+) {
+  const { model, table, attempt } = props;
   const [tab, setTab] = useState<Tab>("columns");
   return (
     <section className="editor" aria-label="テーブルの編集">
@@ -54,7 +56,9 @@ export function TableEditor(props: {
             label="テーブルの物理名"
             value={table.name}
             onCommit={(v) => {
-              if (apply((m) => edit.renameTable(m, table.name, v))) props.onRenamed(v);
+              const problem = attempt((m) => edit.renameTable(m, table.name, v));
+              if (problem === undefined) props.onRenamed(v);
+              return problem;
             }}
           />
         </Labeled>
@@ -62,7 +66,7 @@ export function TableEditor(props: {
           <TextField
             label="テーブルの論理名"
             value={table.logicalName}
-            onCommit={(v) => apply((m) => edit.updateTable(m, table.name, { logicalName: optional(v) }))}
+            onCommit={(v) => attempt((m) => edit.updateTable(m, table.name, { logicalName: optional(v) }))}
           />
         </Labeled>
         <Labeled label="コメント">
@@ -70,13 +74,13 @@ export function TableEditor(props: {
             label="テーブルのコメント"
             multiline
             value={table.comment}
-            onCommit={(v) => apply((m) => edit.updateTable(m, table.name, { comment: optional(v) }))}
+            onCommit={(v) => attempt((m) => edit.updateTable(m, table.name, { comment: optional(v) }))}
           />
         </Labeled>
         <button
           type="button"
           className="danger"
-          onClick={() => apply((m) => edit.deleteTable(m, table.name))}
+          onClick={() => props.remove(table.name, (m) => edit.deleteTable(m, table.name))}
         >
           テーブルを削除
         </button>
@@ -89,15 +93,16 @@ export function TableEditor(props: {
         ))}
       </div>
       <div className="editor-body" role="tabpanel">
-        {tab === "columns" && <ColumnsEditor model={model} table={table} apply={apply} />}
-        {tab === "keys" && <KeysEditor table={table} apply={apply} />}
+        {tab === "columns" && <ColumnsEditor {...props} />}
+        {tab === "keys" && <KeysEditor {...props} />}
         {tab === "relations" && <RelationList model={model} table={table} onPick={props.onPickRelation} />}
       </div>
     </section>
   );
 }
 
-function ColumnsEditor({ model, table, apply }: { model: Model; table: Table; apply: Apply }) {
+function ColumnsEditor(props: Editing & { model: Model; table: Table }) {
+  const { model, table, apply, attempt, remove } = props;
   // 追加した行の物理名に、すぐ入力できるようにする
   const [added, setAdded] = useState<string>();
   const key = table.primaryKey?.columns ?? [];
@@ -125,8 +130,10 @@ function ColumnsEditor({ model, table, apply }: { model: Model; table: Table; ap
         </thead>
         <tbody>
           {table.columns.map((c, i) => {
-            const update = (patch: edit.ColumnPatch) =>
-              apply((m) => edit.updateColumn(m, table.name, c.name, patch));
+            const change = (patch: edit.ColumnPatch) => (m: Model) =>
+              edit.updateColumn(m, table.name, c.name, patch);
+            const update = (patch: edit.ColumnPatch) => apply(change(patch));
+            const enter = (patch: edit.ColumnPatch) => attempt(change(patch));
             const at = `${c.name} の`;
             return (
               // 改名しても入力欄を作り直さないよう、位置をキーにする
@@ -146,14 +153,14 @@ function ColumnsEditor({ model, table, apply }: { model: Model; table: Table; ap
                     label={`${at}物理名`}
                     value={c.name}
                     autoFocus={added === c.name}
-                    onCommit={(v) => apply((m) => edit.renameColumn(m, table.name, c.name, v))}
+                    onCommit={(v) => attempt((m) => edit.renameColumn(m, table.name, c.name, v))}
                   />
                 </td>
                 <td>
                   <TextField
                     label={`${at}論理名`}
                     value={c.logicalName}
-                    onCommit={(v) => update({ logicalName: optional(v) })}
+                    onCommit={(v) => enter({ logicalName: optional(v) })}
                   />
                 </td>
                 <td>
@@ -174,7 +181,8 @@ function ColumnsEditor({ model, table, apply }: { model: Model; table: Table; ap
                     list="types"
                     value={resolveType(model, c)}
                     disabled={c.domain !== undefined}
-                    onCommit={(v) => update({ type: v })}
+                    problem={typeError(resolveType(model, c))}
+                    onCommit={(v) => enter({ type: v })}
                   />
                 </td>
                 <td className="center">
@@ -190,7 +198,7 @@ function ColumnsEditor({ model, table, apply }: { model: Model; table: Table; ap
                   <TextField
                     label={`${at}デフォルト`}
                     value={c.default}
-                    onCommit={(v) => update({ default: optional(v) })}
+                    onCommit={(v) => enter({ default: optional(v) })}
                   />
                 </td>
                 <td>
@@ -211,7 +219,7 @@ function ColumnsEditor({ model, table, apply }: { model: Model; table: Table; ap
                     label={`${at}コメント`}
                     multiline
                     value={c.comment}
-                    onCommit={(v) => update({ comment: optional(v) })}
+                    onCommit={(v) => enter({ comment: optional(v) })}
                   />
                 </td>
                 <td className="buttons">
@@ -235,7 +243,9 @@ function ColumnsEditor({ model, table, apply }: { model: Model; table: Table; ap
                     type="button"
                     className="danger"
                     aria-label={`${at}行を削除`}
-                    onClick={() => apply((m) => edit.deleteColumn(m, table.name, c.name))}
+                    onClick={() =>
+                      remove(`${table.name}.${c.name}`, (m) => edit.deleteColumn(m, table.name, c.name))
+                    }
                   >
                     削除
                   </button>

@@ -403,6 +403,16 @@ textarea {
   color: var(--danger);
 }
 
+:is(input, textarea)[aria-invalid="true"] {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 1px var(--danger);
+}
+.field-problem {
+  display: block;
+  color: var(--danger);
+  font-size: 12px;
+}
+
 /* ---- 通知とダイアログ ---- */
 .notice {
   inset: 54px auto auto 50%;

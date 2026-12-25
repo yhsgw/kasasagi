@@ -1,5 +1,6 @@
 // 開いているファイルの状態。読み込み、編集の履歴、保存、他での変更の検出を受け持つ。
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { type Change, describeChange, lostByRemoval } from "../core/changes.ts";
 import { EditError } from "../core/edit.ts";
 import { type History, record, redo, startHistory, undo } from "../core/history.ts";
 import { fillLayout } from "../core/layout.ts";
@@ -16,10 +17,23 @@ export interface Doc {
 export interface Notice {
   text: string;
   error: boolean;
+  /** 「元に戻す」のボタンを付ける。次の編集をすると消える */
+  undoable?: boolean;
 }
 
 /** 編集を適用する。断られたら理由を通知し、false を返す */
 export type Apply = (change: (model: Model) => Model) => boolean;
+/** 編集を適用する。断られたら理由を返す。理由を入力欄のそばに出すときに使う */
+export type Attempt = (change: (model: Model) => Model) => string | undefined;
+/** 削除を適用する。ほかのものも一緒に消えたら知らせる */
+export type Remove = (what: string, change: (model: Model) => Model) => void;
+
+/** 編集欄に渡す操作 */
+export interface Editing {
+  apply: Apply;
+  attempt: Attempt;
+  remove: Remove;
+}
 
 type Action =
   | { type: "open"; doc: Doc | undefined }
@@ -47,6 +61,9 @@ export const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLInputElement ||
   target instanceof HTMLTextAreaElement ||
   target instanceof HTMLSelectElement;
+
+/** 断られた値が残っている入力欄 */
+const rejectedField = () => document.querySelector<HTMLElement>("[data-rejected]");
 
 export function useDocument() {
   const [doc, dispatchRaw] = useReducer(reduce, undefined);
@@ -83,19 +100,58 @@ export function useDocument() {
     void open();
   }, [open]);
 
-  const apply: Apply = useCallback(
+  const attempt: Attempt = useCallback(
     (change) => {
       const present = latest.current?.history.present;
-      if (!present) return false;
+      if (!present) return "ファイルが開かれていません";
       try {
         dispatch({ type: "edit", model: change(present) });
-        setNotice((n) => (n?.error ? undefined : n));
-        return true;
+        setNotice((n) => (n?.error || n?.undoable ? undefined : n));
+        return undefined;
       } catch (e) {
         if (!(e instanceof EditError)) throw e;
-        setNotice({ text: e.message, error: true });
-        return false;
+        return e.message;
       }
+    },
+    [dispatch],
+  );
+
+  const apply: Apply = useCallback(
+    (change) => {
+      const problem = attempt(change);
+      if (problem !== undefined) setNotice({ text: problem, error: true });
+      return problem === undefined;
+    },
+    [attempt],
+  );
+
+  const remove: Remove = useCallback(
+    (what, change) => {
+      const before = latest.current?.history.present;
+      if (!before || !apply(change)) return;
+      const lost = lostByRemoval(before, latest.current?.history.present ?? before);
+      if (lost) {
+        setNotice({
+          text: `${what} を削除しました。${lost}も消えました`,
+          error: false,
+          undoable: true,
+        });
+      }
+    },
+    [apply],
+  );
+
+  /** 元に戻すか、やり直す。変わったところを知らせ、呼んだ側が見せられるように返す */
+  const travel = useCallback(
+    (type: "undo" | "redo"): Change | undefined => {
+      const before = latest.current?.history.present;
+      dispatch({ type });
+      const after = latest.current?.history.present;
+      if (!before || !after || before === after) return undefined;
+      const change = describeChange(before, after, type === "undo");
+      const done = type === "undo" ? "元に戻しました" : "やり直しました";
+      setNotice({ text: `${done}: ${change.text}`, error: false });
+      return change;
     },
     [dispatch],
   );
@@ -107,6 +163,13 @@ export function useDocument() {
       if (isTyping(document.activeElement)) (document.activeElement as HTMLElement).blur();
       const current = latest.current;
       if (!current || busy.current) return;
+      // 見えている値と違うものを保存しないよう、断られた値を先に直してもらう
+      const rejected = rejectedField();
+      if (rejected) {
+        rejected.focus();
+        setNotice({ text: `保存していません。${rejected.dataset.rejected}`, error: true });
+        return;
+      }
       busy.current = true;
       setSaving(true);
       try {
@@ -130,7 +193,7 @@ export function useDocument() {
 
   useEffect(() => {
     if (!notice || notice.error) return;
-    const timer = setTimeout(() => setNotice(undefined), 2500);
+    const timer = setTimeout(() => setNotice(undefined), notice.undoable ? 10_000 : 2500);
     return () => clearTimeout(timer);
   }, [notice]);
 
@@ -149,6 +212,8 @@ export function useDocument() {
     openError,
     open,
     apply,
+    attempt,
+    remove,
     save,
     saving,
     dirty,
@@ -156,7 +221,7 @@ export function useDocument() {
     setNotice,
     conflict,
     keepEditing: useCallback(() => setConflict(false), []),
-    undo: useCallback(() => dispatch({ type: "undo" }), [dispatch]),
-    redo: useCallback(() => dispatch({ type: "redo" }), [dispatch]),
+    undo: useCallback(() => travel("undo"), [travel]),
+    redo: useCallback(() => travel("redo"), [travel]),
   };
 }
