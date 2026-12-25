@@ -1,0 +1,67 @@
+# PostgreSQL
+
+PostgreSQL の設計、DDL の生成、DB からの取り込みができます。
+
+| 項目 | 内容 |
+|---|---|
+| 確認している版 | 19、18、15 |
+| Cloud SQL for PostgreSQL、Aurora PostgreSQL | **試験的**です。[確認の範囲](#確認の範囲)を見てください |
+
+取り込みの操作は[使い方](../usage.md#db-からの取り込み)を見てください。このページでは、接続のしかたを説明します。
+
+## 環境変数
+
+取り込みの画面で空欄にした項目には、kasasagi を起動したときの環境変数の値が使われます。
+
+| 環境変数 | 内容 |
+|---|---|
+| `PGHOST`、`PGPORT`、`PGDATABASE`、`PGUSER`、`PGPASSWORD` | 接続先、ユーザー、パスワード |
+| `PGPASSFILE` | パスワードを書いたファイル。指定がなければ `~/.pgpass` |
+| `PGSSLMODE` | 通信の暗号化。画面で「環境変数 PGSSLMODE に従う」を選んだときに使います |
+| `PGSSLROOTCERT` | サーバーの証明書を確かめるための、CA 証明書のファイル |
+
+## サーバーの証明書を確かめる
+
+ネットワーク越しの DB には、「暗号化し、サーバーの証明書も確かめる」を選んで接続してください。接続先が本物かどうかを確かめられます。
+
+クラウドや社内の DB は、専用の認証局の証明書を使っていることがあります。そのときは、認証局の CA 証明書(PEM 形式)を環境変数で指定して起動します。
+
+```sh
+PGSSLROOTCERT=~/certs/ca.pem ./kasasagi ~/myapp.kasasagi.json
+```
+
+ファイルは読み取り専用でコンテナに渡されます。
+
+## Aurora PostgreSQL
+
+1. AWS の CA 証明書 [global-bundle.pem](https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem) をダウンロードします([AWS の説明](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/UsingWithRDS.SSL.html))。
+2. `PGSSLROOTCERT` に指定して起動します。
+3. 取り込みの画面で「暗号化し、サーバーの証明書も確かめる」を選びます。ホストには、クラスターのエンドポイントを入力します。
+
+IAM 認証を使うときは、パスワードの欄に `aws rds generate-db-auth-token` で作ったトークンを貼り付けます。トークンは 15 分で使えなくなります。
+
+## Cloud SQL for PostgreSQL
+
+[Cloud SQL Auth Proxy](https://docs.cloud.google.com/sql/docs/postgres/sql-proxy) を使う方法をお勧めします。暗号化と接続の許可は Auth Proxy が受け持つので、CA 証明書の指定は要りません。
+
+1. kasasagi と同じ PC で Auth Proxy を起動します。
+
+   ```sh
+   ./cloud-sql-proxy --port 5432 プロジェクト:リージョン:インスタンス
+   ```
+
+2. [localhost の PostgreSQL](../usage.md#localhost-の-postgresql) と同じ手順で接続します。
+
+IAM データベース認証を使うときは、Auth Proxy に `--auto-iam-authn` を付けます。
+
+Auth Proxy を使わずに接続するときは、インスタンスの CA 証明書を `PGSSLROOTCERT` に指定します。証明書の名前が接続先のホスト名と一致しないインスタンスには、証明書を確かめる設定では接続できません。
+
+## 確認の範囲
+
+| 内容 | 確認の方法 |
+|---|---|
+| DDL の実行と取り込み | PostgreSQL 19、18、15 で、変更のたびに自動で確かめています |
+| 専用の認証局の証明書を使う接続 | テスト用の認証局を作り、PostgreSQL 18 で確かめています |
+| Cloud SQL と Aurora への接続、Auth Proxy、IAM 認証 | **確かめていません。** 上の手順は、各サービスの公式の文書をもとにしています |
+
+Cloud SQL や Aurora で動いたかどうかは、[動作の報告](https://github.com/yhsgw/kasasagi/issues/new/choose)で教えてください。

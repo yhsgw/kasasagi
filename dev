@@ -63,8 +63,9 @@ parallel() {
   return "$failed"
 }
 
-db_up() { compose up -d --wait db-new db-old; }
-db_down() { compose rm -sf db-new db-old >/dev/null 2>&1 || true; }
+DATABASES=(db-new db-18 db-old)
+db_up() { compose up -d --wait "${DATABASES[@]}"; }
+db_down() { compose rm -sf "${DATABASES[@]}" >/dev/null 2>&1 || true; }
 
 fast() {
   parallel \

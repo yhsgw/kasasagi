@@ -163,6 +163,8 @@ macOS では、`Ctrl` を `Cmd`、`Alt` を `Option`、`Delete` を `Fn+Delete` 
 
 ネットワーク越しの DB に接続するときは、「通信の暗号化(TLS)」を選んでください。画面でも `PGSSLMODE` でも指定しなければ、通信は暗号化されません。
 
+CA 証明書の指定と、Cloud SQL や Aurora に接続する手順は、[PostgreSQL](databases/postgresql.md) を見てください。
+
 ### localhost の PostgreSQL
 
 kasasagi と同じ PC で動いている PostgreSQL に接続するときの手順です。kasasagi はコンテナの中で動くので、そのままでは `localhost` に接続できません。

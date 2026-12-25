@@ -57,6 +57,20 @@ args=(
 for name in PGHOST PGPORT PGDATABASE PGUSER PGPASSWORD PGSSLMODE; do
   [ -n "${!name:-}" ] && args+=(--env "$name")
 done
+
+# 環境変数で指定された CA 証明書のファイルを、読み取り専用で渡す
+pass_certificate() { # 引数: 環境変数の名前
+  local path=${!1:-}
+  [ -n "$path" ] || return 0
+  if [ "$path" = system ]; then
+    args+=(--env "$1")
+    return 0
+  fi
+  [ -f "$path" ] || { echo "CA 証明書のファイルがありません($1): $path" >&2; exit 2; }
+  path=$(cd "$(dirname "$path")" && pwd)/$(basename "$path")
+  args+=(--mount "type=bind,source=$path,target=/run/$1.pem,readonly" --env "$1=/run/$1.pem")
+}
+pass_certificate PGSSLROOTCERT
 pgpass=${PGPASSFILE:-$HOME/.pgpass}
 if [ -f "$pgpass" ]; then
   args+=(--mount "type=bind,source=$pgpass,target=/run/pgpass,readonly" --env PGPASSFILE=/run/pgpass)

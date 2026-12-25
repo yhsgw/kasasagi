@@ -68,7 +68,7 @@ kasasagi と同じ PC で動いている PostgreSQL に接続するときの手�
 |---|---|---|
 | OS | Linux(x86-64) | macOS、arm64(Apple Silicon を含む) |
 | ブラウザ | Chromium | Chrome、Safari、Firefox |
-| PostgreSQL | 19、15 | その他の版 |
+| PostgreSQL | 19、18、15 | その他の版、クラウドのサービス([PostgreSQL](docs/databases/postgresql.md)) |
 
 macOS でも動くように作っていますが、実機ではまだ確認できていません。Windows 用の起動スクリプトはありません。動いた、動かなかったという報告を [Issue](https://github.com/yhsgw/kasasagi/issues/new/choose) で歓迎します。
 
@@ -86,6 +86,7 @@ macOS でも動くように作っていますが、実機ではまだ確認で�
 ## 文書
 
 - [使い方](docs/usage.md): 編集、キーの一覧、DDL、図の書き出し、DB からの取り込み、起動オプション
+- [PostgreSQL](docs/databases/postgresql.md): 接続のしかた、Cloud SQL と Aurora
 - [保存形式](docs/file-format.md): `.kasasagi.json` の仕様
 - [設計と安全性](docs/design.md): 全体の構成と、データや接続情報の扱い
 - [性能](docs/performance.md): 大きなモデルでの測定結果

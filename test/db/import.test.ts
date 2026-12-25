@@ -12,7 +12,7 @@ import type { Model } from "../../src/core/model.ts";
 import { readCatalog } from "../../src/server/import/postgresql.ts";
 import { generateModel } from "../generate.ts";
 import { builtinNamesModel, cyclicModel, trickyModel } from "../samples.ts";
-import { HOSTS, withDatabase } from "./server.ts";
+import { enableTls, HOSTS, withDatabase } from "./server.ts";
 import { UNSUPPORTED } from "./unsupported.ts";
 
 const example = parseModel(
@@ -151,6 +151,52 @@ describe.each(HOSTS)("%s", (host) => {
       const before = await state();
       await importFrom(host, database, "public");
       expect(await state()).toBe(before);
+    });
+  });
+});
+
+describe("専用の認証局を使う DB(CA 証明書の指定)", () => {
+  const host = HOSTS[1] as string;
+
+  test("指定した認証局の証明書なら接続し、別の認証局なら断る", async () => {
+    await withDatabase(host, async (db, database) => {
+      const certificates = await enableTls(db, host);
+      const dir = await mkdtemp(join(tmpdir(), "ca-"));
+      const env = { ...process.env };
+      const write = async (name: string, text: string) => {
+        await writeFile(join(dir, name), text);
+        return join(dir, name);
+      };
+      const read = (tls: "" | "encrypt" | "verify") =>
+        readCatalog({ host, database, user: "postgres", tls }, "public");
+      try {
+        await read("encrypt");
+        await expect(read("verify")).rejects.toThrow(/証明書を確かめられません.*PGSSLROOTCERT/);
+
+        process.env.PGSSLROOTCERT = await write("ca.pem", certificates.ca);
+        await read("verify");
+        process.env.PGSSLMODE = "verify-full";
+        await read("");
+        delete process.env.PGSSLMODE;
+
+        process.env.PGSSLROOTCERT = await write("other.pem", certificates.other);
+        await expect(read("verify")).rejects.toThrow("証明書を確かめられません");
+        // 証明書を確かめない接続では、ファイルを使わない
+        await read("encrypt");
+
+        process.env.PGSSLROOTCERT = await write("bad.pem", "証明書ではない");
+        await expect(read("verify")).rejects.toThrow(/CA 証明書.*PGSSLROOTCERT/);
+        process.env.PGSSLROOTCERT = join(dir, "none.pem");
+        await expect(read("verify")).rejects.toThrow(/CA 証明書.*PGSSLROOTCERT/);
+        // libpq と同じく、system は OS などが信頼する認証局を指す
+        process.env.PGSSLROOTCERT = "system";
+        await expect(read("verify")).rejects.toThrow("証明書を確かめられません");
+      } finally {
+        process.env = env;
+        await rm(dir, { recursive: true });
+        await db.query("alter system reset all");
+        await db.query("select pg_reload_conf()");
+      }
     });
   });
 });
