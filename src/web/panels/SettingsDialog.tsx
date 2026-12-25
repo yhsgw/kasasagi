@@ -37,15 +37,17 @@ export function SettingsDialog(props: Editing & { model: Model; onClose(): void 
             ))}
           </select>
         </Labeled>
-        <Labeled label={schema.label}>
-          <TextField
-            label={schema.label}
-            value={model.schema}
-            onCommit={(v) =>
-              attempt((m) => edit.updateModelInfo(m, { schema: schema.required ? v : optional(v) }))
-            }
-          />
-        </Labeled>
+        {schema && (
+          <Labeled label={schema.label}>
+            <TextField
+              label={schema.label}
+              value={model.schema}
+              onCommit={(v) =>
+                attempt((m) => edit.updateModelInfo(m, { schema: schema.required ? v : optional(v) }))
+              }
+            />
+          </Labeled>
+        )}
       </div>
       <h3>型ドメイン</h3>
       <p className="hint">型に名前を付けて使い回せます。DDL では、元の型に展開します。</p>

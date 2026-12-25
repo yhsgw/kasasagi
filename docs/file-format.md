@@ -68,8 +68,8 @@
 |---|---|
 | `format`、`formatVersion` | 形式の名前と版です。`database` が `"postgresql"` なら `1`、ほかの DB なら `2` です |
 | `name` | モデルの名前 |
-| `database` | DB の種類。`"postgresql"` か `"mysql"` です |
-| `schema` | PostgreSQL ではスキーマ名です。MySQL ではデータベース名で、省けます |
+| `database` | DB の種類。`"postgresql"`、`"mysql"`、`"sqlite"` のいずれかです |
+| `schema` | PostgreSQL ではスキーマ名です。MySQL ではデータベース名で、省けます。SQLite では書きません |
 | `domains` | 型ドメイン。名前と、元になる型 |
 | `tables` | テーブル。カラム、主キー、ユニーク制約、インデックスを含みます |
 | `relations` | 外部キー。親と子のテーブル、カラムの対応、子の件数、削除と更新のときの動作 |
@@ -77,7 +77,7 @@
 
 - カラムには、`type`(その DB の型)と `domain`(型ドメインの名前)のどちらか一方を書きます。
 - `childCardinality` は、親 1 件に対する子の件数です。`0..1`、`1`、`0..n`、`1..n` のいずれかです。
-- `identity` は、自動採番の種類です。PostgreSQL では `always` か `byDefault`、MySQL では `byDefault` を書きます。
+- `identity` は、自動採番の種類です。PostgreSQL では `always` か `byDefault`、ほかの DB では `byDefault` を書きます。
 - 決められていない項目があるファイルは、エラーになって開けません。
 
 ## 名前による参照

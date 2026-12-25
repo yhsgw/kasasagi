@@ -189,7 +189,6 @@ function FileFields(props: {
         <input
           type="file"
           required
-          accept={file.accept}
           multiple={file.multiple}
           onChange={(e) => setFiles([...(e.target.files ?? [])])}
         />

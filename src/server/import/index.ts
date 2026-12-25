@@ -28,6 +28,8 @@ export async function importModel(request: ImportRequest): Promise<Imported> {
       ]);
       return modelFromCatalog(name, await readCatalog(connection, schema));
     }
+    case "sqlite":
+      throw new ImportError("SQLite の定義は、ファイルから取り込んでください");
     case "mysql": {
       const [{ readDefinition }, { modelFromDefinition }] = await Promise.all([
         import("./mysql.ts"),
@@ -40,19 +42,29 @@ export async function importModel(request: ImportRequest): Promise<Imported> {
 
 /** 利用者が DB から書き出したファイルを読む */
 export async function importFiles(database: Database, name: string, files: File[]): Promise<Imported> {
-  if (database === "mysql") {
-    const { judgeVersion, modelFromDefinition, parseDefinition } = await import(
-      "../../core/dialects/mysql/catalog.ts"
-    );
-    const definition = parseDefinition((await files[0]?.text()) ?? "");
-    if (!definition) {
-      throw new ImportError(
-        "ファイルを読めません。画面に出る SQL の結果を、そのまま保存したファイルを選んでください",
-      );
+  switch (database) {
+    case "sqlite": {
+      const [{ readSqlite }, { modelFromSqlite }] = await Promise.all([
+        import("./sqlite.ts"),
+        import("../../core/dialects/sqlite/catalog.ts"),
+      ]);
+      return modelFromSqlite(name, await readSqlite(files));
     }
-    const { refused } = judgeVersion(definition.version);
-    if (refused) throw new ImportError(refused);
-    return modelFromDefinition(name, definition);
+    case "mysql": {
+      const { judgeVersion, modelFromDefinition, parseDefinition } = await import(
+        "../../core/dialects/mysql/catalog.ts"
+      );
+      const definition = parseDefinition((await files[0]?.text()) ?? "");
+      if (!definition) {
+        throw new ImportError(
+          "ファイルを読めません。画面に出る SQL の結果を、そのまま保存したファイルを選んでください",
+        );
+      }
+      const { refused } = judgeVersion(definition.version);
+      if (refused) throw new ImportError(refused);
+      return modelFromDefinition(name, definition);
+    }
+    case "postgresql":
+      throw new ImportError("この種類の DB では、ファイルから取り込めません");
   }
-  throw new ImportError("この種類の DB では、ファイルから取り込めません");
 }

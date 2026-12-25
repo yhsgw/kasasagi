@@ -1,0 +1,94 @@
+{
+  "format": "kasasagi",
+  "formatVersion": 2,
+  "name": "tricky",
+  "database": "sqlite",
+  "tables": [
+    {
+      "name": "no_key",
+      "columns": [
+        { "name": "x", "type": "text" }
+      ]
+    },
+    {
+      "name": "order",
+      "logicalName": "注文 '引用符' (括弧, カンマ) と \"記号\"",
+      "comment": "1 行目 */ の途中\n2 行目 'x'; -- コメントではない\n\n空行のあと",
+      "columns": [
+        { "name": "select", "logicalName": "番号", "type": "integer", "notNull": true, "identity": "byDefault" },
+        { "name": "Mixed Case", "type": "varchar(20)", "notNull": true, "comment": "論理名なし\n(2 行目" },
+        { "name": "quote\"d", "type": "decimal(12,2)", "default": "0" },
+        { "name": "金額", "type": "numeric", "notNull": true },
+        { "name": "at", "type": "datetime", "notNull": true, "default": "CURRENT_TIMESTAMP" },
+        { "name": "price$", "logicalName": "価格", "type": "double precision" },
+        { "name": "manager", "type": "integer" }
+      ],
+      "primaryKey": { "name": "order pk", "columns": ["select"] },
+      "uniques": [
+        { "name": "order_uk", "columns": ["Mixed Case", "金額"] }
+      ],
+      "indexes": [
+        { "name": "Order Idx", "columns": [{ "name": "at", "order": "desc" }, { "name": "quote\"d" }] },
+        { "name": "order_unique_idx", "unique": true, "columns": [{ "name": "manager" }] }
+      ]
+    },
+    {
+      "name": "shipments",
+      "columns": [
+        { "name": "id", "type": "integer", "notNull": true },
+        { "name": "o", "type": "integer" },
+        { "name": "n", "type": "integer" },
+        { "name": "u", "type": "text", "default": "lower(hex(randomblob(16)))" },
+        { "name": "day", "type": "date", "default": "date('now', '+1 day')" },
+        { "name": "sum", "type": "integer", "default": "(1) + (2)" },
+        { "name": "previous", "type": "integer" }
+      ],
+      "primaryKey": { "name": "check", "columns": ["id"] }
+    },
+    {
+      "name": "明細",
+      "logicalName": "注文明細",
+      "columns": [
+        { "name": "order", "type": "integer", "notNull": true },
+        { "name": "no", "type": "integer", "notNull": true },
+        { "name": "code", "type": "text", "default": "'it''s (x'" },
+        { "name": "flag", "type": "boolean", "notNull": true, "default": "true" },
+        { "name": "empty", "type": "text", "notNull": true, "default": "''" },
+        { "name": "minus", "type": "real", "default": "-1.5" },
+        { "name": "raw", "type": "blob", "default": "x'00ff'" }
+      ],
+      "primaryKey": { "columns": ["order", "no"] }
+    }
+  ],
+  "relations": [
+    {
+      "name": "composite",
+      "parent": { "table": "明細", "columns": ["order", "no"] },
+      "child": { "table": "shipments", "columns": ["o", "n"] },
+      "childCardinality": "0..n",
+      "onDelete": "restrict",
+      "onUpdate": "setDefault"
+    },
+    {
+      "name": "meisai fk",
+      "parent": { "table": "order", "columns": ["select"] },
+      "child": { "table": "明細", "columns": ["order"] },
+      "childCardinality": "0..n",
+      "onDelete": "cascade",
+      "onUpdate": "cascade"
+    },
+    {
+      "name": "previous",
+      "parent": { "table": "shipments", "columns": ["id"] },
+      "child": { "table": "shipments", "columns": ["previous"] },
+      "childCardinality": "0..n"
+    },
+    {
+      "name": "self",
+      "parent": { "table": "order", "columns": ["select"] },
+      "child": { "table": "order", "columns": ["manager"] },
+      "childCardinality": "0..1",
+      "onDelete": "setNull"
+    }
+  ]
+}

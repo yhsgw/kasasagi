@@ -1,6 +1,7 @@
 // ファイルの形の定義。型、検証、JSON Schema は、すべてここから作る。DB の種類によって、少しずつ違う。
 // Zod を画面に含めないため、画面から使うもの(関数と定数)は model.ts に置く。
 import * as z from "zod";
+import type { Dialect } from "./dialects/dialect.ts";
 import { dialectOf } from "./dialects/index.ts";
 import {
   CARDINALITIES,
@@ -56,11 +57,18 @@ const Relation = z.strictObject({
 
 const Position = z.strictObject({ x: z.int(), y: z.int() });
 
+/** 有無と、必須かどうかは DB の種類で違うが、型の上では省けるものとして扱う */
+function schemaField(schema: Dialect["schema"]) {
+  const field = schema && Name.describe(schema.description);
+  return (field ? { schema: schema.required ? field : field.optional() } : {}) as {
+    schema: z.ZodOptional<typeof Name>;
+  };
+}
+
 /** database の値ごとの、モデルの形 */
 export function modelSchema(database: Database) {
   const dialect = dialectOf({ database });
   const TypeExpr = checked(dialect.typeProblem).describe(`${dialect.label} の型`);
-  const Schema = Name.describe(dialect.schema.description);
 
   const Column = z.strictObject({
     name: Name,
@@ -90,8 +98,7 @@ export function modelSchema(database: Database) {
     formatVersion: z.literal(formatVersionOf(database)),
     name: Name.describe("モデルの名前"),
     database: z.literal(database),
-    // 必須かどうかは DB の種類で違うが、型の上では省けるものとして扱う
-    schema: (dialect.schema.required ? Schema : Schema.optional()) as z.ZodOptional<typeof Name>,
+    ...schemaField(dialect.schema),
     domains: z.array(Domain).default([]),
     tables: z.array(Table),
     relations: z.array(Relation).default([]),

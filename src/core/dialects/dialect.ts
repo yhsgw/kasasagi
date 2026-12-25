@@ -42,11 +42,10 @@ export interface Importing {
   /** 利用者が DB から書き出したファイルを読むとき */
   file?: {
     hint: string;
-    accept: string;
     multiple: boolean;
     /** 利用者が流す問い合わせ */
     query?: string;
-    /** 書き出すコマンドの例 */
+    /** 書き出すコマンドの例。複数あれば、改行で区切る */
     command: string;
   };
 }
@@ -67,8 +66,8 @@ export interface Dialect {
   /** 外部キーで選べる動作 */
   onDelete: readonly ReferentialAction[];
   onUpdate: readonly ReferentialAction[];
-  /** モデルの schema が指すもの */
-  schema: { label: string; description: string; required: boolean };
+  /** モデルの schema が指すもの。スキーマに当たるものがない DB では省く */
+  schema?: { label: string; description: string; required: boolean };
   /** DDL の画面に、いつも出す注意 */
   ddlNote?: string;
   importing: Importing;

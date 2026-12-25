@@ -16,7 +16,7 @@ export type {
 
 export const FORMAT = "kasasagi";
 
-export const DATABASES = ["postgresql", "mysql"] as const;
+export const DATABASES = ["postgresql", "mysql", "sqlite"] as const;
 export type Database = (typeof DATABASES)[number];
 export const isDatabase = (value: unknown): value is Database => DATABASES.some((d) => d === value);
 
@@ -53,6 +53,15 @@ export function nameProblem(name: string): string | undefined {
   if (hasControlChar(name)) return "名前に改行などの制御文字は使えません";
   if (name === "__proto__") return "この名前は使えません";
   return undefined;
+}
+
+/** base、base_2、base_3 … のうち、使われていない最初の名前 */
+export function freeName(base: string, taken: Iterable<string>): string {
+  const used = new Set(taken);
+  if (!used.has(base)) return base;
+  let n = 2;
+  while (used.has(`${base}_${n}`)) n++;
+  return `${base}_${n}`;
 }
 
 /** リレーションを一意に指す文字列。制約名は子テーブルの中で一意 */

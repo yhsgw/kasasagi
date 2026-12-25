@@ -1,6 +1,6 @@
 # kasasagi
 
-ER 図を描きながら PostgreSQL と MySQL のテーブルを設計する、ブラウザで操作するローカルアプリです。
+ER 図を描きながら PostgreSQL、MySQL、SQLite のテーブルを設計する、ブラウザで操作するローカルアプリです。
 
 - **ER 図から DDL を作れます。** 主キー、外部キー、インデックス、コメントまで出力し、実行すると失敗する設計は先に知らせます。
 - **既存の DB から ER 図を起こせます。** テーブルの定義を読み取り専用で読み、図に並べます。
@@ -50,7 +50,7 @@ cd kasasagi
 | リレーションを作る | 親のテーブルの右上にある丸を、子のテーブルへドラッグする |
 | DDL を作る | 「DDL を作る」を押す |
 | 図を画像にする | 「図を書き出す」を押す |
-| 既存の DB を図にする | 「DB から取り込む」を押し、接続先を入力する |
+| 既存の DB を図にする | 「DB から取り込む」を押し、接続先を入力するか、ファイルを選ぶ |
 | 保存する | `Ctrl+S`(macOS は `Cmd+S`)。自動保存はしません |
 
 キーの一覧は、図で `?` を押すと表示されます。詳しくは[使い方](docs/usage.md)を見てください。
@@ -70,6 +70,7 @@ kasasagi と同じ PC で動いている DB に接続するときの手順です
 | ブラウザ | Chromium | Chrome、Safari、Firefox |
 | [PostgreSQL](docs/databases/postgresql.md) | 19、18、15 | その他の版、Cloud SQL、Aurora |
 | [MySQL](docs/databases/mysql.md) | 9.7、8.4 | その他の新しい版、Cloud SQL、Aurora |
+| [SQLite](docs/databases/sqlite.md) | 3.54 | その他の版、Cloudflare D1 |
 
 macOS でも動くように作っていますが、実機ではまだ確認できていません。Windows 用の起動スクリプトはありません。動いた、動かなかったという報告を [Issue](https://github.com/yhsgw/kasasagi/issues/new/choose) で歓迎します。
 
@@ -87,7 +88,7 @@ macOS でも動くように作っていますが、実機ではまだ確認で�
 ## 文書
 
 - [使い方](docs/usage.md): 編集、キーの一覧、DDL、図の書き出し、DB からの取り込み、起動オプション
-- DB ごとの説明: [PostgreSQL](docs/databases/postgresql.md)、[MySQL](docs/databases/mysql.md)
+- DB ごとの説明: [PostgreSQL](docs/databases/postgresql.md)、[MySQL](docs/databases/mysql.md)、[SQLite と Cloudflare D1](docs/databases/sqlite.md)
 - [保存形式](docs/file-format.md): `.kasasagi.json` の仕様
 - [設計と安全性](docs/design.md): 全体の構成と、データや接続情報の扱い
 - [性能](docs/performance.md): 大きなモデルでの測定結果

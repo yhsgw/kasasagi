@@ -24,7 +24,7 @@
 
 | コマンド | 確かめること |
 |---|---|
-| `./dev fast` | lint、型検査、単体テスト、サーバーのテスト。すぐに終わります |
+| `./dev fast` | lint、型検査、単体テスト、サーバーのテスト。SQLite の DDL の実行と取り込みも含みます |
 | `./dev test-db` | PostgreSQL 19、18、15 と MySQL 9.7、8.4 での、DDL の実行と取り込み |
 | `./dev test-e2e` | ブラウザでの操作 |
 | `./dev test-app` | 実行用イメージと `./kasasagi` での起動 |

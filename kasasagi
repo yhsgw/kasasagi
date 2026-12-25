@@ -16,7 +16,7 @@ usage() {
 
   ファイルがなければ、空のモデルから始める(保存したときに作る)
 
-  --database <種類>  新しいモデルの DB(postgresql、mysql)。省くと画面で選ぶ
+  --database <種類>  新しいモデルの DB(postgresql、mysql、sqlite)。省くと画面で選ぶ
   --port <番号>      使うポート(既定 5178)
   --local-db         localhost の DB から取り込めるようにする(Linux だけ)
   -h, --help         この説明

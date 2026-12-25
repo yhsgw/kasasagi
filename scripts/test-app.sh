@@ -54,6 +54,11 @@ check() { # 引数: 名前 ポート オプション…
     grep -q '接続を断られました' "$work/body" || fail "$name: CA 証明書を読めない"
   fi
 
+  # SQLite の取り込みは、権限を絞った別のプロセスで動く。読み取り専用のコンテナの中でも動くこと
+  printf 'CREATE TABLE a (id integer primary key);' >"$work/schema.sql"
+  [ "$(status -H "x-kasasagi-token: $token" -H "Origin: $base" -F database=sqlite -F name=x -F "file=@$work/schema.sql" "$base/api/import/files")" = 200 ] || fail "$name: SQLite のファイルを取り込めない"
+  grep -q '"tables":\[{"name":"a"' "$work/body" || fail "$name: 取り込んだ内容が違う"
+
   # 127.0.0.1 以外で待ち受けていないこと(ss がある Linux だけで確かめる)
   if command -v ss >/dev/null; then
     bound=$(ss -Hltn "sport = :$port" | awk '{print $4}' | sort -u)
@@ -91,6 +96,8 @@ case "$out" in *PGHOST* | *PGPASSWORD* | *himitsu*) fail "MySQL のモデルに�
 case "$out" in *"--env MYSQL_HOST --env MYSQL_PWD"*) ;; *) fail "MySQL の環境変数を渡していない" ;; esac
 out=$(passed examples/shop.kasasagi.json)
 case "$out" in *MYSQL_* | *himitsu*) fail "PostgreSQL のモデルに、余計な環境変数を渡している" ;; esac
+out=$(passed "$work/new.kasasagi.json" --database sqlite)
+case "$out" in *PGHOST* | *MYSQL_* | *pgpass*) fail "SQLite のモデルに、余計なものを渡している" ;; esac
 out=$(passed "$work/new.kasasagi.json" --database mysql)
 case "$out" in *PGHOST*) fail "新しい MySQL のモデルに、余計な環境変数を渡している" ;; esac
 case "$out" in *"--database mysql"*) ;; *) fail "DB の種類が伝わらない" ;; esac

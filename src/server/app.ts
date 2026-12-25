@@ -37,6 +37,8 @@ const ImportRequest = z.strictObject({
 });
 
 const MAX_BODY = 64 * 1024 * 1024;
+/** DB のファイルを、そのまま受け取れる大きさ */
+const MAX_FILES = 256 * 1024 * 1024;
 
 const CSP = [
   "default-src 'self'",
@@ -56,6 +58,9 @@ function sameToken(given: string | undefined, expected: string): boolean {
 
 const fail = (c: Context, status: 400 | 403 | 409 | 413 | 422 | 500 | 502, error: string, more = {}) =>
   c.json({ error, ...more }, status);
+
+const limitTo = (maxSize: number, message: string) =>
+  bodyLimit({ maxSize, onError: (c) => fail(c, 413, message) });
 
 export function createApp(options: AppOptions): Hono {
   const { store, token, publicPort, webRoot } = options;
@@ -96,7 +101,13 @@ export function createApp(options: AppOptions): Hono {
     c.header("Cache-Control", "no-store");
   });
 
-  app.use("/api/*", bodyLimit({ maxSize: MAX_BODY, onError: (c) => fail(c, 413, "データが大きすぎます") }));
+  app.use(
+    "/api/import/files",
+    limitTo(MAX_FILES, "ファイルが大きすぎます。定義だけを書き出したファイルを使ってください"),
+  );
+  app.use("/api/*", (c, next) =>
+    c.req.path === "/api/import/files" ? next() : limitTo(MAX_BODY, "データが大きすぎます")(c, next),
+  );
 
   app.get("/api/model", async (c) => {
     const file = await store.read();

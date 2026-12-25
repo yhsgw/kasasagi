@@ -15,7 +15,7 @@ body:
         OS と CPU(例: Apple Silicon):
         ブラウザ:
         Docker の版:
-        DB の種類と版(取り込みや DDL の場合。例: MySQL 9.7、Aurora):
+        DB の種類と版(取り込みや DDL の場合。例: MySQL 9.7、Aurora、D1):
     validations:
       required: true
   - type: textarea

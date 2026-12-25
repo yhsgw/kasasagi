@@ -10,6 +10,7 @@ import {
   type Table,
 } from "../../model.ts";
 import { commentText } from "../comment.ts";
+import { isWrapped } from "../expression.ts";
 import { isLarge, parseType } from "./types.ts";
 
 /** 引用符なしではテーブル名やカラム名に使えない語(MySQL 9.7 の information_schema.KEYWORDS から) */
@@ -62,17 +63,6 @@ const NOW = /^(?:current_timestamp|now|localtime|localtimestamp)\s*(?:\(\s*(\d?)
 const ON_UPDATE =
   /\s*\bon\s+update\s+((?:current_timestamp|now|localtime|localtimestamp)\s*(?:\(\s*\d?\s*\))?)$/i;
 
-/** 式の全体が、1 組の括弧で囲まれているか */
-export function isWrapped(expression: string): boolean {
-  let depth = 0;
-  for (const m of expression.matchAll(/'(?:[^'\\]|''|\\.)*'|[()]|[^'()]+/gs)) {
-    if (m[0] === "(") depth++;
-    else if (m[0] === ")") depth--;
-    if (depth === 0) return m[0] === ")" && m.index === expression.length - 1;
-  }
-  return false;
-}
-
 export interface ParsedDefault {
   value: string;
   /** ON UPDATE の後ろの式。日時のカラムで使う */
@@ -96,7 +86,9 @@ function defaultClause(type: string, text: string): string {
   const { base, modifier } = parseType(type);
   const isNow = /^(datetime|timestamp)$/.test(base) && nowPrecision(value) === Number(modifier ?? 0);
   const bare =
-    isNow || (LITERAL.test(value) && (!isLarge(type) || /^null$/i.test(value))) || isWrapped(value);
+    isNow ||
+    (LITERAL.test(value) && (!isLarge(type) || /^null$/i.test(value))) ||
+    isWrapped(value, "backslash");
   return `DEFAULT ${bare ? value : `(${value})`}${onUpdate === undefined ? "" : ` ON UPDATE ${onUpdate}`}`;
 }
 

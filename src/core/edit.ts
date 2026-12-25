@@ -7,6 +7,7 @@ import {
   type Database,
   type Domain,
   emptyModel,
+  freeName,
   type Index,
   type Model,
   nameProblem,
@@ -35,14 +36,7 @@ function assertType(model: Model, type: string): void {
   if (problem) throw new EditError(problem);
 }
 
-/** base、base_2、base_3 … のうち、使われていない最初の名前 */
-export function freeName(base: string, taken: Iterable<string>): string {
-  const used = new Set(taken);
-  if (!used.has(base)) return base;
-  let n = 2;
-  while (used.has(`${base}_${n}`)) n++;
-  return `${base}_${n}`;
-}
+export { freeName };
 
 const swap = (from: string, to: string) => (name: string) => (name === from ? to : name);
 const nonEmpty = <T>(items: T[]): T[] | undefined => (items.length > 0 ? items : undefined);

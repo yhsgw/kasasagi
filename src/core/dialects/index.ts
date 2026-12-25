@@ -3,8 +3,9 @@ import type { Database, Model } from "../model.ts";
 import type { Dialect } from "./dialect.ts";
 import { mysql } from "./mysql/index.ts";
 import { postgresql } from "./postgresql/index.ts";
+import { sqlite } from "./sqlite/index.ts";
 
-const DIALECTS: Record<Database, Dialect> = { postgresql, mysql };
+const DIALECTS: Record<Database, Dialect> = { postgresql, mysql, sqlite };
 
 export const dialectOf = (model: { database: Database }): Dialect => DIALECTS[model.database];
 

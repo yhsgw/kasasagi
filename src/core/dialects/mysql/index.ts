@@ -62,7 +62,6 @@ export const mysql: Dialect = {
     },
     file: {
       hint: "次の SQL を DB で実行し、結果をそのままファイルに保存して選んでください。SQL は定義だけを読み、データは読みません。",
-      accept: ".json,.txt",
       multiple: false,
       query: QUERY,
       command:
