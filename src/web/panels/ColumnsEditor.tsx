@@ -1,6 +1,6 @@
 // カラムの表。末尾に入力用の空の行を置き、Enter と矢印キーで行を移りながら続けて入力できる。
 import { type KeyboardEvent, type PointerEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { typeError } from "../../core/check.ts";
+import { typeError } from "../../core/dialects/postgresql/check.ts";
 import * as edit from "../../core/edit.ts";
 import { type Column, type Model, resolveType, type Table } from "../../core/model.ts";
 import type { Editing } from "../useDocument.ts";

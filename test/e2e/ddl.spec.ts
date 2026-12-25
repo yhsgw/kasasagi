@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { generateDdl } from "../../src/core/ddl.ts";
+import { generateDdl } from "../../src/core/dialects/postgresql/ddl.ts";
 import { parseModel } from "../../src/core/file.ts";
 import { exampleText, expect, test } from "./fixture.ts";
 

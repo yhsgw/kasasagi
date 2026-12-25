@@ -1,6 +1,6 @@
 // PostgreSQL のカタログから読んだ内容を、モデルに変換する。DB への接続は含まない。
-import { defaultPrimaryKeyName } from "./check.ts";
-import { validateModel } from "./file.ts";
+
+import { validateModel } from "../../file.ts";
 import {
   type Column,
   type Domain,
@@ -13,7 +13,8 @@ import {
   type Table,
   typeProblem,
   type Unique,
-} from "./model.ts";
+} from "../../model.ts";
+import { defaultPrimaryKeyName } from "./check.ts";
 import { canonicalType } from "./types.ts";
 
 export interface CatalogTable {

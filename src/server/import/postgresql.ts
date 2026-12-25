@@ -8,7 +8,7 @@ import type {
   CatalogOther,
   CatalogSequence,
   CatalogTable,
-} from "../core/catalog.ts";
+} from "../../core/dialects/postgresql/catalog.ts";
 
 /** 空の項目は、PG* 環境変数、~/.pgpass、PostgreSQL の既定値の順に補う */
 export interface ConnectionInput {

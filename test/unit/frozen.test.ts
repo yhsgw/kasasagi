@@ -2,12 +2,17 @@
 // 出力を意図して変えるとき以外は、test/frozen のファイルを書き換えない。
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { checkDesign } from "../../src/core/check.ts";
-import { generateDdl } from "../../src/core/ddl.ts";
+import { checkDesign } from "../../src/core/dialects/postgresql/check.ts";
+import { generateDdl } from "../../src/core/dialects/postgresql/ddl.ts";
+import {
+  canonicalType,
+  comparable,
+  isBuiltin,
+  typeMistake,
+} from "../../src/core/dialects/postgresql/types.ts";
 import * as edit from "../../src/core/edit.ts";
 import { parseModel, serializeModel } from "../../src/core/file.ts";
 import { emptyModel, type Model } from "../../src/core/model.ts";
-import { canonicalType, comparable, isBuiltin, typeMistake } from "../../src/core/types.ts";
 import { brokenModel } from "../broken.ts";
 import { generateModel } from "../generate.ts";
 import { builtinNamesModel, cyclicModel, trickyModel } from "../samples.ts";

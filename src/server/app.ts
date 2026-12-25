@@ -4,10 +4,10 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import * as z from "zod";
-import { modelFromCatalog } from "../core/catalog.ts";
+import { modelFromCatalog } from "../core/dialects/postgresql/catalog.ts";
 import { ModelFileError, parseModel, serializeModel, validateModel } from "../core/file.ts";
 import { emptyModel } from "../core/model.ts";
-import { ImportError, readCatalog } from "./import.ts";
+import { ImportError, readCatalog } from "./import/postgresql.ts";
 import { ConflictError, type ModelStore } from "./store.ts";
 
 export interface AppOptions {

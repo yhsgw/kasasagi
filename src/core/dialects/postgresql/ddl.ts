@@ -8,7 +8,7 @@ import {
   type Relation,
   resolveType,
   type Table,
-} from "./model.ts";
+} from "../../model.ts";
 
 /** 引用符なしではテーブル名やカラム名に使えない語(PostgreSQL 19 の pg_get_keywords() から) */
 export const RESERVED: ReadonlySet<string> = new Set(

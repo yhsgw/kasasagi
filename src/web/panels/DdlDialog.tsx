@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
-import { checkDesign, type DesignIssue } from "../../core/check.ts";
-import { generateDdl } from "../../core/ddl.ts";
+import { checkDesign, type DesignIssue } from "../../core/dialects/postgresql/check.ts";
+import { generateDdl } from "../../core/dialects/postgresql/ddl.ts";
 import type { Model } from "../../core/model.ts";
 import { baseName, download } from "../image.ts";
 import { Dialog } from "./fields.tsx";

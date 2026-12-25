@@ -1,7 +1,7 @@
 import { readdir } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { Page } from "@playwright/test";
-import { generateDdl } from "../../src/core/ddl.ts";
+import { generateDdl } from "../../src/core/dialects/postgresql/ddl.ts";
 import { parseModel } from "../../src/core/file.ts";
 import { HOSTS, withDatabase } from "../db/server.ts";
 import { trickyModel } from "../samples.ts";

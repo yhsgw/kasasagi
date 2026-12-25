@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { typeError } from "../../core/check.ts";
+import { typeError } from "../../core/dialects/postgresql/check.ts";
 import * as edit from "../../core/edit.ts";
 import type { Model } from "../../core/model.ts";
 import type { Editing } from "../useDocument.ts";

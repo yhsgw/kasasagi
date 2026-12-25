@@ -1,5 +1,5 @@
 // 設計の誤りを、DDL を流す前に見つける。
-import { referenceType } from "./edit.ts";
+import { referenceType } from "../../edit.ts";
 import {
   type Column,
   compare,
@@ -9,7 +9,7 @@ import {
   relationKey,
   resolveType,
   type Table,
-} from "./model.ts";
+} from "../../model.ts";
 import { canonicalType, comparable, isBuiltin, isInteger, isSerial, typeMistake } from "./types.ts";
 
 export interface DesignIssue {

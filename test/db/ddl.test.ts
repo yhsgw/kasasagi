@@ -1,11 +1,16 @@
 // 生成した DDL を、実際の PostgreSQL で流す。
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { checkDesign } from "../../src/core/check.ts";
-import { generateDdl, ident, RESERVED } from "../../src/core/ddl.ts";
+import { checkDesign } from "../../src/core/dialects/postgresql/check.ts";
+import { generateDdl, ident, RESERVED } from "../../src/core/dialects/postgresql/ddl.ts";
+import {
+  ALIAS_NAMES,
+  BUILTIN_TYPES,
+  canonicalType,
+  isSerial,
+} from "../../src/core/dialects/postgresql/types.ts";
 import { parseModel } from "../../src/core/file.ts";
 import { emptyModel, type Model } from "../../src/core/model.ts";
-import { ALIAS_NAMES, BUILTIN_TYPES, canonicalType, isSerial } from "../../src/core/types.ts";
 import { generateModel } from "../generate.ts";
 import { cyclicModel, trickyModel } from "../samples.ts";
 import { HOSTS, withDatabase } from "./server.ts";
