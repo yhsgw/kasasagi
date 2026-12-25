@@ -615,8 +615,7 @@ function numberValue(n: Node, type: string, base: string, database: Database): V
       return { text: `number ${rounded(n.value, scale)}`, plain: true };
     }
   }
-  // 実数は、DB が桁を丸めて返すことがある
-  return { text: `number ${n.value}`, plain: !INEXACT.test(base) };
+  return { text: `number ${n.value}`, plain: true };
 }
 
 /** SQLite は、書いた値の形を、カラムの型の扱いに合わせて残す */
@@ -690,6 +689,11 @@ function sureDifference(type: string, a: string, b: string): boolean {
   const kinds = [a, b].map((s) => s.split(" ", 1)[0]);
   // 種類の違う値は、DB の中で同じ値になることがある
   if (kinds[0] !== kinds[1]) return false;
+  if (kinds[0] === "number" && INEXACT.test(baseOf(type))) {
+    // 実数は、DB が桁を丸めて返すことがあるので、近い値は言い切らない
+    const [x, y] = [a, b].map((s) => Number(s.split(" ")[1])) as [number, number];
+    return Math.abs(x - y) > Math.max(Math.abs(x), Math.abs(y)) * 1e-5;
+  }
   if (kinds[0] !== "moment") return true;
   // 秒の小数は、型の桁数に丸められる
   return a.replace(/\.\d+$/, "") !== b.replace(/\.\d+$/, "");
