@@ -77,6 +77,9 @@ export const isTyping = (target: EventTarget | null) =>
 /** 断られた値が残っている入力欄 */
 const rejectedField = () => document.querySelector<HTMLElement>("[data-rejected]");
 
+/** changed は、ほかで変わっていたので保存しなかったとき */
+export type Saved = "saved" | "changed" | "failed";
+
 export function useDocument() {
   const [doc, dispatchRaw] = useReducer(reduce, undefined);
   const [openError, setOpenError] = useState<ApiError>();
@@ -197,7 +200,7 @@ export function useDocument() {
 
   const busy = useRef(false);
   const save = useCallback(
-    async (overwrite = false) => {
+    async (over?: { seen: string | null | undefined }): Promise<Saved> => {
       // 入力中の内容を確定させてから、最新のモデルを保存する
       const field = document.activeElement;
       if (isTyping(field)) {
@@ -206,27 +209,36 @@ export function useDocument() {
         (field as HTMLElement).focus();
       }
       const current = latest.current;
-      if (!current || busy.current) return;
+      if (!current || busy.current) return "failed";
       // 見えている値と違うものを保存しないよう、断られた値を先に直してもらう
       const rejected = rejectedField();
       if (rejected) {
         rejected.focus();
         setNotice({ text: `保存していません。${rejected.dataset.rejected}`, error: true });
-        return;
+        return "failed";
       }
       busy.current = true;
       setSaving(true);
       try {
-        // 上書きするときは、今のファイルの版を取り直す
-        const base = overwrite ? (await openModel()).revision : current.revision;
+        // 上書きは、利用者が違いを見た版にだけ行う。違いを出せなかったときは、今の版を取り直す
+        const base = !over
+          ? current.revision
+          : over.seen !== undefined
+            ? over.seen
+            : (await openModel()).revision;
         const model = current.history.present;
         const { revision } = await saveModel(model, base);
         dispatch({ type: "saved", model, revision });
         setConflict(false);
         setNotice({ text: "保存しました", error: false });
+        return "saved";
       } catch (e) {
-        if (e instanceof ApiError && e.status === 409) setConflict(true);
-        else setNotice({ text: `保存できませんでした: ${(e as Error).message}`, error: true });
+        if (e instanceof ApiError && e.status === 409) {
+          setConflict(true);
+          return "changed";
+        }
+        setNotice({ text: `保存できませんでした: ${(e as Error).message}`, error: true });
+        return "failed";
       } finally {
         busy.current = false;
         setSaving(false);

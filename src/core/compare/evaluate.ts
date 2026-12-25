@@ -26,7 +26,9 @@ export interface Other {
   theirs: Target;
 }
 
-export type Ignored = "description" | "order";
+/** 見ないことにできる違い。definition は、画面で一時的に隠すときだけに使う */
+export type Ignored = "definition" | "description" | "order";
+const groupOf = (d: Difference): Ignored => (d.group === "modelOnly" ? "definition" : d.group);
 
 /** 確認済みにできるもの */
 export type Item = Difference | Note;
@@ -124,7 +126,7 @@ export function judge(j: Judging): Report {
   const ignored: Report["ignored"] = {};
   const open = found.differences.filter((d) => {
     if (isReviewed(d)) return false;
-    const group = j.ignore.find((i) => i === d.group);
+    const group = j.ignore.find((i) => i === groupOf(d));
     if (group) ignored[group] = (ignored[group] ?? 0) + 1;
     return !group;
   });

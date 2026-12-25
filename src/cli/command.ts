@@ -13,7 +13,7 @@ import {
   type Other,
   refusal,
 } from "../core/compare/evaluate.ts";
-import { type Format, formatReport, IGNORED } from "../core/compare/report.ts";
+import { type Format, formatReport } from "../core/compare/report.ts";
 import { hasCommands, safeJson, safeLine, safeLines, visible } from "../core/compare/safe-text.ts";
 import { checkDesign, dialectOf, generateDdl } from "../core/dialects/index.ts";
 import { ModelFileError, parseModel } from "../core/file.ts";
@@ -229,7 +229,7 @@ async function compareCommand(args: string[], output: Output): Promise<ExitCode>
     format: { type: "string", default: "text" },
   });
   const format: Format = choice("--format", values.format, ["text", "json", "markdown"]);
-  const ignore = values.ignore.map((i) => choice("--ignore", i, Object.keys(IGNORED) as Ignored[]));
+  const ignore = values.ignore.map((i) => choice<Ignored>("--ignore", i, ["description", "order"]));
   if (values.db === (values.with !== undefined)) fail("--db か --with のどちらか 1 つを指定してください");
   if (values.schema !== undefined && !values.db) fail("--schema は --db と一緒に使ってください");
 

@@ -1,0 +1,180 @@
+// 比べる相手、決めた改名、確認済みの記録を持ち、モデルが変わったら比べ直す。
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { Comparison, Renames } from "../../core/compare/diff.ts";
+import {
+  compareWith,
+  type Ignored,
+  type Item,
+  isHistory,
+  itemsIn,
+  judge,
+  type Other,
+  type Report,
+} from "../../core/compare/evaluate.ts";
+import { renamesBetween } from "../../core/compare/lineage.ts";
+import { candidateKey } from "../../core/compare/listing.ts";
+import { type Pairing, pairingsOf, renamesFrom } from "../../core/compare/renames.ts";
+import type { Model } from "../../core/model.ts";
+import { ApiError, loadReviews, putReview, type Reviews } from "../api.ts";
+import { fingerprint } from "./fingerprint.ts";
+
+/** 続けて編集している間は、比べ直さない */
+const WAIT = 300;
+const NOT_RECORDED: Reviews = { fileName: "", revision: null, reviewed: [] };
+
+/** 相手と比べた結果。画面に出すのは、比べ終わったものだけ */
+interface Compared {
+  mine: Model;
+  other: Other;
+  renames: Renames;
+  found: Comparison;
+  reviews: Reviews;
+  matched: ReadonlySet<string>;
+}
+
+export interface ComparisonState {
+  report: Report | undefined;
+  /** 比べるのに失敗した理由 */
+  problem: string | undefined;
+  /** 編集や読み直しのあとで、まだ比べ直していない。report は前のもの */
+  stale: boolean;
+  pairings: readonly Pairing[];
+  pair(p: Pairing): void;
+  unpair(p: Pick<Pairing, "object" | "table" | "mine">): void;
+  /** 改名の候補を、別のものとみなす */
+  dismiss(key: string): void;
+  /** 確認済みの記録を使える相手で、読めているか */
+  canRecord: boolean;
+  reviewProblem: string | undefined;
+  /** 確認済みにする。できたら true */
+  review(item: Item): Promise<boolean>;
+  /** 確認済みの記録から外す */
+  forget(id: string): Promise<boolean>;
+  reloadReviews(): void;
+}
+
+/**
+ * baseline は、編集の記録から改名を求める、もとのモデル。
+ * 相手がほかで保存されたファイルのときは、最後に保存した自分を渡す。
+ */
+export function useComparison(
+  mine: Model,
+  other: Other | undefined,
+  fileName: string,
+  ignore: readonly Ignored[],
+  baseline?: Model,
+): ComparisonState {
+  const [pairings, setPairings] = useState<readonly Pairing[]>([]);
+  const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set());
+  const [reviews, setReviews] = useState<Reviews>();
+  const [reviewProblem, setReviewProblem] = useState<string>();
+  const [compared, setCompared] = useState<Compared>();
+  const [problem, setProblem] = useState<string>();
+  const kind = other?.theirs.kind;
+  const recording = kind === "database" || kind === "file" || kind === "model";
+
+  const reloadReviews = useCallback(() => {
+    loadReviews().then(
+      (found) => {
+        setReviews(found);
+        setReviewProblem(undefined);
+      },
+      (e: ApiError) => {
+        setReviews(NOT_RECORDED);
+        setReviewProblem(`${e.message}。確認済みのものも、除かずに出しています`);
+      },
+    );
+  }, []);
+  useEffect(() => {
+    if (recording) reloadReviews();
+  }, [recording, reloadReviews]);
+  const records = recording ? reviews : NOT_RECORDED;
+
+  const last = useRef<{ mine: Model; other: Other }>(undefined);
+  useEffect(() => {
+    if (!other || !records) return;
+    const editing = last.current?.other === other && last.current.mine !== mine;
+    let stopped = false;
+    const run = async () => {
+      try {
+        if (other.model.database !== mine.database)
+          throw new Error("DB の種類が変わったので、比べられません");
+        const known = baseline ? pairingsOf(renamesBetween(mine, baseline)) : [];
+        const renames = isHistory(other.theirs)
+          ? renamesBetween(mine, other.model)
+          : renamesFrom([...known, ...pairings], mine, other.model);
+        const found = compareWith(mine, other, renames);
+        const byId = new Map(records.reviewed.map((r) => [r.id, r.fingerprint]));
+        const recorded = itemsIn(found).filter((i) => byId.has(i.id));
+        const same = await Promise.all(recorded.map(async (i) => (await fingerprint(i)) === byId.get(i.id)));
+        if (stopped) return;
+        const matched = new Set(recorded.filter((_, i) => same[i]).map((i) => i.id));
+        setCompared({ mine, other, renames, found, reviews: records, matched });
+        setProblem(undefined);
+        last.current = { mine, other };
+      } catch (e) {
+        if (stopped) return;
+        setCompared(undefined);
+        setProblem((e as Error).message);
+      }
+    };
+    const timer = setTimeout(() => void run(), editing ? WAIT : 0);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [mine, other, baseline, records, pairings]);
+
+  const report = useMemo(() => {
+    if (!compared) return undefined;
+    const { reviews, ...rest } = compared;
+    const found = judge({
+      ...rest,
+      file: fileName,
+      recorded: new Set(reviews.reviewed.map((r) => r.id)),
+      reviewedFile: reviews.fileName,
+      ignore,
+    });
+    const candidates = found.renameCandidates.filter((c) => !dismissed.has(candidateKey(c)));
+    return { ...found, renameCandidates: candidates };
+  }, [compared, fileName, ignore, dismissed]);
+
+  const record = useCallback(
+    async (id: string, print: string | null): Promise<boolean> => {
+      if (!reviews) return false;
+      try {
+        setReviews(await putReview(id, print, reviews.revision));
+        setReviewProblem(undefined);
+        return true;
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 409) {
+          setReviews(await loadReviews().catch(() => reviews));
+          setReviewProblem(
+            "確認済みの記録が、ほかで変更されていました。読み直したので、確かめてから、もう一度押してください",
+          );
+        } else setReviewProblem(`確認済みの記録を変えられませんでした: ${(e as Error).message}`);
+        return false;
+      }
+    },
+    [reviews],
+  );
+
+  return {
+    report,
+    problem,
+    stale: compared !== undefined && (compared.mine !== mine || compared.other !== other),
+    pairings,
+    pair: useCallback((p) => setPairings((list) => [...list.filter((x) => !samePair(x, p)), p]), []),
+    unpair: useCallback((p) => setPairings((list) => list.filter((x) => !samePair(x, p))), []),
+    dismiss: useCallback((key) => setDismissed((d) => new Set(d).add(key)), []),
+    canRecord: recording && reviews !== undefined && reviews !== NOT_RECORDED,
+    reviewProblem,
+    review: useCallback(async (item) => record(item.id, await fingerprint(item)), [record]),
+    forget: useCallback((id) => record(id, null), [record]),
+    reloadReviews,
+  };
+}
+
+type Which = Pick<Pairing, "object" | "table" | "mine">;
+const samePair = (a: Which, b: Which): boolean =>
+  a.object === b.object && a.table === b.table && a.mine === b.mine;

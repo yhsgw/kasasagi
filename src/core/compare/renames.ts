@@ -23,6 +23,13 @@ export interface Pairing {
   theirs: string;
 }
 
+export const pairingsOf = ({ tables, columns }: Renames): Pairing[] => [
+  ...[...tables].map(([mine, theirs]): Pairing => ({ object: "table", mine, theirs })),
+  ...[...columns].flatMap(([table, map]) =>
+    [...map].map(([mine, theirs]): Pairing => ({ object: "column", table, mine, theirs })),
+  ),
+];
+
 /** 決めた組を、比べるときに使う形にする。決めたあとの編集や読み直しで、合わなくなったものは使わない */
 export function renamesFrom(pairings: readonly Pairing[], mine: Model, theirs: Model): Renames {
   const [left, right] = [mine, theirs].map((m) => new Map(itemsOf(m).map((t) => [t.name, t])));

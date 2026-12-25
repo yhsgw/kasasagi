@@ -84,6 +84,8 @@ export interface DiagramProps {
   detail: Detail;
   /** 強調するカラム */
   spot?: { table: string; column: string } | undefined;
+  /** 比べて違いのあったテーブルとビューに付ける印 */
+  marks?: ReadonlyMap<string, string> | undefined;
   selection: Selection;
   ref?: Ref<DiagramHandle>;
   /** テーブルと線の選択は続けて別々に届くので、最新の状態からの更新として渡す */
@@ -144,6 +146,7 @@ type CacheKey = [
   boolean,
   boolean,
   readonly string[] | undefined,
+  string | undefined,
 ];
 
 const mapColor = (n: TableNodeType) => (isView(n.data.table) ? "#9d8bc4" : "#8fa3b5");
@@ -162,7 +165,19 @@ function OverviewNames({ container }: { container: RefObject<HTMLDivElement | nu
 }
 
 export function Diagram(props: DiagramProps) {
-  const { model, mode, detail, spot, selection, onSelect, onMove, onConnect, onOpen, ref } = props;
+  const {
+    model,
+    mode,
+    detail,
+    spot,
+    marks: differing,
+    selection,
+    onSelect,
+    onMove,
+    onConnect,
+    onOpen,
+    ref,
+  } = props;
   const [dragging, setDragging] = useState<Record<string, Position>>({});
   const flow = useRef<ReactFlowInstance<TableNodeType, DiagramEdge>>(null);
   const container = useRef<HTMLDivElement>(null);
@@ -223,6 +238,7 @@ export function Diagram(props: DiagramProps) {
         selected.has(name),
         isRelated,
         marks,
+        differing?.get(name),
       ];
       const old = cache.current.get(name);
       if (old && key.every((v, i) => v === old.key[i])) {
@@ -238,7 +254,15 @@ export function Diagram(props: DiagramProps) {
         ...size,
         selected: selected.has(name),
         className: isRelated ? "related" : "",
-        data: { table, columns, domains: model.domains, foreignKeys: fk, mode, marked: marks },
+        data: {
+          table,
+          columns,
+          domains: model.domains,
+          foreignKeys: fk,
+          mode,
+          marked: marks,
+          differing: differing?.get(name),
+        },
         // 画面の外で未描画のテーブルにも線を引けるよう、接続点を先に伝える
         handles: [
           { id: "source", type: "source", position: Side.Right, x: size.width, y: 15, width: 1, height: 1 },
@@ -250,7 +274,7 @@ export function Diagram(props: DiagramProps) {
     });
     cache.current = next;
     return list;
-  }, [model, mode, detail, foreignKeys, dragging, selection.tables, related, pointed, spot]);
+  }, [model, mode, detail, foreignKeys, dragging, selection.tables, related, pointed, spot, differing]);
 
   const linkCache = useRef(new Map<string, ViewEdgeType>());
   const viewEdges = useMemo(() => {

@@ -73,6 +73,7 @@ const REASONS: Record<RenameReason, string> = {
   similarName: "名前が近い",
 };
 export const IGNORED: Record<Ignored, string> = {
+  definition: "定義",
   description: "論理名とコメント",
   order: "カラムの順番",
 };
@@ -323,7 +324,7 @@ function toText(r: Report, markdown: boolean): string {
   for (const n of r.information)
     extra.push(`${n.kind}${n.name ? ` ${code(n.name)}` : ""}${n.detail ? `: ${code(n.detail)}` : ""}`);
   for (const [kind, count] of Object.entries(r.ignored)) {
-    extra.push(`--ignore により、${IGNORED[kind as Ignored]}の違い ${count} 件を除きました`);
+    extra.push(`${IGNORED[kind as Ignored]}の違い ${count} 件は、見ないことにして除きました`);
   }
   if (r.moved > 0) extra.push(`図の位置だけが違うものが ${r.moved} 件あります(違いには数えません)`);
   if (r.reviewed.length > 0)
