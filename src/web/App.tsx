@@ -9,6 +9,7 @@ import { Diagram, type DiagramHandle } from "./diagram/Diagram.tsx";
 import { guardNativeUndo, isUnfinished } from "./nativeUndo.ts";
 import { DdlDialog } from "./panels/DdlDialog.tsx";
 import { EditorDock } from "./panels/EditorDock.tsx";
+import { ExportDialog } from "./panels/ExportDialog.tsx";
 import { Dialog } from "./panels/fields.tsx";
 import { ImportDialog } from "./panels/ImportDialog.tsx";
 import { KeysDialog } from "./panels/KeysDialog.tsx";
@@ -28,6 +29,7 @@ type Popup =
   | { type: "import" }
   | { type: "search" }
   | { type: "keys" }
+  | { type: "export" }
   | { type: "relation"; parent: string; child: string };
 
 const ALIGN = [
@@ -350,11 +352,10 @@ export function App() {
         </button>
         <button
           type="button"
-          aria-label="キーの一覧"
-          title="キーの一覧(?)"
-          onClick={() => setPopup({ type: "keys" })}
+          disabled={model.tables.length === 0}
+          onClick={() => setPopup({ type: "export" })}
         >
-          ?
+          図を書き出す
         </button>
       </header>
 
@@ -389,6 +390,14 @@ export function App() {
               <option value="names">名前だけ</option>
             </select>
           </label>
+          <button
+            type="button"
+            aria-label="キーの一覧"
+            title="キーの一覧(?)"
+            onClick={() => setPopup({ type: "keys" })}
+          >
+            キーの一覧(?)
+          </button>
         </div>
       </Sidebar>
       <main className="canvas">
@@ -473,6 +482,15 @@ export function App() {
         />
       )}
       {popup?.type === "keys" && <KeysDialog onClose={() => setPopup(undefined)} />}
+      {popup?.type === "export" && (
+        <ExportDialog
+          model={model}
+          fileName={doc.fileName}
+          selected={selection.tables}
+          settings={settings}
+          onClose={() => setPopup(undefined)}
+        />
+      )}
       {popup?.type === "settings" && (
         <SettingsDialog model={model} {...editing} onClose={() => setPopup(undefined)} />
       )}
@@ -506,7 +524,8 @@ export function App() {
           apply={apply}
           onCreated={(key) => {
             setPopup(undefined);
-            open({ relation: key });
+            // 閉じていた編集欄は、開かない。図の高さが変わると、続けて線を引けないため
+            setSelection({ tables: [], relation: key });
           }}
           onClose={() => setPopup(undefined)}
         />

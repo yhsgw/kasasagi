@@ -340,7 +340,8 @@ button.danger {
   white-space: nowrap;
 }
 .react-flow:focus-visible {
-  outline-offset: -2px;
+  outline-width: 1px;
+  outline-offset: -1px;
 }
 
 .view-settings {
@@ -598,6 +599,23 @@ textarea {
 }
 .keys dd {
   margin: 0;
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin: 10px 0;
+  padding: 0;
+  border: 0;
+}
+label.choices {
+  gap: 6px;
+}
+.choices legend {
+  padding: 0;
+  color: var(--muted);
+  font-size: 12px;
 }
 
 /* ---- 通知とダイアログ ---- */
