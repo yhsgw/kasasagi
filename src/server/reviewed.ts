@@ -23,7 +23,7 @@ export const ReviewRequest = z.strictObject({
 export const NOTHING_REVIEWED: Reviewed = { formatVersion: 1, reviewed: [] };
 
 /** モデルの隣に置く、決まった名前 */
-export const reviewedPathOf = (model: string): string => model.replace(/\.json$/, "-reviewed.json");
+export const reviewedPathOf = (model: string): string => model.replace(/(\.json)?$/, "-reviewed.json");
 
 /** 読めなければ undefined */
 export function parseReviewed(text: string): Reviewed | undefined {

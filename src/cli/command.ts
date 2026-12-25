@@ -18,7 +18,7 @@ import { hasCommands, safeJson, safeLine, safeLines, visible } from "../core/com
 import { checkDesign, dialectOf, generateDdl } from "../core/dialects/index.ts";
 import { ModelFileError, parseModel } from "../core/file.ts";
 import { itemsOf, type Model } from "../core/model.ts";
-import { ImportError } from "../server/import/connection.ts";
+import { ImportError, withoutConnection } from "../server/import/connection.ts";
 import { importModel } from "../server/import/index.ts";
 import { readOther } from "../server/import/other.ts";
 import {
@@ -98,21 +98,6 @@ function explain(e: unknown): string {
   if (e instanceof ImportError || e instanceof ConflictError) return visible(e.message);
   const { code, name } = e as NodeJS.ErrnoException;
   return `思わぬ失敗で終わりました(${code ?? name})`;
-}
-
-/** 失敗の理由から、接続先と認証情報を除く。サーバーが返す文には、利用者の名前などが入る */
-function withoutConnection(message: string): string {
-  const { env } = process;
-  const known = [env.PGPASSWORD, env.MYSQL_PWD, env.PGHOST, env.MYSQL_HOST, env.PGUSER, env.MYSQL_USER];
-  let text = message;
-  for (const value of known) {
-    if (!value) continue;
-    const literal = value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    text = text.replace(new RegExp(`(?<![\\p{L}\\p{N}_])${literal}(?![\\p{L}\\p{N}_])`, "gu"), "***");
-  }
-  return text
-    .replace(/\b\d{1,3}(\.\d{1,3}){3}\b/g, "***")
-    .replace(/\b(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{1,4}\b/gi, "***");
 }
 
 /** 端末の履歴とプロセスの一覧に残るので、パスワードは引数で受け取らない */

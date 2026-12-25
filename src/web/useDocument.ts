@@ -1,6 +1,7 @@
 // 開いているファイルの状態。読み込み、編集の履歴、保存、他での変更の検出を受け持つ。
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { type Change, describeChange, describeImpact, lostByRemoval } from "../core/changes.ts";
+import { follow, startLineage } from "../core/compare/lineage.ts";
 import { chooseDatabase, EditError } from "../core/edit.ts";
 import { type History, record, redo, startHistory, undo } from "../core/history.ts";
 import { fillLayout } from "../core/layout.ts";
@@ -10,6 +11,8 @@ import { ApiError, openModel, saveModel } from "./api.ts";
 export interface Doc {
   fileName: string;
   revision: string | null;
+  /** 開いたときの内容 */
+  opened: Model;
   saved: Model;
   history: History<Model>;
   /** 新しいファイルで、DB の種類を選んでいない */
@@ -93,13 +96,14 @@ export function useDocument() {
     setNotice(undefined);
     try {
       const file = await openModel();
-      const model = fillLayout(file.model);
+      const model = startLineage(fillLayout(file.model));
       setOpenError(undefined);
       dispatch({
         type: "open",
         doc: {
           fileName: file.fileName,
           revision: file.revision,
+          opened: model,
           saved: model,
           history: startHistory(model),
           undecided: file.undecided,
@@ -120,10 +124,10 @@ export function useDocument() {
     (database: Database) => {
       const doc = latest.current;
       if (!doc?.undecided) return;
-      const model = chooseDatabase(doc.history.present, database);
+      const model = startLineage(chooseDatabase(doc.history.present, database));
       dispatch({
         type: "open",
-        doc: { ...doc, saved: model, history: startHistory(model), undecided: false },
+        doc: { ...doc, opened: model, saved: model, history: startHistory(model), undecided: false },
       });
     },
     [dispatch],
@@ -134,7 +138,7 @@ export function useDocument() {
       const present = latest.current?.history.present;
       if (!present) return "ファイルが開かれていません";
       try {
-        const next = change(present);
+        const next = follow(present, change);
         dispatch({ type: "edit", model: next, group });
         const impact = describeImpact(present, next);
         if (impact !== undefined) setNotice({ text: impact, error: false, undoable: true });
