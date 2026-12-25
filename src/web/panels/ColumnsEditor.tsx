@@ -6,31 +6,6 @@ import { type Column, type Model, resolveType, type Table } from "../../core/mod
 import type { Editing } from "../useDocument.ts";
 import { isComposing, optional, TextField } from "./fields.tsx";
 
-/** 入力の候補。これ以外の型も、直接書ける */
-const TYPES = [
-  "bigint",
-  "integer",
-  "smallint",
-  "numeric(12,2)",
-  "real",
-  "double precision",
-  "text",
-  "varchar(255)",
-  "char(1)",
-  "boolean",
-  "date",
-  "time",
-  "timestamp",
-  "timestamptz",
-  "interval",
-  "uuid",
-  "json",
-  "jsonb",
-  "bytea",
-  "inet",
-  "text[]",
-];
-
 interface Row {
   /** なければ、入力用の空の行 */
   column?: Column;
@@ -50,6 +25,7 @@ export function ColumnsEditor(
   },
 ) {
   const { table, apply, toBlank, onArrived } = props;
+  const dialect = dialectOf(props.model);
   const body = useRef<HTMLTableSectionElement>(null);
   /** 途中に差し込む空の行の位置。末尾の空の行は、いつもある */
   const [insertAt, setInsertAt] = useState<number>();
@@ -170,7 +146,7 @@ export function ColumnsEditor(
   return (
     <>
       <datalist id="types">
-        {TYPES.map((t) => (
+        {dialect.types.map((t) => (
           <option key={t} value={t} />
         ))}
       </datalist>
@@ -253,6 +229,7 @@ interface RowProps extends Editing {
 
 function ColumnRow(props: RowProps) {
   const { model, table, row, apply, attempt } = props;
+  const dialect = dialectOf(model);
   const c = row.column;
   const key = table.primaryKey?.columns ?? [];
   const at = c ? `${c.name} の` : "新しいカラムの";
@@ -314,9 +291,9 @@ function ColumnRow(props: RowProps) {
           label={`${at}型`}
           list="types"
           value={c && resolveType(model, c)}
-          placeholder={c ? undefined : "text"}
+          placeholder={c ? undefined : dialect.defaultType}
           disabled={c?.domain !== undefined}
-          problem={c && dialectOf(model).typeError(resolveType(model, c))}
+          problem={c && dialect.typeError(resolveType(model, c))}
           onCommit={(v) => enter(patch({ type: v }))}
         />
       </td>
@@ -357,8 +334,11 @@ function ColumnRow(props: RowProps) {
           onChange={(e) => pick(patch({ identity: optional(e.target.value) as Column["identity"] }))}
         >
           <option value="">しない</option>
-          <option value="always">常に採番</option>
-          <option value="byDefault">値がなければ採番</option>
+          {dialect.identities.map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
         </select>
       </td>
       <td>

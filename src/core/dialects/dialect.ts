@@ -1,5 +1,5 @@
 // DB の種類ごとに差し替える部品の形。画面とサーバーは、この形だけを通して使う。
-import type { Model } from "../model.ts";
+import type { Column, Model, ReferentialAction } from "../model.ts";
 
 export interface DesignIssue {
   /** error は DDL が失敗するもの、warning は通るが確認したほうがよいもの */
@@ -20,6 +20,19 @@ export interface Skipped {
 export interface Dialect {
   /** 画面に出す名前 */
   label: string;
+  /** 型の入力の候補。これ以外の型も、直接書ける */
+  types: readonly string[];
+  /** 型を省いて作ったカラムの型 */
+  defaultType: string;
+  /** 新しいテーブルに、はじめから付ける主キーのカラム */
+  keyColumn: Omit<Column, "name">;
+  /** 自動採番の選択肢と、その説明 */
+  identities: readonly [NonNullable<Column["identity"]>, string][];
+  /** 外部キーで選べる動作 */
+  onDelete: readonly ReferentialAction[];
+  onUpdate: readonly ReferentialAction[];
+  /** モデルの schema が指すものの呼び方 */
+  schemaLabel: string;
   generateDdl(model: Model): string;
   /** 設計の誤りを、DDL を流す前に見つける */
   checkDesign(model: Model): DesignIssue[];

@@ -1,10 +1,10 @@
+import { dialectOf } from "../../core/dialects/index.ts";
 import * as edit from "../../core/edit.ts";
 import {
   CARDINALITIES,
   type Cardinality,
   type Model,
   parentCardinality,
-  REFERENTIAL_ACTIONS,
   type ReferentialAction,
   type Relation,
   relationKey,
@@ -56,7 +56,7 @@ export function RelationEditor(
         value={relation[field] ?? "noAction"}
         onChange={(e) => update({ [field]: e.target.value as ReferentialAction })}
       >
-        {REFERENTIAL_ACTIONS.map((a) => (
+        {dialectOf(model)[field].map((a) => (
           <option key={a} value={a}>
             {ACTION_LABELS[a]}
           </option>

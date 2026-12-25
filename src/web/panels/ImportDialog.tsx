@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { Skipped } from "../../core/dialects/dialect.ts";
+import { dialectOf } from "../../core/dialects/index.ts";
 import type { Model } from "../../core/model.ts";
 import { type ApiError, type ConnectionForm, importModel } from "../api.ts";
 import { Dialog } from "./fields.tsx";
@@ -46,7 +47,7 @@ export function ImportDialog(props: {
 
   const replacing = props.model.tables.length > 0;
   return (
-    <Dialog title="PostgreSQL から取り込む" onClose={props.onClose}>
+    <Dialog title={`${dialectOf(props.model).label} から取り込む`} onClose={props.onClose}>
       <p className="hint">
         テーブルの定義だけを読み取り専用で読みます。接続情報は保存しません。空欄の項目には、kasasagi
         を起動したときの環境変数か ~/.pgpass の値を使います。

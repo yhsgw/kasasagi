@@ -9,7 +9,7 @@ export function SettingsDialog(props: Editing & { model: Model; onClose(): void 
   const { model, apply, attempt, onClose } = props;
   const [name, setName] = useState("");
   const [type, setType] = useState("");
-  const { typeError } = dialectOf(model);
+  const { typeError, schemaLabel } = dialectOf(model);
   const uses = (domain: string) =>
     model.tables.reduce((n, t) => n + t.columns.filter((c) => c.domain === domain).length, 0);
   return (
@@ -22,9 +22,9 @@ export function SettingsDialog(props: Editing & { model: Model; onClose(): void 
             onCommit={(v) => attempt((m) => edit.updateModelInfo(m, { name: v }))}
           />
         </Labeled>
-        <Labeled label="PostgreSQL のスキーマ">
+        <Labeled label={schemaLabel}>
           <TextField
-            label="PostgreSQL のスキーマ"
+            label={schemaLabel}
             value={model.schema}
             onCommit={(v) => attempt((m) => edit.updateModelInfo(m, { schema: v }))}
           />

@@ -74,7 +74,7 @@ export function addTable(model: Model, position: Position): { model: Model; name
   );
   const table: Table = {
     name,
-    columns: [{ name: "id", type: "bigint", notNull: true, identity: "always" }],
+    columns: [{ name: "id", ...dialectOf(model).keyColumn }],
     primaryKey: { columns: ["id"] },
   };
   return {
@@ -141,12 +141,13 @@ export function moveTables(model: Model, positions: Record<string, Position>): M
 
 /** 仮の名前のカラムを足す。at を省くと末尾に足す */
 export function addColumn(model: Model, table: string, at?: number): Model {
+  const type = dialectOf(model).defaultType;
   return mapTable(model, table, (t) => {
     const name = freeName(
       "column_1",
       t.columns.map((c) => c.name),
     );
-    return { ...t, columns: t.columns.toSpliced(at ?? t.columns.length, 0, { name, type: "text" }) };
+    return { ...t, columns: t.columns.toSpliced(at ?? t.columns.length, 0, { name, type }) };
   });
 }
 
