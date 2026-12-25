@@ -42,6 +42,8 @@ function signOf(d: Difference, past: boolean): [sign: string, name: string] {
   // 前の内容にだけあるものは、消したもの
   if (past && d.op === "add") return [SIGNS.remove, "削除"];
   if (past && d.op === "remove") return [SIGNS.add, "追加"];
+  // 向きの分かる矢印は、前の内容から変えた名前だけに使う
+  if (!past && d.op === "rename") return ["↔", "改名"];
   return [SIGNS[d.op], d.op === "rename" ? "改名" : "違い"];
 }
 

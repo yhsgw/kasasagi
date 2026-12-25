@@ -152,6 +152,27 @@ describe("利用者が決めた改名", () => {
       "rename view:v:name",
     ]);
   });
+  // どちらが新しいかは分からないので、変えた向きを書かない
+  test.each<[Other["theirs"]["kind"], string, string]>([
+    ["database", "モデル", "DB"],
+    ["file", "モデル", "DB"],
+    ["model", "モデル", "相手"],
+    ["disk", "こちら", "ファイル"],
+  ])("%s との比較では、両方の名前を並べるだけにする", (kind, side, at) => {
+    const found = report(mine, theirs, { pairings, kind });
+    const text = found.differences.map((d) =>
+      describeDifference(d, found)
+        .body.map((p) => (typeof p === "string" ? p : p.code))
+        .join(""),
+    );
+    expect(text).toEqual([
+      `名前が違います: ${side} a、${at} a2`,
+      `名前が違います: ${side} tel、${at} phone`,
+      `名前が違います: ${side} v、${at} w`,
+    ]);
+    for (const format of ["text", "markdown"] as const)
+      expect(formatReport(found, format)).not.toMatch(/から .* に変/);
+  });
   test("編集や読み直しで合わなくなった組は、使わない", () => {
     const size = (m: Model, t: Model, p = pairings) => {
       const { tables, columns } = renamesFrom(p, m, t);

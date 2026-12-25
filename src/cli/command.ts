@@ -45,7 +45,7 @@ const USAGE = `使い方:
   kasasagi compare <モデル> --db [--schema <名前>]
   kasasagi compare <モデル> --with <別の .kasasagi.json か、DB から書き出したファイル>
     compare に付けられる指定:
-      --rename 旧=新            改名として扱う。カラムは 表.旧=表.新(繰り返し可)
+      --rename <名前>=<名前>   モデルと相手の名前の組を、改名として扱う(繰り返し可)
       --ignore description|order  論理名とコメント、カラムの順番の違いを見ない(繰り返し可)
       --reviewed <ファイル>     確認済みの記録(既定は、モデルの隣の <名前>.kasasagi-reviewed.json)
       --accept <id>             その違いを、確認済みの記録に足す(繰り返し可)
@@ -349,7 +349,9 @@ function readRenames(given: readonly string[], mine: Model, theirs: Model): Rena
     const at = text.match(/^(?:"(?:[^"\\]|\\.)*"|[^"=])*(?==)/)?.[0].length ?? -1;
     const [from, to] = at < 0 ? [] : [readPath(text.slice(0, at)), readPath(text.slice(at + 1))];
     if (!from || !to || from.length !== to.length || from.length > 2) {
-      return fail(`--rename は、旧=新 か 表.旧=表.新 の形で書いてください: ${visible(text)}`);
+      return fail(
+        `--rename は、モデルの名前=相手の名前 の形で書いてください。カラムは 表.カラム=表.カラム です: ${visible(text)}`,
+      );
     }
     return { text, from, to };
   });
@@ -360,13 +362,13 @@ function readRenames(given: readonly string[], mine: Model, theirs: Model): Rena
     right: string[],
     map: Map<string, string>,
   ) => {
-    if (!left.includes(from)) fail(`--rename の古い名前が、モデルにありません: ${visible(text)}`);
-    if (!right.includes(to)) fail(`--rename の新しい名前が、相手にありません: ${visible(text)}`);
+    if (!left.includes(from)) fail(`--rename の = の前の名前が、モデルにありません: ${visible(text)}`);
+    if (!right.includes(to)) fail(`--rename の = の後ろの名前が、相手にありません: ${visible(text)}`);
     if (map.has(from) || [...map.values()].includes(to))
       fail(`--rename の同じ名前を 2 回使っています: ${visible(text)}`);
     map.set(from, to);
   };
-  /** 古い名前が相手にも残っているなら、改名ではなく追加 */
+  /** モデルの名前が相手にもあるなら、改名ではない */
   const leftover = (map: ReadonlyMap<string, string>, right: string[]) =>
     [...map.keys()].find((from) => right.includes(from) && ![...map.values()].includes(from));
   const namesOf = (model: Model) => itemsOf(model).map((t) => t.name);

@@ -227,8 +227,8 @@ test("改名は、手でも組にでき、外せる。別のものとした候�
     .getByLabel(/相手での名前/)
     .selectOption("zzz");
   await detail(page).getByRole("button", { name: "改名として扱う" }).click();
-  await expect(rows(page).filter({ hasText: "名前が customers から zzz" })).toHaveCount(1);
-  await rows(page).filter({ hasText: "名前が customers から zzz" }).click();
+  await expect(rows(page).filter({ hasText: "名前が違います: モデル customers、相手 zzz" })).toHaveCount(1);
+  await rows(page).filter({ hasText: "名前が違います: モデル customers、相手 zzz" }).click();
   await button(page, "改名をやめる").click();
   await expect(rows(page).filter({ hasText: "zzz" })).toHaveCount(0);
   await expect(rows(page).filter({ hasText: "相手だけにある" })).toHaveCount(1);
@@ -374,7 +374,9 @@ test("ほかで保存されたときは、違いを見てから選べる。見�
   const dialog = page.getByRole("dialog", { name: "ファイルが他で変更されています" });
   // こちらで行った改名は、改名と出る
   await expect(dialog.getByRole("option")).toHaveCount(2);
-  await expect(dialog.getByRole("option").nth(0)).toContainText("名前が purchases から orders");
+  await expect(dialog.getByRole("option").nth(0)).toHaveText(
+    "↔テーブル: 名前が違います: こちら purchases、ファイル orders",
+  );
   await expect(dialog.getByRole("option").nth(1)).toContainText("受注日時");
   await expect(dialog.getByRole("button", { name: /取り入れ|確認済み/ })).toHaveCount(0);
 

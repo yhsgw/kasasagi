@@ -208,9 +208,10 @@ export function describeDifference(d: Difference, r: Pick<Report, "theirs" | "ch
     }
     if (d.op === "rename") {
       const [a, b] = [{ code: String(d.mine) }, { code: String(d.theirs) }];
+      // 前の内容のほかは、どちらが新しいか分からないので、変えた向きを書かない
       return history
         ? ["名前を ", b, " から ", a, " に変えました"]
-        : ["名前が ", a, " から ", b, " に変わっています"];
+        : [`名前が違います: ${mine} `, a, `、${theirs} `, b];
     }
     if (d.field === "sql") return [history ? "文を変えました" : `${at}の文と一致しません`];
     const [a, b] = [one(d.mine), one(d.theirs)];
