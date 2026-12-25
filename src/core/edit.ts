@@ -138,13 +138,14 @@ export function moveTables(model: Model, positions: Record<string, Position>): M
 
 // ---- カラム ----
 
-export function addColumn(model: Model, table: string): Model {
+/** 仮の名前のカラムを足す。at を省くと末尾に足す */
+export function addColumn(model: Model, table: string, at?: number): Model {
   return mapTable(model, table, (t) => {
     const name = freeName(
       "column_1",
       t.columns.map((c) => c.name),
     );
-    return { ...t, columns: [...t.columns, { name, type: "text" }] };
+    return { ...t, columns: t.columns.toSpliced(at ?? t.columns.length, 0, { name, type: "text" }) };
   });
 }
 
@@ -215,15 +216,17 @@ export function deleteColumn(model: Model, table: string, column: string): Model
   return { ...next, relations: model.relations.filter((r) => !uses(r.parent) && !uses(r.child)) };
 }
 
-export function moveColumn(model: Model, table: string, column: string, by: -1 | 1): Model {
-  return mapTable(model, table, (t) => {
-    const from = t.columns.findIndex((c) => c.name === column);
-    const to = from + by;
-    if (from < 0 || to < 0 || to >= t.columns.length) return t;
-    const columns = [...t.columns];
-    columns.splice(to, 0, ...columns.splice(from, 1));
-    return { ...t, columns };
-  });
+/** カラムを by 行だけ動かす。端を越えるときは、何も変えない */
+export function moveColumn(model: Model, table: string, column: string, by: number): Model {
+  const { columns } = findTable(model, table);
+  const from = columns.findIndex((c) => c.name === column);
+  const to = from + by;
+  const moved = columns[from];
+  if (!moved || by === 0 || to < 0 || to >= columns.length) return model;
+  return mapTable(model, table, (t) => ({
+    ...t,
+    columns: columns.toSpliced(from, 1).toSpliced(to, 0, moved),
+  }));
 }
 
 function withoutKeyColumn(pk: PrimaryKey | undefined, column: string): PrimaryKey | undefined {

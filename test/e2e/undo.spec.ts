@@ -95,10 +95,12 @@ for (const [title, operate] of operations) {
     await expect.poll(() => shown(page)).toEqual(before);
 
     // さらに戻しても、画面と保存した内容は食い違わない
-    for (let i = 0; i < 2; i++) await page.keyboard.press("Control+z");
+    await page.keyboard.press("Control+z");
     await workspace.save();
     expect(await saved(workspace, "customers")).toEqual(await shown(page));
-    expect((await shown(page)).at(-1)?.name).not.toBe("memo");
+    expect((await shown(page)).at(-1)).toMatchObject({ name: "memo", logicalName: "" });
+    await page.keyboard.press("Control+z");
+    await expect(page.locator('tr[data-column="memo"]')).toHaveCount(0);
   });
 }
 
@@ -128,8 +130,11 @@ test("でたらめな編集と取り消しを混ぜても、画面と保存し�
   };
   for (let i = 1; i <= 300; i++) {
     const kind = random(10);
-    if (kind === 0 && (await rows.count()) < 8) await button(page, "カラムを追加").click();
-    else if (kind === 1) await (await inRow("論理名")).fill(`名前${i}`);
+    if (kind === 0 && (await rows.count()) < 8) {
+      await button(page, "カラムを追加").click();
+      await page.keyboard.type(`n${i}`);
+      if (random(2)) await page.keyboard.press("Enter");
+    } else if (kind === 1) await (await inRow("論理名")).fill(`名前${i}`);
     else if (kind === 2) await (await inRow("物理名")).fill(`c${i}`);
     else if (kind === 3) await (await inRow("必須")).click({ force: true });
     else if (kind === 4) await (await inRow("型ドメイン")).selectOption({ index: random(2) });

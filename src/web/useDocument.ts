@@ -12,6 +12,8 @@ export interface Doc {
   revision: string | null;
   saved: Model;
   history: History<Model>;
+  /** 直前の編集のまとまり。同じまとまりの編集が続く間は、1 回で戻せるようにまとめる */
+  group?: string | undefined;
 }
 
 export interface Notice {
@@ -21,10 +23,10 @@ export interface Notice {
   undoable?: boolean;
 }
 
-/** 編集を適用する。断られたら理由を通知し、false を返す */
-export type Apply = (change: (model: Model) => Model) => boolean;
+/** 編集を適用する。断られたら理由を通知し、false を返す。group が同じ編集が続くと、1 回で戻せる */
+export type Apply = (change: (model: Model) => Model, group?: string) => boolean;
 /** 編集を適用する。断られたら理由を返す。理由を入力欄のそばに出すときに使う */
-export type Attempt = (change: (model: Model) => Model) => string | undefined;
+export type Attempt = (change: (model: Model) => Model, group?: string) => string | undefined;
 /** 削除を適用する。ほかのものも一緒に消えたら知らせる */
 export type Remove = (what: string, change: (model: Model) => Model) => void;
 
@@ -37,7 +39,7 @@ export interface Editing {
 
 type Action =
   | { type: "open"; doc: Doc | undefined }
-  | { type: "edit"; model: Model }
+  | { type: "edit"; model: Model; group?: string | undefined }
   | { type: "undo" }
   | { type: "redo" }
   | { type: "saved"; model: Model; revision: string };
@@ -47,13 +49,18 @@ function reduce(doc: Doc | undefined, action: Action): Doc | undefined {
   if (!doc) return doc;
   switch (action.type) {
     case "edit":
-      return { ...doc, history: record(doc.history, action.model) };
+      if (action.model === doc.history.present) return doc;
+      return {
+        ...doc,
+        history: record(doc.history, action.model, action.group !== undefined && action.group === doc.group),
+        group: action.group,
+      };
     case "undo":
-      return { ...doc, history: undo(doc.history) };
+      return { ...doc, history: undo(doc.history), group: undefined };
     case "redo":
-      return { ...doc, history: redo(doc.history) };
+      return { ...doc, history: redo(doc.history), group: undefined };
     case "saved":
-      return { ...doc, saved: action.model, revision: action.revision };
+      return { ...doc, saved: action.model, revision: action.revision, group: undefined };
   }
 }
 
@@ -101,11 +108,11 @@ export function useDocument() {
   }, [open]);
 
   const attempt: Attempt = useCallback(
-    (change) => {
+    (change, group) => {
       const present = latest.current?.history.present;
       if (!present) return "ファイルが開かれていません";
       try {
-        dispatch({ type: "edit", model: change(present) });
+        dispatch({ type: "edit", model: change(present), group });
         setNotice((n) => (n?.error || n?.undoable ? undefined : n));
         return undefined;
       } catch (e) {
@@ -117,8 +124,8 @@ export function useDocument() {
   );
 
   const apply: Apply = useCallback(
-    (change) => {
-      const problem = attempt(change);
+    (change, group) => {
+      const problem = attempt(change, group);
       if (problem !== undefined) setNotice({ text: problem, error: true });
       return problem === undefined;
     },

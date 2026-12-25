@@ -22,7 +22,7 @@ interface ColumnInput {
 async function addColumn(page: Page, c: ColumnInput) {
   await button(page, "カラムを追加").click();
   // 追加した行の物理名に、そのまま入力できる
-  await expect(field(page, "column_1 の物理名")).toBeFocused();
+  await expect(field(page, "新しいカラムの物理名")).toBeFocused();
   await page.keyboard.type(c.name);
   await page.keyboard.press("Tab");
   await page.keyboard.type(c.logical);

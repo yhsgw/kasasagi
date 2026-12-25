@@ -9,8 +9,10 @@ const LIMIT = 200;
 
 export const startHistory = <T>(present: T): History<T> => ({ past: [], present, future: [] });
 
-export function record<T>(h: History<T>, next: T): History<T> {
+/** 編集を加える。merge が真なら直前の編集とまとめ、1 回で戻るようにする */
+export function record<T>(h: History<T>, next: T, merge = false): History<T> {
   if (next === h.present) return h;
+  if (merge && h.past.length > 0) return { ...h, present: next, future: [] };
   return { past: [...h.past, h.present].slice(-LIMIT), present: next, future: [] };
 }
 

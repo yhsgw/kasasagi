@@ -30,6 +30,8 @@ export function App() {
   const [mode, setMode] = useState<NameMode>("logical");
   const [selection, setSelection] = useState<Selection>(NOTHING);
   const [popup, setPopup] = useState<Popup>();
+  /** 編集欄の最初の欄へ、フォーカスを移すところか */
+  const [entering, setEntering] = useState(false);
   const diagram = useRef<DiagramHandle>(null);
   const editors = useEditorKeys();
 
@@ -46,6 +48,7 @@ export function App() {
       remove(what, (m) => tables.filter((n) => m.tables.some((t) => t.name === n)).reduce(deleteTable, m));
     }
     setSelection(NOTHING);
+    diagram.current?.focus();
   }, [apply, remove, selection]);
 
   /** 元に戻したところ、やり直したところを選んで見せる */
@@ -56,34 +59,24 @@ export function App() {
     const relation = relations.length === 1 ? relations[0] : undefined;
     if (tables.length > 0 || relation !== undefined) setSelection({ tables, relation });
     diagram.current?.showChange(change);
+    // 使っていた欄が、戻したことで消えたとき
+    requestAnimationFrame(() => {
+      if (window.document.activeElement === window.document.body) diagram.current?.focus();
+    });
   }, []);
+
+  useEffect(() => {
+    if (!entering) return;
+    setEntering(false);
+    const field = window.document.querySelector<HTMLInputElement>(".editor input");
+    field?.focus();
+    field?.select();
+  }, [entering]);
 
   useEffect(() => {
     window.addEventListener("beforeinput", guardNativeUndo, true);
     return () => window.removeEventListener("beforeinput", guardNativeUndo, true);
   }, []);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const typing = isTyping(e.target);
-      const command = (e.ctrlKey || e.metaKey) && !e.altKey;
-      const key = e.key.toLowerCase();
-      if (command && key === "s") {
-        e.preventDefault();
-        void save();
-      } else if (command && (key === "z" || key === "y") && !e.isComposing) {
-        // 打ちかけの文字は、ブラウザの「元に戻す」に任せる
-        if (isUnfinished(e.target)) return;
-        e.preventDefault();
-        if (popup && popup.type !== "settings") return;
-        travel(key === "y" || e.shiftKey ? redo() : undo());
-      } else if (key === "delete" && !typing && !popup) {
-        removeSelected();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [save, undo, redo, travel, removeSelected, popup]);
 
   const onMove = useCallback(
     (positions: Record<string, Position>) =>
@@ -97,7 +90,7 @@ export function App() {
     [apply],
   );
 
-  const onAddTable = () => {
+  const onAddTable = useCallback(() => {
     let name = "";
     apply((m) => {
       const result = addTable(m, diagram.current?.freeSpot() ?? { x: 0, y: 0 });
@@ -105,7 +98,54 @@ export function App() {
       return result.model;
     });
     setSelection({ tables: [name], relation: undefined });
-  };
+    setEntering(true);
+  }, [apply]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const typing = isTyping(e.target);
+      const within = (area: string) => e.target instanceof Element && e.target.closest(area) !== null;
+      const place = { editor: within(".editor"), diagram: within(".canvas") };
+      const command = (e.ctrlKey || e.metaKey) && !e.altKey;
+      const key = e.key.toLowerCase();
+      if (command && key === "s") {
+        e.preventDefault();
+        void save();
+      } else if (command && (key === "z" || key === "y") && !e.isComposing) {
+        // 打ちかけの文字は、ブラウザの「元に戻す」に任せる
+        if (isUnfinished(e.target)) return;
+        e.preventDefault();
+        if (popup && popup.type !== "settings") return;
+        travel(key === "y" || e.shiftKey ? redo() : undo());
+      } else if (popup || document.conflict || e.isComposing) {
+        return;
+      } else if (key === "delete" && !typing) {
+        removeSelected();
+      } else if (key === "escape") {
+        // 編集欄から図へ戻り、図では選択を外す
+        if (place.editor) diagram.current?.focus(selection.tables[0]);
+        else if (place.diagram) {
+          setSelection(NOTHING);
+          diagram.current?.focus();
+        }
+      } else if (place.diagram && !command && !e.altKey) {
+        if (key === "n") {
+          // 押したキーが、移った先の欄に入らないようにする
+          e.preventDefault();
+          onAddTable();
+        } else if (key === "enter" && !(e.target instanceof HTMLButtonElement)) {
+          const focused = (e.target as HTMLElement).closest<HTMLElement>(".react-flow__node")?.dataset.id;
+          if (focused !== undefined) setSelection({ tables: [focused], relation: undefined });
+          if (focused !== undefined || selection.tables.length === 1 || selection.relation !== undefined) {
+            e.preventDefault();
+            setEntering(true);
+          }
+        }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [save, undo, redo, travel, removeSelected, onAddTable, selection, popup, document.conflict]);
 
   const onConnect = useCallback((parent: string, child: string) => {
     setPopup({ type: "relation", parent, child });
@@ -193,6 +233,7 @@ export function App() {
             setSelection({ tables: [name], relation: undefined });
           }}
           onPickRelation={(key) => setSelection({ tables: [], relation: key })}
+          onLeave={() => diagram.current?.focus(table.name)}
         />
       )}
       {relation && (

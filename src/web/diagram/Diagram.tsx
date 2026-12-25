@@ -33,6 +33,8 @@ const FIRST_VIEW = { minZoom: 0.4, maxZoom: 1, padding: 0.1, startZoom: 0.6, mar
 const ORIGIN: Position = { x: 0, y: 0 };
 
 export interface DiagramHandle {
+  /** 図にフォーカスを移す。テーブルを指定すると、そのテーブルに移す */
+  focus(table?: string): void;
   /** テーブルが見える位置まで図を動かす */
   show(table: string): void;
   /** 元に戻すなどで変わったところが、すべて見える位置まで図を動かす */
@@ -291,6 +293,11 @@ export function Diagram(props: DiagramProps) {
   }, [nodes, showFirst]);
 
   useImperativeHandle(ref, () => ({
+    focus(table) {
+      const area = container.current;
+      const node = table === undefined ? null : area?.querySelector(`[data-id="${CSS.escape(table)}"]`);
+      ((node ?? area) as HTMLElement | null)?.focus({ preventScroll: true });
+    },
     show: reveal,
     showChange: setChanged,
     showImported() {
@@ -323,7 +330,11 @@ export function Diagram(props: DiagramProps) {
       onInit={(instance) => {
         flow.current = instance;
         showFirst();
+        // 開いてすぐ、図のキー操作を使えるようにする
+        if (document.activeElement === document.body) container.current?.focus({ preventScroll: true });
       }}
+      tabIndex={-1}
+      onPaneClick={() => container.current?.focus({ preventScroll: true })}
       onNodesChange={onNodesChange}
       onEdgesChange={onEdgesChange}
       onConnect={(c) => onConnect(c.source, c.target)}

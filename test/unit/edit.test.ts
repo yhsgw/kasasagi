@@ -274,4 +274,7 @@ test("元に戻す・やり直し", () => {
   expect(h.present).toBe(2);
   h = record(h, 9);
   expect(redo(h)).toBe(h);
+  // まとめた編集は、1 回で戻る
+  h = record(record(h, 10), 11, true);
+  expect(undo(h).present).toBe(9);
 });

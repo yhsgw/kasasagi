@@ -263,6 +263,18 @@ button.danger {
   border-left: 1px solid var(--line);
 }
 
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.react-flow:focus-visible {
+  outline-offset: -2px;
+}
+
 /* ---- 編集パネル ---- */
 .editor {
   grid-area: editor;
@@ -339,6 +351,24 @@ button.danger {
 .grid td {
   padding: 2px 3px;
   border-bottom: 1px solid var(--line);
+}
+.grid tr {
+  /* 見出しの下に隠れないところまで送る */
+  scroll-margin-top: 30px;
+}
+.grid :is(input, select, textarea) {
+  scroll-margin-top: 34px;
+}
+.grid .grip {
+  display: block;
+  width: 20px;
+  color: var(--muted);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.grid tr.dragging {
+  background: var(--accent-soft);
 }
 .grid td.center {
   text-align: center;
