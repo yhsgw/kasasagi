@@ -128,7 +128,7 @@ export function ColumnsEditor(
       closeInserted(row);
     } else if (step !== 0 && !multiline && field.dataset.unfinished !== "true") {
       if (cell === "type" && clicked.current === field && !e.altKey) return;
-      if (e.altKey && column && (isInput || field.tagName === "BUTTON")) {
+      if (e.altKey && !e.shiftKey && column && (isInput || field.tagName === "BUTTON")) {
         e.preventDefault();
         if (!(step < 0 ? row === 0 : row === last - 1)) {
           apply(

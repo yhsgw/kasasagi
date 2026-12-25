@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { connect, routePath, tableSize, textWidth } from "../../src/core/geometry.ts";
+import { connect, routePath, tableSize, textWidth, visibleRoute } from "../../src/core/geometry.ts";
 import { align, arrange, autoLayout, fillLayout, placeNew } from "../../src/core/layout.ts";
 import { emptyModel, type Model, type Table } from "../../src/core/model.ts";
 import { generateModel } from "../generate.ts";
@@ -132,6 +132,18 @@ test("線は、近い側面どうしをつなぐ", () => {
   ]);
   const [a, b] = connect(at(0), 10, at(0), 20);
   expect(routePath(a, b)).toBe("M100,10 H128 V20 H100");
+});
+
+test("長い線は、見えるところだけを、破線の模様をずらさずに切り出す", () => {
+  const a = { x: 0, y: 5, side: 1 as const };
+  const b = { x: 4000, y: 3005, side: -1 as const };
+  const all = { x: -100, y: -100, width: 9000, height: 9000 };
+  expect(visibleRoute(a, b, all)).toBe("M0,5 H2000 M2000,5 V3005 M2000,3005 H4000");
+  expect(visibleRoute(a, b, { x: 1003, y: 0, width: 1500, height: 1000 })).toBe(
+    "M1000,5 H2000 M2000,5 V1000",
+  );
+  expect(visibleRoute(b, a, { x: 2503, y: 2500, width: 1000, height: 1000 })).toBe("M3510,3005 H2503");
+  expect(visibleRoute(a, b, { x: 5000, y: 0, width: 100, height: 100 })).toBe("");
 });
 
 test("全角の文字は、半角より幅を取る", () => {

@@ -118,7 +118,25 @@ button.danger {
 }
 .table-node.selected {
   border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent);
+  box-shadow: 0 0 0 var(--strong) var(--accent);
+}
+.overview .table-title {
+  height: auto;
+  min-height: 100%;
+  padding: 0.15em 0.2em;
+  border-bottom: 0;
+  font-size: var(--name-size);
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+/* 名前が収まらない低い枠は、下に伸ばす */
+.table-node.overview {
+  height: auto;
+  min-height: 100%;
+}
+.overview .link-handle {
+  visibility: hidden;
 }
 .table-title {
   height: 29px;
@@ -145,6 +163,10 @@ button.danger {
 }
 .table-row .mark b + b {
   display: none;
+}
+.table-row.marked {
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 .mark .pk {
   color: var(--accent);
@@ -199,10 +221,42 @@ button.danger {
 .relation path.end {
   fill: var(--ground);
 }
+/* 何かを選んでいる間は、つながりのないものを薄くする。文字は読める濃さを保つ */
+.focused .table-node:not(.selected) {
+  border-color: var(--line);
+  color: var(--muted);
+}
+.focused .table-node:not(.selected) .table-title {
+  background: var(--surface);
+}
+.focused .related .table-node:not(.selected) {
+  border-color: var(--accent);
+  outline: var(--strong) dashed var(--accent);
+  outline-offset: 2px;
+  color: var(--ink);
+}
+.focused .related .table-node .table-title {
+  background: #e6edf2;
+}
+.focused .relation path {
+  stroke: #bcc8d0;
+}
+.related .relation path,
 .relation.selected path,
 .relation:hover path.line {
   stroke: var(--accent);
-  stroke-width: 2.2;
+  stroke-width: var(--strong);
+}
+.relation-tip {
+  position: fixed;
+  z-index: 6;
+  padding: 3px 9px;
+  border-radius: 4px;
+  background: var(--ink);
+  color: #fff;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translate(12px, 14px);
 }
 
 .canvas {
@@ -289,16 +343,55 @@ button.danger {
   outline-offset: -2px;
 }
 
+.view-settings {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  border-top: 1px solid var(--line);
+}
+.view-settings label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
 /* ---- 編集パネル ---- */
-.editor {
+.editor-dock {
   grid-area: editor;
   display: flex;
+  position: relative;
+  flex-direction: column;
+  /* どの高さを覚えていても、図と編集欄の両方が見えるようにする */
+  min-height: 160px;
+  max-height: calc(100vh - 200px);
+  background: var(--surface);
+}
+.editor-dock > .resizer {
+  height: 7px;
+  flex: none;
+  border-top: 1px solid var(--line);
+  cursor: ns-resize;
+  touch-action: none;
+}
+.editor-dock > .resizer:is(:hover, :focus-visible, .dragging) {
+  background: var(--accent);
+}
+.editor-dock > .dock-buttons {
+  display: flex;
+  position: absolute;
+  z-index: 2;
+  top: 10px;
+  right: 12px;
+  gap: 4px;
+}
+.editor {
+  display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 8px;
-  height: 40vh;
-  padding: 10px 12px;
-  border-top: 1px solid var(--line);
-  background: var(--surface);
+  min-height: 0;
+  padding: 4px 12px 10px;
 }
 .editor-head,
 .row {
@@ -312,6 +405,10 @@ button.danger {
 }
 .editor-head textarea {
   width: 320px;
+}
+.editor-head {
+  /* 右上のボタンの場所を空ける */
+  padding-right: 150px;
 }
 .editor-head > .danger {
   margin-left: auto;

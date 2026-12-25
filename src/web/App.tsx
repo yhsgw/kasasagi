@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Change } from "../core/changes.ts";
 import { addTable, deleteRelation, deleteTable, moveTables } from "../core/edit.ts";
-import type { NameMode } from "../core/geometry.ts";
+import type { Detail, NameMode } from "../core/geometry.ts";
 import { align, arrange, fillLayout, placeNew } from "../core/layout.ts";
 import { own, type Position, relationKey } from "../core/model.ts";
 import type { ApiError } from "./api.ts";
 import { Diagram, type DiagramHandle } from "./diagram/Diagram.tsx";
 import { guardNativeUndo, isUnfinished } from "./nativeUndo.ts";
 import { DdlDialog } from "./panels/DdlDialog.tsx";
+import { EditorDock } from "./panels/EditorDock.tsx";
 import { Dialog } from "./panels/fields.tsx";
 import { ImportDialog } from "./panels/ImportDialog.tsx";
 import { RelationDialog } from "./panels/RelationDialog.tsx";
@@ -17,6 +18,7 @@ import { Sidebar } from "./panels/Sidebar.tsx";
 import { TableEditor } from "./panels/TableEditor.tsx";
 import { NOTHING, type Selection } from "./selection.ts";
 import { isTyping, useDocument } from "./useDocument.ts";
+import { useViewSettings } from "./viewSettings.ts";
 
 type Popup =
   | { type: "settings" }
@@ -33,7 +35,8 @@ const ALIGN = [
 export function App() {
   const document = useDocument();
   const { doc, apply, attempt, remove, save, dirty, saving, notice } = document;
-  const [mode, setMode] = useState<NameMode>("logical");
+  const [settings, change] = useViewSettings();
+  const { mode, detail } = settings;
   const [selection, setSelection] = useState<Selection>(NOTHING);
   /** 編集欄を開いているか。ドラッグで選んだだけでは開かない */
   const [opened, setOpened] = useState(false);
@@ -136,7 +139,7 @@ export function App() {
     const onKey = (e: KeyboardEvent) => {
       const typing = isTyping(e.target);
       const within = (area: string) => e.target instanceof Element && e.target.closest(area) !== null;
-      const place = { editor: within(".editor"), diagram: within(".canvas") };
+      const place = { editor: within(".editor-dock"), diagram: within(".canvas") };
       const command = (e.ctrlKey || e.metaKey) && !e.altKey;
       const key = e.key.toLowerCase();
       if (command && key === "s") {
@@ -257,14 +260,6 @@ export function App() {
         <button type="button" onClick={() => setPopup({ type: "ddl" })}>
           DDL を作る
         </button>
-        <label>
-          名前の表示
-          <select value={mode} onChange={(e) => setMode(e.target.value as NameMode)}>
-            <option value="logical">論理名</option>
-            <option value="physical">物理名</option>
-            <option value="both">両方</option>
-          </select>
-        </label>
       </header>
 
       <Sidebar
@@ -272,12 +267,40 @@ export function App() {
         selected={selection.tables}
         onPick={(name) => open({ table: name })}
         onAdd={onAddTable}
-      />
+      >
+        <div className="view-settings">
+          <label>
+            名前の表示
+            <select
+              aria-label="名前の表示"
+              value={mode}
+              onChange={(e) => change({ mode: e.target.value as NameMode })}
+            >
+              <option value="logical">論理名</option>
+              <option value="physical">物理名</option>
+              <option value="both">両方</option>
+            </select>
+          </label>
+          <label>
+            表示の細かさ
+            <select
+              aria-label="表示の細かさ"
+              value={detail}
+              onChange={(e) => change({ detail: e.target.value as Detail })}
+            >
+              <option value="all">すべて</option>
+              <option value="keys">キーだけ</option>
+              <option value="names">名前だけ</option>
+            </select>
+          </label>
+        </div>
+      </Sidebar>
       <main className="canvas">
         <Diagram
           ref={diagram}
           model={model}
           mode={mode}
+          detail={detail}
           selection={selection}
           onSelect={setSelection}
           onMove={onMove}
@@ -296,31 +319,42 @@ export function App() {
         )}
         {model.tables.length === 0 && <p className="empty">左上の「テーブルを追加」から始めてください。</p>}
       </main>
-      {opened && table && (
-        <TableEditor
-          key={editors.of(table.name)}
-          model={model}
-          table={table}
-          {...editing}
-          onRenamed={(name) => {
-            editors.renamed(table.name, name);
-            setSelection({ tables: [name], relation: undefined });
+      {opened && (table || relation) && (
+        <EditorDock
+          height={settings.editorHeight}
+          onHeight={(editorHeight) => change({ editorHeight })}
+          onClose={() => {
+            setOpened(false);
+            diagram.current?.focus(selection.tables[0]);
           }}
-          onPickRelation={(key) => open({ relation: key })}
-          onLeave={() => diagram.current?.focus(table.name)}
-        />
-      )}
-      {opened && relation && (
-        <RelationEditor
-          key={editors.of(relationKey(relation))}
-          model={model}
-          relation={relation}
-          {...editing}
-          onChanged={(key) => {
-            editors.renamed(relationKey(relation), key);
-            setSelection({ tables: [], relation: key });
-          }}
-        />
+        >
+          {table && (
+            <TableEditor
+              key={editors.of(table.name)}
+              model={model}
+              table={table}
+              {...editing}
+              onRenamed={(name) => {
+                editors.renamed(table.name, name);
+                setSelection({ tables: [name], relation: undefined });
+              }}
+              onPickRelation={(key) => open({ relation: key })}
+              onLeave={() => diagram.current?.focus(table.name)}
+            />
+          )}
+          {relation && (
+            <RelationEditor
+              key={editors.of(relationKey(relation))}
+              model={model}
+              relation={relation}
+              {...editing}
+              onChanged={(key) => {
+                editors.renamed(relationKey(relation), key);
+                setSelection({ tables: [], relation: key });
+              }}
+            />
+          )}
+        </EditorDock>
       )}
 
       {popup?.type === "settings" && (

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import type { Table } from "../../core/model.ts";
 
 export function Sidebar(props: {
@@ -6,6 +6,8 @@ export function Sidebar(props: {
   selected: readonly string[];
   onPick(name: string): void;
   onAdd(): void;
+  /** 一覧の下に置くもの */
+  children: ReactNode;
 }) {
   const [query, setQuery] = useState("");
   const shown = useMemo(() => {
@@ -45,6 +47,7 @@ export function Sidebar(props: {
         ))}
       </ul>
       {props.tables.length > 0 && shown.length === 0 && <p className="hint">見つかりません</p>}
+      {props.children}
     </nav>
   );
 }

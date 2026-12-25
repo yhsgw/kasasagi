@@ -9,21 +9,33 @@ import {
   ReactFlow,
   type ReactFlowInstance,
   Position as Side,
+  useViewportStore,
 } from "@xyflow/react";
-import { type Ref, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import {
+  type Ref,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { Change } from "../../core/changes.ts";
-import { type NameMode, tableSize } from "../../core/geometry.ts";
+import { type Detail, displayName, type NameMode, shownColumns, tableSize } from "../../core/geometry.ts";
 import {
   type Model,
   own,
   type Position,
   parentCardinality,
+  type Relation,
   relationKey,
   type Table,
 } from "../../core/model.ts";
 import type { Selection } from "../selection.ts";
 import { RelationEdge, type RelationEdgeType } from "./RelationEdge.tsx";
-import { TableNode, type TableNodeType } from "./TableNode.tsx";
+import { DETAIL_ZOOM, overviewNameSize, TableNode, type TableNodeType } from "./TableNode.tsx";
 
 const nodeTypes = { table: TableNode };
 const edgeTypes = { relation: RelationEdge };
@@ -52,6 +64,7 @@ export interface DiagramHandle {
 export interface DiagramProps {
   model: Model;
   mode: NameMode;
+  detail: Detail;
   selection: Selection;
   ref?: Ref<DiagramHandle>;
   /** テーブルと線の選択は続けて別々に届くので、最新の状態からの更新として渡す */
@@ -102,38 +115,106 @@ function ShowSelectedIcon() {
   );
 }
 
-type CacheKey = [Table, Model["domains"], NameMode, ReadonlySet<string>, Position, boolean];
+type CacheKey = [
+  Table,
+  Model["domains"],
+  NameMode,
+  Detail,
+  ReadonlySet<string>,
+  Position,
+  boolean,
+  boolean,
+  readonly string[] | undefined,
+];
+
+/** 縮小したときの名前の大きさを、図の要素に伝える */
+function OverviewNames({ container }: { container: RefObject<HTMLDivElement | null> }) {
+  const size = useViewportStore((s) => overviewNameSize(s.transform[2]));
+  const small = useViewportStore((s) => s.transform[2] < DETAIL_ZOOM);
+  useLayoutEffect(() => {
+    const style = container.current?.style;
+    style?.setProperty("--name-size", `${size}px`);
+    // 強調の線と枠は、縮小しても画面の上でおよそ 2px に見えるようにする
+    style?.setProperty("--strong", small ? `${size / 5}px` : "2.6px");
+  }, [container, size, small]);
+  return null;
+}
 
 export function Diagram(props: DiagramProps) {
-  const { model, mode, selection, onSelect, onMove, onConnect, onOpen, ref } = props;
+  const { model, mode, detail, selection, onSelect, onMove, onConnect, onOpen, ref } = props;
   const [dragging, setDragging] = useState<Record<string, Position>>({});
   const flow = useRef<ReactFlowInstance<TableNodeType, RelationEdgeType>>(null);
   const container = useRef<HTMLDivElement>(null);
   const foreignKeys = useForeignKeys(model);
 
+  /** 指している線と、ポインターの位置 */
+  const [hovered, setHovered] = useState<{ id: string; x: number; y: number }>();
+  const pointed = useMemo(() => {
+    const id = hovered?.id ?? selection.relation;
+    return id === undefined ? undefined : model.relations.find((x) => relationKey(x) === id);
+  }, [hovered?.id, selection.relation, model.relations]);
+
+  /** 選んだものにつながる線と、その先のテーブル */
+  const related = useMemo(() => {
+    const chosen = new Set(selection.tables);
+    const relations = new Set<string>();
+    const tables = new Set<string>();
+    for (const x of model.relations) {
+      const id = relationKey(x);
+      if (id !== selection.relation && !chosen.has(x.parent.table) && !chosen.has(x.child.table)) continue;
+      relations.add(id);
+      for (const name of [x.parent.table, x.child.table]) if (!chosen.has(name)) tables.add(name);
+    }
+    return { relations, tables };
+  }, [model.relations, selection]);
+  const focused = selection.tables.length > 0 || selection.relation !== undefined;
+
   // 変わっていないテーブルは同じオブジェクトを返し、描き直しを変更箇所だけに抑える
   const cache = useRef(new Map<string, { key: CacheKey; node: TableNodeType }>());
   const nodes = useMemo(() => {
+    const marked = new Map<string, readonly string[]>();
+    if (pointed) {
+      const { parent, child } = pointed;
+      marked.set(parent.table, parent.columns);
+      marked.set(
+        child.table,
+        child.table === parent.table ? [...parent.columns, ...child.columns] : child.columns,
+      );
+    }
     const selected = new Set(selection.tables);
     const next = new Map<string, { key: CacheKey; node: TableNodeType }>();
     const list = model.tables.map((table) => {
       const { name } = table;
       const fk = foreignKeys.get(name) ?? NO_KEYS;
       const position = own(dragging, name) ?? own(model.layout, name) ?? ORIGIN;
-      const key: CacheKey = [table, model.domains, mode, fk, position, selected.has(name)];
+      const isRelated = related.tables.has(name);
+      const marks = marked.get(name);
+      const key: CacheKey = [
+        table,
+        model.domains,
+        mode,
+        detail,
+        fk,
+        position,
+        selected.has(name),
+        isRelated,
+        marks,
+      ];
       const old = cache.current.get(name);
       if (old && key.every((v, i) => v === old.key[i])) {
         next.set(name, old);
         return old.node;
       }
-      const size = tableSize(model, table, mode);
+      const columns = shownColumns(table, fk, detail);
+      const size = tableSize(model, table, mode, detail === "all" ? undefined : columns);
       const node: TableNodeType = {
         id: name,
         type: "table",
         position,
         ...size,
         selected: selected.has(name),
-        data: { table, domains: model.domains, foreignKeys: fk, mode },
+        className: isRelated ? "related" : "",
+        data: { table, columns, domains: model.domains, foreignKeys: fk, mode, marked: marks },
         // 画面の外で未描画のテーブルにも線を引けるよう、接続点を先に伝える
         handles: [
           { id: "source", type: "source", position: Side.Right, x: size.width, y: 15, width: 1, height: 1 },
@@ -145,24 +226,42 @@ export function Diagram(props: DiagramProps) {
     });
     cache.current = next;
     return list;
-  }, [model, mode, foreignKeys, dragging, selection.tables]);
+  }, [model, mode, detail, foreignKeys, dragging, selection.tables, related, pointed]);
 
+  // 変わっていないリレーションは同じオブジェクトを返し、描き直しを変更箇所だけに抑える
+  const edgeCache = useRef(new Map<Relation, RelationEdgeType>());
+  const allEdges = useMemo(() => {
+    const next = new Map<Relation, RelationEdgeType>();
+    const list = model.relations.map((relation) => {
+      const cardinality = parentCardinality(model, relation);
+      const old = edgeCache.current.get(relation);
+      const edge: RelationEdgeType =
+        old?.data?.parentCardinality === cardinality
+          ? old
+          : {
+              id: relationKey(relation),
+              type: "relation",
+              source: relation.parent.table,
+              target: relation.child.table,
+              sourceHandle: "source",
+              targetHandle: "target",
+              data: { relation, parentCardinality: cardinality },
+            };
+      next.set(relation, edge);
+      return edge;
+    });
+    edgeCache.current = next;
+    return list;
+  }, [model]);
+  // 強調が変わる線だけを作り直す
   const edges = useMemo(
     () =>
-      model.relations.map((relation): RelationEdgeType => {
-        const id = relationKey(relation);
-        return {
-          id,
-          type: "relation",
-          source: relation.parent.table,
-          target: relation.child.table,
-          sourceHandle: "source",
-          targetHandle: "target",
-          selected: id === selection.relation,
-          data: { relation, parentCardinality: parentCardinality(model, relation) },
-        };
-      }),
-    [model, selection.relation],
+      allEdges.map((e) =>
+        related.relations.has(e.id)
+          ? { ...e, className: "related", selected: e.id === selection.relation }
+          : e,
+      ),
+    [allEdges, related, selection.relation],
   );
 
   const onNodesChange = useCallback(
@@ -336,9 +435,21 @@ export function Diagram(props: DiagramProps) {
     },
   }));
 
+  const tip = hovered && pointed;
+  const end = (side: Relation["parent"]) => {
+    const names = mode === "both" ? "logical" : mode;
+    const table = model.tables.find((t) => t.name === side.table);
+    if (!table) return side.table;
+    const columns = table.columns.filter((c) => side.columns.includes(c.name));
+    return `${displayName(table, names)}.${columns.map((c) => displayName(c, names)).join("・")}`;
+  };
+
   return (
     <ReactFlow<TableNodeType, RelationEdgeType>
       ref={container}
+      className={focused ? "focused" : ""}
+      onEdgeMouseEnter={(e, edge) => setHovered({ id: edge.id, x: e.clientX, y: e.clientY })}
+      onEdgeMouseLeave={() => setHovered(undefined)}
       nodes={nodes}
       edges={edges}
       nodeTypes={nodeTypes}
@@ -365,7 +476,13 @@ export function Diagram(props: DiagramProps) {
       connectionRadius={0}
       zoomOnDoubleClick={false}
     >
+      <OverviewNames container={container} />
       <Background gap={20} />
+      {tip && (
+        <div className="relation-tip" style={{ left: hovered.x, top: hovered.y }}>
+          {end(tip.parent)} → {end(tip.child)}
+        </div>
+      )}
       <Controls showInteractive={false} showFitView={false}>
         <ControlButton
           className="react-flow__controls-fitview"
