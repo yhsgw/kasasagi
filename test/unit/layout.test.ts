@@ -62,6 +62,47 @@ test.each<[string, Model]>([
   expect(overlaps({ ...model, layout })).toEqual([]);
 });
 
+/** すべてつながったモデル。親は 1 つが基本で、7 つに 1 つは 2 つ持つ。大きくても、配置はすぐに終わる */
+function connectedModel(count: number): Model {
+  const name = (i: number) => `t${i}`;
+  const columns = [{ name: "id", type: "bigint" }];
+  const relations = Array.from({ length: count }, (_, i) => i).flatMap((i) => {
+    const parents = i === 0 ? [] : [Math.floor((i - 1) / 3), ...(i % 7 === 0 ? [Math.floor(i * 0.6)] : [])];
+    return parents.map((parent) => ({
+      name: `${name(i)}_${parent}_fkey`,
+      parent: { table: name(parent), columns: ["id"] },
+      child: { table: name(i), columns: ["id"] },
+      childCardinality: "0..n" as const,
+    }));
+  });
+  const tables = Array.from({ length: count }, (_, i) => ({ name: name(i), columns }));
+  return { ...emptyModel("connected"), tables, relations };
+}
+
+// 500 テーブル以上のまとまりは、階層の決め方が変わる(layout.ts の QUICK_FROM)
+test.each([499, 500])("階層の決め方が変わる境目の前後で、配置は変わらない: %i テーブル", async (count) => {
+  const layout = autoLayout(connectedModel(count));
+  const lines = Object.entries(layout).map(([name, { x, y }]) => `${name} ${x} ${y}\n`);
+  await expect(lines.join("")).toMatchFileSnapshot(`../frozen/diagram/connected-${count}.layout.txt`);
+});
+
+test.each<[string, Model]>([
+  ["500 テーブル", connectedModel(500)],
+  ["1000 テーブル", connectedModel(1000)],
+  ["1 つの親に 600 の子", hubModel(600)],
+])("大きなまとまりでも、親を左、子を右に、重ねずに置き、何度並べても同じになる: %s", (_title, model) => {
+  const layout = autoLayout(model);
+  expect(overlaps({ ...model, layout })).toEqual([]);
+  const tables = new Map(model.tables.map((t) => [t.name, t]));
+  const reversed = model.relations.filter(({ parent, child }) => {
+    const [from, to] = [layout[parent.table], layout[child.table]];
+    if (!from || !to) throw new Error("配置がない");
+    return from.x + tableSize(model, tables.get(parent.table) as Table, "both").width > to.x;
+  });
+  expect(reversed).toEqual([]);
+  expect(autoLayout(structuredClone(model))).toEqual(layout);
+});
+
 test("新しいテーブルは、選んだテーブルの右、下、近くの空いた場所の順に置く", () => {
   const model = generateModel(1);
   const at = (layout: Model["layout"], count: number): Model => ({ ...generateModel(count), layout });

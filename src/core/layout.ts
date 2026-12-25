@@ -14,6 +14,13 @@ const ROOM = { width: 320, height: HEADER + ROW * 10 + 4 };
 const WRAP_FROM = 1500;
 /** 折り返すときに目指す、幅と高さの比 */
 const RATIO = 1.6;
+/**
+ * つながったまとまりがこの件数以上なら、階層(左右の列)を簡単な方法で決める。
+ * 既定の方法は、線を短くする計算を繰り返すので、まとまりが大きいと急に遅くなる(500 件で 2〜4 秒、1000 件で
+ * 8〜17 秒)。簡単な方法は 1000 件でも 1〜7 秒で済むが、線の交差が平均で 5% ほど増える。増え方は件数で
+ * 変わらないので、待てる時間で終わる 500 件未満では、交差の少ない既定の方法を使う。
+ */
+const QUICK_FROM = 500;
 
 /** 横幅をそろえずに、左上から順に並べる。つながりのないテーブルの置き場所に使う */
 export function placeInRows(
@@ -112,7 +119,12 @@ interface Block {
 
 function layoutGroup(model: Model, tables: Item[], links: readonly Link[]): Block {
   const graph = new dagre.graphlib.Graph();
-  graph.setGraph({ rankdir: "LR", nodesep: GAP_Y, ranksep: GAP_X + 40 });
+  graph.setGraph({
+    rankdir: "LR",
+    nodesep: GAP_Y,
+    ranksep: GAP_X + 40,
+    ranker: tables.length < QUICK_FROM ? "network-simplex" : "tight-tree",
+  });
   graph.setDefaultEdgeLabel(() => ({}));
   const members = new Set(tables.map((t) => t.name));
   for (const t of tables) graph.setNode(t.name, { ...tableSize(model, t, "both") });
