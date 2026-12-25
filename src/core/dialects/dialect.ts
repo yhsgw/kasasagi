@@ -1,6 +1,7 @@
 // DB の種類ごとに差し替える部品の形。画面とサーバーは、この形だけを通して使う。
 import type { Column, Identity, Model, ReferentialAction, Table } from "../model.ts";
 import type { QuerySyntax } from "../sql/query.ts";
+import type { NoteKind } from "./notes.ts";
 
 export interface DesignIssue {
   /** error は DDL が失敗するもの、warning は通るが確認したほうがよいもの */
@@ -14,7 +15,7 @@ export interface DesignIssue {
 
 /** 取り込めなかったもの、または一部の指定が落ちたもの */
 export interface Skipped {
-  kind: string;
+  kind: NoteKind;
   name: string;
   detail: string;
 }

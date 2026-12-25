@@ -9,6 +9,7 @@ import {
   modelFromTables,
 } from "../definition.ts";
 import type { Skipped } from "../dialect.ts";
+import type { NoteKind } from "../notes.ts";
 import { type DefinedView, withoutDatabase } from "../view-definition.ts";
 import { quoted } from "./ddl.ts";
 import { MYSQL, type Product } from "./product.ts";
@@ -83,7 +84,7 @@ const Definition = z.object({
 });
 export type Definition = z.infer<typeof Definition>;
 
-type Skip = (kind: string, target: string, detail?: string) => void;
+type Skip = (kind: NoteKind, target: string, detail?: string) => void;
 
 /** 読み取った結果の、製品ごとに違う読み方 */
 export interface Source {

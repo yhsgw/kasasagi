@@ -3,6 +3,7 @@ import * as z from "zod";
 import { compare, freeName, type Model, type Table } from "../../model.ts";
 import { type DefinedColumn, type DefinedTable, modelFromTables } from "../definition.ts";
 import type { Skipped } from "../dialect.ts";
+import type { NoteKind } from "../notes.ts";
 import type { DefinedView } from "../view-definition.ts";
 import { withPartitionColumn } from "./partition.ts";
 import { canonicalType } from "./types.ts";
@@ -131,12 +132,12 @@ export function parseDefinition(texts: readonly string[]): BigQueryTable[] | und
 }
 
 /** 型のほかに、図に出せるもの */
-const KINDS: Record<string, string | undefined> = {
+const KINDS: Record<string, NoteKind | undefined> = {
   EXTERNAL: "外部テーブル",
   SNAPSHOT: "スナップショット",
 };
 
-type Skip = (kind: string, target: string, detail?: string) => void;
+type Skip = (kind: NoteKind, target: string, detail?: string) => void;
 
 export function modelFromDefinition(
   name: string,
@@ -229,7 +230,7 @@ function minutesOf(interval: string | null | undefined): number | undefined {
   return minutes > 0 ? minutes : undefined;
 }
 
-function noteTableSettings(t: BigQueryTable, kind: string, skip: Skip): void {
+function noteTableSettings(t: BigQueryTable, kind: NoteKind, skip: Skip): void {
   const settings: [string, unknown][] = [
     ["わかりやすい名前", t.friendlyName],
     ["ラベル", Object.keys(t.labels ?? {}).join(", ")],

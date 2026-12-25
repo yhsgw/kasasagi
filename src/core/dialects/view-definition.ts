@@ -3,6 +3,7 @@ import { type Database, nameProblem, type View } from "../model.ts";
 import { scan } from "../sql/lexer.ts";
 import { parseComment } from "./comment.ts";
 import { dialectOf } from "./index.ts";
+import type { NoteKind } from "./notes.ts";
 
 export interface DefinedView extends Omit<View, "sql" | "columns" | "logicalName" | "comment"> {
   comment: string | null;
@@ -11,7 +12,7 @@ export interface DefinedView extends Omit<View, "sql" | "columns" | "logicalName
   columns: { name: string; type?: string | undefined; comment: string | null }[];
 }
 
-type Skip = (kind: string, target: string, detail: string) => void;
+type Skip = (kind: NoteKind, target: string, detail: string) => void;
 
 /** ファイルに書く形にする。前後の空白だけを除き、途中は変えない */
 export const toLines = (sql: string): string[] => {

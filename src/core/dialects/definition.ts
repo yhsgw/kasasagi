@@ -14,6 +14,7 @@ import { parseComment } from "./comment.ts";
 import type { Skipped } from "./dialect.ts";
 import { dialectOf } from "./index.ts";
 import { atMostOne } from "./keys.ts";
+import type { NoteKind } from "./notes.ts";
 import { type DefinedView, viewsFrom } from "./view-definition.ts";
 
 export interface DefinedColumn extends Pick<Column, "name" | "type" | "notNull" | "default" | "identity"> {
@@ -45,7 +46,8 @@ export function modelFromTables(
   views: readonly DefinedView[] = [],
 ): Model {
   const { typeProblem } = dialectOf({ database });
-  const skip = (kind: string, target: string, detail: string) => skipped.push({ kind, name: target, detail });
+  const skip = (kind: NoteKind, target: string, detail: string) =>
+    skipped.push({ kind, name: target, detail });
   const tables = new Map<string, Table>();
 
   for (const t of defined) {
@@ -57,7 +59,7 @@ export function modelFromTables(
       continue;
     }
     const { foreignKeys: _, comment, columns, uniques, indexes, ...rest } = t;
-    const usable = <T extends { name: string }>(kind: string, items: T[] | undefined): T[] | undefined => {
+    const usable = <T extends { name: string }>(kind: NoteKind, items: T[] | undefined): T[] | undefined => {
       const kept = items?.filter((i) => {
         if (nameProblem(i.name)) skip(kind, `${t.name}.${i.name}`, "名前を扱えません");
         return !nameProblem(i.name);
