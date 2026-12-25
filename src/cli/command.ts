@@ -3,24 +3,34 @@
 import { readFile, stat, writeFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { type ParseArgsOptionsConfig, parseArgs } from "node:util";
-import { compareModels, type Renames } from "../core/compare/diff.ts";
-import { renameCandidates } from "../core/compare/renames.ts";
+import type { Renames } from "../core/compare/diff.ts";
+import {
+  canReview,
+  compareWith,
+  type Ignored,
+  itemsIn,
+  judge,
+  type Other,
+  refusal,
+} from "../core/compare/evaluate.ts";
+import { type Format, formatReport } from "../core/compare/report.ts";
+import { hasCommands, safeJson, safeLine, safeLines, visible } from "../core/compare/safe-text.ts";
 import { checkDesign, dialectOf, generateDdl } from "../core/dialects/index.ts";
 import { ModelFileError, parseModel } from "../core/file.ts";
-import { FORMAT, itemsOf, type Model } from "../core/model.ts";
-import { ImportError } from "../server/import/connection.ts";
-import { type Imported, importFiles, importModel } from "../server/import/index.ts";
-import { ConflictError, ModelStore } from "../server/store.ts";
-import { type Format, formatReport, IGNORED, type Ignored, type Report } from "./report.ts";
+import { itemsOf, type Model } from "../core/model.ts";
+import { ImportError, withoutConnection } from "../server/import/connection.ts";
+import { importModel } from "../server/import/index.ts";
+import { readOther } from "../server/import/other.ts";
 import {
   fingerprint,
   NOTHING_REVIEWED,
   parseReviewed,
   type Reviewed,
+  reviewedPathOf,
   serializeReviewed,
   withReviewed,
-} from "./reviewed.ts";
-import { hasCommands, safeJson, safeLine, safeLines, visible } from "./safe-text.ts";
+} from "../server/reviewed.ts";
+import { ConflictError, ModelStore } from "../server/store.ts";
 
 export interface Output {
   stdout(text: string): void;
@@ -35,7 +45,7 @@ const USAGE = `使い方:
   kasasagi compare <モデル> --db [--schema <名前>]
   kasasagi compare <モデル> --with <別の .kasasagi.json か、DB から書き出したファイル>
     compare に付けられる指定:
-      --rename 旧=新            改名として扱う。カラムは 表.旧=表.新(繰り返し可)
+      --rename <名前>=<名前>   モデルと相手の名前の組を、改名として扱う(繰り返し可)
       --ignore description|order  論理名とコメント、カラムの順番の違いを見ない(繰り返し可)
       --reviewed <ファイル>     確認済みの記録(既定は、モデルの隣の <名前>.kasasagi-reviewed.json)
       --accept <id>             その違いを、確認済みの記録に足す(繰り返し可)
@@ -88,21 +98,6 @@ function explain(e: unknown): string {
   if (e instanceof ImportError || e instanceof ConflictError) return visible(e.message);
   const { code, name } = e as NodeJS.ErrnoException;
   return `思わぬ失敗で終わりました(${code ?? name})`;
-}
-
-/** 失敗の理由から、接続先と認証情報を除く。サーバーが返す文には、利用者の名前などが入る */
-function withoutConnection(message: string): string {
-  const { env } = process;
-  const known = [env.PGPASSWORD, env.MYSQL_PWD, env.PGHOST, env.MYSQL_HOST, env.PGUSER, env.MYSQL_USER];
-  let text = message;
-  for (const value of known) {
-    if (!value) continue;
-    const literal = value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    text = text.replace(new RegExp(`(?<![\\p{L}\\p{N}_])${literal}(?![\\p{L}\\p{N}_])`, "gu"), "***");
-  }
-  return text
-    .replace(/\b\d{1,3}(\.\d{1,3}){3}\b/g, "***")
-    .replace(/\b(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{1,4}\b/gi, "***");
 }
 
 /** 端末の履歴とプロセスの一覧に残るので、パスワードは引数で受け取らない */
@@ -222,10 +217,6 @@ async function ddl(args: string[], output: Output): Promise<ExitCode> {
   return 0;
 }
 
-interface Other extends Imported {
-  theirs: Report["theirs"];
-}
-
 async function compareCommand(args: string[], output: Output): Promise<ExitCode> {
   const { values, file } = read(args, {
     db: { type: "boolean", default: false },
@@ -238,45 +229,37 @@ async function compareCommand(args: string[], output: Output): Promise<ExitCode>
     format: { type: "string", default: "text" },
   });
   const format: Format = choice("--format", values.format, ["text", "json", "markdown"]);
-  const ignore = values.ignore.map((i) => choice("--ignore", i, Object.keys(IGNORED) as Ignored[]));
+  const ignore = values.ignore.map((i) => choice<Ignored>("--ignore", i, ["description", "order"]));
   if (values.db === (values.with !== undefined)) fail("--db か --with のどちらか 1 つを指定してください");
   if (values.schema !== undefined && !values.db) fail("--schema は --db と一緒に使ってください");
 
   const mine = await readModel(file);
-  const reviewedPath = values.reviewed ?? file.replace(/\.json$/, "-reviewed.json");
+  const reviewedPath = values.reviewed ?? reviewedPathOf(file);
   const store = new ModelStore(reviewedPath);
   // 読めない記録を「ない」ことにすると、書き足したときに消してしまう。DB につなぐ前に確かめる
   const recorded = await readReviewed(store, values.reviewed !== undefined && values.accept.length === 0);
 
   const other =
     values.with === undefined ? await fromDatabase(mine, values.schema) : await fromFile(mine, values.with);
-  const from = other.theirs.kind === "model" ? "model" : "database";
-  if (from === "database" && itemsOf(other.model).length === 0) {
-    fail(
-      "相手に、見えるテーブルが 1 つもありません。接続先やファイルの指定と、DB の利用者の権限を確認してください(MySQL と MariaDB では、有効でないロールの権限は使えません)",
-    );
-  }
+  const refused = refusal(other);
+  if (refused !== undefined) fail(refused);
   const renames = readRenames(values.rename, mine, other.model);
-  const found = compareModels(mine, other.model, {
-    from,
-    skipped: other.skipped,
-    partial: other.partial ?? false,
-    renames,
-  });
-
-  const notes = found.notes.filter((n) => n.review);
-  const items = [...found.differences, ...notes];
+  const found = compareWith(mine, other, renames);
+  const items = itemsIn(found);
   const accepted = values.accept.map((id) => {
     const item = items.find((i) => i.id === id);
     if (!item) return fail(`--accept の id が、今の違いの中にありません: ${visible(id)}`);
     // 見えていないものを確認済みにすると、本当に消えたときに気づけない
-    if ("hidden" in item)
+    if (!canReview(item))
       return fail(`権限が足りずに見えていないものは、確認済みにできません: ${visible(id)}`);
     return item;
   });
   let reviewed = recorded.value;
   if (accepted.length > 0) {
-    reviewed = withReviewed(reviewed, accepted);
+    reviewed = withReviewed(
+      reviewed,
+      accepted.map((i) => ({ id: i.id, fingerprint: fingerprint(i) })),
+    );
     await store
       .write(serializeReviewed(reviewed), recorded.revision)
       .catch((e: NodeJS.ErrnoException) =>
@@ -286,36 +269,20 @@ async function compareCommand(args: string[], output: Output): Promise<ExitCode>
   }
 
   const records = new Map(reviewed.reviewed.map((r) => [r.id, r.fingerprint]));
-  const isReviewed = (i: (typeof items)[number]) => !("hidden" in i) && records.get(i.id) === fingerprint(i);
-  const ignored: Report["ignored"] = {};
-  const open = found.differences.filter((d) => {
-    if (isReviewed(d)) return false;
-    const group = ignore.find((i) => i === d.group);
-    if (group) ignored[group] = (ignored[group] ?? 0) + 1;
-    return !group;
-  });
-  const openNotes = notes.filter((n) => !isReviewed(n));
-  const sure = open.some((d) => d.certainty === "sure");
-  const result = sure ? "different" : open.length + openNotes.length > 0 || other.partial ? "review" : "same";
-  const ids = new Set(items.map((i) => i.id));
-  const report: Report = {
-    result,
-    mine: { file: basename(file) },
-    theirs: { ...other.theirs, ...(other.partial ? { partial: true } : {}) },
-    differences: open,
-    // 確認済みにしたものは、もう改名の候補にしない
-    renameCandidates: renameCandidates(mine, other.model, { ...found, differences: open }, renames),
-    notCompared: openNotes,
-    information: found.notes.filter((n) => !n.review),
-    reviewed: items.filter(isReviewed).length,
-    changed: new Set(items.filter((i) => records.has(i.id) && !isReviewed(i)).map((i) => i.id)),
-    unusedReviews: [...records.keys()].filter((id) => !ids.has(id)),
-    ignored,
-    moved: found.moved,
+  const matched = items.filter((i) => records.has(i.id) && records.get(i.id) === fingerprint(i));
+  const report = judge({
+    mine,
+    file: basename(file),
+    other,
+    renames,
+    found,
+    recorded: new Set(records.keys()),
+    matched: new Set(matched.map((i) => i.id)),
     reviewedFile: basename(reviewedPath),
-  };
+    ignore,
+  });
   output.stdout(formatReport(report, format));
-  return result === "different" ? 1 : result === "review" ? 3 : 0;
+  return { same: 0, different: 1, review: 3 }[report.result] as ExitCode;
 }
 
 async function readReviewed(
@@ -351,33 +318,9 @@ async function fromDatabase(mine: Model, given: string | undefined): Promise<Oth
 
 async function fromFile(mine: Model, path: string): Promise<Other> {
   await checkFile(path);
-  const { database } = mine;
-  const file = basename(path);
-  const content = await readFile(path);
-  if (isModel(content)) {
-    const model = parseModel(content.toString("utf8"));
-    if (model.database !== database) {
-      fail(
-        `DB の種類が違うモデルは比べられません(${dialectOf(mine).label} と ${dialectOf(model).label})。画面の「別の DB の下書き」で、同じ種類にしてから比べてください`,
-      );
-    }
-    return { model, skipped: [], theirs: { kind: "model", database, file } };
-  }
-  if (database === "postgresql") {
-    fail("PostgreSQL のモデルと比べられるファイルは .kasasagi.json だけです。DB とは --db で比べてください");
-  }
-  const found = await importFiles(database, mine.name, [new File([content], file)]);
-  return { ...found, theirs: { kind: "file", database, file } };
-}
-
-/** 名前ではなく、中身で見分ける */
-function isModel(content: Buffer): boolean {
-  if (!/^(\uFEFF)?\s*\{/.test(content.subarray(0, 1024).toString("utf8"))) return false;
-  try {
-    return JSON.parse(content.toString("utf8").replace(/^\uFEFF/, "")).format === FORMAT;
-  } catch {
-    return false;
-  }
+  const { database, name } = mine;
+  const files = [new File([await readFile(path)], basename(path))];
+  return readOther(database, name, files);
 }
 
 /** 点で区切った名前を読む。点や = を含む名前は、id と同じく "…" で囲む */
@@ -406,7 +349,9 @@ function readRenames(given: readonly string[], mine: Model, theirs: Model): Rena
     const at = text.match(/^(?:"(?:[^"\\]|\\.)*"|[^"=])*(?==)/)?.[0].length ?? -1;
     const [from, to] = at < 0 ? [] : [readPath(text.slice(0, at)), readPath(text.slice(at + 1))];
     if (!from || !to || from.length !== to.length || from.length > 2) {
-      return fail(`--rename は、旧=新 か 表.旧=表.新 の形で書いてください: ${visible(text)}`);
+      return fail(
+        `--rename は、モデルの名前=相手の名前 の形で書いてください。カラムは 表.カラム=表.カラム です: ${visible(text)}`,
+      );
     }
     return { text, from, to };
   });
@@ -417,13 +362,13 @@ function readRenames(given: readonly string[], mine: Model, theirs: Model): Rena
     right: string[],
     map: Map<string, string>,
   ) => {
-    if (!left.includes(from)) fail(`--rename の古い名前が、モデルにありません: ${visible(text)}`);
-    if (!right.includes(to)) fail(`--rename の新しい名前が、相手にありません: ${visible(text)}`);
+    if (!left.includes(from)) fail(`--rename の = の前の名前が、モデルにありません: ${visible(text)}`);
+    if (!right.includes(to)) fail(`--rename の = の後ろの名前が、相手にありません: ${visible(text)}`);
     if (map.has(from) || [...map.values()].includes(to))
       fail(`--rename の同じ名前を 2 回使っています: ${visible(text)}`);
     map.set(from, to);
   };
-  /** 古い名前が相手にも残っているなら、改名ではなく追加 */
+  /** モデルの名前が相手にもあるなら、改名ではない */
   const leftover = (map: ReadonlyMap<string, string>, right: string[]) =>
     [...map.keys()].find((from) => right.includes(from) && ![...map.values()].includes(from));
   const namesOf = (model: Model) => itemsOf(model).map((t) => t.name);

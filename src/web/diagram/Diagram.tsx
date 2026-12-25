@@ -23,11 +23,14 @@ import {
   useState,
 } from "react";
 import type { Change } from "../../core/changes.ts";
+import type { Mark } from "../../core/compare/listing.ts";
 import {
+  type Box,
   columnOffset,
   type Detail,
   displayName,
   type NameMode,
+  roomBelow,
   shownColumns,
   tableSize,
 } from "../../core/geometry.ts";
@@ -45,7 +48,7 @@ import {
 import { type ViewLink, viewLinks } from "../../core/views.ts";
 import type { Selection } from "../selection.ts";
 import { RelationEdge, type RelationEdgeType } from "./RelationEdge.tsx";
-import { DETAIL_ZOOM, overviewNameSize, TableNode, type TableNodeType } from "./TableNode.tsx";
+import { DETAIL_ZOOM, FAR_ZOOM, overviewNameSize, TableNode, type TableNodeType } from "./TableNode.tsx";
 import { ViewEdge, type ViewEdgeType } from "./ViewEdge.tsx";
 
 const nodeTypes = { table: TableNode };
@@ -58,6 +61,8 @@ const FIRST_VIEW = { minZoom: 0.4, maxZoom: 1, padding: "5%", startZoom: 0.6, ma
 const ORIGIN: Position = { x: 0, y: 0 };
 /** 探したテーブルを出すときの倍率の範囲 */
 const READABLE = { min: 0.7, max: 1.2 };
+/** 縮小したときに、札の分として枠を伸ばしてよい高さ */
+const MARK_ROOM = 160;
 const MIN_ZOOM = 0.05;
 const MAX_ZOOM = 2;
 
@@ -84,6 +89,8 @@ export interface DiagramProps {
   detail: Detail;
   /** 強調するカラム */
   spot?: { table: string; column: string } | undefined;
+  /** 比べて違いのあったテーブルとビューに付ける印 */
+  marks?: ReadonlyMap<string, Mark> | undefined;
   selection: Selection;
   ref?: Ref<DiagramHandle>;
   /** テーブルと線の選択は続けて別々に届くので、最新の状態からの更新として渡す */
@@ -144,6 +151,8 @@ type CacheKey = [
   boolean,
   boolean,
   readonly string[] | undefined,
+  string | undefined,
+  number | undefined,
 ];
 
 const mapColor = (n: TableNodeType) => (isView(n.data.table) ? "#9d8bc4" : "#8fa3b5");
@@ -152,6 +161,10 @@ const mapColor = (n: TableNodeType) => (isView(n.data.table) ? "#9d8bc4" : "#8fa
 function OverviewNames({ container }: { container: RefObject<HTMLDivElement | null> }) {
   const size = useViewportStore((s) => overviewNameSize(s.transform[2]));
   const small = useViewportStore((s) => s.transform[2] < DETAIL_ZOOM);
+  const far = useViewportStore((s) => s.transform[2] < FAR_ZOOM);
+  useLayoutEffect(() => {
+    container.current?.toggleAttribute("data-far", far);
+  }, [container, far]);
   useLayoutEffect(() => {
     const style = container.current?.style;
     style?.setProperty("--name-size", `${size}px`);
@@ -162,7 +175,19 @@ function OverviewNames({ container }: { container: RefObject<HTMLDivElement | nu
 }
 
 export function Diagram(props: DiagramProps) {
-  const { model, mode, detail, spot, selection, onSelect, onMove, onConnect, onOpen, ref } = props;
+  const {
+    model,
+    mode,
+    detail,
+    spot,
+    marks: differing,
+    selection,
+    onSelect,
+    onMove,
+    onConnect,
+    onOpen,
+    ref,
+  } = props;
   const [dragging, setDragging] = useState<Record<string, Position>>({});
   const flow = useRef<ReactFlowInstance<TableNodeType, DiagramEdge>>(null);
   const container = useRef<HTMLDivElement>(null);
@@ -191,6 +216,25 @@ export function Diagram(props: DiagramProps) {
     return { lines, tables };
   }, [model.relations, links, selection]);
   const focused = selection.tables.length > 0 || selection.relation !== undefined;
+
+  /** 札を付けるテーブルの、下に空いている高さ */
+  const rooms = useMemo(() => {
+    if (!differing || differing.size === 0) return undefined;
+    const boxes = new Map(
+      itemsOf(model).map((t) => {
+        const columns = shownColumns(t, foreignKeys.get(t.name) ?? NO_KEYS, detail);
+        const size = tableSize(model, t, mode, detail === "all" ? undefined : columns);
+        return [t.name, { ...(own(model.layout, t.name) ?? ORIGIN), ...size }];
+      }),
+    );
+    const targets = [...boxes.keys()].filter((name) => differing.has(name));
+    const found = roomBelow(
+      [...boxes.values()],
+      targets.map((name) => boxes.get(name) as Box),
+      MARK_ROOM,
+    );
+    return new Map(targets.map((name, i) => [name, found[i] as number]));
+  }, [model, mode, detail, foreignKeys, differing]);
 
   // 変わっていないテーブルは同じオブジェクトを返し、描き直しを変更箇所だけに抑える
   const cache = useRef(new Map<string, { key: CacheKey; node: TableNodeType }>());
@@ -223,6 +267,8 @@ export function Diagram(props: DiagramProps) {
         selected.has(name),
         isRelated,
         marks,
+        differing?.get(name)?.text,
+        rooms?.get(name),
       ];
       const old = cache.current.get(name);
       if (old && key.every((v, i) => v === old.key[i])) {
@@ -237,8 +283,17 @@ export function Diagram(props: DiagramProps) {
         position,
         ...size,
         selected: selected.has(name),
-        className: isRelated ? "related" : "",
-        data: { table, columns, domains: model.domains, foreignKeys: fk, mode, marked: marks },
+        className: [isRelated && "related", differing?.has(name) && "differs"].filter(Boolean).join(" "),
+        data: {
+          table,
+          columns,
+          domains: model.domains,
+          foreignKeys: fk,
+          mode,
+          marked: marks,
+          differing: differing?.get(name),
+          room: rooms?.get(name) ?? 0,
+        },
         // 画面の外で未描画のテーブルにも線を引けるよう、接続点を先に伝える
         handles: [
           { id: "source", type: "source", position: Side.Right, x: size.width, y: 15, width: 1, height: 1 },
@@ -250,7 +305,19 @@ export function Diagram(props: DiagramProps) {
     });
     cache.current = next;
     return list;
-  }, [model, mode, detail, foreignKeys, dragging, selection.tables, related, pointed, spot]);
+  }, [
+    model,
+    mode,
+    detail,
+    foreignKeys,
+    dragging,
+    selection.tables,
+    related,
+    pointed,
+    spot,
+    differing,
+    rooms,
+  ]);
 
   const linkCache = useRef(new Map<string, ViewEdgeType>());
   const viewEdges = useMemo(() => {

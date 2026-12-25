@@ -109,7 +109,7 @@ case "$command" in
   bench) in_dev npm run -s bench ;;
   bench-screen)
     in_dev npm run -s build
-    compose run --rm -T --no-deps e2e node bench/screen.ts
+    compose run --rm -T --no-deps e2e node bench/screen.ts "$@"
     ;;
   format) in_dev npm run -s format ;;
   deps)

@@ -72,8 +72,8 @@ button.danger {
 .app {
   display: grid;
   height: 100vh;
-  grid-template: auto minmax(0, 1fr) auto / auto minmax(0, 1fr);
-  grid-template-areas: "toolbar toolbar" "sidebar canvas" "editor editor";
+  grid-template: auto minmax(0, 1fr) auto / auto minmax(0, 1fr) auto;
+  grid-template-areas: "toolbar toolbar toolbar" "sidebar canvas compare" "editor editor editor";
 }
 .toolbar {
   grid-area: toolbar;
@@ -104,10 +104,10 @@ button.danger {
 /* 幅 1280 の画面でも、1 段に収める */
 @media (max-width: 1400px) {
   .toolbar {
-    gap: 5px;
+    gap: 4px;
   }
   .toolbar button {
-    padding-inline: 6px;
+    padding-inline: 5px;
   }
 }
 .canvas {
@@ -447,6 +447,256 @@ button.danger {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+}
+
+/* ---- 比べた結果 ---- */
+.compare {
+  grid-area: compare;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: clamp(340px, 32vw, 480px);
+  min-height: 0;
+  padding: 10px 0 0;
+  border-left: 1px solid var(--line);
+  background: var(--surface);
+}
+.compare > * {
+  margin-block: 0;
+  padding-inline: 12px;
+}
+.compare-head,
+.compare-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: center;
+}
+.compare-head {
+  flex-wrap: nowrap;
+  justify-content: space-between;
+}
+.compare-head h2 {
+  overflow-wrap: anywhere;
+}
+.compare-head button {
+  flex: none;
+}
+.compare > .compare-result {
+  padding-inline: 0;
+}
+.compare-result {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+}
+.compare-result > :not(.row-list, dialog) {
+  padding-inline: 12px;
+}
+.compare-result p {
+  margin: 0;
+}
+.compare-result .summary {
+  display: grid;
+  gap: 4px;
+  max-height: 40%;
+  overflow: auto;
+}
+.compare-result .choices {
+  margin: 0;
+}
+.compare-result small {
+  color: var(--muted);
+}
+.compare-result .summary ul:not(.counts) {
+  margin: 0;
+  padding-left: 1.4em;
+  overflow-wrap: anywhere;
+}
+.counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin: 0;
+  padding: 0;
+  font-weight: 600;
+  list-style: none;
+}
+.message-line:empty {
+  display: none;
+}
+.row-list {
+  position: relative;
+  flex: 1;
+  min-height: 80px;
+  overflow: auto;
+  border-block: 1px solid var(--line);
+}
+.row-list:focus-visible {
+  outline-offset: -2px;
+}
+.row-list > div {
+  position: relative;
+}
+.row-list > div > div {
+  display: flex;
+  position: absolute;
+  gap: 6px;
+  align-items: center;
+  width: 100%;
+  padding: 0 12px;
+  white-space: nowrap;
+}
+.row-list .head {
+  background: #edf2f5;
+}
+.row-list .head b,
+.row-list .head small,
+.row-list [role="option"] > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.row-list .head .count {
+  flex: none;
+  margin-left: auto;
+}
+.row-list [role="option"] {
+  cursor: pointer;
+}
+.row-list [role="option"] > i {
+  flex: none;
+  width: 1.2em;
+  color: var(--accent);
+  font-style: normal;
+  font-weight: 700;
+  text-align: center;
+}
+.row-list :is(.review, .unreadable, .candidate) > i {
+  color: var(--warn);
+}
+.row-list .reviewed {
+  color: var(--muted);
+}
+.row-list [role="option"]:hover {
+  background: var(--ground);
+}
+.row-list [role="option"][aria-selected="true"] {
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.detail {
+  display: grid;
+  flex: none;
+  gap: 6px;
+  max-height: 45%;
+  padding-bottom: 10px;
+  overflow: auto;
+}
+.detail :is(h3, p) {
+  overflow-wrap: anywhere;
+}
+.detail pre {
+  max-height: 12em;
+  margin: 0;
+  overflow: auto;
+  font:
+    12px / 1.5 ui-monospace,
+    Menlo,
+    Consolas,
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.values {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+}
+.values > div {
+  display: grid;
+  grid-template-columns: 5em minmax(0, 1fr);
+}
+.values dt {
+  color: var(--muted);
+}
+.values dd {
+  margin: 0;
+}
+.detail .actions {
+  justify-content: flex-start;
+}
+.detail select {
+  max-width: 100%;
+}
+.side-by-side {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+.side-by-side textarea {
+  height: 60vh;
+  margin-top: 6px;
+}
+.conflict {
+  display: flex;
+  height: 52vh;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+.conflict > .compare-result {
+  min-width: 0;
+  padding-top: 8px;
+}
+/* 違いのあるテーブル。色のほかに、文字と二重の枠で示す */
+.table-node.differs {
+  border: 3px double var(--warn);
+}
+.differing {
+  position: absolute;
+  z-index: 2;
+  bottom: 100%;
+  left: 6px;
+  padding: 0 6px;
+  border: 1px solid var(--warn);
+  border-bottom: 0;
+  border-radius: 4px 4px 0 0;
+  background: #fff6e0;
+  color: #5c3c00;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+}
+/* どのテーブルにも隠れないよう、手前に出す。縮小したときの枠は、下の空いたところまでしか伸びないので、
+   ほかの名前は隠さない */
+.react-flow__node.differs {
+  /* biome-ignore lint/complexity/noImportantStyles: 図の部品が、style 属性で決めている */
+  z-index: 1001 !important;
+}
+.table-node.differs.overview {
+  background: var(--head);
+}
+.differing.overview {
+  position: static;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  font-size: var(--mark-size);
+  line-height: 1.2;
+  text-align: center;
+}
+/* 名前は、札の下に収まる行だけを出す */
+.differs.overview .table-title {
+  min-height: 0;
+  max-height: round(down, var(--fit-height) - 1.2em, 1.15em);
+  padding-block: 0;
+  font-size: var(--fit-size);
+}
+[data-far] .differs :is(.table-node, .table-title, .differing) {
+  background: var(--warn);
+  color: #fff;
 }
 
 /* ---- 編集パネル ---- */
@@ -877,6 +1127,11 @@ label.choices {
 .databases {
   display: grid;
   gap: 8px;
+}
+.databases.plain {
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
 .databases label,
 .choices label {

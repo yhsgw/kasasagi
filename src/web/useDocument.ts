@@ -1,6 +1,7 @@
 // 開いているファイルの状態。読み込み、編集の履歴、保存、他での変更の検出を受け持つ。
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { type Change, describeChange, describeImpact, lostByRemoval } from "../core/changes.ts";
+import { follow, startLineage } from "../core/compare/lineage.ts";
 import { chooseDatabase, EditError } from "../core/edit.ts";
 import { type History, record, redo, startHistory, undo } from "../core/history.ts";
 import { fillLayout } from "../core/layout.ts";
@@ -10,6 +11,8 @@ import { ApiError, openModel, saveModel } from "./api.ts";
 export interface Doc {
   fileName: string;
   revision: string | null;
+  /** 開いたときの内容 */
+  opened: Model;
   saved: Model;
   history: History<Model>;
   /** 新しいファイルで、DB の種類を選んでいない */
@@ -74,6 +77,9 @@ export const isTyping = (target: EventTarget | null) =>
 /** 断られた値が残っている入力欄 */
 const rejectedField = () => document.querySelector<HTMLElement>("[data-rejected]");
 
+/** changed は、ほかで変わっていたので保存しなかったとき */
+export type Saved = "saved" | "changed" | "failed";
+
 export function useDocument() {
   const [doc, dispatchRaw] = useReducer(reduce, undefined);
   const [openError, setOpenError] = useState<ApiError>();
@@ -93,13 +99,14 @@ export function useDocument() {
     setNotice(undefined);
     try {
       const file = await openModel();
-      const model = fillLayout(file.model);
+      const model = startLineage(fillLayout(file.model));
       setOpenError(undefined);
       dispatch({
         type: "open",
         doc: {
           fileName: file.fileName,
           revision: file.revision,
+          opened: model,
           saved: model,
           history: startHistory(model),
           undecided: file.undecided,
@@ -120,10 +127,10 @@ export function useDocument() {
     (database: Database) => {
       const doc = latest.current;
       if (!doc?.undecided) return;
-      const model = chooseDatabase(doc.history.present, database);
+      const model = startLineage(chooseDatabase(doc.history.present, database));
       dispatch({
         type: "open",
-        doc: { ...doc, saved: model, history: startHistory(model), undecided: false },
+        doc: { ...doc, opened: model, saved: model, history: startHistory(model), undecided: false },
       });
     },
     [dispatch],
@@ -134,7 +141,7 @@ export function useDocument() {
       const present = latest.current?.history.present;
       if (!present) return "ファイルが開かれていません";
       try {
-        const next = change(present);
+        const next = follow(present, change);
         dispatch({ type: "edit", model: next, group });
         const impact = describeImpact(present, next);
         if (impact !== undefined) setNotice({ text: impact, error: false, undoable: true });
@@ -193,7 +200,7 @@ export function useDocument() {
 
   const busy = useRef(false);
   const save = useCallback(
-    async (overwrite = false) => {
+    async (over?: { seen: string | null | undefined }): Promise<Saved> => {
       // 入力中の内容を確定させてから、最新のモデルを保存する
       const field = document.activeElement;
       if (isTyping(field)) {
@@ -202,27 +209,36 @@ export function useDocument() {
         (field as HTMLElement).focus();
       }
       const current = latest.current;
-      if (!current || busy.current) return;
+      if (!current || busy.current) return "failed";
       // 見えている値と違うものを保存しないよう、断られた値を先に直してもらう
       const rejected = rejectedField();
       if (rejected) {
         rejected.focus();
         setNotice({ text: `保存していません。${rejected.dataset.rejected}`, error: true });
-        return;
+        return "failed";
       }
       busy.current = true;
       setSaving(true);
       try {
-        // 上書きするときは、今のファイルの版を取り直す
-        const base = overwrite ? (await openModel()).revision : current.revision;
+        // 上書きは、利用者が違いを見た版にだけ行う。違いを出せなかったときは、今の版を取り直す
+        const base = !over
+          ? current.revision
+          : over.seen !== undefined
+            ? over.seen
+            : (await openModel()).revision;
         const model = current.history.present;
         const { revision } = await saveModel(model, base);
         dispatch({ type: "saved", model, revision });
         setConflict(false);
         setNotice({ text: "保存しました", error: false });
+        return "saved";
       } catch (e) {
-        if (e instanceof ApiError && e.status === 409) setConflict(true);
-        else setNotice({ text: `保存できませんでした: ${(e as Error).message}`, error: true });
+        if (e instanceof ApiError && e.status === 409) {
+          setConflict(true);
+          return "changed";
+        }
+        setNotice({ text: `保存できませんでした: ${(e as Error).message}`, error: true });
+        return "failed";
       } finally {
         busy.current = false;
         setSaving(false);

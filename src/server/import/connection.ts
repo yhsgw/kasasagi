@@ -16,6 +16,24 @@ export class ImportError extends Error {
   override name = "ImportError";
 }
 
+/** 失敗の理由から、接続先と認証情報を除く。サーバーが返す文には、利用者の名前などが入る */
+export function withoutConnection(message: string, input: ConnectionInput = {}): string {
+  const { env } = process;
+  const known = [
+    ...[input.password, input.host, input.user],
+    ...[env.PGPASSWORD, env.MYSQL_PWD, env.PGHOST, env.MYSQL_HOST, env.PGUSER, env.MYSQL_USER],
+  ];
+  let text = message;
+  for (const value of known) {
+    if (!value) continue;
+    const literal = value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    text = text.replace(new RegExp(`(?<![\\p{L}\\p{N}_])${literal}(?![\\p{L}\\p{N}_])`, "gu"), "***");
+  }
+  return text
+    .replace(/\b\d{1,3}(\.\d{1,3}){3}\b/g, "***")
+    .replace(/\b(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{1,4}\b/gi, "***");
+}
+
 /**
  * サーバーの証明書を確かめるための、CA 証明書。環境変数で指定したファイルから読む。
  * 指定がなければ undefined を返し、Node.js が信頼する認証局だけを使う。

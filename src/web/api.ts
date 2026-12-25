@@ -1,4 +1,5 @@
 // サーバーとのやり取り。
+import type { Other } from "../core/compare/evaluate.ts";
 import type { ConnectionForm, Skipped } from "../core/dialects/dialect.ts";
 import type { FileIssue } from "../core/file.ts";
 import type { Database, Model } from "../core/model.ts";
@@ -53,15 +54,37 @@ export const saveModel = (model: Model, baseRevision: string | null) =>
 export interface Imported {
   model: Model;
   skipped: Skipped[];
+  /** 権限が足りず、見えていないものがあるかもしれない */
+  partial?: true;
 }
 
 export const importModel = (database: Database, connection: ConnectionForm, schema: string, name: string) =>
   call<Imported>("POST", "api/import", { database, connection, schema, name });
 
-export function importFiles(database: Database, files: Iterable<File>, name: string): Promise<Imported> {
+function formOf(database: Database, files: Iterable<File>, name: string): FormData {
   const form = new FormData();
   form.set("database", database);
   form.set("name", name);
   for (const file of files) form.append("file", file);
-  return call("POST", "api/import/files", form);
+  return form;
 }
+
+export const importFiles = (database: Database, files: Iterable<File>, name: string) =>
+  call<Imported>("POST", "api/import/files", formOf(database, files, name));
+
+/** 比べる相手のファイル。別のモデルでも、DB から書き出した定義でもよい */
+export const readOther = (database: Database, files: Iterable<File>, name: string) =>
+  call<Other>("POST", "api/compare/files", formOf(database, files, name));
+
+/** 確認済みの記録 */
+export interface Reviews {
+  fileName: string;
+  revision: string | null;
+  reviewed: { id: string; fingerprint: string; memo: string }[];
+}
+
+export const loadReviews = () => call<Reviews>("GET", "api/reviewed");
+
+/** 1 件を確認済みにする。fingerprint が null なら、記録から外す */
+export const putReview = (id: string, fingerprint: string | null, baseRevision: string | null) =>
+  call<Reviews>("PUT", "api/reviewed", { id, fingerprint, baseRevision });

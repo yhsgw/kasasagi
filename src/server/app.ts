@@ -6,9 +6,20 @@ import { bodyLimit } from "hono/body-limit";
 import * as z from "zod";
 import { ModelFileError, parseModel, serializeModel, validateModel } from "../core/file.ts";
 import { DATABASES, type Database, emptyModel } from "../core/model.ts";
-import { ImportError } from "./import/connection.ts";
+import { ImportError, withoutConnection } from "./import/connection.ts";
 import { importFiles, importModel } from "./import/index.ts";
-import { ConflictError, type ModelStore } from "./store.ts";
+import { readOther } from "./import/other.ts";
+import {
+  NOTHING_REVIEWED,
+  parseReviewed,
+  type Reviewed,
+  ReviewRequest,
+  reviewedPathOf,
+  serializeReviewed,
+  withoutReviewed,
+  withReviewed,
+} from "./reviewed.ts";
+import { ConflictError, ModelStore } from "./store.ts";
 
 export interface AppOptions {
   store: ModelStore;
@@ -39,6 +50,8 @@ const ImportRequest = z.strictObject({
 const MAX_BODY = 64 * 1024 * 1024;
 /** DB のファイルを、そのまま受け取れる大きさ */
 const MAX_FILES = 256 * 1024 * 1024;
+/** DB から書き出したファイルを受け取るところ */
+const FILE_PATHS = ["/api/import/files", "/api/compare/files"];
 
 const CSP = [
   "default-src 'self'",
@@ -101,13 +114,9 @@ export function createApp(options: AppOptions): Hono {
     c.header("Cache-Control", "no-store");
   });
 
-  app.use(
-    "/api/import/files",
-    limitTo(MAX_FILES, "ファイルが大きすぎます。定義だけを書き出したファイルを使ってください"),
-  );
-  app.use("/api/*", (c, next) =>
-    c.req.path === "/api/import/files" ? next() : limitTo(MAX_BODY, "データが大きすぎます")(c, next),
-  );
+  const files = limitTo(MAX_FILES, "ファイルが大きすぎます。定義だけを書き出したファイルを使ってください");
+  const others = limitTo(MAX_BODY, "データが大きすぎます");
+  app.use("/api/*", (c, next) => (FILE_PATHS.includes(c.req.path) ? files : others)(c, next));
 
   app.get("/api/model", async (c) => {
     const file = await store.read();
@@ -131,25 +140,74 @@ export function createApp(options: AppOptions): Hono {
   app.post("/api/import", async (c) => {
     const body = ImportRequest.safeParse(await readJson(c));
     if (!body.success) return fail(c, 400, "要求の形が正しくありません");
-    // 接続情報は、この処理の中だけで使う。保存も記録もしない
-    return c.json(await importModel(body.data));
+    // 接続情報は、この処理の中だけで使う。保存も記録もせず、失敗の理由にも入れない
+    try {
+      return c.json(await importModel(body.data));
+    } catch (e) {
+      if (!(e instanceof ImportError)) throw e;
+      throw new ImportError(withoutConnection(e.message, body.data.connection));
+    }
   });
 
   // 利用者が DB から書き出したファイル。読み終えたら捨てる
   app.post("/api/import/files", async (c) => {
-    const form = await c.req.formData().catch(() => undefined);
-    const database = z.enum(DATABASES).safeParse(form?.get("database"));
-    const name = form?.get("name");
-    const files = form?.getAll("file").filter((f) => f instanceof File) ?? [];
-    if (!database.success || typeof name !== "string" || files.length === 0) {
-      return fail(c, 400, "要求の形が正しくありません");
-    }
-    return c.json(await importFiles(database.data, name, files));
+    const sent = await readFiles(c);
+    if (!sent) return fail(c, 400, "要求の形が正しくありません");
+    return c.json(await importFiles(sent.database, sent.name, sent.files));
+  });
+
+  // 比べる相手のファイル。別のモデルでもよい
+  app.post("/api/compare/files", async (c) => {
+    const sent = await readFiles(c);
+    if (!sent) return fail(c, 400, "要求の形が正しくありません");
+    return c.json(await readOther(sent.database, sent.name, sent.files));
+  });
+
+  // 確認済みの記録。場所は開いているモデルの隣に決まっていて、画面からは選べない
+  const reviews = new ModelStore(reviewedPathOf(store.path));
+  /** 読めない記録を「ない」ことにすると、書き足したときに消してしまう */
+  const readReviews = async (): Promise<{ value: Reviewed; revision: string | null }> => {
+    const found = await reviews.read();
+    if (!found) return { value: NOTHING_REVIEWED, revision: null };
+    const value = parseReviewed(found.text);
+    if (!value) throw new ModelFileError(`確認済みの記録を読めません: ${reviews.fileName}`);
+    return { value, revision: found.revision };
+  };
+  const sendReviews = (c: Context, value: Reviewed, revision: string | null) =>
+    c.json({ fileName: reviews.fileName, revision, reviewed: value.reviewed });
+
+  app.get("/api/reviewed", async (c) => {
+    const { value, revision } = await readReviews();
+    return sendReviews(c, value, revision);
+  });
+
+  // 見ないまま全部を確認済みにできないよう、1 件ずつ受け取る
+  app.put("/api/reviewed", async (c) => {
+    const body = ReviewRequest.safeParse(await readJson(c)).data;
+    if (!body) return fail(c, 400, "要求の形が正しくありません");
+    const { baseRevision, id, fingerprint } = body;
+    const { value, revision } = await readReviews();
+    if (revision !== baseRevision) throw new ConflictError("確認済みの記録が、ほかで変更されています");
+    const next =
+      fingerprint === null ? withoutReviewed(value, id) : withReviewed(value, [{ id, fingerprint }]);
+    if (fingerprint === null && next.reviewed.length === value.reviewed.length)
+      return sendReviews(c, value, revision);
+    return sendReviews(c, next, await reviews.write(serializeReviewed(next), revision));
   });
 
   app.all("/api/*", (c) => c.json({ error: "その機能はありません" }, 404));
   if (webRoot !== undefined) app.use("*", serveStatic({ root: webRoot }));
   return app;
+}
+
+/** フォームで送られた、DB の種類、モデルの名前、ファイル */
+async function readFiles(c: Context) {
+  const form = await c.req.formData().catch(() => undefined);
+  const database = z.enum(DATABASES).safeParse(form?.get("database"));
+  const name = form?.get("name");
+  const files = form?.getAll("file").filter((f) => f instanceof File) ?? [];
+  if (!database.success || typeof name !== "string" || files.length === 0) return undefined;
+  return { database: database.data, name, files };
 }
 
 async function readJson(c: Context): Promise<Record<string, unknown> | undefined> {

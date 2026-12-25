@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type Change, countItems } from "../core/changes.ts";
+import type { Mark } from "../core/compare/listing.ts";
 import { dialectOf } from "../core/dialects/index.ts";
 import {
   addTable,
@@ -14,6 +15,10 @@ import type { Detail, NameMode } from "../core/geometry.ts";
 import { align, arrange, fillLayout, placeNew } from "../core/layout.ts";
 import { type Item, itemsOf, own, type Position, relationKey } from "../core/model.ts";
 import type { ApiError } from "./api.ts";
+import { CompareDialog } from "./compare/CompareDialog.tsx";
+import { ComparePanel } from "./compare/ComparePanel.tsx";
+import { ConflictDialog } from "./compare/ConflictDialog.tsx";
+import type { Source } from "./compare/source.ts";
 import { Diagram, type DiagramHandle } from "./diagram/Diagram.tsx";
 import { guardNativeUndo, isUnfinished } from "./nativeUndo.ts";
 import { ConvertDialog } from "./panels/ConvertDialog.tsx";
@@ -21,7 +26,6 @@ import { DatabaseDialog } from "./panels/DatabaseDialog.tsx";
 import { DdlDialog } from "./panels/DdlDialog.tsx";
 import { EditorDock } from "./panels/EditorDock.tsx";
 import { ExportDialog } from "./panels/ExportDialog.tsx";
-import { Dialog } from "./panels/fields.tsx";
 import { ImportDialog } from "./panels/ImportDialog.tsx";
 import { KeysDialog } from "./panels/KeysDialog.tsx";
 import { RelationDialog } from "./panels/RelationDialog.tsx";
@@ -41,6 +45,7 @@ type Popup =
   | { type: "convert" }
   | { type: "ddl" }
   | { type: "import" }
+  | { type: "compare"; initial: Source["kind"] }
   | { type: "search" }
   | { type: "keys" }
   | { type: "export" }
@@ -70,6 +75,11 @@ export function App() {
   const visits = useVisits();
   /** 探して選んだカラム。図で強調し、Enter でその行の入力に移る */
   const [spot, setSpot] = useState<{ table: string; column: string }>();
+
+  /** 比べている相手。閉じると消え、接続情報も残らない */
+  const [comparing, setComparing] = useState<{ id: number; source: Source }>();
+  /** 比べて違いのあったテーブルとビューに付ける印 */
+  const [marks, setMarks] = useState<ReadonlyMap<string, Mark>>();
 
   const model = doc?.history.present;
   /** 図に出すもの。ビューを隠していても、モデルには残っている */
@@ -114,6 +124,16 @@ export function App() {
       setSelection({ tables: [name], relation: undefined });
       setSpot(column === undefined ? undefined : { table: name, column });
       diagram.current?.go(name, column);
+    },
+    [uncover],
+  );
+  /** 図で選んで見せる。フォーカスは、使っている欄に残す */
+  const point = useCallback(
+    (name: string, column?: string) => {
+      uncover(name);
+      setSelection({ tables: [name], relation: undefined });
+      setSpot(column === undefined ? undefined : { table: name, column });
+      diagram.current?.show(name);
     },
     [uncover],
   );
@@ -241,13 +261,19 @@ export function App() {
     const onKey = (e: KeyboardEvent) => {
       const typing = isTyping(e.target);
       const within = (area: string) => e.target instanceof Element && e.target.closest(area) !== null;
-      const place = { editor: within(".editor-dock"), diagram: within(".canvas") };
+      const place = {
+        editor: within(".editor-dock"),
+        diagram: within(".canvas"),
+        compare: within(".compare"),
+      };
       const command = (e.ctrlKey || e.metaKey) && !e.altKey;
       const back = e.key === "ArrowLeft" ? -1 : 1;
       const key = e.key.toLowerCase();
       if (command && key === "s") {
         e.preventDefault();
         void save();
+      } else if (within(".compare dialog")) {
+        return;
       } else if (command && (key === "z" || key === "y") && !e.isComposing) {
         // 打ちかけの文字は、ブラウザの「元に戻す」に任せる
         if (isUnfinished(e.target)) return;
@@ -265,6 +291,9 @@ export function App() {
         if (!text && !popup && !document.conflict) travelVisits(back);
       } else if (popup || document.conflict || e.isComposing) {
         return;
+      } else if (place.compare) {
+        // 一覧で押したキーで、図のテーブルを消さない
+        if (key === "escape") diagram.current?.focus(selection.tables[0]);
       } else if (key === "delete" && !typing) {
         removeSelected();
       } else if (key === "escape") {
@@ -413,6 +442,13 @@ export function App() {
         <button type="button" onClick={() => setPopup({ type: "import" })}>
           DB から取り込む
         </button>
+        <button
+          type="button"
+          title="前の内容、DB、別のファイルとの違いを一覧にします"
+          onClick={() => setPopup({ type: "compare", initial: "opened" })}
+        >
+          比べる
+        </button>
         <button type="button" onClick={() => setPopup({ type: "ddl" })}>
           DDL を作る
         </button>
@@ -491,6 +527,7 @@ export function App() {
           mode={mode}
           detail={detail}
           spot={spot && selection.tables.includes(spot.table) ? spot : undefined}
+          marks={marks}
           selection={selection}
           onSelect={setSelection}
           onMove={onMove}
@@ -509,6 +546,23 @@ export function App() {
         )}
         {empty && <p className="empty">左上の「テーブルを追加」から始めてください。</p>}
       </main>
+      {comparing && (
+        <ComparePanel
+          key={comparing.id}
+          doc={doc}
+          source={comparing.source}
+          // 読み直している間に閉じたら、開き直さない
+          onSource={(source) => setComparing((c) => (c?.id === comparing.id ? { ...c, source } : c))}
+          onChoose={(initial) => setPopup({ type: "compare", initial })}
+          onMarks={setMarks}
+          onPick={point}
+          onGo={visit}
+          onClose={() => {
+            setComparing(undefined);
+            diagram.current?.focus(selection.tables[0]);
+          }}
+        />
+      )}
       {opened && (table || view || relation) && (
         <EditorDock
           height={settings.editorHeight}
@@ -621,6 +675,17 @@ export function App() {
           onClose={() => setPopup(undefined)}
         />
       )}
+      {popup?.type === "compare" && (
+        <CompareDialog
+          model={model}
+          initial={popup.initial}
+          onCompare={(source) => {
+            setPopup(undefined);
+            setComparing((c) => ({ id: (c?.id ?? 0) + 1, source }));
+          }}
+          onClose={() => setPopup(undefined)}
+        />
+      )}
       {popup?.type === "ddl" && (
         <DdlDialog
           model={model}
@@ -647,17 +712,13 @@ export function App() {
         />
       )}
       {document.conflict && (
-        <Dialog title="ファイルが他で変更されています" onClose={document.keepEditing}>
-          <p>開いたあとに、{doc.fileName} が別のところで変更されました。まだ上書きしていません。</p>
-          <div className="actions">
-            <button type="button" onClick={() => void document.open()}>
-              こちらの編集を捨てて、読み込み直す
-            </button>
-            <button type="button" className="danger" onClick={() => void save(true)}>
-              こちらの内容で上書きする
-            </button>
-          </div>
-        </Dialog>
+        <ConflictDialog
+          doc={doc}
+          saving={saving}
+          onReopen={() => void document.open()}
+          onOverwrite={(seen) => save({ seen })}
+          onClose={document.keepEditing}
+        />
       )}
       {notice && (
         // モーダルの上にも出せるよう、popover として最前面に置く

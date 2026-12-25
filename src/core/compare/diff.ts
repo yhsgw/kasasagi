@@ -90,6 +90,20 @@ export interface CompareOptions {
   renames?: Renames;
 }
 
+/**
+ * 手元では、改名したほかのものが同じ名前を使っている、相手だけのもの。名前の後ろにこの印を付けて区別する。
+ * 名前に制御文字は使えないので、ほかの名前とは重ならない
+ */
+const REUSED = "\u0000";
+const plainName = (name: string): string => name.replace(REUSED, "");
+
+/** 決めた改名と、相手の名前の一覧から、使い回された名前を探す */
+function reusedNames(renames: ReadonlyMap<string, string> | undefined, theirs: Iterable<string>): string[] {
+  if (!renames || renames.size === 0) return [];
+  const targets = new Set(renames.values());
+  return [...theirs].filter((name) => renames.has(name) && !targets.has(name));
+}
+
 /** 名前を id に入れる形。点などを含む名前は引用符で囲み、別のものと重ならないようにする */
 export const idName = (name: string): string =>
   /^[\p{L}\p{N}_$-]+$/u.test(name) ? name : JSON.stringify(name);
@@ -234,6 +248,9 @@ class Comparer {
 
   run(): Comparison {
     const { mine, theirs, options } = this;
+    const theirNames = itemsOf(theirs).map((t) => t.name);
+    for (const name of reusedNames(options.renames?.tables, theirNames))
+      this.tableNames.set(name, `${name}${REUSED}`);
     for (const [from, to] of options.renames?.tables ?? []) this.tableNames.set(to, from);
     if (this.exact) this.settings();
 
@@ -246,13 +263,16 @@ class Comparer {
     for (const t of tables.came) this.add({ op: "add", object: "table", name: t.name, theirs: t });
     for (const t of tables.gone)
       this.add({ op: "remove", object: "table", name: t.name, mine: t, ...this.lost("table", t.name) });
-    for (const [m, t] of tables.pairs) this.columns(m, t);
-    for (const [m, t] of tables.pairs) this.table(m, t);
+    // 編集は変えたところだけを作り直すので、開いている間の比較では、ほとんどが同じオブジェクトのまま
+    const alike = this.exact && mine.domains === theirs.domains && mine.schema === theirs.schema;
+    const changed = tables.pairs.filter(([m, t]) => !(alike && m === t));
+    for (const [m, t] of changed) this.columns(m, t);
+    for (const [m, t] of changed) this.table(m, t);
     this.relations();
     for (const v of views.came) this.add({ op: "add", object: "view", name: v.name, theirs: v });
     for (const v of views.gone)
       this.add({ op: "remove", object: "view", name: v.name, mine: v, ...this.lost("view", v.name) });
-    for (const [m, t] of views.pairs) this.view(m, t);
+    for (const [m, t] of views.pairs) if (!(alike && m === t)) this.view(m, t);
 
     return {
       differences: this.found,
@@ -262,10 +282,13 @@ class Comparer {
   }
 
   private add(d: Found): void {
-    const { table, name, field, object, ...rest } = d;
+    const { name, field, object, ...rest } = d;
+    const table = d.table === undefined ? undefined : plainName(d.table);
     const path = object === "model" || object === "primaryKey" ? [] : [name];
+    const id = idOf(object, table === undefined ? path : [table, ...path], field);
+    // 使い回された名前のテーブルでは、消したリレーションと今のリレーションの id が重なる
     this.found.push({
-      id: idOf(object, table === undefined ? path : [table, ...path], field),
+      id: table === d.table ? id : `${id}:reused`,
       op: rest.op,
       object,
       ...(table === undefined ? {} : { table }),
@@ -372,17 +395,26 @@ class Comparer {
     });
   }
 
+  /** 相手のカラムの名前から、手元の名前を引けるようにする */
+  private nameColumns(table: string, t: Item, decided: ReadonlyMap<string, string> | undefined): void {
+    const names = new Map<string, string>();
+    const theirs = t.columns.map((c) => c.name);
+    for (const name of reusedNames(decided, theirs)) names.set(name, `${name}${REUSED}`);
+    for (const [from, to] of decided ?? []) names.set(to, from);
+    this.columnNames.set(table, names);
+  }
+
   private columns(m: Table, t: Table): void {
     const { mine, theirs, options } = this;
     const table = m.name;
     this.renamed("table", m.name, t.name, options.renames?.tables.get(m.name));
     this.description(m, t, { object: "table", name: m.name });
     const decided = options.renames?.columns.get(m.name);
-    const names = new Map([...(decided ?? [])].map(([from, to]) => [to, from]));
+    this.nameColumns(table, t, decided);
     const nameOf = (c: Column, side: "mine" | "theirs") =>
-      side === "mine" ? c.name : (names.get(c.name) ?? c.name);
+      side === "mine" ? c.name : this.columnOf(table, c.name);
     const { pairs, gone, came } = pair(m.columns, t.columns, nameOf, foldsNames(this.database, "column"));
-    this.columnNames.set(table, new Map(pairs.map(([a, b]) => [b.name, a.name])));
+    for (const [a, b] of pairs) this.columnNames.get(table)?.set(b.name, a.name);
 
     for (const c of came) this.add({ op: "add", object: "column", table, name: c.name, theirs: c });
     for (const c of gone)
@@ -689,11 +721,16 @@ class Comparer {
     if (this.exact && m.noData !== t.noData) change("noData", m.noData, t.noData);
     this.storage("view", m, t);
 
-    const names = (v: View) => {
-      const list = v.columns.map((c) => c.name).join("\n");
-      return foldsNames(database, "column") ? list.toLowerCase() : list;
-    };
-    if (m.columns.length > 0 && names(m) !== names(t)) {
+    const decided = this.options.renames?.columns.get(m.name);
+    this.nameColumns(m.name, t, decided);
+    for (const [from, to] of decided ?? []) this.renamed("column", from, to, to, m.name);
+    const names = (list: readonly string[]) =>
+      foldsNames(database, "column") ? list.join("\n").toLowerCase() : list.join("\n");
+    const [mine, theirs] = [
+      m.columns.map((c) => c.name),
+      t.columns.map((c) => this.columnOf(m.name, c.name)),
+    ];
+    if (m.columns.length > 0 && names(mine) !== names(theirs)) {
       change(
         "columns",
         m.columns,
@@ -704,7 +741,7 @@ class Comparer {
     if (this.exact || !this.mysql) {
       this.description(m, t, { object: "view", name: m.name });
       if (this.exact || !(database === "bigquery" && m.materialized)) {
-        const known = new Map(t.columns.map((c) => [c.name, c]));
+        const known = new Map(t.columns.map((c, i) => [theirs[i], c]));
         for (const c of m.columns) {
           const other = known.get(c.name);
           if (other) this.description(c, other, { object: "column", table: m.name, name: c.name });

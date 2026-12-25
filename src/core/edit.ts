@@ -33,6 +33,25 @@ export class EditError extends Error {
   override name = "EditError";
 }
 
+/** 名前を変えた記録。item がなければテーブルかビュー、あればその中のカラムの名前 */
+export interface Renamed {
+  item?: string;
+  from: string;
+  to: string;
+}
+let log: Renamed[] | undefined;
+
+/** 編集の間に行った改名を、順に集める。結果のモデルを見比べても、改名と作り直しは区別できないため */
+export function logRenames<T>(run: () => T): { result: T; renamed: Renamed[] } {
+  const renamed: Renamed[] = [];
+  log = renamed;
+  try {
+    return { result: run(), renamed };
+  } finally {
+    log = undefined;
+  }
+}
+
 function assertName(name: string, taken: readonly string[], what: string): void {
   const problem = nameProblem(name);
   if (problem) throw new EditError(problem);
@@ -153,6 +172,7 @@ export function renameTable(model: Model, from: string, to: string): Model {
   if (from === to) return model;
   findTable(model, from);
   assertItemName(model, to);
+  log?.push({ from, to });
   const re = swap(from, to);
   const relations = model.relations.map((r) =>
     r.parent.table === from || r.child.table === from
@@ -208,7 +228,9 @@ export function addView(model: Model, position: Position): { model: Model; name:
 /** SELECT 文は変えない。古い名前を書いているビューは、画面と設計の検査で知らせる */
 export function renameView(model: Model, from: string, to: string): Model {
   if (from === to) return model;
+  findView(model, from);
   assertItemName(model, to);
+  log?.push({ from, to });
   return { ...mapView(model, from, (v) => ({ ...v, name: to })), layout: renameKey(model.layout, from, to) };
 }
 
@@ -288,6 +310,7 @@ export function renameViewColumn(model: Model, view: string, from: string, to: s
     findView(model, view).columns.map((c) => c.name),
     "カラム",
   );
+  log?.push({ item: view, from, to });
   return mapView(model, view, (v) => ({
     ...v,
     columns: v.columns.map((c) => (c.name === from ? { ...c, name: to } : c)),
@@ -404,6 +427,7 @@ export function renameColumn(model: Model, table: string, from: string, to: stri
     target.columns.map((c) => c.name),
     "カラム",
   );
+  log?.push({ item: table, from, to });
   const re = swap(from, to);
   const renamed = mapTable(model, table, (t) => ({
     ...t,

@@ -42,7 +42,7 @@ compare
   --db                        環境変数(PGHOST、MYSQL_HOST など)で指定した DB と比べる。DB には何も書かない
   --schema <名前>             比べるスキーマ(PostgreSQL だけ。既定はモデルのスキーマ)
   --local-db                  localhost の DB と比べる(Linux だけ)
-  --rename 旧=新              改名として扱う。カラムは 表.旧=表.新(繰り返し可)
+  --rename <名前>=<名前>     モデルと相手の名前の組を、改名として扱う(繰り返し可)
   --ignore description|order  論理名とコメント、カラムの順番の違いを見ない(繰り返し可)
   --reviewed <ファイル>       確認済みの記録(既定は、モデルの隣の <名前>.kasasagi-reviewed.json)
   --accept <id>               その違いを、確認済みの記録に足す(繰り返し可)
