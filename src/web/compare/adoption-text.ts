@@ -8,13 +8,13 @@ import { visible } from "../../core/compare/safe-text.ts";
 
 const REFUSALS: Record<Refusal, string> = {
   hidden:
-    "DB の利用者の権限が足りず、見えていないだけかもしれないので、取り入れられません。取り入れると、DB にあるものが手元から消えるおそれがあります。",
+    "DB の利用者の権限が足りず、見えていないだけかもしれないので、取り入れられません。取り入れると、DB にあるものがモデルから消えるおそれがあります。",
   unreadable: "相手から読めず、比べられないので、取り入れられません。",
   undecided: "改名として扱うかどうかを決めると、取り入れられます。",
   reviewed: "確認済みなので、取り入れられません。確認済みを取り消すと、選べます。",
   unlisted: "一覧に出していないので、取り入れられません。",
-  taken: "同じ名前を、手元に残るほかのものが使っているので、取り入れられません。",
-  inUse: "手元に残るほかのものが使っているので、取り入れられません。",
+  taken: "同じ名前を、モデルに残るほかのものが使っているので、取り入れられません。",
+  inUse: "モデルに残るほかのものが使っているので、取り入れられません。",
 };
 const CAUSES: Record<Refusal, string> = {
   hidden: "見えていないだけかもしれない",
@@ -23,7 +23,7 @@ const CAUSES: Record<Refusal, string> = {
   reviewed: "確認済みになっている",
   unlisted: "一覧に出ていない",
   taken: "ほかのものと名前が重なる",
-  inUse: "手元に残るほかのものに使われている",
+  inUse: "モデルに残るほかのものに使われている",
 };
 
 const titleOf = (d: Difference, report: Report): string => {
@@ -45,19 +45,19 @@ export function describeChosen(others: readonly Difference[], on: boolean, repor
   const gone = on ? others.filter((d) => d.op === "remove").length : 0;
   return (
     `ほかに ${others.length} 件も、一緒に${on ? "選び" : "外し"}ました: ${names.join("、")}${more}` +
-    (gone > 0 ? `(手元から消えるもの ${gone} 件を含む)` : "")
+    (gone > 0 ? `(モデルから消えるもの ${gone} 件を含む)` : "")
   );
 }
 
 export const EFFECTS: Record<Effect["kind"], string> = {
-  removed: "手元から消えるもの",
+  removed: "モデルから消えるもの",
   dropped: "ビューの種類が変わるので、外れる指定",
   detached: "型ドメインから外れるカラム",
   domain: "型が変わる型ドメイン(使っているカラムが、すべて同じ型に変わるため)",
   cardinality: "多重度の上限が変わるリレーション(ユニーク制約に合わせるため)",
   query: "SELECT 文を DB のものに置き換えるビュー(書いたときのコメントと改行は残りません)",
-  columnsOnly: "カラムの一覧だけを変え、SELECT 文は手元のまま残すビュー",
-  queryOnly: "SELECT 文だけを変え、カラムの一覧は手元のまま残すビュー",
+  columnsOnly: "カラムの一覧だけを変え、SELECT 文はモデルのまま残すビュー",
+  queryOnly: "SELECT 文だけを変え、カラムの一覧はモデルのまま残すビュー",
   filled: "インデックスなどに要るので、カラムの一覧も入れるビュー",
   impact: "SELECT 文に、なくなる名前か古い名前が残るビュー(書き換えません)",
 };

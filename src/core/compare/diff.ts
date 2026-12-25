@@ -97,6 +97,8 @@ export interface CompareOptions {
   /** 相手の全部は見えていないかもしれない */
   partial?: boolean;
   renames?: Renames;
+  /** 相手が、手元の前の内容か。改名の向きが、ほかの相手とは逆になる */
+  history?: boolean;
 }
 
 /**
@@ -506,8 +508,10 @@ class Comparer {
     }
     // MySQL、MariaDB、BigQuery には、主キーの名前がない
     if (!this.exact && this.database !== "postgresql" && this.database !== "sqlite") return;
+    // 既定の名前かどうかは、両側とも、改名したあとのテーブルの名前で見る。書いてある名前は、改名しても変わらない
+    const renamed = this.options.history ? m.name : t.name;
     const nameOf = (x: Table) =>
-      x.primaryKey?.name === defaultPrimaryKeyName(x.name) && this.database === "postgresql"
+      x.primaryKey?.name === defaultPrimaryKeyName(renamed) && this.database === "postgresql"
         ? undefined
         : x.primaryKey?.name;
     if (nameOf(m) !== nameOf(t)) {

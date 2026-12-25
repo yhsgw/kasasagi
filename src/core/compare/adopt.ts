@@ -556,13 +556,8 @@ class Adopter {
     for (const d of renames) {
       const to = d.theirs as string;
       if (d.object === "view") next = renameView(next, d.name, to);
-      if (d.object !== "table") continue;
-      const t = next.tables.find((x) => x.name === d.name);
-      if (t?.primaryKey?.name !== undefined && this.keyName(t) === undefined) {
-        const plain = { ...t, primaryKey: named(t.primaryKey, undefined) };
-        next = { ...next, tables: next.tables.map((x) => (x === t ? plain : x)) };
-      }
-      next = renameTable(next, d.name, to);
+      // 主キーの名前は変えない。DB で改名したときと同じで、書いてある名前は残る
+      if (d.object === "table") next = renameTable(next, d.name, to);
     }
     return next;
   }

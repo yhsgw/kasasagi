@@ -10,6 +10,7 @@ import { type Pairing, renamesFrom } from "../src/core/compare/renames.ts";
 import type { Skipped } from "../src/core/dialects/dialect.ts";
 import { checkDesign, dialectOf } from "../src/core/dialects/index.ts";
 import { atMostOne } from "../src/core/dialects/keys.ts";
+import { defaultPrimaryKeyName } from "../src/core/dialects/postgresql/check.ts";
 import * as edit from "../src/core/edit.ts";
 import { EditError } from "../src/core/edit.ts";
 import { validateModel } from "../src/core/file.ts";
@@ -97,12 +98,38 @@ export function plainView(database: Database, name: string, t: Table, names: rea
 type Change = (m: Model, rand: Rand) => Model;
 const column = (rand: Rand, t: Table | undefined) => t && pick(rand, t.columns)?.name;
 
+/** 主キーに名前のある DB か */
+const namesKeys = ({ database }: Model): boolean => database === "postgresql" || database === "sqlite";
+/** 主キーの名前だけを変える。画面には、名前を変える操作がない */
+const nameKey = (m: Model, table: string, name: string | undefined): Model => ({
+  ...m,
+  tables: m.tables.map((t) =>
+    t.name === table && t.primaryKey
+      ? { ...t, primaryKey: { ...(name === undefined ? {} : { name }), columns: t.primaryKey.columns } }
+      : t,
+  ),
+});
+/** 書かないか、既定と同じ名前を書くか、別の名前を書く */
+const someKeyName = (rand: Rand, table: string): string | undefined =>
+  pick(rand, [undefined, defaultPrimaryKeyName(table), `${table.slice(0, 20)}_id_pk`]);
+
 const CHANGES: Record<string, Change> = {
   addTable: (m) => edit.addTable(m, { x: 0, y: 0 }).model,
   renameTable(m, rand) {
     const t = pick(rand, m.tables);
+    if (!t) return m;
     const names = itemsOf(m).map((x) => x.name);
-    return t ? edit.renameTable(m, t.name, freeName(`${t.name.slice(0, 20)}_new`, names)) : m;
+    // DB でテーブルを改名しても、主キーは、付いていた名前のまま残る
+    const kept = m.database === "postgresql" && rand() < 0.5;
+    const from = kept ? nameKey(m, t.name, t.primaryKey?.name ?? defaultPrimaryKeyName(t.name)) : m;
+    return edit.renameTable(from, t.name, freeName(`${t.name.slice(0, 20)}_new`, names));
+  },
+  primaryKeyName(m, rand) {
+    const t = pick(
+      rand,
+      m.tables.filter((x) => x.primaryKey),
+    );
+    return t && namesKeys(m) ? nameKey(m, t.name, someKeyName(rand, t.name)) : m;
   },
   deleteTable(m, rand) {
     const t = pick(rand, m.tables);
@@ -358,7 +385,10 @@ export function scramble(
   times: number,
   settle: (m: Model) => Model | undefined = (m) => m,
 ): Scrambled {
-  const mine = startLineage(fillLayout(structuredClone(base)));
+  let named = structuredClone(base);
+  if (namesKeys(base))
+    for (const t of base.tables) if (rand() < 0.3) named = nameKey(named, t.name, someKeyName(rand, t.name));
+  const mine = startLineage(fillLayout(named));
   let theirs = mine;
   const names = Object.keys(CHANGES);
   for (let done = 0, tried = 0; done < times && tried < times * 20; tried++) {
@@ -388,6 +418,10 @@ export function asImported(m: Model): Model {
     tables: m.tables.map((t) => ({
       ...t,
       columns: t.columns.map((c) => ({ ...c, domain: undefined, type: resolveType(m, c) })),
+      // PostgreSQL から取り込むと、既定の名前は書かない
+      ...(t.primaryKey && m.database === "postgresql" && t.primaryKey.name === defaultPrimaryKeyName(t.name)
+        ? { primaryKey: { columns: t.primaryKey.columns } }
+        : {}),
     })),
     relations: m.relations.map((r) => {
       const child = m.tables.find((t) => t.name === r.child.table) as Table;
@@ -537,6 +571,9 @@ function expectKept(plan: Plan, model: Model, chosen: readonly Difference[]): vo
     );
     if (!described) expect([now.logicalName, now.comment]).toEqual([t.logicalName, t.comment]);
     if (isView(t) || isView(now)) continue;
+    const lost = chosen.some((d) => d.object === "column" && d.op === "remove" && d.table === t.name);
+    if (!lost && !chosen.some((d) => d.object === "primaryKey" && d.table === t.name))
+      expect(now.primaryKey?.name, `${t.name} の主キーの名前`).toBe(t.primaryKey?.name);
     for (const c of t.columns) {
       const ds = chosen.filter((d) => d.object === "column" && d.table === t.name && d.name === c.name);
       if (ds.some((d) => d.op === "remove")) continue;

@@ -138,7 +138,7 @@ test("キーボードだけで、選び、外し、確かめて、取り入れ�
   await expect(current).toHaveAttribute("aria-checked", "true");
   await expect(row(page, /orders_fk/)).toHaveAttribute("aria-checked", "true");
   await expect(panel(page).getByRole("status").filter({ hasText: "ほかに 1 件も" })).toContainText(
-    /一緒に選びました: 「orders\.orders_fk リレーション」\(手元から消えるもの 1 件を含む\)/,
+    /一緒に選びました: 「orders\.orders_fk リレーション」\(モデルから消えるもの 1 件を含む\)/,
   );
   // リレーションを外すと、カラムも外れる
   await moveTo(/orders_fk/);
@@ -153,7 +153,7 @@ test("キーボードだけで、選び、外し、確かめて、取り入れ�
     await page.keyboard.press("Tab");
   await expect(adopt).toBeFocused();
   await page.keyboard.press("Enter");
-  const gone = confirmation(page).getByRole("region", { name: "手元から消えるもの" });
+  const gone = confirmation(page).getByRole("region", { name: "モデルから消えるもの" });
   await expect(gone.getByRole("listitem")).toHaveText([
     /^カラム orders\.memo/,
     /^インデックス orders\.orders_memo_idx/,

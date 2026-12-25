@@ -224,9 +224,11 @@ export function describeDifference(d: Difference, r: Pick<Report, "theirs" | "ch
   if (d.because) why.push([`理由: ${d.because.kind} `, { code: d.because.detail || d.because.name }]);
   if (d.hidden) why.push(["権限が足りず、見えていないだけかもしれません"]);
   if (r.changed.has(d.id)) why.push([REVIEW_AGAIN]);
+  const field = d.field && d.op !== "rename" ? fieldLabel(d.field) : undefined;
   return {
     place: placeOf(d.table, d.name),
-    what: d.field && d.op !== "rename" ? (FIELDS[d.field] ?? d.field) : OBJECTS[d.object],
+    // 主キーの場所はテーブルの名前で示すので、「名前」だけでは、テーブルの名前の違いに見える
+    what: field === undefined ? OBJECTS[d.object] : d.object === "primaryKey" ? `主キーの${field}` : field,
     body: body(),
     why,
   };

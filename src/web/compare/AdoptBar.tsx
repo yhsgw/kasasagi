@@ -102,7 +102,7 @@ export function AdoptBar(props: {
       </div>
       <p className="hint" id={props.howId}>
         印を押すか Space
-        キーで、取り入れるものを選びます。手元だけにあるものと、要確認のものは、初めは選んでいません。
+        キーで、取り入れるものを選びます。モデルだけにあるものと、要確認のものは、初めは選んでいません。
       </p>
       {adoption.outdated > 0 && (
         <p className="problem" role="status">

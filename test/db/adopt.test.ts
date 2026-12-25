@@ -1,11 +1,14 @@
 // 本物の PostgreSQL から読んだ相手から、選んで取り入れる。
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
+import { everything, planAll } from "../../src/core/compare/choose.ts";
+import { compareWith, NO_RENAMES } from "../../src/core/compare/evaluate.ts";
+import { type Pairing, renamesFrom } from "../../src/core/compare/renames.ts";
 import { generateDdl } from "../../src/core/dialects/index.ts";
 import { modelFromCatalog } from "../../src/core/dialects/postgresql/catalog.ts";
 import { parseModel } from "../../src/core/file.ts";
 import { readCatalog } from "../../src/server/import/postgresql.ts";
-import { adoptionFromDatabase } from "../adopt-samples.ts";
+import { adoptionFromDatabase, expectAdopted, otherOf } from "../adopt-samples.ts";
 import { HOSTS, withDatabase } from "./server.ts";
 
 const library = parseModel(
@@ -28,5 +31,30 @@ test.each(HOSTS.map((host, i) => [host, FROM + i * COUNT] as const))(
         }),
       { from, count: COUNT },
     );
+  },
+);
+
+test.each(HOSTS)(
+  "DB で改名したテーブルと、残った主キーの名前を取り入れると、DB と同じになる: %s",
+  async (host) => {
+    const read = (database: string) =>
+      readCatalog({ host, database, user: "postgres" }, "public").then((c) => modelFromCatalog("x", c));
+    const { model, skipped } = await withDatabase(host, async (db, database) => {
+      await db.query(generateDdl(library));
+      await db.query("alter table authors rename to writers");
+      return read(database);
+    });
+    const other = otherOf(model, "database", skipped);
+    const pairings: Pairing[] = [{ object: "table", mine: "authors", theirs: "writers" }];
+    const plan = planAll(library, other, renamesFrom(pairings, library, model));
+    expect([...plan.differences.keys()].sort()).toEqual(["primaryKey:authors:name", "table:authors:name"]);
+    const adopted = expectAdopted(plan, pairings, everything(plan));
+    expect(compareWith(adopted, other, NO_RENAMES).differences).toEqual([]);
+
+    const back = await withDatabase(host, async (db, database) => {
+      await db.query(generateDdl(adopted));
+      return read(database);
+    });
+    expect(back.model.tables).toEqual(model.tables);
   },
 );

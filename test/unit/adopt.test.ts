@@ -22,6 +22,7 @@ import {
 import { follow, renamesBetween, startLineage } from "../../src/core/compare/lineage.ts";
 import { type Pairing, renamesFrom } from "../../src/core/compare/renames.ts";
 import type { Skipped } from "../../src/core/dialects/dialect.ts";
+import { generateDdl } from "../../src/core/dialects/index.ts";
 import {
   type Column,
   type Database,
@@ -513,7 +514,12 @@ describe("改名", () => {
         { object: "column", table: "client", mine: "tel", theirs: "phone" },
       ],
     });
-    expect(sorted(p.initial)).toEqual(["column:client.tel:name", "table:client:name"]);
+    // 既定の名前でも、書いてあれば、改名しても残る。相手の既定の名前に変えるのは、1 件の違いになる
+    expect(sorted(p.initial)).toEqual([
+      "column:client.tel:name",
+      "primaryKey:client:name",
+      "table:client:name",
+    ]);
     let effects: Effect[] = [];
     const next = follow(mine, (m) => {
       const adopted = adopt(p, m, p.initial);
@@ -673,4 +679,72 @@ test("自動で付くインデックスと同じ名前の、別のインデッ�
     const { model: adopted } = adopt(plan, mine, everything(plan));
     expect(adopted.tables[1]?.indexes).toEqual(theirs.tables[1]?.indexes);
   }
+});
+
+describe("テーブルの改名と、主キーの名前", () => {
+  const keyed = (name: string, key?: string): Model =>
+    model({
+      tables: [
+        table(name, [column("id", { notNull: true })], {
+          primaryKey: { ...(key === undefined ? {} : { name: key }), columns: ["id"] },
+        }),
+      ],
+    });
+  const pairings: Pairing[] = [{ object: "table", mine: "authors", theirs: "writers" }];
+  const [renamed, nameId] = ["table:authors:name", "primaryKey:authors:name"];
+  const idsOf = (p: Plan) => sorted(p.differences.keys());
+  const again = (m: Model, theirs: Model) => [...plan(m, theirs).differences.values()].map((d) => d.id);
+
+  for (const kind of ["database", "model"] as const) {
+    test(`改名しても残った主キーの名前を、一緒に取り入れられる: ${kind}`, () => {
+      const [mine, theirs] = [keyed("authors"), keyed("writers", "authors_pkey")];
+      const p = plan(mine, theirs, { kind, pairings });
+      expect(idsOf(p)).toEqual(sorted([renamed, nameId]));
+      const both = adopt(p, mine, everything(p)).model;
+      expect(both.tables[0]?.primaryKey).toEqual({ name: "authors_pkey", columns: ["id"] });
+      expect(again(both, theirs)).toEqual([]);
+      expect(generateDdl(both)).toContain("CONSTRAINT authors_pkey PRIMARY KEY");
+
+      // 改名だけなら、名前は書かないままで、名前の違いが残る
+      const only = adopt(p, mine, new Set([renamed])).model;
+      expect(only.tables[0]?.primaryKey).toEqual({ columns: ["id"] });
+      expect(again(only, theirs)).toEqual(["primaryKey:writers:name"]);
+      // 名前だけなら、テーブルの名前は変わらず、名前の違いはなくなる
+      const named = adopt(p, mine, new Set([nameId])).model;
+      expect(named.tables[0]).toMatchObject({ name: "authors", primaryKey: { name: "authors_pkey" } });
+      expect(idsOf(plan(named, theirs, { kind, pairings }))).toEqual([renamed]);
+    });
+
+    test(`もとから同じ名前が書いてあれば、改名の前も後も、名前の違いは出ない: ${kind}`, () => {
+      const [mine, theirs] = [keyed("authors", "authors_pkey"), keyed("writers", "authors_pkey")];
+      const p = plan(mine, theirs, { kind, pairings });
+      expect(idsOf(p)).toEqual([renamed]);
+      const { model: after } = adopt(p, mine, everything(p));
+      expect(after.tables[0]?.primaryKey?.name).toBe("authors_pkey");
+      expect(again(after, theirs)).toEqual([]);
+    });
+
+    test(`名前の違いを選ばなければ、書いてある名前を消さない: ${kind}`, () => {
+      const [mine, theirs] = [keyed("authors", "authors_pkey"), keyed("writers")];
+      const p = plan(mine, theirs, { kind, pairings });
+      expect(idsOf(p)).toEqual(sorted([renamed, nameId]));
+      const only = adopt(p, mine, new Set([renamed])).model;
+      expect(only.tables[0]?.primaryKey?.name).toBe("authors_pkey");
+      expect(again(only, theirs)).toEqual(["primaryKey:writers:name"]);
+      expect(again(adopt(p, mine, everything(p)).model, theirs)).toEqual([]);
+    });
+  }
+
+  test("開いてからの変更では、取り入れた主キーの名前も出し、書いてある名前のままの改名では出さない", () => {
+    const names = (now: Model, before: Model) =>
+      compareWith(
+        now,
+        { model: before, skipped: [], theirs: { kind: "opened", database: "postgresql" } },
+        renamesFrom([{ object: "table", mine: "writers", theirs: "authors" }], now, before),
+      ).differences.map((d) => d.id);
+    expect(names(keyed("writers", "authors_pkey"), keyed("authors"))).toContain("primaryKey:writers:name");
+    expect(names(keyed("writers", "authors_pkey"), keyed("authors", "authors_pkey"))).toEqual([
+      "table:writers:name",
+    ]);
+  });
 });
