@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import type pg from "pg";
 import { describe, expect, test } from "vitest";
+import { compareModels } from "../../src/core/compare/diff.ts";
 import { checkDesign, generateDdl } from "../../src/core/dialects/index.ts";
 import { modelFromCatalog } from "../../src/core/dialects/postgresql/catalog.ts";
 import { parseModel, serializeModel } from "../../src/core/file.ts";
@@ -10,6 +11,7 @@ import { readQuery } from "../../src/core/sql/query.ts";
 import { POSTGRESQL_QUERY } from "../../src/core/sql/syntaxes.ts";
 import { viewSources } from "../../src/core/views.ts";
 import { readCatalog } from "../../src/server/import/postgresql.ts";
+import { differencesFrom } from "../compare-samples.ts";
 import {
   COMMON,
   NOT_UPDATABLE,
@@ -140,6 +142,7 @@ describe.each(HOSTS)("%s", (host) => {
             : { ...v, columns: columnsOf(first).find((f) => f.name === v.name)?.columns },
         );
         expect(columnsOf(first)).toEqual(expected);
+        expect(differencesFrom(model, first)).toEqual([]);
         for (const v of first.views) expect(v.columns.every((c) => c.type)).toBe(true);
         // 取り込んだスキーマの名前は、SELECT 文に残らない
         expect(first.views.flatMap((v) => v.sql).join("\n")).not.toContain(schema);
@@ -154,6 +157,8 @@ describe.each(HOSTS)("%s", (host) => {
           await other.query(generateDdl(first));
           const { model: second } = await importFrom(host, name, schema);
           expect(serializeModel(second)).toBe(serializeModel(first));
+          // 取り込んだものを流し直したのなら、文も含めて同じ
+          expect(compareModels(first, second, { from: "database" }).differences).toEqual([]);
         });
       });
     },
@@ -168,6 +173,7 @@ describe.each(HOSTS)("%s", (host) => {
       expect(skipped).toEqual([]);
       expect(withoutSql(model)).toEqual(withoutSql(example));
       expect(viewSources(model)).toEqual(viewSources(example));
+      expect(differencesFrom(example, model)).toEqual([]);
     });
   });
 

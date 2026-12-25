@@ -10,6 +10,7 @@ import { generateDdl } from "../../src/core/dialects/postgresql/ddl.ts";
 import { parseModel, serializeModel } from "../../src/core/file.ts";
 import type { Model } from "../../src/core/model.ts";
 import { readCatalog } from "../../src/server/import/postgresql.ts";
+import { differencesFrom, expectSampleComparison, sampleTables } from "../compare-samples.ts";
 import { generateModel } from "../generate.ts";
 import { builtinNamesModel, cyclicModel, trickyModel } from "../samples.ts";
 import { enableTls, HOSTS, withDatabase } from "./server.ts";
@@ -54,6 +55,16 @@ describe.each(HOSTS)("%s", (host) => {
       const { model: back, skipped } = await importFrom(host, database, model.schema as string, model.name);
       expect(comparableForm(back)).toBe(comparableForm(model));
       expect(skipped).toEqual([]);
+      expect(differencesFrom(model, back)).toEqual([]);
+    });
+  });
+
+  test("人が書いたままの型とデフォルトを、DB の書き直したものと比べられる", async () => {
+    await withDatabase(host, async (db, database) => {
+      const { model, sql } = sampleTables("postgresql");
+      await db.query(sql);
+      const { model: back, skipped } = await importFrom(host, database, "public");
+      expectSampleComparison(model, back, skipped);
     });
   });
 

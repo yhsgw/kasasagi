@@ -15,6 +15,7 @@ import * as edit from "../../src/core/edit.ts";
 import { parseModel, serializeModel } from "../../src/core/file.ts";
 import { emptyModel, type Model, resolveType } from "../../src/core/model.ts";
 import { ACCEPTED, forBigQuery, REJECTED, trickyBigQuery } from "../bigquery-samples.ts";
+import { differencesFrom } from "../compare-samples.ts";
 import { generateModel } from "../generate.ts";
 import { bigqueryViews } from "../view-samples.ts";
 
@@ -358,6 +359,7 @@ test.each<[string, () => Model]>([
   const result = modelFromDefinition("x", parseDefinition([toApi(model)]) ?? []);
   expect(form(result.model)).toBe(form(model));
   expect(result.skipped).toEqual([]);
+  expect(differencesFrom(model, result.model)).toEqual([]);
 });
 
 test("ビューを、bq show の JSON から読む", () => {
