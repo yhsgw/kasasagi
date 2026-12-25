@@ -13,6 +13,7 @@
 |---|---|
 | `src/core` | モデルの検証、編集、検索、SVG の生成。画面にもサーバーにも依存しません |
 | `src/core/dialects` | DB の種類ごとの部品。型の扱い、DDL の生成、設計の検査、取り込み結果の変換 |
+| `src/core/convert` | 別の DB のモデルへの変換 |
 | `src/server` | ローカルサーバー、ファイルの読み書き、DB への接続 |
 | `src/web` | 画面 |
 | `schema` | 保存形式の JSON Schema。`src/core/schema.ts` から作ります |

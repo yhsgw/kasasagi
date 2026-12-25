@@ -1,0 +1,265 @@
+// モデルを、別の DB のモデルに変換する。元のモデルは変えない。
+// 変換だけで移行が終わることはないので、直したものと直せなかったものを、必ず一緒に返す。
+import { checkDesign, dialectOf } from "../dialects/index.ts";
+import {
+  type Column,
+  compare,
+  type Database,
+  emptyModel,
+  freeName,
+  type Index,
+  type Model,
+  type Relation,
+  relationKey,
+  resolveType,
+  type Table,
+  type Unique,
+} from "../model.ts";
+import { convertDefault } from "./defaults.ts";
+import { type Common, leaveType, readType, writeType } from "./types.ts";
+
+export interface ConversionNote {
+  /** fixed は直したもの、check は確認が必要なもの、stuck は直せないもの、dropped は落としたもの */
+  status: "fixed" | "check" | "stuck" | "dropped";
+  /** orders.id のような場所 */
+  target: string;
+  message: string;
+}
+
+export interface Conversion {
+  model: Model;
+  notes: ConversionNote[];
+}
+
+type Note = (status: ConversionNote["status"], target: string, message: string) => void;
+
+export function convertModel(source: Model, to: Database): Conversion {
+  const notes: ConversionNote[] = [];
+  const note: Note = (status, target, message) => notes.push({ status, target, message });
+  if (source.schema !== undefined && source.schema !== "public") {
+    const { label } = dialectOf(source).schema ?? { label: "スキーマ" };
+    note(
+      "dropped",
+      source.schema,
+      `${label.replace(/\(.*/, "")}の名前。必要なら「モデルの設定」で決めてください`,
+    );
+  }
+  const keyed = keyColumns(source);
+  const domains = source.domains.map((d) => {
+    const users = source.tables.flatMap((t) =>
+      t.columns.filter((c) => c.domain === d.name).map((c) => place(t, c)),
+    );
+    const isKey = users.some((u) => keyed.has(u));
+    return { ...d, type: convertType(d.type, source.database, to, isKey, `型ドメイン ${d.name}`, note) };
+  });
+  const names = nameKeeper(source, to, note);
+  const tables = source.tables.map((t) => convertTable(source, t, to, keyed, names, note));
+  const relations = convertRelations(source, to, note);
+  const model: Model = {
+    ...emptyModel(source.name, to),
+    domains,
+    tables,
+    relations,
+    layout: source.layout,
+  };
+  addProblems(model, notes);
+  return { model, notes: notes.sort((a, b) => compare(a.message, b.message) || compare(a.target, b.target)) };
+}
+
+const place = (t: Pick<Table, "name">, c: Pick<Column, "name">): string => `${t.name}.${c.name}`;
+
+/** キー、索引、外部キーに使うカラム */
+function keyColumns(model: Model): Set<string> {
+  const found = new Set<string>();
+  const add = (table: string, names: readonly string[]) => {
+    for (const name of names) found.add(place({ name: table }, { name }));
+  };
+  for (const t of model.tables) {
+    add(t.name, t.primaryKey?.columns ?? []);
+    for (const u of t.uniques ?? []) add(t.name, u.columns);
+    for (const i of t.indexes ?? [])
+      add(
+        t.name,
+        i.columns.map((c) => c.name),
+      );
+  }
+  for (const r of model.relations) {
+    add(r.parent.table, r.parent.columns);
+    add(r.child.table, r.child.columns);
+  }
+  return found;
+}
+
+function convertType(
+  type: string,
+  from: Database,
+  to: Database,
+  keyed: boolean,
+  target: string,
+  note: Note,
+): string {
+  const common = readType(type, from);
+  const written = common && writeType(common, to, keyed);
+  if (!written) {
+    const left = leaveType(type, to);
+    note(
+      "stuck",
+      target,
+      `型 ${type} に当たるものがありません${left === type ? "" : `。仮に ${left} と書きました`}`,
+    );
+    return left;
+  }
+  const change = written.type === type ? `型 ${type}` : `型 ${type} → ${written.type}`;
+  if (written.check) note("check", target, `${change}。${written.check}`);
+  else if (written.type !== type) note("fixed", target, change);
+  return written.type;
+}
+
+function convertTable(
+  source: Model,
+  t: Table,
+  to: Database,
+  keyed: ReadonlySet<string>,
+  names: (kind: string, table: string, name: string) => string,
+  note: Note,
+): Table {
+  const { noIndexes, storage } = dialectOf({ database: to });
+  const { partitionBy, clusterBy, uniques, indexes, ...rest } = t;
+  const drop = <T extends Unique | Index>(kind: string, items: T[] | undefined): T[] | undefined => {
+    if (!noIndexes) return items?.map((i) => ({ ...i, name: names(kind, t.name, i.name) }));
+    for (const i of items ?? []) note("dropped", `${t.name}.${i.name}`, kind);
+    return undefined;
+  };
+  const table: Table = {
+    ...rest,
+    columns: t.columns.map((c) => convertColumn(source, t, c, to, keyed.has(place(t, c)), note)),
+    uniques: drop("ユニーク制約", uniques),
+    indexes: drop("インデックス", indexes),
+    ...(storage ? { partitionBy, clusterBy } : {}),
+  };
+  if (!storage && partitionBy !== undefined) note("dropped", t.name, `パーティション(${partitionBy})`);
+  if (!storage && clusterBy !== undefined) note("dropped", t.name, `クラスタリング(${clusterBy.join(", ")})`);
+  // MySQL と BigQuery の主キーには、名前を付けられない
+  if (t.primaryKey?.name !== undefined && (to === "mysql" || to === "bigquery")) {
+    note("dropped", t.name, `主キーの名前(${t.primaryKey.name})`);
+    table.primaryKey = { columns: t.primaryKey.columns };
+  }
+  return table;
+}
+
+function convertColumn(source: Model, t: Table, c: Column, to: Database, keyed: boolean, note: Note): Column {
+  const from = source.database;
+  const target = place(t, c);
+  const original = resolveType(source, c);
+  const common = readType(original, from);
+  const next: Column = { ...c };
+  if (c.type !== undefined) next.type = convertType(c.type, from, to, keyed, target, note);
+
+  next.identity = convertIdentity(source, t, c, common, to, note);
+  if (next.identity !== undefined) next.notNull = true;
+  if (c.default !== undefined) {
+    const changed = convertDefault(c.default, common, from, to);
+    if (changed === undefined) note("check", target, `デフォルトの式 ${c.default} を、そのまま残しました`);
+    else if (changed !== c.default) note("fixed", target, `デフォルト ${c.default} → ${changed}`);
+    next.default = changed ?? c.default;
+  }
+  if (to === "bigquery" && common?.kind === "array" && c.notNull) {
+    note("dropped", target, "配列の「必須」。BigQuery の配列は NULL になりません");
+    next.notNull = undefined;
+  }
+  return next;
+}
+
+function convertIdentity(
+  source: Model,
+  t: Table,
+  c: Column,
+  common: Common | undefined,
+  to: Database,
+  note: Note,
+): Column["identity"] {
+  const target = place(t, c);
+  const only = t.primaryKey?.columns.length === 1 && t.primaryKey.columns[0] === c.name;
+  const serial = common?.kind === "integer" && common.serial === true;
+  let identity = c.identity ?? (serial ? "byDefault" : undefined);
+  if (identity === undefined) {
+    // SQLite では、integer だけの主キーに、指定がなくても番号が入る
+    const child = source.relations.some((r) => r.child.table === t.name && r.child.columns.includes(c.name));
+    const numbered = source.database === "sqlite" && only && /^integer$/i.test(resolveType(source, c));
+    if (!numbered || child || c.default !== undefined) return undefined;
+    note("check", target, "SQLite では番号が自動で入るので、自動採番を付けました");
+    identity = "byDefault";
+  }
+  if (to === "sqlite" && !only) {
+    note("dropped", target, "自動採番。SQLite では、1 つのカラムだけの主キーにしか付けられません");
+    return undefined;
+  }
+  const allowed = dialectOf({ database: to }).identities.map(([value]) => value);
+  if (allowed.includes(identity)) return identity;
+  note("fixed", target, "自動採番は、値を指定した追加も受け付けるようになります");
+  return allowed[0];
+}
+
+/** 制約と索引の名前が重複するときに、別の名前にする */
+function nameKeeper(source: Model, to: Database, note: Note) {
+  const shared = dialectOf({ database: to }).indexScope === "schema";
+  // PostgreSQL のほかは、大文字と小文字だけが違う名前も、同じとみなす
+  const key = (name: string) => (to === "postgresql" ? name : name.toLowerCase());
+  const primary = source.tables.map((t) => t.primaryKey?.name ?? `${t.name}_pkey`);
+  const global = new Set(shared ? [...source.tables.map((t) => t.name), ...primary].map(key) : []);
+  const perTable = new Map(source.tables.map((t) => [t.name, new Set<string>()]));
+  return (kind: string, table: string, name: string): string => {
+    const used = shared ? global : (perTable.get(table) ?? global);
+    let next = name;
+    if (used.has(key(name))) {
+      next = freeName(`${table}_${name}`, []);
+      for (let n = 2; used.has(key(next)); n++) next = `${table}_${name}_${n}`;
+      note("fixed", `${table}.${name}`, `重複する${kind}の名前 → ${next}`);
+    }
+    used.add(key(next));
+    return next;
+  };
+}
+
+function convertRelations(source: Model, to: Database, note: Note): Relation[] {
+  const dialect = dialectOf({ database: to });
+  // MySQL の外部キーの名前は、データベースの中で重複できない
+  const used = new Set<string>();
+  return source.relations.map((r) => {
+    const target = `${r.child.table}.${r.name}`;
+    const next: Relation = { ...r };
+    if (to === "mysql") {
+      const key = (n: string) => n.toLowerCase();
+      if (used.has(key(r.name))) {
+        next.name = `${r.child.table}_${r.name}`;
+        for (let n = 2; used.has(key(next.name)); n++) next.name = `${r.child.table}_${r.name}_${n}`;
+        note("fixed", target, `重複する外部キーの名前 → ${next.name}`);
+      }
+      used.add(key(next.name));
+    }
+    for (const field of ["onDelete", "onUpdate"] as const) {
+      const action = r[field];
+      if (action === undefined || action === "noAction" || dialect[field].includes(action)) continue;
+      note(
+        "dropped",
+        target,
+        `${field === "onDelete" ? "親を削除したとき" : "親のキーを変えたとき"}の動作(${action})`,
+      );
+      next[field] = undefined;
+    }
+    return next;
+  });
+}
+
+/** 変換した先で失敗する設計を、直せないものとして加える */
+function addProblems(model: Model, notes: ConversionNote[]): void {
+  const known = notes.filter((n) => n.status === "stuck").map((n) => n.target);
+  const relations = new Map(model.relations.map((r) => [relationKey(r), `${r.child.table}.${r.name}`]));
+  for (const issue of checkDesign(model)) {
+    if (issue.severity !== "error") continue;
+    const target = issue.table ?? relations.get(issue.relation ?? "") ?? model.name;
+    // 型を直せなかったカラムは、もう示している
+    if (known.some((k) => `${issue.message}: `.startsWith(`${k.replace(".", ": ")}: `))) continue;
+    notes.push({ status: "stuck", target, message: issue.message.slice(issue.message.indexOf(": ") + 2) });
+  }
+}

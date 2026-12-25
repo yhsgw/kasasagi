@@ -8,6 +8,7 @@ import { own, type Position, relationKey } from "../core/model.ts";
 import type { ApiError } from "./api.ts";
 import { Diagram, type DiagramHandle } from "./diagram/Diagram.tsx";
 import { guardNativeUndo, isUnfinished } from "./nativeUndo.ts";
+import { ConvertDialog } from "./panels/ConvertDialog.tsx";
 import { DatabaseDialog } from "./panels/DatabaseDialog.tsx";
 import { DdlDialog } from "./panels/DdlDialog.tsx";
 import { EditorDock } from "./panels/EditorDock.tsx";
@@ -28,6 +29,7 @@ import { useViewSettings } from "./viewSettings.ts";
 type Popup =
   | { type: "database" }
   | { type: "settings" }
+  | { type: "convert" }
   | { type: "ddl" }
   | { type: "import" }
   | { type: "search" }
@@ -506,7 +508,15 @@ export function App() {
         />
       )}
       {popup?.type === "settings" && (
-        <SettingsDialog model={model} {...editing} onClose={() => setPopup(undefined)} />
+        <SettingsDialog
+          model={model}
+          {...editing}
+          onConvert={() => setPopup({ type: "convert" })}
+          onClose={() => setPopup(undefined)}
+        />
+      )}
+      {popup?.type === "convert" && (
+        <ConvertDialog model={model} fileName={doc.fileName} onClose={() => setPopup(undefined)} />
       )}
       {popup?.type === "import" && (
         <ImportDialog

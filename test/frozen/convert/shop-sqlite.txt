@@ -1,0 +1,58 @@
+{
+  "format": "kasasagi",
+  "formatVersion": 2,
+  "name": "shop",
+  "database": "sqlite",
+  "domains": [
+    { "name": "金額", "type": "decimal(12,0)" }
+  ],
+  "tables": [
+    {
+      "name": "customers",
+      "logicalName": "顧客",
+      "columns": [
+        { "name": "id", "logicalName": "顧客ID", "type": "integer", "notNull": true, "identity": "byDefault" },
+        { "name": "email", "logicalName": "メールアドレス", "type": "text", "notNull": true }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "uniques": [
+        { "name": "customers_email_key", "columns": ["email"] }
+      ]
+    },
+    {
+      "name": "orders",
+      "logicalName": "注文",
+      "columns": [
+        { "name": "id", "logicalName": "注文ID", "type": "integer", "notNull": true, "identity": "byDefault" },
+        { "name": "customer_id", "logicalName": "顧客ID", "type": "integer", "notNull": true },
+        { "name": "total", "logicalName": "合計金額", "domain": "金額", "notNull": true, "default": "0" },
+        { "name": "ordered_at", "logicalName": "注文日時", "type": "datetime", "notNull": true, "default": "CURRENT_TIMESTAMP" }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "indexes": [
+        { "name": "orders_customer_id_idx", "columns": [{ "name": "customer_id" }, { "name": "ordered_at", "order": "desc" }] }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "name": "orders_customer_id_fkey",
+      "parent": { "table": "customers", "columns": ["id"] },
+      "child": { "table": "orders", "columns": ["customer_id"] },
+      "childCardinality": "0..n",
+      "onDelete": "restrict"
+    }
+  ],
+  "layout": {
+    "customers": { "x": 80, "y": 80 },
+    "orders": { "x": 420, "y": 80 }
+  }
+}
+{"status":"fixed","target":"orders.ordered_at","message":"デフォルト now() → CURRENT_TIMESTAMP"}
+{"status":"fixed","target":"customers.id","message":"型 bigint → integer"}
+{"status":"fixed","target":"orders.customer_id","message":"型 bigint → integer"}
+{"status":"fixed","target":"orders.id","message":"型 bigint → integer"}
+{"status":"check","target":"型ドメイン 金額","message":"型 numeric(12,0) → decimal(12,0)。小数は、SQLite では近い値で持つので、金額などでは誤差が出ることがあります"}
+{"status":"check","target":"orders.ordered_at","message":"型 timestamptz → datetime。時差の情報がなくなります"}
+{"status":"fixed","target":"customers.id","message":"自動採番は、値を指定した追加も受け付けるようになります"}
+{"status":"fixed","target":"orders.id","message":"自動採番は、値を指定した追加も受け付けるようになります"}

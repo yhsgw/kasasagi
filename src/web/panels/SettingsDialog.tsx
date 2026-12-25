@@ -5,7 +5,7 @@ import { DATABASES, type Database, type Model } from "../../core/model.ts";
 import type { Editing } from "../useDocument.ts";
 import { Dialog, Labeled, optional, TextField } from "./fields.tsx";
 
-export function SettingsDialog(props: Editing & { model: Model; onClose(): void }) {
+export function SettingsDialog(props: Editing & { model: Model; onConvert(): void; onClose(): void }) {
   const { model, apply, attempt, onClose } = props;
   const [name, setName] = useState("");
   const [type, setType] = useState("");
@@ -37,6 +37,11 @@ export function SettingsDialog(props: Editing & { model: Model; onClose(): void 
             ))}
           </select>
         </Labeled>
+        {model.tables.length > 0 && (
+          <button type="button" onClick={props.onConvert}>
+            別の DB の下書きを作る…
+          </button>
+        )}
         {schema && (
           <Labeled label={schema.label}>
             <TextField

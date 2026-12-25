@@ -1,0 +1,120 @@
+{
+  "format": "kasasagi",
+  "formatVersion": 2,
+  "name": "tricky",
+  "database": "mysql",
+  "tables": [
+    {
+      "name": "no_key",
+      "columns": [
+        { "name": "x", "type": "longtext" }
+      ]
+    },
+    {
+      "name": "order",
+      "logicalName": "注文 '引用符' (括弧, カンマ) と \"記号\"",
+      "comment": "1 行目 */ の途中\n2 行目 'x'; -- コメントではない\n\n空行のあと",
+      "columns": [
+        { "name": "select", "logicalName": "番号", "type": "bigint", "notNull": true, "identity": "byDefault" },
+        { "name": "Mixed Case", "type": "varchar(20)", "notNull": true, "comment": "論理名なし\n(2 行目" },
+        { "name": "quote\"d", "type": "decimal(12,2)", "default": "0" },
+        { "name": "金額", "type": "decimal(38,9)", "notNull": true },
+        { "name": "at", "type": "datetime(6)", "notNull": true, "default": "CURRENT_TIMESTAMP(6)" },
+        { "name": "price$", "logicalName": "価格", "type": "double" },
+        { "name": "manager", "type": "bigint" }
+      ],
+      "primaryKey": { "columns": ["select"] },
+      "uniques": [
+        { "name": "order_uk", "columns": ["Mixed Case", "金額"] }
+      ],
+      "indexes": [
+        { "name": "Order Idx", "columns": [{ "name": "at", "order": "desc" }, { "name": "quote\"d" }] },
+        { "name": "order_unique_idx", "unique": true, "columns": [{ "name": "manager" }] }
+      ]
+    },
+    {
+      "name": "shipments",
+      "columns": [
+        { "name": "id", "type": "bigint", "notNull": true, "identity": "byDefault" },
+        { "name": "o", "type": "bigint" },
+        { "name": "n", "type": "bigint" },
+        { "name": "u", "type": "longtext", "default": "lower(hex(randomblob(16)))" },
+        { "name": "day", "type": "date", "default": "date('now', '+1 day')" },
+        { "name": "sum", "type": "bigint", "default": "(1) + (2)" },
+        { "name": "previous", "type": "bigint" }
+      ],
+      "primaryKey": { "columns": ["id"] }
+    },
+    {
+      "name": "明細",
+      "logicalName": "注文明細",
+      "columns": [
+        { "name": "order", "type": "bigint", "notNull": true },
+        { "name": "no", "type": "bigint", "notNull": true },
+        { "name": "code", "type": "longtext", "default": "'it''s (x'" },
+        { "name": "flag", "type": "boolean", "notNull": true, "default": "true" },
+        { "name": "empty", "type": "longtext", "notNull": true, "default": "''" },
+        { "name": "minus", "type": "double", "default": "-1.5" },
+        { "name": "raw", "type": "longblob", "default": "x'00ff'" }
+      ],
+      "primaryKey": { "columns": ["order", "no"] }
+    }
+  ],
+  "relations": [
+    {
+      "name": "composite",
+      "parent": { "table": "明細", "columns": ["order", "no"] },
+      "child": { "table": "shipments", "columns": ["o", "n"] },
+      "childCardinality": "0..n",
+      "onDelete": "restrict"
+    },
+    {
+      "name": "meisai fk",
+      "parent": { "table": "order", "columns": ["select"] },
+      "child": { "table": "明細", "columns": ["order"] },
+      "childCardinality": "0..n",
+      "onDelete": "cascade",
+      "onUpdate": "cascade"
+    },
+    {
+      "name": "previous",
+      "parent": { "table": "shipments", "columns": ["id"] },
+      "child": { "table": "shipments", "columns": ["previous"] },
+      "childCardinality": "0..n"
+    },
+    {
+      "name": "self",
+      "parent": { "table": "order", "columns": ["select"] },
+      "child": { "table": "order", "columns": ["manager"] },
+      "childCardinality": "0..1",
+      "onDelete": "setNull"
+    }
+  ]
+}
+{"status":"check","target":"shipments.id","message":"SQLite では番号が自動で入るので、自動採番を付けました"}
+{"status":"fixed","target":"order.at","message":"デフォルト CURRENT_TIMESTAMP → CURRENT_TIMESTAMP(6)"}
+{"status":"check","target":"shipments.sum","message":"デフォルトの式 (1) + (2) を、そのまま残しました"}
+{"status":"check","target":"shipments.day","message":"デフォルトの式 date('now', '+1 day') を、そのまま残しました"}
+{"status":"check","target":"shipments.u","message":"デフォルトの式 lower(hex(randomblob(16))) を、そのまま残しました"}
+{"status":"check","target":"明細.raw","message":"デフォルトの式 x'00ff' を、そのまま残しました"}
+{"status":"dropped","target":"shipments","message":"主キーの名前(check)"}
+{"status":"dropped","target":"order","message":"主キーの名前(order pk)"}
+{"status":"fixed","target":"明細.raw","message":"型 blob → longblob"}
+{"status":"fixed","target":"order.at","message":"型 datetime → datetime(6)"}
+{"status":"fixed","target":"order.price$","message":"型 double precision → double"}
+{"status":"fixed","target":"order.manager","message":"型 integer → bigint"}
+{"status":"fixed","target":"order.select","message":"型 integer → bigint"}
+{"status":"fixed","target":"shipments.id","message":"型 integer → bigint"}
+{"status":"fixed","target":"shipments.n","message":"型 integer → bigint"}
+{"status":"fixed","target":"shipments.o","message":"型 integer → bigint"}
+{"status":"fixed","target":"shipments.previous","message":"型 integer → bigint"}
+{"status":"fixed","target":"shipments.sum","message":"型 integer → bigint"}
+{"status":"fixed","target":"明細.no","message":"型 integer → bigint"}
+{"status":"fixed","target":"明細.order","message":"型 integer → bigint"}
+{"status":"check","target":"order.金額","message":"型 numeric → decimal(38,9)。桁数の指定がないので、仮に決めました"}
+{"status":"fixed","target":"明細.minus","message":"型 real → double"}
+{"status":"fixed","target":"no_key.x","message":"型 text → longtext"}
+{"status":"fixed","target":"shipments.u","message":"型 text → longtext"}
+{"status":"fixed","target":"明細.code","message":"型 text → longtext"}
+{"status":"fixed","target":"明細.empty","message":"型 text → longtext"}
+{"status":"dropped","target":"shipments.composite","message":"親のキーを変えたときの動作(setDefault)"}

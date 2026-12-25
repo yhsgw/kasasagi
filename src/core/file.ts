@@ -1,20 +1,16 @@
 // モデルファイル(.kasasagi.json)の読み込み、検証、書き出し。
 import {
-  type Column,
-  compare,
   DATABASES,
-  type Domain,
   FORMAT,
   FORMAT_VERSION,
   formatVersionOf,
-  type Index,
   isDatabase,
   type Model,
-  type Relation,
   relationKey,
-  type Table,
 } from "./model.ts";
 import { modelSchema } from "./schema.ts";
+
+export { serializeModel } from "./serialize.ts";
 
 export interface FileIssue {
   /** 問題のある場所。例: tables[3](orders).columns[0] */
@@ -160,119 +156,4 @@ export function integrityIssues(model: Model): FileIssue[] {
   for (const n of Object.keys(model.layout))
     if (!columnsOf.has(n)) add("layout", `テーブル「${n}」がありません`);
   return issues;
-}
-
-// ---- 書き出し ----
-// 同じ内容なら必ず同じ文字列になるよう、並び順と改行位置をここで決める。
-
-const byName = <T extends { name: string }>(items: readonly T[]): T[] =>
-  [...items].sort((a, b) => compare(a.name, b.name));
-
-function inline(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(inline).join(", ")}]`;
-  if (typeof value === "object" && value !== null) {
-    const fields = Object.entries(value).filter(([, v]) => v !== undefined);
-    return `{ ${fields.map(([k, v]) => `${JSON.stringify(k)}: ${inline(v)}`).join(", ")} }`;
-  }
-  return JSON.stringify(value);
-}
-
-type Field = [key: string, rendered: string | undefined];
-
-function block(fields: Field[], indent: string): string {
-  const lines = fields
-    .filter(([, v]) => v !== undefined)
-    .map(([k, v]) => `${indent}  ${JSON.stringify(k)}: ${v}`);
-  return `{\n${lines.join(",\n")}\n${indent}}`;
-}
-
-function list(items: readonly string[] | undefined, indent: string): string | undefined {
-  if (!items || items.length === 0) return undefined;
-  return `[\n${items.map((i) => `${indent}  ${i}`).join(",\n")}\n${indent}]`;
-}
-
-const text = (v: string | undefined): string | undefined => (v === undefined ? undefined : JSON.stringify(v));
-
-const column = (c: Column) =>
-  inline({
-    name: c.name,
-    logicalName: c.logicalName,
-    type: c.type,
-    domain: c.domain,
-    notNull: c.notNull || undefined,
-    default: c.default,
-    identity: c.identity,
-    comment: c.comment,
-  });
-
-const domain = (d: Domain) => inline({ name: d.name, type: d.type, comment: d.comment });
-
-const index = (i: Index) =>
-  inline({
-    name: i.name,
-    unique: i.unique || undefined,
-    columns: i.columns.map((c) => ({ name: c.name, order: c.order === "desc" ? "desc" : undefined })),
-  });
-
-function table(t: Table): string {
-  const at = "    ";
-  return block(
-    [
-      ["name", text(t.name)],
-      ["logicalName", text(t.logicalName)],
-      ["comment", text(t.comment)],
-      ["columns", list(t.columns.map(column), `${at}  `) ?? "[]"],
-      ["primaryKey", t.primaryKey && inline({ name: t.primaryKey.name, columns: t.primaryKey.columns })],
-      [
-        "uniques",
-        list(
-          byName(t.uniques ?? []).map((u) => inline({ name: u.name, columns: u.columns })),
-          `${at}  `,
-        ),
-      ],
-      ["indexes", list(byName(t.indexes ?? []).map(index), `${at}  `)],
-      ["partitionBy", text(t.partitionBy)],
-      ["clusterBy", t.clusterBy && inline(t.clusterBy)],
-    ],
-    at,
-  );
-}
-
-function relation(r: Relation): string {
-  const action = (a: Relation["onDelete"]) => (a === "noAction" ? undefined : text(a));
-  return block(
-    [
-      ["name", text(r.name)],
-      ["parent", inline({ table: r.parent.table, columns: r.parent.columns })],
-      ["child", inline({ table: r.child.table, columns: r.child.columns })],
-      ["childCardinality", text(r.childCardinality)],
-      ["onDelete", action(r.onDelete)],
-      ["onUpdate", action(r.onUpdate)],
-    ],
-    "    ",
-  );
-}
-
-export function serializeModel(model: Model): string {
-  const relations = [...model.relations].sort(
-    (a, b) => compare(a.name, b.name) || compare(a.child.table, b.child.table),
-  );
-  const layout = Object.entries(model.layout)
-    .sort(([a], [b]) => compare(a, b))
-    .map(([name, p]) => `${JSON.stringify(name)}: ${inline({ x: p.x, y: p.y })}`);
-  const body = block(
-    [
-      ["format", text(model.format)],
-      ["formatVersion", String(model.formatVersion)],
-      ["name", text(model.name)],
-      ["database", text(model.database)],
-      ["schema", text(model.schema)],
-      ["domains", list(byName(model.domains).map(domain), "  ")],
-      ["tables", list(byName(model.tables).map(table), "  ") ?? "[]"],
-      ["relations", list(relations.map(relation), "  ")],
-      ["layout", layout.length > 0 ? `{\n    ${layout.join(",\n    ")}\n  }` : undefined],
-    ],
-    "",
-  );
-  return `${body}\n`;
 }
