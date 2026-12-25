@@ -1,7 +1,9 @@
 import { resolveType } from "../../model.ts";
+import { BIGQUERY_QUERY } from "../../sql/syntaxes.ts";
 import type { Dialect } from "../dialect.ts";
-import { checkDesign, MAX_CLUSTER } from "./check.ts";
+import { checkDesign } from "./check.ts";
 import { generateDdl } from "./ddl.ts";
+import { MAX_CLUSTER } from "./limits.ts";
 import { parsePartition, partitionColumn, partitionExamples, withPartitionColumn } from "./partition.ts";
 import { baseType, typeError, typeProblem } from "./types.ts";
 
@@ -56,6 +58,7 @@ export const bigquery: Dialect = {
   },
   indexScope: "table",
   noIndexes: true,
+  views: { syntax: BIGQUERY_QUERY, names: "exact", materialized: "bigquery" },
   storage: {
     maxCluster: MAX_CLUSTER,
     examples: (model, table) =>

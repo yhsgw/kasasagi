@@ -102,7 +102,7 @@ describe("読み込みで拒否するもの", () => {
     ["小数の座標", (m) => (m.layout.orders.x = 0.5), /layout\.orders\.x/],
     ["型への文の混入", (m) => (m.tables[0].columns[0].type = "int; drop table x"), /型に使えない文字/],
     ["名前の中の改行", (m) => (m.tables[0].name = "a\nb"), /制御文字/],
-    ["新しい版", (m) => (m.formatVersion = 3), /新しい形式/],
+    ["新しい版", (m) => (m.formatVersion = 4), /新しい形式/],
     ["版の番号がない", (m) => delete m.formatVersion, /formatVersion/],
     ["別の形式", (m) => (m.format = "x"), /kasasagi のファイルではありません/],
   ];

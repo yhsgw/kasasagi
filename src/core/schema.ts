@@ -5,11 +5,14 @@ import type { Dialect } from "./dialects/dialect.ts";
 import { dialectOf } from "./dialects/index.ts";
 import {
   CARDINALITIES,
+  CHECK_OPTIONS,
   type Database,
   FORMAT,
+  FORMAT_VERSION,
   formatVersionOf,
   nameProblem,
   REFERENTIAL_ACTIONS,
+  VIEW_SECURITIES,
 } from "./model.ts";
 
 z.config(z.locales.ja());
@@ -79,6 +82,47 @@ function storageFields(storage: Dialect["storage"]) {
   return (storage ? fields : {}) as typeof fields;
 }
 
+const Line = checked((s) => (/[\r\n]/.test(s) ? "1 行ずつに分けて書いてください" : undefined));
+const Minutes = z.number().positive();
+
+/** ビューの指定。DB によって、使えるものだけがある。型の上では、どの DB にもある省ける項目として扱う */
+function viewFields({ views, storage }: Dialect) {
+  const fields = {
+    security: z.enum(VIEW_SECURITIES).optional().describe("invoker なら、呼び出した人の権限で動く"),
+    checkOption: z
+      .enum(CHECK_OPTIONS)
+      .optional()
+      .describe("ビューを通した更新で、条件に合わない行を断る。local は、このビューの条件だけを調べる"),
+    materialized: z.literal(true).optional().describe("結果を保存しておくビュー(マテリアライズドビュー)"),
+    indexes: z.array(Index).optional().describe("マテリアライズドビューのインデックス"),
+    noData: z.literal(true).optional().describe("作るときに中身を入れない(WITH NO DATA)"),
+    autoRefresh: z.literal(false).optional().describe("false なら、自動では更新しない"),
+    refreshMinutes: Minutes.optional().describe("自動で更新する間隔(分)"),
+    stalenessMinutes: z.int().positive().optional().describe("許す古さ(分)。max_staleness"),
+    nonIncremental: z
+      .literal(true)
+      .optional()
+      .describe("差分だけでは更新できない SELECT 文を許す(allow_non_incremental_definition)"),
+  };
+  const { materialized } = views;
+  const allowed = {
+    ...(views.security ? { security: fields.security } : {}),
+    ...(views.checkOption ? { checkOption: fields.checkOption } : {}),
+    ...(materialized ? { materialized: fields.materialized } : {}),
+    ...(materialized === "postgresql" ? { indexes: fields.indexes, noData: fields.noData } : {}),
+    ...(materialized === "bigquery"
+      ? {
+          ...storageFields(storage),
+          autoRefresh: fields.autoRefresh,
+          refreshMinutes: fields.refreshMinutes,
+          stalenessMinutes: fields.stalenessMinutes,
+          nonIncremental: fields.nonIncremental,
+        }
+      : {}),
+  };
+  return allowed as typeof fields & ReturnType<typeof storageFields>;
+}
+
 /** database の値ごとの、モデルの形 */
 export function modelSchema(database: Database) {
   const dialect = dialectOf({ database });
@@ -108,14 +152,33 @@ export function modelSchema(database: Database) {
 
   const Domain = z.strictObject({ name: Name, type: TypeExpr, comment: Text.optional() });
 
+  const ViewColumn = z.strictObject({
+    name: Name,
+    logicalName: LogicalName.optional(),
+    type: TypeExpr.optional().describe("表示だけに使う。DDL には書かない"),
+    comment: Text.optional(),
+  });
+
+  const View = z.strictObject({
+    name: Name.describe("物理名。テーブルとも重複できない"),
+    logicalName: LogicalName.optional(),
+    comment: Text.optional(),
+    sql: z.array(Line).default([]).describe("SELECT 文。1 行を 1 つの要素にする。最後の ; は書かない"),
+    columns: z.array(ViewColumn).default([]).describe("SELECT 文が出力するカラム。並び順は SELECT 文と同じ"),
+    ...viewFields(dialect),
+  });
+
   return z.strictObject({
     format: z.literal(FORMAT),
-    formatVersion: z.literal(formatVersionOf(database)),
+    formatVersion: z
+      .literal([formatVersionOf(database, false), FORMAT_VERSION])
+      .describe(`ビューがあれば ${FORMAT_VERSION}、なければ ${formatVersionOf(database, false)}`),
     name: Name.describe("モデルの名前"),
     database: z.literal(database),
     ...schemaField(dialect.schema),
     domains: z.array(Domain).default([]),
     tables: z.array(Table),
+    views: z.array(View).default([]),
     relations: z.array(Relation).default([]),
     layout: z.record(z.string(), Position).default({}),
   });
@@ -128,6 +191,8 @@ export type PrimaryKey = z.infer<typeof PrimaryKey>;
 export type Unique = z.infer<typeof Unique>;
 export type Index = z.infer<typeof Index>;
 export type IndexColumn = z.infer<typeof IndexColumn>;
+export type View = Model["views"][number];
+export type ViewColumn = View["columns"][number];
 export type Domain = Model["domains"][number];
 export type Relation = z.infer<typeof Relation>;
 export type Position = z.infer<typeof Position>;

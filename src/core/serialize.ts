@@ -3,10 +3,12 @@ import {
   type Column,
   compare,
   type Domain,
+  formatVersionOf,
   type Index,
   type Model,
   type Relation,
   type Table,
+  type View,
 } from "./model.ts";
 
 // 同じ内容なら必ず同じ文字列になるよう、並び順と改行位置をここで決める。
@@ -84,6 +86,49 @@ function table(t: Table): string {
   );
 }
 
+const raw = (v: boolean | number | undefined): string | undefined =>
+  v === undefined ? undefined : String(v);
+
+function view(v: View): string {
+  const at = "    ";
+  return block(
+    [
+      ["name", text(v.name)],
+      ["logicalName", text(v.logicalName)],
+      ["comment", text(v.comment)],
+      ["materialized", raw(v.materialized)],
+      ["security", text(v.security)],
+      ["checkOption", text(v.checkOption)],
+      // 1 行を 1 つの要素にして、変えた行だけが差分になるようにする
+      [
+        "sql",
+        list(
+          v.sql.map((line) => JSON.stringify(line)),
+          `${at}  `,
+        ),
+      ],
+      [
+        "columns",
+        list(
+          v.columns.map((c) =>
+            inline({ name: c.name, logicalName: c.logicalName, type: c.type, comment: c.comment }),
+          ),
+          `${at}  `,
+        ),
+      ],
+      ["indexes", list(byName(v.indexes ?? []).map(index), `${at}  `)],
+      ["noData", raw(v.noData)],
+      ["partitionBy", text(v.partitionBy)],
+      ["clusterBy", v.clusterBy && inline(v.clusterBy)],
+      ["autoRefresh", raw(v.autoRefresh)],
+      ["refreshMinutes", raw(v.refreshMinutes)],
+      ["stalenessMinutes", raw(v.stalenessMinutes)],
+      ["nonIncremental", raw(v.nonIncremental)],
+    ],
+    at,
+  );
+}
+
 function relation(r: Relation): string {
   const action = (a: Relation["onDelete"]) => (a === "noAction" ? undefined : text(a));
   return block(
@@ -109,12 +154,13 @@ export function serializeModel(model: Model): string {
   const body = block(
     [
       ["format", text(model.format)],
-      ["formatVersion", String(model.formatVersion)],
+      ["formatVersion", String(formatVersionOf(model.database, model.views.length > 0))],
       ["name", text(model.name)],
       ["database", text(model.database)],
       ["schema", text(model.schema)],
       ["domains", list(byName(model.domains).map(domain), "  ")],
       ["tables", list(byName(model.tables).map(table), "  ") ?? "[]"],
+      ["views", list(byName(model.views).map(view), "  ")],
       ["relations", list(relations.map(relation), "  ")],
       ["layout", layout.length > 0 ? `{\n    ${layout.join(",\n    ")}\n  }` : undefined],
     ],
