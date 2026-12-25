@@ -22,15 +22,18 @@ const example = (name: string) =>
   );
 
 let dir: string;
+const shared = process.env.TMPDIR;
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "sqlite-test-"));
+  // 並行して動くほかのテストのファイルを数えないよう、受け取ったファイルを置く場所も分ける
+  process.env.TMPDIR = dir;
 });
 afterEach(async () => {
+  if (shared === undefined) delete process.env.TMPDIR;
+  else process.env.TMPDIR = shared;
+  const left = readdirSync(dir).filter((n) => n.startsWith("kasasagi-sqlite-"));
   await rm(dir, { recursive: true });
-  expect(
-    readdirSync(tmpdir()).filter((n) => n.startsWith("kasasagi-sqlite-")),
-    "受け取ったファイルが残っている",
-  ).toEqual([]);
+  expect(left, "受け取ったファイルが残っている").toEqual([]);
 });
 
 const fromSql = (...sql: string[]) =>
