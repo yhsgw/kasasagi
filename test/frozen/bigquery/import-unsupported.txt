@@ -1,6 +1,6 @@
 {
   "format": "kasasagi",
-  "formatVersion": 2,
+  "formatVersion": 3,
   "name": "x",
   "database": "bigquery",
   "schema": "mart",
@@ -17,12 +17,23 @@
       ],
       "partitionBy": "DATE(created)"
     }
+  ],
+  "views": [
+    {
+      "name": "order_names"
+    },
+    {
+      "name": "order_totals",
+      "materialized": true
+    }
   ]
 }
 {"kind":"カラムの指定","name":"orders.address.zip","detail":"照合順序(und:ci)"}
 {"kind":"カラムの指定","name":"orders.amount","detail":"丸め方(ROUND_HALF_EVEN)"}
 {"kind":"カラムの指定","name":"orders.id","detail":"アクセスの制限"}
 {"kind":"カラムの指定","name":"orders.name","detail":"照合順序(und:ci)"}
+{"kind":"カラムを読めなかったビュー","name":"order_names","detail":"元のテーブルかカラムが、なくなっているかもしれません"}
+{"kind":"カラムを読めなかったビュー","name":"order_totals","detail":"元のテーブルかカラムが、なくなっているかもしれません"}
 {"kind":"テーブルでないもの","name":"forecast","detail":"MODEL"}
 {"kind":"テーブルの指定","name":"orders","detail":"わかりやすい名前(Orders)"}
 {"kind":"テーブルの指定","name":"orders","detail":"ラベル(env, team)"}
@@ -31,11 +42,11 @@
 {"kind":"テーブルの指定","name":"orders","detail":"パーティションでの絞り込みの必須(require_partition_filter)"}
 {"kind":"テーブルの指定","name":"orders","detail":"照合順序(und:ci)"}
 {"kind":"テーブルの指定","name":"orders","detail":"暗号化の鍵(kms_key_name)"}
-{"kind":"ビュー","name":"order_names","detail":""}
-{"kind":"マテリアライズドビュー","name":"order_totals","detail":""}
 {"kind":"入れ子のカラムのデフォルト値","name":"orders.address.zip","detail":"'000'"}
 {"kind":"入れ子のカラムの説明","name":"orders.address.city","detail":"市区町村"}
 {"kind":"別のデータセット","name":"zzz.zother","detail":"mart だけを取り込みました"}
+{"kind":"古い SQL のビュー","name":"order_names","detail":"カラムだけを取り込みました。SELECT 文は GoogleSQL で書き直してください"}
 {"kind":"外部キー","name":"orders.orders_id_fkey","detail":"参照先の other.customers が、取り込みの対象にありません"}
 {"kind":"外部テーブル","name":"sheet","detail":""}
+{"kind":"定義を読めなかったビュー","name":"order_totals","detail":"カラムだけを取り込みました"}
 {"kind":"生成列の式","name":"orders.vector","detail":"AI.EMBED(name)"}

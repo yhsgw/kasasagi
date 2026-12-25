@@ -16,6 +16,7 @@ import {
 import { parseComment } from "../comment.ts";
 import type { Skipped } from "../dialect.ts";
 import { atMostOne } from "../keys.ts";
+import { type DefinedView, viewsFrom } from "../view-definition.ts";
 import { defaultPrimaryKeyName } from "./check.ts";
 import { canonicalType, typeProblem } from "./types.ts";
 
@@ -84,6 +85,21 @@ export interface CatalogIndex {
   extras: string[];
 }
 
+export interface CatalogView {
+  oid: number;
+  name: string;
+  materialized: boolean;
+  /** 取り込むスキーマの名前を省いた SELECT 文 */
+  definition: string;
+  comment: string | null;
+  /** WITH (…) の指定。名前=値 */
+  options: string[] | null;
+  /** 中身が入っているか。普通のビューでは、いつも真 */
+  populated: boolean;
+  /** モデルで表せない指定 */
+  extras: string[];
+}
+
 export interface CatalogOther {
   kind: string;
   name: string;
@@ -96,6 +112,7 @@ export interface Catalog {
   sequences: CatalogSequence[];
   constraints: CatalogConstraint[];
   indexes: CatalogIndex[];
+  views: CatalogView[];
   others: CatalogOther[];
 }
 
@@ -181,8 +198,10 @@ export function modelFromCatalog(name: string, catalog: Catalog): { model: Model
     }
   }
 
+  const views = new Map(catalog.views.map((v) => [v.oid, convertView(v, columnsOf.get(v.oid) ?? [], skip)]));
+
   for (const i of catalog.indexes) {
-    const table = tables.get(i.table);
+    const table = tables.get(i.table) ?? views.get(i.table);
     if (!table) continue;
     const reason = unsupportedIndex(i);
     if (reason !== undefined) {
@@ -237,12 +256,45 @@ export function modelFromCatalog(name: string, catalog: Catalog): { model: Model
     schema: catalog.schema,
     domains: [...domains.values()],
     tables: [...tables.values()],
+    views: viewsFrom("postgresql", [...views.values()], skip),
     relations,
   });
   return { model, skipped };
 }
 
 type Skip = (kind: string, target: string, detail: string) => void;
+
+const isOn = (value: string): boolean => /^(t(rue)?|on|y(es)?|1)$/i.test(value);
+
+function convertView(v: CatalogView, columns: readonly CatalogColumn[], skip: Skip): DefinedView {
+  const kind = v.materialized ? "マテリアライズドビューの指定" : "ビューの指定";
+  const view: DefinedView = {
+    name: v.name,
+    comment: v.comment,
+    sql: v.definition.replace(/;\s*$/, ""),
+    columns: columns.map((c) => ({
+      name: c.name,
+      type: canonicalType(c.domain?.type ?? c.type),
+      comment: c.comment,
+    })),
+    ...(v.materialized ? { materialized: true } : {}),
+    ...(v.populated ? {} : { noData: true }),
+  };
+  for (const option of v.options ?? []) {
+    const at = option.indexOf("=");
+    const [name, value] = [option.slice(0, at), option.slice(at + 1)];
+    if (name === "security_invoker") {
+      if (isOn(value)) view.security = "invoker";
+    } else if (name === "check_option" && (value === "local" || value === "cascaded")) {
+      view.checkOption = value;
+    } else skip(kind, v.name, option);
+  }
+  for (const extra of v.extras) skip(kind, v.name, extra);
+  for (const c of columns) {
+    if (c.default !== null) skip("ビューの指定", `${v.name}.${c.name}`, `DEFAULT ${c.default}`);
+  }
+  return view;
+}
 
 function convertColumn(
   table: string,

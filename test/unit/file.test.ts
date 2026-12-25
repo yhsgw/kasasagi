@@ -18,10 +18,13 @@ function issuesOf(raw: unknown): string {
 }
 
 describe("書き出し", () => {
-  test.each(["shop", "library"])("例のファイルは、読んで書いても 1 文字も変わらない: %s", (name) => {
-    const text = readFileSync(new URL(`../../examples/${name}.kasasagi.json`, import.meta.url), "utf8");
-    expect(serializeModel(parseModel(text))).toBe(text);
-  });
+  test.each(["shop", "library", "library-views"])(
+    "例のファイルは、読んで書いても 1 文字も変わらない: %s",
+    (name) => {
+      const text = readFileSync(new URL(`../../examples/${name}.kasasagi.json`, import.meta.url), "utf8");
+      expect(serializeModel(parseModel(text))).toBe(text);
+    },
+  );
 
   test("保存形式の説明にある例は examples/shop.kasasagi.json と同じ", () => {
     const doc = readFileSync(new URL("../../docs/file-format.md", import.meta.url), "utf8");
@@ -102,7 +105,7 @@ describe("読み込みで拒否するもの", () => {
     ["小数の座標", (m) => (m.layout.orders.x = 0.5), /layout\.orders\.x/],
     ["型への文の混入", (m) => (m.tables[0].columns[0].type = "int; drop table x"), /型に使えない文字/],
     ["名前の中の改行", (m) => (m.tables[0].name = "a\nb"), /制御文字/],
-    ["新しい版", (m) => (m.formatVersion = 3), /新しい形式/],
+    ["新しい版", (m) => (m.formatVersion = 4), /新しい形式/],
     ["版の番号がない", (m) => delete m.formatVersion, /formatVersion/],
     ["別の形式", (m) => (m.format = "x"), /kasasagi のファイルではありません/],
   ];

@@ -77,7 +77,9 @@ export function SearchDialog(props: {
               {hit.column === undefined ? hit.table : `${hit.table}.${hit.column}`}
               {hit.logicalName !== undefined && <small>{hit.logicalName}</small>}
             </span>
-            <small>{hit.column === undefined ? "テーブル" : "カラム"}</small>
+            <small>
+              {[hit.view ?? "テーブル", hit.column !== undefined && "カラム"].filter(Boolean).join("の")}
+            </small>
           </div>
         ))}
         {newName !== "" && (

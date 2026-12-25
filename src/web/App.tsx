@@ -1,10 +1,18 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { Change } from "../core/changes.ts";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type Change, countItems } from "../core/changes.ts";
 import { dialectOf } from "../core/dialects/index.ts";
-import { addTable, deleteRelation, deleteTable, moveTables, renameTable, updateTable } from "../core/edit.ts";
+import {
+  addTable,
+  addView,
+  deleteItem,
+  deleteRelation,
+  moveTables,
+  renameTable,
+  updateTable,
+} from "../core/edit.ts";
 import type { Detail, NameMode } from "../core/geometry.ts";
 import { align, arrange, fillLayout, placeNew } from "../core/layout.ts";
-import { own, type Position, relationKey } from "../core/model.ts";
+import { type Item, itemsOf, own, type Position, relationKey } from "../core/model.ts";
 import type { ApiError } from "./api.ts";
 import { Diagram, type DiagramHandle } from "./diagram/Diagram.tsx";
 import { guardNativeUndo, isUnfinished } from "./nativeUndo.ts";
@@ -22,6 +30,7 @@ import { SearchDialog } from "./panels/SearchDialog.tsx";
 import { SettingsDialog } from "./panels/SettingsDialog.tsx";
 import { Sidebar } from "./panels/Sidebar.tsx";
 import { TableEditor } from "./panels/TableEditor.tsx";
+import { ViewEditor } from "./panels/ViewEditor.tsx";
 import { NOTHING, type Selection } from "./selection.ts";
 import { isTyping, useDocument } from "./useDocument.ts";
 import { useViewSettings } from "./viewSettings.ts";
@@ -63,8 +72,22 @@ export function App() {
   const [spot, setSpot] = useState<{ table: string; column: string }>();
 
   const model = doc?.history.present;
+  /** 図に出すもの。ビューを隠していても、モデルには残っている */
+  const shown = useMemo(
+    () => (!model || settings.views || model.views.length === 0 ? model : { ...model, views: [] }),
+    [model, settings.views],
+  );
+  /** 隠しているビューを選ぶときは、図に出す */
+  const uncover = useCallback(
+    (name: string) => {
+      if (!settings.views && model?.views.some((v) => v.name === name)) change({ views: true });
+    },
+    [settings.views, model, change],
+  );
   const table =
     selection.tables.length === 1 ? model?.tables.find((t) => t.name === selection.tables[0]) : undefined;
+  const view =
+    selection.tables.length === 1 ? model?.views.find((v) => v.name === selection.tables[0]) : undefined;
   const relation = model?.relations.find((r) => relationKey(r) === selection.relation);
 
   if (opened && selection.tables.length === 0 && selection.relation === undefined) setOpened(false);
@@ -76,19 +99,24 @@ export function App() {
       if ("relation" in target) setSelection({ tables: [], relation: target.relation });
       else {
         setSelection({ tables: [target.table], relation: undefined });
+        uncover(target.table);
         diagram.current?.show(target.table);
         visits.add(target.table);
       }
     },
-    [visits.add],
+    [visits.add, uncover],
   );
 
   /** 図の中央に出し、フォーカスを図に置く。編集欄は、開いていれば中身だけが変わる */
-  const go = useCallback((name: string, column?: string) => {
-    setSelection({ tables: [name], relation: undefined });
-    setSpot(column === undefined ? undefined : { table: name, column });
-    diagram.current?.go(name, column);
-  }, []);
+  const go = useCallback(
+    (name: string, column?: string) => {
+      uncover(name);
+      setSelection({ tables: [name], relation: undefined });
+      setSpot(column === undefined ? undefined : { table: name, column });
+      diagram.current?.go(name, column);
+    },
+    [uncover],
+  );
   const visit = useCallback(
     (name: string, column?: string) => {
       visits.add(name);
@@ -98,7 +126,7 @@ export function App() {
   );
   const travelVisits = useCallback(
     (by: -1 | 1) => {
-      const name = visits.move(by, model?.tables.map((t) => t.name) ?? []);
+      const name = visits.move(by, model ? itemsOf(model).map((t) => t.name) : []);
       if (name !== undefined) go(name);
     },
     [visits.move, go, model],
@@ -107,24 +135,31 @@ export function App() {
   const removeSelected = useCallback(() => {
     const { tables, relation } = selection;
     if (relation !== undefined) apply((m) => deleteRelation(m, relation));
-    else if (tables.length > 0) {
-      const what = tables.length === 1 ? (tables[0] as string) : `${tables.length} テーブル`;
-      remove(what, (m) => tables.filter((n) => m.tables.some((t) => t.name === n)).reduce(deleteTable, m));
+    else if (model && tables.length > 0) {
+      const items = itemsOf(model).filter((t) => tables.includes(t.name));
+      const what = items.length === 1 ? (items[0] as Item).name : countItems(items);
+      remove(what, (m) => items.map((t) => t.name).reduce(deleteItem, m));
     }
     setSelection(NOTHING);
     diagram.current?.focus();
-  }, [apply, remove, selection]);
+  }, [apply, remove, selection, model]);
 
   /** 元に戻したところ、やり直したところを選んで見せる */
   const { undo, redo } = document;
-  const travel = useCallback((change: Change | undefined) => {
-    if (!change) return;
-    const { tables, relations } = change;
-    const relation = relations.length === 1 ? relations[0] : undefined;
-    // 並べ直しなど、多くのテーブルが変わったときは、選んでいたものをそのままにする
-    if (tables.length === 1 || relation !== undefined) setSelection({ tables, relation });
-    diagram.current?.showChange(change);
-  }, []);
+  const travel = useCallback(
+    (change: Change | undefined) => {
+      if (!change) return;
+      const { tables, relations } = change;
+      const relation = relations.length === 1 ? relations[0] : undefined;
+      // 並べ直しなど、多くのテーブルが変わったときは、選んでいたものをそのままにする
+      if (tables.length === 1 || relation !== undefined) {
+        if (tables[0] !== undefined) uncover(tables[0]);
+        setSelection({ tables, relation });
+      }
+      diagram.current?.showChange(change);
+    },
+    [uncover],
+  );
 
   const undecided = doc?.undecided === true;
   useEffect(() => {
@@ -180,6 +215,21 @@ export function App() {
     [apply, open, selection.tables],
   );
 
+  const onAddView = useCallback(() => {
+    let name = "";
+    const added = apply((m) => {
+      const near = selection.tables.length === 1 ? selection.tables[0] : undefined;
+      const result = addView(m, placeNew(m, near, diagram.current?.spot() ?? { x: 0, y: 0 }));
+      name = result.name;
+      return result.model;
+    });
+    if (!added) return;
+    change({ views: true });
+    setSpot(undefined);
+    open({ table: name });
+    setEntering(true);
+  }, [apply, change, open, selection.tables]);
+
   const onArrange = useCallback(() => {
     const names = selection.tables;
     apply((m) => arrange(m, names));
@@ -229,6 +279,9 @@ export function App() {
           // 押したキーが、移った先の欄に入らないようにする
           e.preventDefault();
           onAddTable();
+        } else if (key === "v") {
+          e.preventDefault();
+          onAddView();
         } else if (key === "enter" && !(e.target instanceof HTMLButtonElement)) {
           const focused = (e.target as HTMLElement).closest<HTMLElement>(".react-flow__node")?.dataset.id;
           const [only, ...rest] = selection.tables;
@@ -248,7 +301,7 @@ export function App() {
         }
       } else if (place.diagram && command && key === "a") {
         e.preventDefault();
-        setSelection({ tables: model?.tables.map((t) => t.name) ?? [], relation: undefined });
+        setSelection({ tables: shown ? itemsOf(shown).map((t) => t.name) : [], relation: undefined });
       }
     };
     window.addEventListener("keydown", onKey);
@@ -260,10 +313,11 @@ export function App() {
     travel,
     removeSelected,
     onAddTable,
+    onAddView,
     travelVisits,
     open,
     selection,
-    model,
+    shown,
     popup,
     document.conflict,
   ]);
@@ -285,10 +339,15 @@ export function App() {
   if (document.openError) {
     return <OpenFailure error={document.openError} onRetry={() => void document.open()} />;
   }
-  if (!doc || !model) return <main className="message">読み込んでいます…</main>;
+  if (!doc || !model || !shown) return <main className="message">読み込んでいます…</main>;
 
   const editing = { apply, attempt, remove };
-  const first = selection.tables[0] ?? model.tables[0]?.name;
+  // 外部キーでつなげるのは、テーブルだけ
+  const [first = model.tables[0]?.name, second = first] = selection.tables.filter((name) =>
+    model.tables.some((t) => t.name === name),
+  );
+  const empty = model.tables.length + model.views.length === 0;
+  const hidden = shown.views.length < model.views.length;
   return (
     <div className="app">
       <header className="toolbar">
@@ -336,13 +395,13 @@ export function App() {
         <button
           type="button"
           disabled={first === undefined}
-          onClick={() => first && onConnect(first, selection.tables[1] ?? first)}
+          onClick={() => first && second && onConnect(first, second)}
         >
           リレーションを追加
         </button>
         <button
           type="button"
-          disabled={model.tables.length === 0}
+          disabled={empty}
           title="2 つ以上選んでいれば選んだテーブルだけを、そうでなければ全体を自動で並べます"
           onClick={onArrange}
         >
@@ -359,7 +418,7 @@ export function App() {
         </button>
         <button
           type="button"
-          disabled={model.tables.length === 0}
+          disabled={itemsOf(shown).length === 0}
           onClick={() => setPopup({ type: "export" })}
         >
           図を書き出す
@@ -367,10 +426,11 @@ export function App() {
       </header>
 
       <Sidebar
-        tables={model.tables}
+        items={itemsOf(model)}
         selected={selection.tables}
         onPick={(name) => open({ table: name })}
         onAdd={() => onAddTable()}
+        onAddView={onAddView}
       >
         <div className="view-settings">
           <label>
@@ -397,6 +457,23 @@ export function App() {
               <option value="names">名前だけ</option>
             </select>
           </label>
+          {model.views.length > 0 && (
+            <label>
+              ビューを出す
+              <input
+                type="checkbox"
+                checked={settings.views}
+                onChange={(e) => {
+                  const views = e.target.checked;
+                  change({ views });
+                  if (views) return;
+                  // 見えないものを選んだままにしない
+                  const isShown = (name: string) => !model.views.some((v) => v.name === name);
+                  setSelection((s) => ({ ...s, tables: s.tables.filter(isShown) }));
+                }}
+              />
+            </label>
+          )}
           <button
             type="button"
             aria-label="キーの一覧"
@@ -410,7 +487,7 @@ export function App() {
       <main className="canvas">
         <Diagram
           ref={diagram}
-          model={model}
+          model={shown}
           mode={mode}
           detail={detail}
           spot={spot && selection.tables.includes(spot.table) ? spot : undefined}
@@ -422,7 +499,7 @@ export function App() {
         />
         {selection.tables.length > 1 && (
           <fieldset className="align" aria-label="選んだテーブルの整列">
-            {selection.tables.length} テーブル
+            {countItems(itemsOf(model).filter((t) => selection.tables.includes(t.name)))}
             {ALIGN.map(([how, label]) => (
               <button key={how} type="button" onClick={() => apply((m) => align(m, selection.tables, how))}>
                 {label}
@@ -430,9 +507,9 @@ export function App() {
             ))}
           </fieldset>
         )}
-        {model.tables.length === 0 && <p className="empty">左上の「テーブルを追加」から始めてください。</p>}
+        {empty && <p className="empty">左上の「テーブルを追加」から始めてください。</p>}
       </main>
-      {opened && (table || relation) && (
+      {opened && (table || view || relation) && (
         <EditorDock
           height={settings.editorHeight}
           onHeight={(editorHeight) => change({ editorHeight })}
@@ -455,6 +532,20 @@ export function App() {
               onPickRelation={(key) => open({ relation: key })}
               onGo={visit}
               onLeave={() => diagram.current?.focus(table.name)}
+            />
+          )}
+          {view && (
+            <ViewEditor
+              key={editors.of(view.name)}
+              model={model}
+              view={view}
+              {...editing}
+              onRenamed={(name) => {
+                editors.renamed(view.name, name);
+                visits.renamed(view.name, name);
+                setSelection({ tables: [name], relation: undefined });
+              }}
+              onGo={visit}
             />
           )}
           {relation && (
@@ -500,7 +591,8 @@ export function App() {
       {popup?.type === "keys" && <KeysDialog onClose={() => setPopup(undefined)} />}
       {popup?.type === "export" && (
         <ExportDialog
-          model={model}
+          model={shown}
+          hidden={hidden}
           fileName={doc.fileName}
           selected={selection.tables}
           settings={settings}

@@ -39,3 +39,24 @@ export const UNSUPPORTED = `
   create table logs_2026 partition of logs for values from ('2026-01-01') to ('2027-01-01');
   create table "bad\nname" (id int);
 `;
+
+/** モデルで表せない指定の付いたビュー */
+export const VIEW_SETTINGS = `
+  create schema other; create table other.t (id int primary key);
+  create domain email as varchar(100);
+  create table items (id int primary key, code text collate "C", mail email);
+  create view barrier with (security_barrier = true, security_invoker = off) as select id from items;
+  create view outside as select i.id, t.id as other_id, i.mail from items i join other.t t on t.id = i.id;
+  create view defaulted as select id, code from items;
+  alter view defaulted alter column code set default 'x';
+  create rule defaulted_rule as on delete to defaulted do instead nothing;
+  create view "bad\nname" as select 1 as a;
+  create materialized view cached with (fillfactor = 70, autovacuum_enabled = false) as select id, code from items with no data;
+  alter materialized view cached alter column code set statistics 500;
+  create unique index cached_id on cached (id);
+  create index cached_expr on cached (lower(code));
+  create index cached_part on cached (code) where id > 1;
+  create index cached_hash on cached using hash (code);
+  create index cached_include on cached (id desc) include (code);
+  comment on index cached_id is 'x';
+`;

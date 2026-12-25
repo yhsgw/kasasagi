@@ -1,7 +1,7 @@
 // ER 図の寸法と線の経路。画面の実測に頼らず計算で決めるので、
 // 画面の外にある大量のテーブルも、描画せずに線を引ける。
-import type { Cardinality, Column, Model, Position, Relation, Table } from "./model.ts";
-import { resolveType } from "./model.ts";
+import type { Cardinality, Column, Item, Model, Position, Relation, Table, ViewColumn } from "./model.ts";
+import { isView, resolveType, viewLabel } from "./model.ts";
 
 /** 図に表示する名前 */
 export type NameMode = "logical" | "physical" | "both";
@@ -11,6 +11,8 @@ export const ROW = 22;
 const MARK = 30;
 const GAP = 12;
 const PADDING = 10;
+/** 見出しの右端の、つなぐ丸の場所 */
+const HANDLE = 16;
 
 export interface Box extends Position {
   width: number;
@@ -33,10 +35,13 @@ export function displayName(
   return mode === "both" && item.logicalName !== undefined ? `${logical} / ${item.name}` : logical;
 }
 
-export function columnTypeLabel(model: Pick<Model, "domains">, column: Column, mode: NameMode): string {
-  if (column.domain !== undefined && mode !== "physical") return column.domain;
+export function columnTypeLabel(model: Pick<Model, "domains">, column: Row, mode: NameMode): string {
+  if ("domain" in column && column.domain !== undefined && mode !== "physical") return column.domain;
   return resolveType(model, column);
 }
+
+/** 見出しの右端に出すビューの種類の、文字の大きさの割合 */
+export const KIND_SCALE = 0.84;
 
 export interface TableSize {
   width: number;
@@ -46,19 +51,23 @@ export interface TableSize {
 /** 図に表示する細かさ。すべてのカラム、キーのカラムだけ、テーブルの名前だけ */
 export type Detail = "all" | "keys" | "names";
 
-export function shownColumns(table: Table, foreignKeys: ReadonlySet<string>, detail: Detail): Column[] {
-  if (detail === "all") return table.columns;
-  if (detail === "names") return [];
+/** 図の 1 行。ビューのカラムには、必須もデフォルトもない */
+export type Row = Column | ViewColumn;
+
+export function shownColumns(item: Item, foreignKeys: ReadonlySet<string>, detail: Detail): Row[] {
+  if (detail === "all") return item.columns;
+  if (detail === "names" || isView(item)) return [];
+  const table = item;
   const key = table.primaryKey?.columns ?? [];
   return table.columns.filter((c) => key.includes(c.name) || foreignKeys.has(c.name));
 }
 
-/** テーブルの寸法。shown は、一部のカラムだけを表示するときに渡す */
+/** テーブルかビューの寸法。shown は、一部のカラムだけを表示するときに渡す */
 export function tableSize(
   model: Pick<Model, "domains">,
-  table: Table,
+  table: Item,
   mode: NameMode,
-  shown?: readonly Column[],
+  shown?: readonly Row[],
 ): TableSize {
   let names = 0;
   let types = 0;
@@ -68,7 +77,9 @@ export function tableSize(
   }
   const rows = shown?.length ?? Math.max(table.columns.length, 1);
   const body = MARK + names + GAP + types + PADDING;
-  const title = textWidth(displayName(table, mode)) * 1.1 + PADDING * 2 + 16;
+  const kind = viewLabel(table);
+  const aside = kind === undefined ? HANDLE : textWidth(kind) * KIND_SCALE + GAP;
+  const title = textWidth(displayName(table, mode)) * 1.1 + PADDING * 2 + aside;
   return {
     width: Math.round(Math.min(Math.max(body, title, 140), 520)),
     height: HEADER + rows * ROW + (rows > 0 ? 4 : 0),
@@ -76,7 +87,7 @@ export function tableSize(
 }
 
 /** テーブルの上端から見た、カラムの行の中央の高さ。表示していないカラムなら、見出しの中央 */
-export function columnOffset(shown: readonly Column[], column: string | undefined): number {
+export function columnOffset(shown: readonly Row[], column: string | undefined): number {
   const i = shown.findIndex((c) => c.name === column);
   return i < 0 ? HEADER / 2 : HEADER + i * ROW + ROW / 2;
 }
@@ -121,13 +132,17 @@ export function routePath(a: End, b: End): string {
 const DASH = [6, 4] as const;
 export const DASH_ARRAY = DASH.join(" ");
 
+/** 元からビューへの点線。外部キーの破線より細かい */
+export const DOTS = [2, 4] as const;
+export const DOT_ARRAY = DOTS.join(" ");
+
 /**
  * routePath のうち、area の中だけの経路。長い破線は描画が重いので、見えるところだけを描くために使う。
  * area が変わっても破線の模様がずれないよう、切る位置は破線の周期に合わせる。
  */
-export function visibleRoute(a: End, b: End, area: Box): string {
+export function visibleRoute(a: End, b: End, area: Box, dash: readonly [number, number] = DASH): string {
   const middle = a.side === b.side ? Math.max(a.x, b.x) + STUB : (a.x + b.x) / 2;
-  const period = DASH[0] + DASH[1];
+  const period = dash[0] + dash[1];
   /** from から to までの 1 辺のうち、low から high までに入るところ */
   const cut = (from: number, to: number, low: number, high: number): [number, number] | undefined => {
     const way = Math.sign(to - from);
@@ -145,6 +160,12 @@ export function visibleRoute(a: End, b: End, area: Box): string {
   return [across(a.y, a.x, middle), down ? `M${middle},${down[0]} V${down[1]}` : "", across(b.y, middle, b.x)]
     .filter((part) => part !== "")
     .join(" ");
+}
+
+/** ビューの側の端に付ける、三角の矢印 */
+export function arrow(end: End): string {
+  const back = end.x + end.side * 11;
+  return `M${back},${end.y - 6} L${end.x},${end.y} L${back},${end.y + 6} z`;
 }
 
 /** 多重度の記号。1 は縦線、多は三つ又、0 は丸で表す */

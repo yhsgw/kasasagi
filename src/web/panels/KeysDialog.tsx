@@ -16,10 +16,11 @@ const KEYS: [string, [string, string][]][] = [
     "図",
     [
       ["N", "テーブルを追加する"],
-      ["Enter", "選んだテーブルの編集欄に入る"],
+      ["V", "ビューを追加する"],
+      ["Enter", "選んだテーブルかビューの編集欄に入る"],
       ["Delete", "選んだものを削除する"],
       ["Shift+1 / Shift+2", "全体 / 選んだテーブルを表示する"],
-      ["Ctrl+A", "すべてのテーブルを選ぶ"],
+      ["Ctrl+A", "すべてのテーブルとビューを選ぶ"],
       ["?", "この一覧を出す"],
     ],
   ],
@@ -32,6 +33,7 @@ const KEYS: [string, [string, string][]][] = [
       ["Ctrl+Enter", "今の行の下に差し込む"],
     ],
   ],
+  ["ビューの SELECT 文", [["Ctrl+Enter", "欄に残ったまま、書いた文を確定する"]]],
 ];
 
 export function KeysDialog({ onClose }: { onClose(): void }) {

@@ -5,6 +5,8 @@ import type { Detail, NameMode } from "../core/geometry.ts";
 export interface ViewSettings {
   mode: NameMode;
   detail: Detail;
+  /** ビューと、その線を図に出すか */
+  views: boolean;
   /** 編集欄の高さ(px)。変えたことがなければ undefined */
   editorHeight?: number | undefined;
 }
@@ -23,6 +25,7 @@ function load(): ViewSettings {
   return {
     mode: pick(saved.mode, ["logical", "physical", "both"]),
     detail: pick(saved.detail, ["all", "keys", "names"]),
+    views: saved.views !== false,
     editorHeight: typeof saved.editorHeight === "number" ? saved.editorHeight : undefined,
   };
 }

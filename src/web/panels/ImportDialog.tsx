@@ -1,5 +1,5 @@
 import { type ReactNode, useState } from "react";
-import type { ConnectionForm, Importing, Skipped } from "../../core/dialects/dialect.ts";
+import type { ConnectionForm, Importing } from "../../core/dialects/dialect.ts";
 import { dialectOf } from "../../core/dialects/index.ts";
 import type { Model } from "../../core/model.ts";
 import { type ApiError, type Imported, importFiles, importModel } from "../api.ts";
@@ -21,9 +21,12 @@ export function ImportDialog(props: {
   const [fromFile, setFromFile] = useState(connection === undefined);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [result, setResult] = useState<{ tables: number; relations: number; skipped: Skipped[] }>();
+  const [result, setResult] = useState<Imported>();
 
-  if (result) return <ImportResult {...result} onClose={props.onClose} />;
+  if (result)
+    return (
+      <ImportResult {...result} rewrites={dialectOf(props.model).views.rewrites} onClose={props.onClose} />
+    );
 
   const run: Run = async (load) => {
     setBusy(true);
@@ -31,7 +34,7 @@ export function ImportDialog(props: {
     try {
       const { model, skipped } = await load();
       props.onImported(model);
-      setResult({ tables: model.tables.length, relations: model.relations.length, skipped });
+      setResult({ model, skipped });
     } catch (e) {
       setError((e as ApiError).message);
     } finally {
@@ -39,14 +42,12 @@ export function ImportDialog(props: {
     }
   };
 
-  const replacing = props.model.tables.length > 0;
+  const { tables, views } = props.model;
+  const replacing = tables.length + views.length > 0;
+  const size = `${tables.length} テーブル${views.length > 0 ? `、${views.length} ビュー` : ""}`;
   const footer = (
     <>
-      {replacing && (
-        <p className="problem">
-          今の図({props.model.tables.length} テーブル)を置き換えます。「元に戻す」で戻せます。
-        </p>
-      )}
+      {replacing && <p className="problem">今の図({size})を置き換えます。「元に戻す」で戻せます。</p>}
       {error !== "" && (
         <p className="problem" role="alert">
           {error}
@@ -198,13 +199,20 @@ function FileFields(props: {
   );
 }
 
-function ImportResult(props: { tables: number; relations: number; skipped: Skipped[]; onClose(): void }) {
+function ImportResult(props: Imported & { rewrites: boolean | undefined; onClose(): void }) {
+  const { tables, relations, views } = props.model;
   const groups = [...Map.groupBy(props.skipped, (s) => s.kind)];
   return (
     <Dialog title="取り込みの結果" onClose={props.onClose} wide>
       <p>
-        テーブル {props.tables} 件、リレーション {props.relations} 件を取り込みました。まだ保存していません。
+        テーブル {tables.length} 件、リレーション {relations.length} 件
+        {views.length > 0 && `、ビュー ${views.length} 件`}を取り込みました。まだ保存していません。
       </p>
+      {props.rewrites && views.length > 0 && (
+        <p className="hint">
+          ビューの SELECT 文は、DB が書き直したものです。書いたときの改行とコメントは残っていません。
+        </p>
+      )}
       {groups.length === 0 ? (
         <p className="hint">取り込めなかったものはありません。</p>
       ) : (

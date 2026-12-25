@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { chromium, type Page } from "@playwright/test";
 import { serializeModel } from "../src/core/file.ts";
 import { autoLayout } from "../src/core/layout.ts";
-import { generateModel } from "../test/generate.ts";
+import { generateModel, withViews } from "../test/generate.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "kasasagi-screen-"));
 const browser = await chromium.launch();
@@ -36,12 +36,18 @@ async function frames(page: Page, action: () => Promise<void>): Promise<string> 
 
 const rows: string[] = [];
 let port = 6300;
-for (const count of [100, 300, 1000]) {
-  const model = generateModel(count);
+for (const [count, views] of [
+  [100, 0],
+  [100, 100],
+  [300, 0],
+  [1000, 0],
+  [1000, 100],
+] as const) {
+  const model = withViews(generateModel(count), views);
   const started = performance.now();
   model.layout = autoLayout(model);
   const layoutMs = performance.now() - started;
-  const path = join(dir, `m${count}.kasasagi.json`);
+  const path = join(dir, `m${count}-${views}.kasasagi.json`);
   writeFileSync(path, serializeModel(model));
   port++;
   const server = spawn("node", ["src/server/cli.ts", path, "--port", String(port)]);
@@ -101,7 +107,9 @@ for (const count of [100, 300, 1000]) {
   });
   await page.close();
   server.kill();
-  rows.push(`| ${[count, layoutMs.toFixed(0), open, drag, pan, zoomOut, edit, save, ddl].join(" | ")} |`);
+  rows.push(
+    `| ${[views ? `${count} と、ビュー ${views}` : count, layoutMs.toFixed(0), open, drag, pan, zoomOut, edit, save, ddl].join(" | ")} |`,
+  );
 }
 await browser.close();
 rmSync(dir, { recursive: true });

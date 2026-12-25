@@ -10,6 +10,7 @@ import {
 } from "../../model.ts";
 import type { DesignIssue } from "../dialect.ts";
 import { hasRequired, isReferable, relationTables } from "../keys.ts";
+import { checkViews } from "../view-check.ts";
 import { affinity, canonicalType, typeError, typeSurprise } from "./types.ts";
 
 const MAX_COLUMNS = 2000;
@@ -47,6 +48,10 @@ export function checkDesign(model: Model): DesignIssue[] {
       issues.push({ severity, relation: relationKey(r), message: `${r.name}: ${message}` }),
     );
   }
+  checkViews(model, issues, ({ view, add }) => {
+    claim(view.name, "ビュー", add);
+    if (view.columns.length > MAX_COLUMNS) add("error", `カラムが ${MAX_COLUMNS} 個を超えています`);
+  });
   return issues.sort((a, b) => compare(a.severity, b.severity));
 }
 

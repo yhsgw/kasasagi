@@ -1,7 +1,8 @@
 // 配置のないテーブルに、位置を割り当てる。
 import dagre from "@dagrejs/dagre";
 import { type Box, HEADER, ROW, tableSize } from "./geometry.ts";
-import { type Model, own, type Position, type Table } from "./model.ts";
+import { type Item, itemsOf, type Model, own, type Position } from "./model.ts";
+import { viewLinks } from "./views.ts";
 
 const GAP_X = 80;
 const GAP_Y = 50;
@@ -14,10 +15,10 @@ const WRAP_FROM = 1500;
 /** 折り返すときに目指す、幅と高さの比 */
 const RATIO = 1.6;
 
-/** 横幅をそろえずに、左上から順に並べる。リレーションのないテーブルの置き場所に使う */
+/** 横幅をそろえずに、左上から順に並べる。つながりのないテーブルの置き場所に使う */
 export function placeInRows(
   model: Model,
-  tables: readonly Table[],
+  tables: readonly Item[],
   origin: Position,
   maxWidth: number,
 ): Record<string, Position> {
@@ -39,13 +40,14 @@ export function placeInRows(
 }
 
 /**
- * 全体を自動で配置する。リレーションでつながったまとまりごとに親を左、子を右に並べ、
+ * 全体を自動で配置する。つながったまとまりごとに、親を左、子を右に、ビューは元になるものの右に並べ、
  * まとまりどうしは横幅を決めて順に並べる。つながりのないテーブルは最後に置く。
  */
 export function autoLayout(model: Model): Record<string, Position> {
-  const blocks = connectedGroups(model)
+  const links = linksOf(model);
+  const blocks = connectedGroups(model, links)
     .filter((g) => g.length > 1)
-    .map((g) => layoutGroup(model, g))
+    .map((g) => layoutGroup(model, g, links))
     .sort((a, b) => b.height - a.height);
   const area = blocks.reduce((n, b) => n + (b.width + GAP_X) * (b.height + GAP_Y), 0);
   const maxWidth = Math.max(2400, Math.sqrt(area) * 1.4, ...blocks.map((b) => b.width));
@@ -62,22 +64,31 @@ export function autoLayout(model: Model): Record<string, Position> {
     x += b.width + GAP_X * 2;
     rowHeight = Math.max(rowHeight, b.height);
   }
-  const alone = model.tables.filter((t) => !Object.hasOwn(layout, t.name));
+  const alone = itemsOf(model).filter((t) => !Object.hasOwn(layout, t.name));
   const below = blocks.length > 0 ? y + rowHeight + GAP_Y * 2 : 0;
   return { ...layout, ...placeInRows(model, alone, { x: 0, y: below }, maxWidth) };
 }
 
-/** リレーションでつながったテーブルのまとまり */
-function connectedGroups(model: Model): Table[][] {
-  const neighbors = new Map<string, string[]>(model.tables.map((t) => [t.name, []]));
-  for (const r of model.relations) {
-    neighbors.get(r.parent.table)?.push(r.child.table);
-    neighbors.get(r.child.table)?.push(r.parent.table);
+/** 左に置くものと、右に置くもの */
+type Link = readonly [string, string];
+
+const linksOf = (model: Model): Link[] => [
+  ...model.relations.map((r): Link => [r.parent.table, r.child.table]),
+  ...viewLinks(model).map((l): Link => [l.source, l.view]),
+];
+
+/** リレーションと、ビューの元でつながったまとまり */
+function connectedGroups(model: Model, links: readonly Link[]): Item[][] {
+  const items = itemsOf(model);
+  const neighbors = new Map<string, string[]>(items.map((t) => [t.name, []]));
+  for (const [left, right] of links) {
+    neighbors.get(left)?.push(right);
+    neighbors.get(right)?.push(left);
   }
-  const byName = new Map(model.tables.map((t) => [t.name, t]));
+  const byName = new Map(items.map((t) => [t.name, t]));
   const seen = new Set<string>();
-  const groups: Table[][] = [];
-  for (const start of model.tables) {
+  const groups: Item[][] = [];
+  for (const start of items) {
     if (seen.has(start.name)) continue;
     seen.add(start.name);
     const queue = [start.name];
@@ -88,7 +99,7 @@ function connectedGroups(model: Model): Table[][] {
         queue.push(next);
       }
     }
-    groups.push(queue.map((n) => byName.get(n) as Table));
+    groups.push(queue.map((n) => byName.get(n) as Item));
   }
   return groups;
 }
@@ -99,17 +110,13 @@ interface Block {
   positions: [string, Position][];
 }
 
-function layoutGroup(model: Model, tables: Table[]): Block {
+function layoutGroup(model: Model, tables: Item[], links: readonly Link[]): Block {
   const graph = new dagre.graphlib.Graph();
   graph.setGraph({ rankdir: "LR", nodesep: GAP_Y, ranksep: GAP_X + 40 });
   graph.setDefaultEdgeLabel(() => ({}));
   const members = new Set(tables.map((t) => t.name));
   for (const t of tables) graph.setNode(t.name, { ...tableSize(model, t, "both") });
-  for (const r of model.relations) {
-    if (members.has(r.parent.table) && r.parent.table !== r.child.table) {
-      graph.setEdge(r.parent.table, r.child.table);
-    }
-  }
+  for (const [left, right] of links) if (members.has(left) && left !== right) graph.setEdge(left, right);
   dagre.layout(graph);
   const boxes = tables.map((t) => {
     // dagre は中心の座標を返すので、左上に直す
@@ -170,7 +177,7 @@ function wrapColumns(boxes: readonly (Box & { name: string })[]): Block {
   return best;
 }
 
-const boxOf = (model: Model, table: Table): Box => ({
+const boxOf = (model: Model, table: Item): Box => ({
   ...(own(model.layout, table.name) ?? { x: 0, y: 0 }),
   ...tableSize(model, table, "both"),
 });
@@ -204,11 +211,12 @@ function nearestFree(
 
 /** 新しいテーブルの場所。near の右、だめなら下、それもだめなら近くの空いた場所 */
 export function placeNew(model: Model, near: string | undefined, otherwise: Position): Position {
-  const taken = model.tables.map((t) => {
+  const items = itemsOf(model);
+  const taken = items.map((t) => {
     const b = boxOf(model, t);
     return { ...b, width: Math.max(b.width, ROOM.width), height: Math.max(b.height, ROOM.height) };
   });
-  const base = taken[model.tables.findIndex((t) => t.name === near)];
+  const base = taken[items.findIndex((t) => t.name === near)];
   if (!base) return nearestFree(taken, ROOM, otherwise);
   const right = { x: base.x + base.width + GAP_X, y: base.y };
   const below = { x: base.x, y: base.y + base.height + GAP_Y };
@@ -223,21 +231,25 @@ export function placeNew(model: Model, near: string | undefined, otherwise: Posi
 export function arrange(model: Model, names: readonly string[]): Model {
   if (names.length < 2) return { ...model, layout: autoLayout(model) };
   const chosen = new Set(names);
-  const [tables, others] = [true, false].map((x) => model.tables.filter((t) => chosen.has(t.name) === x)) as [
-    Table[],
-    Table[],
-  ];
+  const inside = (t: Item) => chosen.has(t.name);
+  const others = itemsOf(model).filter((t) => !inside(t));
   const relations = model.relations.filter((r) => chosen.has(r.parent.table) && chosen.has(r.child.table));
-  const part = { ...model, tables, relations };
+  const part = {
+    ...model,
+    tables: model.tables.filter(inside),
+    views: model.views.filter(inside),
+    relations,
+  };
+  const items = itemsOf(part);
   const inner = autoLayout(part);
-  const size = boundsOf(tables.map((t) => boxOf({ ...part, layout: inner }, t)));
-  const old = boundsOf(tables.map((t) => boxOf(model, t)));
+  const size = boundsOf(items.map((t) => boxOf({ ...part, layout: inner }, t)));
+  const old = boundsOf(items.map((t) => boxOf(model, t)));
   const to = nearestFree(
     others.map((t) => boxOf(model, t)),
     size,
     old,
   );
-  const moved = tables.map((t) => {
+  const moved = items.map((t) => {
     const p = own(inner, t.name) as Position;
     return [t.name, { x: Math.round(p.x - size.x + to.x), y: Math.round(p.y - size.y + to.y) }];
   });
@@ -249,7 +261,7 @@ export function arrange(model: Model, names: readonly string[]): Model {
  * 等間隔は、縦と横のうち、広がりの大きいほうに並べる。
  */
 export function align(model: Model, names: readonly string[], how: "left" | "top" | "even"): Model {
-  const boxes = model.tables
+  const boxes = itemsOf(model)
     .filter((t) => names.includes(t.name))
     .map((t) => ({ name: t.name, ...boxOf(model, t) }));
   if (boxes.length < 2) return model;
@@ -276,11 +288,12 @@ export function align(model: Model, names: readonly string[], how: "left" | "top
 
 /** 配置が一部だけ欠けているモデルを補う。手で書いたファイルや、他のツールが作ったファイルのため */
 export function fillLayout(model: Model): Model {
-  const missing = model.tables.filter((t) => !Object.hasOwn(model.layout, t.name));
+  const items = itemsOf(model);
+  const missing = items.filter((t) => !Object.hasOwn(model.layout, t.name));
   if (missing.length === 0) return model;
-  if (missing.length === model.tables.length) return { ...model, layout: autoLayout(model) };
+  if (missing.length === items.length) return { ...model, layout: autoLayout(model) };
   let bottom = 0;
-  for (const t of model.tables) {
+  for (const t of items) {
     const p = own(model.layout, t.name);
     if (p) bottom = Math.max(bottom, p.y + tableSize(model, t, "both").height + GAP_Y * 2);
   }

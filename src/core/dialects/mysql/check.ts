@@ -11,6 +11,7 @@ import {
 import { commentText } from "../comment.ts";
 import type { DesignIssue } from "../dialect.ts";
 import { hasRequired, isReferable, relationTables } from "../keys.ts";
+import { checkUpdatable, checkViews } from "../view-check.ts";
 import { nowPrecision, parseDefault } from "./ddl.ts";
 import type { Product } from "./product.ts";
 import {
@@ -79,6 +80,20 @@ export function checkDesign(model: Model, product: Product): DesignIssue[] {
     checkName(r.name, add);
     checkRelation(model, r, product, add);
   }
+  checkViews(model, issues, (context) => {
+    const { view, add } = context;
+    const other = seen.get(sameName(view.name));
+    if (other === view.name) add("error", "同じ名前のテーブルがあります");
+    else if (other !== undefined) {
+      add(
+        "warning",
+        `${other} と、大文字と小文字だけが違います。DB の設定によっては、同じ名前とみなされます`,
+      );
+    }
+    seen.set(sameName(view.name), view.name);
+    for (const name of [view.name, ...view.columns.map((c) => c.name)]) checkName(name, add);
+    checkUpdatable(context);
+  });
   return issues.sort((a, b) => compare(a.severity, b.severity));
 }
 

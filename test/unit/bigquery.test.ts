@@ -16,6 +16,7 @@ import { parseModel, serializeModel } from "../../src/core/file.ts";
 import { emptyModel, type Model, resolveType } from "../../src/core/model.ts";
 import { ACCEPTED, forBigQuery, REJECTED, trickyBigQuery } from "../bigquery-samples.ts";
 import { generateModel } from "../generate.ts";
+import { bigqueryViews } from "../view-samples.ts";
 
 const example = (name: string) =>
   forBigQuery(
@@ -357,6 +358,72 @@ test.each<[string, () => Model]>([
   const result = modelFromDefinition("x", parseDefinition([toApi(model)]) ?? []);
   expect(form(result.model)).toBe(form(model));
   expect(result.skipped).toEqual([]);
+});
+
+test("ビューを、bq show の JSON から読む", () => {
+  const model = bigqueryViews();
+  const view = (more: object) => ({
+    tableReference: { projectId: "p", datasetId: "shop", tableId: "v" },
+    schema: { fields: [{ name: "id", type: "INTEGER", description: "番号" }] },
+    ...more,
+  });
+  const read = (...tables: object[]) =>
+    modelFromDefinition("x", parseDefinition([JSON.stringify(tables)]) ?? []);
+  const [daily] = model.views.filter((v) => v.name === "daily_sales");
+  const result = read({
+    type: "MATERIALIZED_VIEW",
+    tableReference: { datasetId: "shop", tableId: "daily_sales" },
+    description: "日ごとの売上",
+    schema: {
+      fields: [
+        { name: "ordered_at", type: "TIMESTAMP" },
+        { name: "customer_id", type: "INTEGER", description: "顧客" },
+        { name: "total", type: "NUMERIC" },
+      ],
+    },
+    materializedView: {
+      query: daily?.sql.join("\n"),
+      enableRefresh: true,
+      refreshIntervalMs: "3600000",
+      lastRefreshTime: "1",
+    },
+    maxStaleness: "0-0 0 4:30:0",
+    timePartitioning: { type: "DAY", field: "ordered_at" },
+    clustering: { fields: ["customer_id"] },
+  });
+  expect(result).toEqual({ model: expect.objectContaining({ schema: "shop", views: [daily] }), skipped: [] });
+
+  const plain = read(
+    view({ type: "VIEW", view: { query: "select id\nfrom shop.t;\n", useLegacySql: false } }),
+  );
+  expect(plain.model.views[0]).toEqual({
+    name: "v",
+    sql: ["select id", "from shop.t"],
+    columns: [{ name: "id", logicalName: "番号", type: "INT64" }],
+  });
+  // 書かれていなければ、古い SQL を意味する
+  const legacy = read(
+    view({
+      type: "VIEW",
+      labels: { a: "b" },
+      view: { query: "SELECT id FROM [p:shop.t]", privacyPolicy: {} },
+    }),
+  );
+  expect(legacy.model.views[0]).toMatchObject({ sql: [], columns: [{ name: "id" }] });
+  expect(legacy.skipped.map((s) => s.kind)).toEqual(["ビューの指定", "ビューの指定", "古い SQL のビュー"]);
+  const others = read(
+    view({
+      type: "MATERIALIZED_VIEW",
+      materializedView: {
+        query: "select 1 as id",
+        enableRefresh: false,
+        allowNonIncrementalDefinition: true,
+      },
+      maxStaleness: "0-1 0 0:0:0",
+    }),
+  );
+  expect(others.model.views[0]).toMatchObject({ autoRefresh: false, nonIncremental: true });
+  expect(others.skipped.map((s) => s.detail)).toEqual(["max_staleness(0-1 0 0:0:0)"]);
 });
 
 test("取り込めないものを、黙って落とさずに知らせる", async () => {

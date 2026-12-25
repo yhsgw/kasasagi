@@ -1,6 +1,6 @@
 {
   "format": "kasasagi",
-  "formatVersion": 1,
+  "formatVersion": 3,
   "name": "imported",
   "database": "postgresql",
   "schema": "public",
@@ -58,6 +58,29 @@
       "primaryKey": { "columns": ["id"] }
     }
   ],
+  "views": [
+    {
+      "name": "item_cache",
+      "materialized": true,
+      "sql": [
+        "SELECT code",
+        "   FROM items"
+      ],
+      "columns": [
+        { "name": "code", "type": "text" }
+      ]
+    },
+    {
+      "name": "item_names",
+      "sql": [
+        "SELECT code",
+        "   FROM items"
+      ],
+      "columns": [
+        { "name": "code", "type": "text" }
+      ]
+    }
+  ],
   "relations": [
     {
       "name": "items_parent_fkey",
@@ -91,8 +114,6 @@
 {"kind":"制約の指定","name":"items.items_parent_fkey","detail":"MATCH FULL"}
 {"kind":"シーケンス","name":"loose_seq","detail":""}
 {"kind":"トリガー","name":"items.items_trigger","detail":""}
-{"kind":"ビュー","name":"item_names","detail":""}
-{"kind":"マテリアライズドビュー","name":"item_cache","detail":""}
 {"kind":"ルール","name":"items.items_rule","detail":""}
 {"kind":"拡張統計情報","name":"items_stats","detail":""}
 {"kind":"独自の型","name":"mood","detail":""}

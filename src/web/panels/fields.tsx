@@ -11,6 +11,8 @@ interface TextFieldProps {
   placeholder?: string;
   list?: string;
   multiline?: boolean;
+  /** SQL を書く、大きい欄 */
+  code?: boolean;
   disabled?: boolean;
   /** 表の中での列の名前。行の移動で使う */
   cell?: string;
@@ -42,7 +44,7 @@ export function TextField(props: TextFieldProps) {
     return rejected === undefined;
   };
   // 改行を含む値を 1 行の入力欄に入れると改行が消えるので、複数行の欄に切り替える
-  const multiline = props.multiline === true || value.includes("\n");
+  const multiline = props.multiline === true || props.code === true || value.includes("\n");
 
   const shared = {
     "aria-label": props.label,
@@ -72,7 +74,12 @@ export function TextField(props: TextFieldProps) {
   return (
     <>
       {multiline ? (
-        <textarea rows={Math.min(value.split("\n").length, 4)} {...shared} />
+        <textarea
+          {...(props.code
+            ? { className: "sql", spellCheck: false }
+            : { rows: Math.min(value.split("\n").length, 4) })}
+          {...shared}
+        />
       ) : (
         <input type="text" spellCheck={false} autoComplete="off" list={props.list} {...shared} />
       )}

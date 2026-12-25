@@ -1,4 +1,5 @@
 import { REFERENTIAL_ACTIONS } from "../../model.ts";
+import { SQLITE_QUERY } from "../../sql/syntaxes.ts";
 import type { Dialect } from "../dialect.ts";
 import { checkDesign } from "./check.ts";
 import { generateDdl } from "./ddl.ts";
@@ -36,6 +37,7 @@ export const sqlite: Dialect = {
     },
   },
   indexScope: "schema",
+  views: { syntax: SQLITE_QUERY, names: "insensitive" },
   typeProblem,
   generateDdl,
   checkDesign,

@@ -14,6 +14,7 @@ import { parseComment } from "./comment.ts";
 import type { Skipped } from "./dialect.ts";
 import { dialectOf } from "./index.ts";
 import { atMostOne } from "./keys.ts";
+import { type DefinedView, viewsFrom } from "./view-definition.ts";
 
 export interface DefinedColumn extends Pick<Column, "name" | "type" | "notNull" | "default" | "identity"> {
   type: string;
@@ -41,6 +42,7 @@ export function modelFromTables(
   name: string,
   defined: readonly DefinedTable[],
   skipped: Skipped[],
+  views: readonly DefinedView[] = [],
 ): Model {
   const { typeProblem } = dialectOf({ database });
   const skip = (kind: string, target: string, detail: string) => skipped.push({ kind, name: target, detail });
@@ -95,5 +97,10 @@ export function modelFromTables(
       }
     }
   }
-  return validateModel({ ...emptyModel(name, database), tables: [...tables.values()], relations });
+  return validateModel({
+    ...emptyModel(name, database),
+    tables: [...tables.values()],
+    views: viewsFrom(database, views, skip),
+    relations,
+  });
 }

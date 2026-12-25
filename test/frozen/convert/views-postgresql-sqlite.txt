@@ -1,0 +1,55 @@
+{
+  "format": "kasasagi",
+  "formatVersion": 3,
+  "name": "views",
+  "database": "sqlite",
+  "tables": [
+    {
+      "name": "orders",
+      "columns": [
+        { "name": "id", "type": "integer" },
+        { "name": "extra", "type": "tsvector" },
+        { "name": "day", "type": "date" }
+      ]
+    }
+  ],
+  "views": [
+    {
+      "name": "active",
+      "logicalName": "有効",
+      "comment": "説明",
+      "sql": [
+        "SELECT id, extra",
+        "FROM shop.orders"
+      ],
+      "columns": [
+        { "name": "id", "logicalName": "番号", "type": "integer" },
+        { "name": "extra" }
+      ]
+    },
+    {
+      "name": "cached",
+      "sql": [
+        "SELECT id, day FROM shop.orders"
+      ],
+      "columns": [
+        { "name": "id", "type": "integer" },
+        { "name": "day" }
+      ]
+    }
+  ],
+  "layout": {
+    "active": { "x": 300, "y": 0 },
+    "cached": { "x": 300, "y": 200 },
+    "orders": { "x": 0, "y": 0 }
+  }
+}
+{"status":"check","target":"active","message":"SELECT 文は変換していません。SQLite の書き方に直してください"}
+{"status":"check","target":"cached","message":"SELECT 文は変換していません。SQLite の書き方に直してください"}
+{"status":"dropped","target":"cached.cached_key","message":"インデックス"}
+{"status":"check","target":"cached","message":"マテリアライズドビューを、普通のビューに変えました。結果を保存しないので、読むたびに計算します"}
+{"status":"dropped","target":"cached","message":"中身を入れずに作る指定(WITH NO DATA)"}
+{"status":"dropped","target":"active","message":"使う人の権限で読む指定"}
+{"status":"fixed","target":"orders.id","message":"型 bigint → integer"}
+{"status":"stuck","target":"orders.extra","message":"型 tsvector に当たるものがありません"}
+{"status":"dropped","target":"active","message":"更新の検査(WITH CHECK OPTION)"}

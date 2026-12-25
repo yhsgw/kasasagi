@@ -1,0 +1,121 @@
+{
+  "format": "kasasagi",
+  "formatVersion": 3,
+  "name": "views",
+  "database": "bigquery",
+  "schema": "shop",
+  "tables": [
+    {
+      "name": "category",
+      "columns": [
+        { "name": "id", "type": "INT64", "notNull": true },
+        { "name": "parent_id", "type": "INT64" },
+        { "name": "name", "type": "STRING" }
+      ],
+      "primaryKey": { "columns": ["id"] }
+    },
+    {
+      "name": "customer",
+      "columns": [
+        { "name": "id", "type": "INT64", "notNull": true },
+        { "name": "name", "type": "STRING", "notNull": true },
+        { "name": "status", "type": "STRING" },
+        { "name": "region", "type": "STRING" },
+        { "name": "introduced_by", "type": "INT64" }
+      ],
+      "primaryKey": { "columns": ["id"] }
+    },
+    {
+      "name": "items",
+      "columns": [
+        { "name": "id", "type": "INT64", "notNull": true },
+        { "name": "order_id", "type": "INT64" },
+        { "name": "product_id", "type": "INT64" },
+        { "name": "quantity", "type": "INT64" },
+        { "name": "price", "type": "NUMERIC(12,2)" }
+      ],
+      "primaryKey": { "columns": ["id"] }
+    },
+    {
+      "name": "orders",
+      "columns": [
+        { "name": "id", "type": "INT64", "notNull": true },
+        { "name": "customer_id", "type": "INT64" },
+        { "name": "status", "type": "STRING" },
+        { "name": "amount", "type": "NUMERIC(12,2)" },
+        { "name": "ordered_at", "type": "TIMESTAMP" }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "partitionBy": "DATE(ordered_at)"
+    },
+    {
+      "name": "payment",
+      "columns": [
+        { "name": "id", "type": "INT64", "notNull": true },
+        { "name": "order_id", "type": "INT64" },
+        { "name": "method", "type": "STRING" },
+        { "name": "amount", "type": "NUMERIC(12,2)" }
+      ],
+      "primaryKey": { "columns": ["id"] }
+    },
+    {
+      "name": "product",
+      "columns": [
+        { "name": "id", "type": "INT64", "notNull": true },
+        { "name": "category_id", "type": "INT64" },
+        { "name": "name", "type": "STRING" },
+        { "name": "cost", "type": "NUMERIC(12,2)" }
+      ],
+      "primaryKey": { "columns": ["id"] }
+    }
+  ],
+  "views": [
+    {
+      "name": "daily_sales",
+      "logicalName": "日ごとの売上",
+      "materialized": true,
+      "sql": [
+        "select o.ordered_at, o.customer_id, sum(o.amount) as total",
+        "from shop.orders o",
+        "group by o.ordered_at, o.customer_id"
+      ],
+      "columns": [
+        { "name": "ordered_at", "type": "TIMESTAMP" },
+        { "name": "customer_id", "logicalName": "顧客", "type": "INT64" },
+        { "name": "total", "type": "NUMERIC" }
+      ],
+      "partitionBy": "DATE(ordered_at)",
+      "clusterBy": ["customer_id"],
+      "refreshMinutes": 60,
+      "stalenessMinutes": 270
+    },
+    {
+      "name": "ranking",
+      "materialized": true,
+      "sql": [
+        "select id, rank() over (order by amount) as place from shop.orders"
+      ],
+      "columns": [
+        { "name": "id" },
+        { "name": "place" }
+      ],
+      "autoRefresh": false,
+      "stalenessMinutes": 30,
+      "nonIncremental": true
+    },
+    {
+      "name": "top_customers",
+      "logicalName": "上位の顧客",
+      "comment": "\"引用符\" と \\",
+      "sql": [
+        "select c.id, c.name",
+        "from shop.customer c",
+        "qualify true -- 最後はコメント"
+      ],
+      "columns": [
+        { "name": "id", "logicalName": "番号" },
+        { "name": "name" }
+      ]
+    }
+  ]
+}

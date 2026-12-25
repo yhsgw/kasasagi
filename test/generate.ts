@@ -72,3 +72,31 @@ export function generateModel(tableCount: number, seed = 1): Model {
   }
   return { ...model, domains: [{ name: "金額", type: "numeric(12,0)" }], tables, relations };
 }
+
+/** ビューを足す。3 つに 1 つは、ほかのビューも読む */
+export function withViews(model: Model, count: number, seed = 1): Model {
+  const rand = random(seed);
+  const pick = <T>(items: readonly T[]): T => items[Math.floor(rand() * items.length)] as T;
+  const views: Model["views"] = [];
+  const layout = { ...model.layout };
+  for (let i = 0; i < count; i++) {
+    const [a, b] = [pick(model.tables).name, i % 3 === 2 ? pick(views).name : pick(model.tables).name];
+    const name = `view_${String(i).padStart(5, "0")}`;
+    views.push({
+      name,
+      logicalName: `集計${i}`,
+      sql: [
+        `SELECT a.id, count(*) AS row_count`,
+        `FROM ${a} a`,
+        `JOIN ${b} b ON b.id = a.id`,
+        "GROUP BY a.id",
+      ],
+      columns: [
+        { name: "id", logicalName: "ID", type: "bigint" },
+        { name: "row_count", logicalName: "件数", type: "bigint" },
+      ],
+    });
+    layout[name] = { x: (i % 20) * 340, y: -200 - Math.floor(i / 20) * 160 };
+  }
+  return { ...model, views, layout };
+}

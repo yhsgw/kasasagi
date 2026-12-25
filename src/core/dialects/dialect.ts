@@ -1,10 +1,12 @@
 // DB の種類ごとに差し替える部品の形。画面とサーバーは、この形だけを通して使う。
 import type { Column, Identity, Model, ReferentialAction, Table } from "../model.ts";
+import type { QuerySyntax } from "../sql/query.ts";
 
 export interface DesignIssue {
   /** error は DDL が失敗するもの、warning は通るが確認したほうがよいもの */
   severity: "error" | "warning";
   message: string;
+  /** テーブルかビューの名前 */
   table?: string;
   /** relationKey の値 */
   relation?: string;
@@ -63,6 +65,25 @@ export interface Storage {
   withColumn(expression: string, name: string): string;
 }
 
+/** ビューの決まり */
+export interface ViewTraits {
+  /** SELECT 文の読み方 */
+  syntax: QuerySyntax;
+  /**
+   * SELECT 文の中のテーブル名と、モデルの名前の比べ方。
+   * fold は、引用符がなければ小文字にそろえてから、同じかを調べる
+   */
+  names: "fold" | "insensitive" | "exact";
+  /** DB が、SELECT 文を書いたままの形では持たないか */
+  rewrites?: boolean;
+  /** 呼び出した人の権限で動くビューを作れるか */
+  security?: boolean;
+  /** WITH CHECK OPTION を付けられるか */
+  checkOption?: boolean;
+  /** マテリアライズドビューを作れる DB なら、その指定の種類 */
+  materialized?: "postgresql" | "bigquery";
+}
+
 export interface Dialect {
   /** 画面に出す名前 */
   label: string;
@@ -92,6 +113,7 @@ export interface Dialect {
   noIndexes?: boolean;
   /** データの分け方と並べ方(partitionBy と clusterBy)を持つ DB */
   storage?: Storage;
+  views: ViewTraits;
   generateDdl(model: Model): string;
   /** 設計の誤りを、DDL を流す前に見つける */
   checkDesign(model: Model): DesignIssue[];

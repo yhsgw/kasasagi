@@ -8,9 +8,11 @@ import {
   type Relation,
   resolveType,
   type Table,
+  type View,
 } from "../../model.ts";
 import { commentText } from "../comment.ts";
 import { isWrapped } from "../expression.ts";
+import { checkClause, describe, separated, viewStatement, viewStatements } from "../view-ddl.ts";
 import type { Product } from "./product.ts";
 import { isLarge, parseType } from "./types.ts";
 
@@ -98,6 +100,9 @@ export function generateDdl(model: Model, product: Product): string {
     ...tables.map((t) => createTable(model, t, names)),
     // テーブルの順番や循環を気にせずに済むよう、外部キーは最後にまとめて付ける
     relations.map((r) => addForeignKey(r, names)).join("\n"),
+    // SELECT 文の中の名前は書き換えないので、データベースを省いた名前の探し先を決めてから作る
+    model.views.length === 0 || schema === undefined ? "" : `USE ${id(schema)};`,
+    ...viewStatements(model, (v) => createView(model, v, names)),
   ];
   return `${sections.filter((s) => s !== "").join("\n\n")}\n`;
 }
@@ -112,6 +117,17 @@ function createTable(model: Model, t: Table, names: Names): string {
   const text = commentText(t);
   const comment = text === undefined ? "" : ` COMMENT = ${literal(text)}`;
   return `CREATE TABLE ${names.table(t.name)} (\n${lines.map((l) => `    ${l}`).join(",\n")}\n)${comment};`;
+}
+
+/** ビューにはコメントを付けられないので、作る文の前に書いておく */
+function createView(model: Model, v: View, { ident, table }: Names): string {
+  const security = v.security ? "SQL SECURITY INVOKER " : "";
+  const statement = viewStatement(model, v, {
+    head: `CREATE ${security}VIEW ${table(v.name)}`,
+    columns: separated(v.columns.map((c) => ident(c.name))),
+    tail: checkClause(v),
+  });
+  return describe(v) + statement;
 }
 
 function columnLine(model: Model, c: Column, { ident }: Names): string {

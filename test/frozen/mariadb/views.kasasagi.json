@@ -1,0 +1,144 @@
+{
+  "format": "kasasagi",
+  "formatVersion": 3,
+  "name": "views",
+  "database": "mariadb",
+  "tables": [
+    {
+      "name": "category",
+      "columns": [
+        { "name": "id", "type": "int", "notNull": true },
+        { "name": "parent_id", "type": "int" },
+        { "name": "name", "type": "varchar(50)" }
+      ],
+      "primaryKey": { "columns": ["id"] }
+    },
+    {
+      "name": "customer",
+      "columns": [
+        { "name": "id", "type": "int", "notNull": true },
+        { "name": "name", "type": "varchar(50)", "notNull": true },
+        { "name": "status", "type": "varchar(10)" },
+        { "name": "region", "type": "varchar(20)" },
+        { "name": "introduced_by", "type": "int" }
+      ],
+      "primaryKey": { "columns": ["id"] }
+    },
+    {
+      "name": "items",
+      "columns": [
+        { "name": "id", "type": "int", "notNull": true },
+        { "name": "order_id", "type": "int" },
+        { "name": "product_id", "type": "int" },
+        { "name": "quantity", "type": "int" },
+        { "name": "price", "type": "decimal(12,2)" }
+      ],
+      "primaryKey": { "columns": ["id"] }
+    },
+    {
+      "name": "orders",
+      "columns": [
+        { "name": "id", "type": "int", "notNull": true },
+        { "name": "customer_id", "type": "int" },
+        { "name": "status", "type": "varchar(10)" },
+        { "name": "amount", "type": "decimal(12,2)" },
+        { "name": "ordered_at", "type": "datetime(6)" }
+      ],
+      "primaryKey": { "columns": ["id"] }
+    },
+    {
+      "name": "payment",
+      "columns": [
+        { "name": "id", "type": "int", "notNull": true },
+        { "name": "order_id", "type": "int" },
+        { "name": "method", "type": "varchar(10)" },
+        { "name": "amount", "type": "decimal(12,2)" }
+      ],
+      "primaryKey": { "columns": ["id"] }
+    },
+    {
+      "name": "product",
+      "columns": [
+        { "name": "id", "type": "int", "notNull": true },
+        { "name": "category_id", "type": "int" },
+        { "name": "name", "type": "varchar(50)" },
+        { "name": "cost", "type": "decimal(12,2)" }
+      ],
+      "primaryKey": { "columns": ["id"] }
+    }
+  ],
+  "views": [
+    {
+      "name": "a_top",
+      "logicalName": "いちばん上",
+      "sql": [
+        "select b.id, b.`表示 名` from z_middle b"
+      ],
+      "columns": [
+        { "name": "id" },
+        { "name": "名前", "logicalName": "表示する名前", "type": "varchar(50)" }
+      ]
+    },
+    {
+      "name": "base_view",
+      "sql": [
+        "select id from customer"
+      ],
+      "columns": [
+        { "name": "id" }
+      ]
+    },
+    {
+      "name": "done_orders",
+      "security": "invoker",
+      "checkOption": "local",
+      "sql": [
+        "select id, amount from orders where status = 'done'"
+      ],
+      "columns": [
+        { "name": "id" },
+        { "name": "amount" }
+      ]
+    },
+    {
+      "name": "large_done_orders",
+      "checkOption": "cascaded",
+      "sql": [
+        "select id, amount from done_orders where amount > 100"
+      ]
+    },
+    {
+      "name": "no_columns",
+      "sql": [
+        "select count(*) as n, max(id) as last from orders"
+      ]
+    },
+    {
+      "name": "select",
+      "sql": [
+        "select o.id, o.amount",
+        "",
+        "from orders o",
+        "where o.amount > 0"
+      ],
+      "columns": [
+        { "name": "order" },
+        { "name": "Total" }
+      ]
+    },
+    {
+      "name": "z_middle",
+      "logicalName": "顧客 '引用符' と \"記号\"",
+      "comment": "1 行目\n2 行目 */ ; -- 続き",
+      "sql": [
+        "select c.id, c.name",
+        "from customer c",
+        "where c.status <> 'x' -- 最後はコメント"
+      ],
+      "columns": [
+        { "name": "id", "logicalName": "番号", "type": "integer" },
+        { "name": "表示 名", "type": "varchar(50)", "comment": "論理名なし\n2 行目" }
+      ]
+    }
+  ]
+}

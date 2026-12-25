@@ -5,8 +5,11 @@ import {
   FORMAT_VERSION,
   formatVersionOf,
   isDatabase,
+  MATERIALIZED_ONLY,
   type Model,
+  PLAIN_ONLY,
   relationKey,
+  type View,
 } from "./model.ts";
 import { modelSchema } from "./schema.ts";
 
@@ -48,9 +51,11 @@ export function parseModel(text: string): Model {
     );
   }
   const { database } = raw as Raw;
-  if (isDatabase(database) && version !== formatVersionOf(database)) {
+  const { views } = raw as Raw;
+  const hasViews = Array.isArray(views) && views.length > 0;
+  if (isDatabase(database) && version !== formatVersionOf(database, hasViews)) {
     throw new ModelFileError(
-      `database が "${database}" のファイルでは、formatVersion に ${formatVersionOf(database)} を書いてください`,
+      `database が "${database}" ${hasViews ? "で、ビューのある" : "の"}ファイルでは、formatVersion に ${formatVersionOf(database, hasViews)} を書いてください`,
     );
   }
   return validateModel(raw);
@@ -134,6 +139,13 @@ export function integrityIssues(model: Model): FileIssue[] {
     }
   }
 
+  const names = new Set(columnsOf.keys());
+  for (const v of model.views) {
+    if (names.has(v.name)) add("views", `ビュー「${v.name}」と同じ名前の、テーブルかビューがあります`);
+    names.add(v.name);
+    checkView(v, add);
+  }
+
   const relationKeys = new Set<string>();
   for (const r of model.relations) {
     const path = `リレーション ${r.name}`;
@@ -153,7 +165,27 @@ export function integrityIssues(model: Model): FileIssue[] {
     if (r.parent.columns.length !== r.child.columns.length) add(path, "親と子のカラム数が違います");
   }
 
-  for (const n of Object.keys(model.layout))
-    if (!columnsOf.has(n)) add("layout", `テーブル「${n}」がありません`);
+  for (const n of Object.keys(model.layout)) if (!names.has(n)) add("layout", `テーブル「${n}」がありません`);
   return issues;
+}
+
+function checkView(v: View, add: (path: string, message: string) => void): void {
+  const known = new Set(v.columns.map((c) => c.name));
+  for (const n of duplicates(v.columns.map((c) => c.name))) add(v.name, `カラム「${n}」が重複しています`);
+  const wrong = v.materialized ? PLAIN_ONLY : MATERIALIZED_ONLY;
+  for (const field of wrong) {
+    if (v[field] === undefined) continue;
+    add(v.name, `${field} は、${v.materialized ? "普通のビュー" : "マテリアライズドビュー"}だけに書けます`);
+  }
+  const checkColumns = (path: string, names: readonly string[]) => {
+    for (const n of names) if (!known.has(n)) add(path, `カラム「${n}」がありません`);
+    for (const n of duplicates(names)) add(path, `カラム「${n}」を 2 回以上指定しています`);
+  };
+  if (v.clusterBy) checkColumns(`${v.name} の clusterBy`, v.clusterBy);
+  for (const i of v.indexes ?? []) {
+    checkColumns(
+      `${v.name} のインデックス ${i.name}`,
+      i.columns.map((c) => c.name),
+    );
+  }
 }

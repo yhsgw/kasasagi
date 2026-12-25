@@ -81,3 +81,14 @@ test("テーブルがなくても、壊れた SVG にならない", () => {
   const { width, height } = renderSvg({ ...generateModel(1), tables: [], relations: [] }, all);
   expect(Number.isFinite(width) && Number.isFinite(height)).toBe(true);
 });
+
+test.each<[string, () => Model]>([
+  ["tricky", trickyModel],
+  ["generated-20", () => generateModel(20)],
+])("ビューのないモデルの配置と画像は、変わらない: %s", async (name, make) => {
+  const model = laidOut(make());
+  await expect(`${JSON.stringify(model.layout, undefined, 1)}\n`).toMatchFileSnapshot(
+    `../frozen/diagram/${name}.layout.json`,
+  );
+  await expect(renderSvg(model, all).svg).toMatchFileSnapshot(`../frozen/diagram/${name}.svg`);
+});

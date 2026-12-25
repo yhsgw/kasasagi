@@ -32,20 +32,26 @@ import {
   tableSize,
 } from "../../core/geometry.ts";
 import {
+  type Item,
+  isView,
+  itemsOf,
   type Model,
   own,
   type Position,
   parentCardinality,
   type Relation,
   relationKey,
-  type Table,
 } from "../../core/model.ts";
+import { type ViewLink, viewLinks } from "../../core/views.ts";
 import type { Selection } from "../selection.ts";
 import { RelationEdge, type RelationEdgeType } from "./RelationEdge.tsx";
 import { DETAIL_ZOOM, overviewNameSize, TableNode, type TableNodeType } from "./TableNode.tsx";
+import { ViewEdge, type ViewEdgeType } from "./ViewEdge.tsx";
 
 const nodeTypes = { table: TableNode };
-const edgeTypes = { relation: RelationEdge };
+const edgeTypes = { relation: RelationEdge, view: ViewEdge };
+type DiagramEdge = RelationEdgeType | ViewEdgeType;
+const linkId = (l: ViewLink) => JSON.stringify(["view", l.source, l.view]);
 const NO_KEYS: ReadonlySet<string> = new Set();
 /** 開いた直後と取り込んだ直後の表示。文字が読めないほど縮小しないと入らない図は、左上から見せる */
 const FIRST_VIEW = { minZoom: 0.4, maxZoom: 1, padding: "5%", startZoom: 0.6, margin: 40 } as const;
@@ -129,7 +135,7 @@ function ShowSelectedIcon() {
 }
 
 type CacheKey = [
-  Table,
+  Item,
   Model["domains"],
   NameMode,
   Detail,
@@ -139,6 +145,8 @@ type CacheKey = [
   boolean,
   readonly string[] | undefined,
 ];
+
+const mapColor = (n: TableNodeType) => (isView(n.data.table) ? "#9d8bc4" : "#8fa3b5");
 
 /** 縮小したときの名前の大きさを、図の要素に伝える */
 function OverviewNames({ container }: { container: RefObject<HTMLDivElement | null> }) {
@@ -156,9 +164,10 @@ function OverviewNames({ container }: { container: RefObject<HTMLDivElement | nu
 export function Diagram(props: DiagramProps) {
   const { model, mode, detail, spot, selection, onSelect, onMove, onConnect, onOpen, ref } = props;
   const [dragging, setDragging] = useState<Record<string, Position>>({});
-  const flow = useRef<ReactFlowInstance<TableNodeType, RelationEdgeType>>(null);
+  const flow = useRef<ReactFlowInstance<TableNodeType, DiagramEdge>>(null);
   const container = useRef<HTMLDivElement>(null);
   const foreignKeys = useForeignKeys(model);
+  const links = useMemo(() => viewLinks(model), [model]);
 
   /** 指している線と、ポインターの位置 */
   const [hovered, setHovered] = useState<{ id: string; x: number; y: number }>();
@@ -170,16 +179,17 @@ export function Diagram(props: DiagramProps) {
   /** 選んだものにつながる線と、その先のテーブル */
   const related = useMemo(() => {
     const chosen = new Set(selection.tables);
-    const relations = new Set<string>();
+    const lines = new Set<string>();
     const tables = new Set<string>();
-    for (const x of model.relations) {
-      const id = relationKey(x);
-      if (id !== selection.relation && !chosen.has(x.parent.table) && !chosen.has(x.child.table)) continue;
-      relations.add(id);
-      for (const name of [x.parent.table, x.child.table]) if (!chosen.has(name)) tables.add(name);
-    }
-    return { relations, tables };
-  }, [model.relations, selection]);
+    const connect = (id: string, ends: readonly [string, string]) => {
+      if (id !== selection.relation && !ends.some((name) => chosen.has(name))) return;
+      lines.add(id);
+      for (const name of ends) if (!chosen.has(name)) tables.add(name);
+    };
+    for (const x of model.relations) connect(relationKey(x), [x.parent.table, x.child.table]);
+    for (const l of links) connect(linkId(l), [l.source, l.view]);
+    return { lines, tables };
+  }, [model.relations, links, selection]);
   const focused = selection.tables.length > 0 || selection.relation !== undefined;
 
   // 変わっていないテーブルは同じオブジェクトを返し、描き直しを変更箇所だけに抑える
@@ -197,7 +207,7 @@ export function Diagram(props: DiagramProps) {
     }
     const selected = new Set(selection.tables);
     const next = new Map<string, { key: CacheKey; node: TableNodeType }>();
-    const list = model.tables.map((table) => {
+    const list = itemsOf(model).map((table) => {
       const { name } = table;
       const fk = foreignKeys.get(name) ?? NO_KEYS;
       const position = own(dragging, name) ?? own(model.layout, name) ?? ORIGIN;
@@ -242,6 +252,27 @@ export function Diagram(props: DiagramProps) {
     return list;
   }, [model, mode, detail, foreignKeys, dragging, selection.tables, related, pointed, spot]);
 
+  const linkCache = useRef(new Map<string, ViewEdgeType>());
+  const viewEdges = useMemo(() => {
+    const next = new Map<string, ViewEdgeType>();
+    for (const l of links) {
+      const id = linkId(l);
+      const edge: ViewEdgeType = linkCache.current.get(id) ?? {
+        id,
+        type: "view",
+        source: l.source,
+        target: l.view,
+        sourceHandle: "source",
+        targetHandle: "target",
+        selectable: false,
+        focusable: false,
+      };
+      next.set(id, edge);
+    }
+    linkCache.current = next;
+    return [...next.values()];
+  }, [links]);
+
   // 変わっていないリレーションは同じオブジェクトを返し、描き直しを変更箇所だけに抑える
   const edgeCache = useRef(new Map<Relation, RelationEdgeType>());
   const allEdges = useMemo(() => {
@@ -269,13 +300,11 @@ export function Diagram(props: DiagramProps) {
   }, [model]);
   // 強調が変わる線だけを作り直す
   const edges = useMemo(
-    () =>
-      allEdges.map((e) =>
-        related.relations.has(e.id)
-          ? { ...e, className: "related", selected: e.id === selection.relation }
-          : e,
+    (): DiagramEdge[] =>
+      [...viewEdges, ...allEdges].map((e) =>
+        related.lines.has(e.id) ? { ...e, className: "related", selected: e.id === selection.relation } : e,
       ),
-    [allEdges, related, selection.relation],
+    [viewEdges, allEdges, related, selection.relation],
   );
 
   const onNodesChange = useCallback(
@@ -307,7 +336,7 @@ export function Diagram(props: DiagramProps) {
   );
 
   const onEdgesChange = useCallback(
-    (changes: Parameters<OnEdgesChange<RelationEdgeType>>[0]) => {
+    (changes: Parameters<OnEdgesChange<DiagramEdge>>[0]) => {
       for (const c of changes) {
         if (c.type !== "select") continue;
         onSelect((s) => {
@@ -489,7 +518,7 @@ export function Diagram(props: DiagramProps) {
   };
 
   return (
-    <ReactFlow<TableNodeType, RelationEdgeType>
+    <ReactFlow<TableNodeType, DiagramEdge>
       ref={container}
       className={focused ? "focused" : ""}
       onEdgeMouseEnter={(e, edge) => setHovered({ id: edge.id, x: e.clientX, y: e.clientY })}
@@ -545,7 +574,7 @@ export function Diagram(props: DiagramProps) {
           <ShowSelectedIcon />
         </ControlButton>
       </Controls>
-      {model.tables.length > 0 && <MiniMap pannable zoomable nodeColor="#8fa3b5" />}
+      {nodes.length > 0 && <MiniMap pannable zoomable nodeColor={mapColor} />}
     </ReactFlow>
   );
 }

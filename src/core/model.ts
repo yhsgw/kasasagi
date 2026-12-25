@@ -1,5 +1,5 @@
 // モデルの基本。メモリ上の形は、ファイルの形(schema.ts)と同じにしている。
-import type { Column, Model, Relation } from "./schema.ts";
+import type { Column, Model, Relation, Table, View } from "./schema.ts";
 
 export type {
   Column,
@@ -12,6 +12,8 @@ export type {
   Relation,
   Table,
   Unique,
+  View,
+  ViewColumn,
 } from "./schema.ts";
 
 export const FORMAT = "kasasagi";
@@ -21,12 +23,13 @@ export type Database = (typeof DATABASES)[number];
 export const isDatabase = (value: unknown): value is Database => DATABASES.some((d) => d === value);
 
 /** 扱えるいちばん新しい版 */
-export const FORMAT_VERSION = 2;
+export const FORMAT_VERSION = 3;
 /**
  * ファイルに書く版。その内容を読むのに必要な、いちばん古い版にする。
- * PostgreSQL のモデルは版 1 のままで、古い kasasagi でも開ける。
+ * ビューのない PostgreSQL のモデルは版 1 のままで、古い kasasagi でも開ける。
  */
-export const formatVersionOf = (database: Database): 1 | 2 => (database === "postgresql" ? 1 : 2);
+export const formatVersionOf = (database: Database, hasViews: boolean): 1 | 2 | 3 =>
+  hasViews ? 3 : database === "postgresql" ? 1 : 2;
 
 export const REFERENTIAL_ACTIONS = ["noAction", "restrict", "cascade", "setNull", "setDefault"] as const;
 export type ReferentialAction = (typeof REFERENTIAL_ACTIONS)[number];
@@ -36,6 +39,24 @@ export type Identity = "always" | "byDefault";
 
 export const CARDINALITIES = ["0..1", "1", "0..n", "1..n"] as const;
 export type Cardinality = (typeof CARDINALITIES)[number];
+
+/** 呼び出した人の権限で動くビューか。省略すると、作った人の権限で動く */
+export const VIEW_SECURITIES = ["invoker"] as const;
+/** ビューを通した更新で、条件に合わない行を断るか。local は、このビューの条件だけを調べる */
+export const CHECK_OPTIONS = ["local", "cascaded"] as const;
+
+/** マテリアライズドビューだけの指定と、普通のビューだけの指定 */
+export const MATERIALIZED_ONLY = [
+  "indexes",
+  "noData",
+  "partitionBy",
+  "clusterBy",
+  "autoRefresh",
+  "refreshMinutes",
+  "stalenessMinutes",
+  "nonIncremental",
+] as const satisfies (keyof View)[];
+export const PLAIN_ONLY = ["security", "checkOption"] as const satisfies (keyof View)[];
 
 /** 制御文字(改行、タブ、NUL など)を含む文字列か */
 export function hasControlChar(s: string): boolean {
@@ -82,15 +103,27 @@ export function own<T>(record: Readonly<Record<string, T>>, key: string): T | un
 export function emptyModel(name: string, database: Database = "postgresql"): Model {
   return {
     format: FORMAT,
-    formatVersion: formatVersionOf(database),
+    formatVersion: formatVersionOf(database, false),
     name,
     database,
     ...(database === "postgresql" ? { schema: "public" } : {}),
     domains: [],
     tables: [],
+    views: [],
     relations: [],
     layout: {},
   };
+}
+
+/** 図に置き、名前が重ならないもの */
+export type Item = Table | View;
+export const isView = (item: Item): item is View => "sql" in item;
+export const itemsOf = (model: Pick<Model, "tables" | "views">): Item[] => [...model.tables, ...model.views];
+
+/** 画面に出す、ビューの種類。テーブルなら undefined */
+export function viewLabel(item: Item): string | undefined {
+  if (!isView(item)) return undefined;
+  return item.materialized ? "マテリアライズドビュー" : "ビュー";
 }
 
 /** 型ドメインを元の型に展開した、カラムの実際の型 */

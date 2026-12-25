@@ -1,98 +1,8 @@
 // SQLite の SQL を読む。PRAGMA で分からないもの(コメント、制約の名前、CHECK など)を、保存された DDL から拾う。
 
-export interface Token {
-  kind: "word" | "name" | "string" | "number" | "symbol" | "comment";
-  /** SQL に書かれたままの文字列 */
-  text: string;
-  /** 引用符を外した値。word は小文字にしたもの */
-  value: string;
-  start: number;
-  /** 直前のトークンとの間に改行がある */
-  newline: boolean;
-}
+import { commentEnd, quoteEnd, SQLITE_SYNTAX, scan, type Token } from "../../sql/lexer.ts";
 
-const SPACE = /\s/;
-const WORD = /[\p{L}_\u0080-\u{10ffff}][\p{L}\p{N}_$\u0080-\u{10ffff}]*/uy;
-const NUMBER = /(?:\d|\.\d)[\w.]*/y;
-const QUOTES = "'\"`[";
-
-/** 引用符で囲んだものの終わり。長い値でも止まらないように、正規表現は使わない */
-function quoteEnd(sql: string, start: number): number {
-  const close = sql[start] === "[" ? "]" : (sql[start] as string);
-  for (let at = start + 1; ; at += 2) {
-    at = sql.indexOf(close, at);
-    if (at < 0) return sql.length;
-    // 引用符を 2 つ続けたものは、文字としての引用符
-    if (close === "]" || sql[at + 1] !== close) return at + 1;
-  }
-}
-
-function commentEnd(sql: string, start: number): number {
-  const line = sql[start] === "-";
-  const end = sql.indexOf(line ? "\n" : "*/", start + 2);
-  return end < 0 ? sql.length : line ? end : end + 2;
-}
-
-/** 大きなファイルでも一度に抱えないように、1 つずつ返す */
-function* scan(sql: string, from = 0): Generator<Token> {
-  let newline = false;
-  let at = from;
-  const match = (pattern: RegExp): string | undefined => {
-    pattern.lastIndex = at;
-    return pattern.exec(sql)?.[0];
-  };
-  while (at < sql.length) {
-    const start = at;
-    const char = sql[at] as string;
-    if (SPACE.test(char)) {
-      newline ||= char === "\n";
-      at++;
-      continue;
-    }
-    let kind: Token["kind"] = "symbol";
-    let text: string | undefined;
-    if (sql.startsWith("--", at) || sql.startsWith("/*", at)) {
-      kind = "comment";
-      text = sql.slice(at, commentEnd(sql, at));
-    } else if (QUOTES.includes(char)) {
-      kind = char === "'" ? "string" : "name";
-      text = sql.slice(at, quoteEnd(sql, at));
-    } else {
-      text = match(WORD);
-      if (text !== undefined) kind = "word";
-      else {
-        text = match(NUMBER);
-        if (text !== undefined) kind = "number";
-      }
-    }
-    text ??= String.fromCodePoint(sql.codePointAt(at) as number);
-    at += text.length;
-    yield { kind, text, value: plainValue(kind, text), start, newline };
-    newline = false;
-  }
-}
-
-function plainValue(kind: Token["kind"], text: string): string {
-  if (kind === "comment") return commentValue(text);
-  if (kind === "string" || kind === "name") return unquote(text);
-  return kind === "word" ? text.toLowerCase() : text;
-}
-
-export const tokenize = (sql: string): Token[] => [...scan(sql)];
-
-const commentValue = (text: string): string =>
-  text.startsWith("--")
-    ? text.slice(2).replace(/^ /, "").trimEnd()
-    : text
-        .replace(/^\/\*+|\*+\/$/g, "")
-        .replace(/^[ \t]*\*?[ \t]?/gm, "")
-        .trim();
-
-const unquote = (text: string): string => {
-  const close = text[0] === "[" ? "]" : (text[0] as string);
-  const inner = text.slice(1, -1);
-  return close === "]" ? inner : inner.replaceAll(close + close, close);
-};
+export const tokenize = (sql: string): Token[] => [...scan(sql, SQLITE_SYNTAX)];
 
 export interface Statement {
   text: string;
@@ -106,14 +16,14 @@ function statementEnd(sql: string, from: number): number {
   stop.lastIndex = from;
   for (let m = stop.exec(sql); m; m = stop.exec(sql)) {
     if (m[0] === ";") return m.index;
-    stop.lastIndex = m[0].length === 2 ? commentEnd(sql, m.index) : quoteEnd(sql, m.index);
+    [stop.lastIndex] = m[0].length === 2 ? commentEnd(sql, m.index) : quoteEnd(sql, m.index);
   }
   return sql.length;
 }
 
 /** SQL を文に分ける。トリガーの中の ; では分けない */
 export function* splitStatements(sql: string): Generator<Statement> {
-  let tokens = scan(sql);
+  let tokens = scan(sql, SQLITE_SYNTAX);
   let start = 0;
   let words: string[] = [];
   let last = "";
@@ -130,7 +40,7 @@ export function* splitStatements(sql: string): Generator<Statement> {
         yield { text: sql.slice(start, end).trim(), words };
         start = end + 1;
         words = [];
-        tokens = scan(sql, start);
+        tokens = scan(sql, SQLITE_SYNTAX, start);
       }
     } else {
       const trigger = words[0] === "create" && words.includes("trigger");
@@ -177,7 +87,48 @@ export function parseCreateTable(sql: string): ParsedTable | undefined {
     others: [],
   };
 
-  // 開く括弧までのコメントはテーブルのもの。中のコメントは、同じ行の前にあるカラムか、次のカラムのもの
+  readList(tokens, table, (definition) => readDefinition(sql, definition, table));
+  return table;
+}
+
+/** 保存された CREATE VIEW の文から、SELECT 文とコメントを取り出す。読めない形なら undefined を返す */
+export function parseCreateView(
+  sql: string,
+): { select: string; comment: string | null; columnComments: Map<string, string> } | undefined {
+  const tokens = tokenize(sql);
+  let depth = 0;
+  const as = tokens.findIndex((t) => {
+    if (t.text === "(") depth++;
+    if (t.text === ")") depth--;
+    return depth === 0 && t.kind === "word" && t.value === "as";
+  });
+  const next = tokens[as + 1];
+  if (as < 0 || !next) return undefined;
+  const head = tokens.slice(0, as);
+  const code = head.filter((t) => t.kind !== "comment");
+  const open = code.findIndex((t) => t.text === "(");
+  const name = nameOf(code.at(open < 0 ? -1 : open - 1));
+  // sqlite3 の .schema は、終わりに /* 名前(カラム, …) */ を付けて書き出す
+  const last = tokens.at(-1) as Token;
+  const generated =
+    last !== next && /^\/\* ("?)(.+?)\1\(/s.exec(last.text)?.[2]?.replaceAll('""', '"') === name;
+  const found = { comment: null, columnComments: new Map<string, string>() };
+  readList(head, found, columnName);
+  const from = (tokens[as] as Token).start + 2;
+  return { ...found, select: sql.slice(from, generated ? last.start : undefined) };
+}
+
+type Commented = Pick<ParsedTable, "comment" | "columnComments">;
+
+/**
+ * 括弧の中の、カンマで区切った定義と、コメントを読む。
+ * 開く括弧までのコメントは全体のもの。中のコメントは、同じ行の前にあるカラムか、次のカラムのもの。
+ */
+function readList(
+  tokens: readonly Token[],
+  table: Commented,
+  read: (definition: Token[]) => string | undefined,
+): void {
   const head: string[] = [];
   const above: string[] = [];
   const after = new Map<string, string[]>();
@@ -185,7 +136,7 @@ export function parseCreateTable(sql: string): ParsedTable | undefined {
   let current: Token[] = [];
   let lastColumn: string | undefined;
   const flush = () => {
-    if (current.length > 0) lastColumn = readDefinition(sql, current, table) ?? undefined;
+    if (current.length > 0) lastColumn = read(current);
     current = [];
   };
   for (const t of tokens) {
@@ -221,7 +172,6 @@ export function parseCreateTable(sql: string): ParsedTable | undefined {
     table.columnComments.set(column, [...(before === undefined ? [] : [before]), ...lines].join("\n"));
   }
   if (head.length > 0) table.comment = head.join("\n");
-  return table;
 }
 
 const TABLE_CONSTRAINT = new Set(["constraint", "primary", "unique", "foreign", "check"]);

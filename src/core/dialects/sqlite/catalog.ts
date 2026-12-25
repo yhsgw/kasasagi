@@ -7,7 +7,8 @@ import {
   modelFromTables,
 } from "../definition.ts";
 import type { Skipped } from "../dialect.ts";
-import { type ParsedTable, parseCreateTable } from "./parse.ts";
+import type { DefinedView } from "../view-definition.ts";
+import { type ParsedTable, parseCreateTable, parseCreateView } from "./parse.ts";
 import { canonicalType } from "./types.ts";
 
 export interface SqliteColumn {
@@ -79,14 +80,30 @@ export function modelFromSqlite(name: string, found: SqliteDefinition): { model:
     .filter((t) => !/^(sqlite_|_cf_)/i.test(t.name) && t.type !== "shadow")
     .sort((a, b) => compare(a.name, b.name));
   const tables: DefinedTable[] = [];
+  const views: DefinedView[] = [];
   for (const t of all) {
-    if (t.type === "view") skip("ビュー", t.name);
+    if (t.type === "view") views.push(convertView(t, skip));
     else if (t.type === "virtual") skip("仮想テーブル", t.name);
     else tables.push(convertTable(t, all, skip));
   }
   for (const t of found.triggers) skip("トリガー", `${t.table}.${t.name}`);
-  const model = modelFromTables("sqlite", name, tables, skipped);
+  const model = modelFromTables("sqlite", name, tables, skipped, views);
   return { model, skipped: skipped.sort((a, b) => compare(a.kind, b.kind) || compare(a.name, b.name)) };
+}
+
+function convertView(t: SqliteTable, skip: Skip): DefinedView {
+  const parsed = parseCreateView(t.sql ?? "");
+  if (!parsed) skip("定義を読めなかったビュー", t.name, "カラムだけを取り込みました");
+  return {
+    name: t.name,
+    comment: parsed?.comment ?? null,
+    sql: parsed?.select ?? null,
+    columns: t.columns.map((c) => ({
+      name: c.name,
+      type: canonicalType(c.type),
+      comment: parsed?.columnComments.get(c.name.toLowerCase()) ?? null,
+    })),
+  };
 }
 
 function convertTable(t: SqliteTable, all: readonly SqliteTable[], skip: Skip): DefinedTable {

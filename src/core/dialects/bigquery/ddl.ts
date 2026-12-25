@@ -1,6 +1,16 @@
 // モデルから BigQuery の DDL(GoogleSQL)を作る。
-import { type Column, compare, type Model, type Relation, resolveType, type Table } from "../../model.ts";
+import {
+  type Column,
+  compare,
+  type Model,
+  type Relation,
+  resolveType,
+  type Table,
+  type View,
+  type ViewColumn,
+} from "../../model.ts";
 import { commentText } from "../comment.ts";
+import { describe, separated, viewStatement, viewStatements } from "../view-ddl.ts";
 
 /** 引用符なしでは使えない語 */
 const RESERVED: ReadonlySet<string> = new Set(
@@ -31,7 +41,7 @@ const literal = (text: string): string =>
     .replaceAll("\r", "\\r")
     .replaceAll("\t", "\\t")}"`;
 
-const description = (item: Table | Column): string | undefined => {
+const description = (item: Table | Column | View | ViewColumn): string | undefined => {
   const text = commentText(item);
   return text === undefined ? undefined : `OPTIONS(description=${literal(text)})`;
 };
@@ -47,6 +57,9 @@ export function generateDdl(model: Model): string {
     `-- モデル: ${model.name}\n-- BigQuery 用(試験的)。kasasagi で生成`,
     ...tables.map((t) => createTable(model, t, path(t.name))),
     ...(relations.length > 0 ? [relations.map((r) => addForeignKey(r, path)).join("\n")] : []),
+    ...viewStatements(model, (v) =>
+      v.materialized ? createMaterialized(model, v, path(v.name)) : createView(model, v, path(v.name)),
+    ),
   ];
   return `${sections.join("\n\n")}\n`;
 }
@@ -61,6 +74,37 @@ function createTable(model: Model, t: Table, path: string): string {
     description(t),
   ];
   return `${clauses.filter((c) => typeof c === "string").join("\n")};`;
+}
+
+const createView = (model: Model, v: View, path: string): string =>
+  viewStatement(model, v, {
+    head: `CREATE VIEW ${path}`,
+    columns: separated(
+      v.columns.map((c) => [ident(c.name), description(c)].filter((x) => x !== undefined).join(" ")),
+    ),
+    options: [description(v)],
+  });
+
+/** カラムの名前は SELECT 文で決まり、カラムの説明は付けられないので、作る文の前に書いておく */
+function createMaterialized(model: Model, v: View, path: string): string {
+  const text = commentText(v);
+  const minutes = v.stalenessMinutes ?? 0;
+  const options = [
+    text !== undefined && `description=${literal(text)}`,
+    v.autoRefresh === false && "enable_refresh=false",
+    v.refreshMinutes !== undefined && `refresh_interval_minutes=${v.refreshMinutes}`,
+    minutes > 0 && `max_staleness=INTERVAL "${Math.floor(minutes / 60)}:${minutes % 60}:0" HOUR TO SECOND`,
+    v.nonIncremental && "allow_non_incremental_definition=true",
+  ].filter((o) => typeof o === "string");
+  const statement = viewStatement(model, v, {
+    head: `CREATE MATERIALIZED VIEW ${path}`,
+    options: [
+      v.partitionBy !== undefined && `PARTITION BY ${v.partitionBy}`,
+      v.clusterBy !== undefined && `CLUSTER BY ${idents(v.clusterBy)}`,
+      options.length > 0 && `OPTIONS(${options.join(", ")})`,
+    ],
+  });
+  return describe(v, true) + statement;
 }
 
 function columnLine(model: Model, t: Table, c: Column): string {

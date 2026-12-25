@@ -1,4 +1,5 @@
 // MySQL と MariaDB の部品を、画面とサーバーが使う形にまとめる。
+import { MYSQL_QUERY } from "../../sql/syntaxes.ts";
 import type { Dialect } from "../dialect.ts";
 import { checkDesign } from "./check.ts";
 import { generateDdl } from "./ddl.ts";
@@ -82,6 +83,7 @@ export const familyDialect = (
     },
   },
   indexScope: "table",
+  views: { syntax: MYSQL_QUERY, names: "insensitive", security: true, checkOption: true, rewrites: true },
   typeProblem,
   generateDdl: (model) => generateDdl(model, product),
   checkDesign: (model) => checkDesign(model, product),

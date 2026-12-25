@@ -2,13 +2,14 @@ import { useState } from "react";
 import { dialectOf } from "../../core/dialects/index.ts";
 import * as edit from "../../core/edit.ts";
 import { type Model, type Relation, relationKey, type Table } from "../../core/model.ts";
+import { usersOf } from "../../core/views.ts";
 import type { Editing } from "../useDocument.ts";
 import { ColumnsEditor } from "./ColumnsEditor.tsx";
 import { isComposing, Labeled, optional, TextField } from "./fields.tsx";
 import { KeysEditor } from "./KeysEditor.tsx";
 import { StorageEditor } from "./StorageEditor.tsx";
 
-type Tab = "columns" | "keys" | "storage" | "relations";
+type Tab = "columns" | "keys" | "storage" | "relations" | "views";
 
 /** 使う DB にないものは出さない。すでに書いてあるときは、消せるように出す */
 function tabsOf(model: Model, table: Table): [Tab, string][] {
@@ -19,6 +20,7 @@ function tabsOf(model: Model, table: Table): [Tab, string][] {
     ...(keys ? [["keys", "ユニーク制約・インデックス"] as [Tab, string]] : []),
     ...(storage ? [["storage", "パーティション・クラスタリング"] as [Tab, string]] : []),
     ["relations", "リレーション"],
+    ...(model.views.length > 0 ? [["views", "使っているビュー"] as [Tab, string]] : []),
   ];
 }
 
@@ -98,11 +100,30 @@ export function TableEditor(
         )}
         {tab === "keys" && <KeysEditor {...props} />}
         {tab === "storage" && <StorageEditor {...props} />}
+        {tab === "views" && <ViewUsers model={model} table={table} onGo={props.onGo} />}
         {tab === "relations" && (
           <RelationList model={model} table={table} onPick={props.onPickRelation} onGo={props.onGo} />
         )}
       </div>
     </section>
+  );
+}
+
+/** このテーブルを変えると影響を受けるビュー */
+function ViewUsers(props: { model: Model; table: Table; onGo(name: string): void }) {
+  const users = usersOf(props.model, props.table.name);
+  if (users.length === 0) return <p className="hint">このテーブルを使っているビューはありません。</p>;
+  return (
+    <ul className="relation-list">
+      {users.map(({ name, direct }) => (
+        <li key={name}>
+          <button type="button" aria-label={`${name} へ移る`} onClick={() => props.onGo(name)}>
+            {name}
+          </button>
+          {!direct && "(ほかのビューを通して使っています)"}
+        </li>
+      ))}
+    </ul>
   );
 }
 

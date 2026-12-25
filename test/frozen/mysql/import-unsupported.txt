@@ -1,6 +1,6 @@
 {
   "format": "kasasagi",
-  "formatVersion": 2,
+  "formatVersion": 3,
   "name": "x",
   "database": "mysql",
   "tables": [
@@ -51,6 +51,17 @@
       "primaryKey": { "columns": ["id"] }
     }
   ],
+  "views": [
+    {
+      "name": "item_names",
+      "sql": [
+        "select `items`.`name` AS `name` from `items`"
+      ],
+      "columns": [
+        { "name": "name", "type": "varchar(200)" }
+      ]
+    }
+  ],
   "relations": [
     {
       "name": "items_parent",
@@ -73,7 +84,7 @@
 {"kind":"テーブルの指定","name":"plain","detail":"ENGINE = MyISAM"}
 {"kind":"トリガー","name":"items.items_trigger","detail":""}
 {"kind":"パーティションの定義","name":"logs","detail":"普通のテーブルとして取り込みました"}
-{"kind":"ビュー","name":"item_names","detail":""}
+{"kind":"ビューの作成者","name":"root@%","detail":"DEFINER は取り込みません。DDL を流した人が作成者になります(ビュー 1 件)"}
 {"kind":"外部キー","name":"items.items_outside","detail":"参照先の DB_other.outside が、取り込みの対象にありません"}
 {"kind":"照合順序","name":"items.label","detail":"COLLATE の指定は取り込みません"}
 {"kind":"生成列の式","name":"items.doubled","detail":"GENERATED ALWAYS AS ((`price` * 2))"}

@@ -8,8 +8,10 @@ import {
   type Relation,
   resolveType,
   type Table,
+  type View,
 } from "../../model.ts";
 import { commentText } from "../comment.ts";
+import { checkClause, separated, viewStatement, viewStatements } from "../view-ddl.ts";
 
 /** 引用符なしではテーブル名やカラム名に使えない語(PostgreSQL 19 の pg_get_keywords() から) */
 export const RESERVED: ReadonlySet<string> = new Set(
@@ -63,6 +65,7 @@ export function generateDdl(model: Model): string {
     tables.flatMap((t) => (t.indexes ?? []).map((i) => createIndex(t, i, qualify))).join("\n"),
     // テーブルの順番や循環を気にせずに済むよう、外部キーは最後にまとめて付ける
     relations.map((r) => addForeignKey(r, qualify)).join("\n"),
+    ...viewSections(model, schema, qualify),
   ];
   return `${sections.filter((s) => s !== "").join("\n\n")}\n`;
 }
@@ -89,10 +92,32 @@ function columnLine(model: Model, c: Column): string {
   return parts.join(" ");
 }
 
-function comments(t: Table, qualify: Qualify): string[] {
+/** SELECT 文の中の名前は書き換えないので、スキーマを省いた名前の探し先を決めてから作る */
+function viewSections(model: Model, schema: string, qualify: Qualify): string[] {
+  const statements = viewStatements(model, (v) => createView(model, v, qualify));
+  if (statements.length === 0 || schema === "public") return statements;
+  return [`SET search_path TO ${ident(schema)}, public;`, ...statements, "RESET search_path;"];
+}
+
+function createView(model: Model, v: View, qualify: Qualify): string {
+  const kind = v.materialized ? "MATERIALIZED VIEW" : "VIEW";
+  const statement = viewStatement(model, v, {
+    head: `CREATE ${kind} ${qualify(v.name)}`,
+    columns: separated(v.columns.map((c) => ident(c.name))),
+    options: [v.security && "WITH (security_invoker = true)"],
+    tail: v.noData ? "WITH NO DATA" : checkClause(v),
+  });
+  return [
+    statement,
+    ...comments(v, qualify, kind),
+    ...(v.indexes ?? []).map((i) => createIndex(v, i, qualify)),
+  ].join("\n");
+}
+
+function comments(t: Table | View, qualify: Qualify, kind = "TABLE"): string[] {
   const out: string[] = [];
   const own = commentText(t);
-  if (own !== undefined) out.push(`COMMENT ON TABLE ${qualify(t.name)} IS ${literal(own)};`);
+  if (own !== undefined) out.push(`COMMENT ON ${kind} ${qualify(t.name)} IS ${literal(own)};`);
   for (const c of t.columns) {
     const text = commentText(c);
     if (text === undefined) continue;
@@ -101,7 +126,7 @@ function comments(t: Table, qualify: Qualify): string[] {
   return out;
 }
 
-function createIndex(t: Table, i: Index, qualify: Qualify): string {
+function createIndex(t: Pick<Table, "name">, i: Index, qualify: Qualify): string {
   const columns = i.columns.map((c) => `${ident(c.name)}${c.order === "desc" ? " DESC" : ""}`).join(", ");
   return `CREATE ${i.unique ? "UNIQUE " : ""}INDEX ${ident(i.name)} ON ${qualify(t.name)} (${columns});`;
 }

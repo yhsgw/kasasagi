@@ -8,9 +8,10 @@ import {
   type Relation,
   resolveType,
   type Table,
+  type View,
 } from "../../model.ts";
-import { commentText } from "../comment.ts";
 import { isWrapped } from "../expression.ts";
+import { commentLines, separated, viewStatement, viewStatements } from "../view-ddl.ts";
 
 /** SQLite の語。引用符なしで使えるものもあるが、版で変わることがあるので、すべて囲む */
 export const KEYWORDS: ReadonlySet<string> = new Set(
@@ -65,17 +66,15 @@ export function generateDdl(model: Model): string {
         ...(t.indexes ?? []).map((i) => createIndex(t.name, i)),
       ].join("\n"),
     ),
+    ...viewStatements(model, (v) => createView(model, v)),
   ];
   return `${sections.join("\n\n")}\n`;
 }
 
-/** SQLite にはコメントを付ける文がない。CREATE TABLE の中の -- は、DB にそのまま残る */
-const commentLines = (item: Table | Column): string[] =>
-  commentText(item)
-    ?.split(/\r\n|[\r\n]/)
-    .map((line) => `-- ${line}`.trimEnd()) ?? [];
-
-/** 外部キーは、あとから付けられないので、テーブルと一緒に作る。参照先は、まだなくてもよい */
+/**
+ * SQLite にはコメントを付ける文がない。CREATE TABLE の中の -- は、DB にそのまま残る。
+ * 外部キーは、あとから付けられないので、テーブルと一緒に作る。参照先は、まだなくてもよい。
+ */
 function createTable(model: Model, t: Table, relations: readonly Relation[]): string {
   const constraints = (t.uniques ?? []).map((u) => `${named(u.name)}UNIQUE (${idents(u.columns)})`);
   if (t.primaryKey && !t.columns.some((c) => isNumbered(t, c))) {
@@ -92,6 +91,16 @@ function createTable(model: Model, t: Table, relations: readonly Relation[]): st
   const comments = commentLines(t);
   const open = comments.length > 0 ? `${comments.join("\n")}\n(` : "(";
   return `CREATE TABLE ${ident(t.name)} ${open}\n${lines.map((l) => `    ${l}`).join("\n")}\n);`;
+}
+
+/** テーブルと同じ場所に書いたコメントが、DB にそのまま残る */
+function createView(model: Model, v: View): string {
+  const names = separated(v.columns.map((c) => ident(c.name)));
+  const comments = commentLines(v);
+  return viewStatement(model, v, {
+    head: `CREATE VIEW ${ident(v.name)}${comments.length > 0 ? ` ${comments.join("\n")}\n` : ""}`,
+    columns: v.columns.flatMap((c, i) => [...commentLines(c), names[i] as string]),
+  });
 }
 
 /** 自動採番の、1 つのカラムだけの主キーか */

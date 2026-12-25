@@ -1,14 +1,17 @@
 // 図を、1 つの SVG にする。外部のファイルを参照せず、見えている内容だけを入れる。
 import {
+  arrow,
   columnOffset,
   columnTypeLabel,
   connect,
   DASH_ARRAY,
   type Detail,
+  DOT_ARRAY,
   displayName,
   endMark,
   HEADER,
   isIdentifying,
+  KIND_SCALE,
   type NameMode,
   ROW,
   routePath,
@@ -16,7 +19,8 @@ import {
   tableSize,
   textWidth,
 } from "./geometry.ts";
-import { type Model, own, parentCardinality } from "./model.ts";
+import { isView, itemsOf, type Model, own, parentCardinality, viewLabel } from "./model.ts";
+import { viewLinks } from "./views.ts";
 
 export interface SvgOptions {
   mode: NameMode;
@@ -33,6 +37,9 @@ const FONT = "system-ui, 'Hiragino Sans', 'Noto Sans JP', 'Noto Sans CJK JP', sa
 const INK = "#1f2a33";
 const MUTED = "#61707c";
 const ACCENT = "#0b6e6e";
+const TABLE = { line: "#7d8f9c", head: "#e6edf2", text: INK };
+const VIEW = { line: "#75609c", head: "#ebe3f7", text: INK };
+const MATERIALIZED = { line: "#75609c", head: "#5d4a86", text: "#fff" };
 
 /** XML に書けない文字を除き、記号を置き換える。文字も属性も、必ずこれを通す */
 function escapeXml(text: string): string {
@@ -69,7 +76,7 @@ export function renderSvg(model: Model, options: SvgOptions): { svg: string; wid
     for (const c of child.columns) keys.add(c);
     foreignKeys.set(child.table, keys);
   }
-  const boxes = model.tables
+  const boxes = itemsOf(model)
     .filter((t) => wanted?.has(t.name) ?? true)
     .map((table) => {
       const fk = foreignKeys.get(table.name) ?? new Set<string>();
@@ -89,11 +96,22 @@ export function renderSvg(model: Model, options: SvgOptions): { svg: string; wid
       child,
       columnOffset(child.columns, r.child.columns[0]),
     );
-    const dash = isIdentifying(child.table, r) ? "" : ` stroke-dasharray="${DASH_ARRAY}"`;
+    const dash =
+      !isView(child.table) && isIdentifying(child.table, r) ? "" : ` stroke-dasharray="${DASH_ARRAY}"`;
     return [
       `<g class="relation"><path d="${routePath(from, to)}"${dash}/>` +
         `<path d="${endMark(from, parentCardinality(model, r))}" fill="#fff"/>` +
         `<path d="${endMark(to, r.childCardinality)}" fill="#fff"/></g>`,
+    ];
+  });
+
+  const viewLines = viewLinks(model).flatMap(({ source, view }) => {
+    const [a, b] = [byName.get(source), byName.get(view)];
+    if (!a || !b) return [];
+    const [from, to] = connect(a, HEADER / 2, b, HEADER / 2);
+    return [
+      `<g class="view-line"><path d="${routePath(from, to)}" stroke-dasharray="${DOT_ARRAY}"/>` +
+        `<path d="${arrow(to)}" fill="#fff"/></g>`,
     ];
   });
 
@@ -102,7 +120,7 @@ export function renderSvg(model: Model, options: SvgOptions): { svg: string; wid
       `<text x="${at}" y="${row}"${attributes}>${escapeXml(body)}</text>`;
     const rows = columns.map((c, i) => {
       const line = HEADER + i * ROW + 15.5;
-      const isKey = table.primaryKey?.columns.includes(c.name) ?? false;
+      const isKey = !isView(table) && table.primaryKey?.columns.includes(c.name) === true;
       const mark = isKey ? "PK" : fk.has(c.name) ? "FK" : "";
       const type = columnTypeLabel(model, c, mode);
       const typeAt = Math.max(width - 10 - textWidth(type), 60);
@@ -115,18 +133,38 @@ export function renderSvg(model: Model, options: SvgOptions): { svg: string; wid
           30,
           line,
           fit(displayName(c, mode), typeAt - 36),
-          c.notNull || isKey ? ' font-weight="600"' : "",
+          isKey || ("notNull" in c && c.notNull) ? ' font-weight="600"' : "",
         ) +
         text(width - 10, line, fit(type, width - 10 - typeAt), ` text-anchor="end" fill="${MUTED}"`) +
         "</g>"
       );
     });
     // 入れ子の svg は枠の外を描かないので、文字の幅の見積もりが外れても、隣にはみ出さない
+    const kind = viewLabel(table);
+    const doubled = isView(table) && table.materialized === true;
+    const [name, color, radius] = !isView(table)
+      ? ["table", TABLE, 5]
+      : doubled
+        ? ["view materialized", MATERIALIZED, 11]
+        : ["view", VIEW, 11];
+    const aside = kind === undefined ? 0 : textWidth(kind) * KIND_SCALE + 10;
+    const plain = color === TABLE;
     return (
-      `<svg class="table" x="${x}" y="${y}" width="${width}" height="${height}">` +
-      `<rect x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" rx="5" fill="#fff" stroke="#7d8f9c"/>` +
-      `<path d="M1,${HEADER - 0.5} V6 a5,5 0 0,1 5,-5 H${width - 6} a5,5 0 0,1 5,5 V${HEADER - 0.5} z" fill="#e6edf2"/>` +
-      text(10, 20, fit(displayName(table, mode), width - 20), ' font-weight="600"') +
+      `<svg class="${name}" x="${x}" y="${y}" width="${width}" height="${height}">` +
+      `<rect x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" rx="${radius}" fill="#fff" stroke="${color.line}"/>` +
+      `<path d="M1,${HEADER - 0.5} V${radius + 1} a${radius},${radius} 0 0,1 ${radius},-${radius} H${width - radius - 1} a${radius},${radius} 0 0,1 ${radius},${radius} V${HEADER - 0.5} z" fill="${color.head}"/>` +
+      (doubled
+        ? `<rect x="3.5" y="3.5" width="${width - 7}" height="${height - 7}" rx="8" fill="none" stroke="${color.line}"/>`
+        : "") +
+      text(
+        10,
+        20,
+        fit(displayName(table, mode), width - 20 - aside),
+        ` font-weight="600"${plain ? "" : ` fill="${color.text}"`}`,
+      ) +
+      (kind === undefined
+        ? ""
+        : text(width - 10, 19.5, kind, ` font-size="10.5" text-anchor="end" fill="${color.text}"`)) +
       `${rows.join("")}</svg>`
     );
   });
@@ -150,6 +188,9 @@ export function renderSvg(model: Model, options: SvgOptions): { svg: string; wid
     '<g fill="none" stroke="#566773" stroke-width="1.4">',
     ...lines,
     "</g>",
+    ...(viewLines.length > 0
+      ? [`<g fill="none" stroke="${VIEW.line}" stroke-width="1.4">`, ...viewLines, "</g>"]
+      : []),
     ...tables,
     "</svg>",
     "",

@@ -1,4 +1,5 @@
 import { REFERENTIAL_ACTIONS } from "../../model.ts";
+import { POSTGRESQL_QUERY } from "../../sql/syntaxes.ts";
 import type { Dialect } from "../dialect.ts";
 import { checkDesign, typeError } from "./check.ts";
 import { generateDdl } from "./ddl.ts";
@@ -59,6 +60,14 @@ export const postgresql: Dialect = {
     },
   },
   indexScope: "schema",
+  views: {
+    syntax: POSTGRESQL_QUERY,
+    names: "fold",
+    security: true,
+    checkOption: true,
+    rewrites: true,
+    materialized: "postgresql",
+  },
   generateDdl,
   checkDesign,
   typeProblem,

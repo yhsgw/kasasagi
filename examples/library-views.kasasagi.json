@@ -1,0 +1,226 @@
+{
+  "format": "kasasagi",
+  "formatVersion": 3,
+  "name": "library",
+  "database": "postgresql",
+  "schema": "public",
+  "domains": [
+    { "name": "ISBN", "type": "char(13)", "comment": "ハイフンなしの 13 桁" },
+    { "name": "名称", "type": "varchar(200)" },
+    { "name": "日時", "type": "timestamptz" }
+  ],
+  "tables": [
+    {
+      "name": "authors",
+      "logicalName": "著者",
+      "columns": [
+        { "name": "id", "logicalName": "著者ID", "type": "bigint", "notNull": true, "identity": "always" },
+        { "name": "name", "logicalName": "著者名", "domain": "名称", "notNull": true }
+      ],
+      "primaryKey": { "columns": ["id"] }
+    },
+    {
+      "name": "book_authors",
+      "logicalName": "書籍の著者",
+      "columns": [
+        { "name": "book_id", "logicalName": "書籍ID", "type": "bigint", "notNull": true },
+        { "name": "author_id", "logicalName": "著者ID", "type": "bigint", "notNull": true },
+        { "name": "display_order", "logicalName": "表示順", "type": "smallint", "notNull": true, "default": "1" }
+      ],
+      "primaryKey": { "columns": ["book_id", "author_id"] },
+      "indexes": [
+        { "name": "book_authors_author_id_idx", "columns": [{ "name": "author_id" }] }
+      ]
+    },
+    {
+      "name": "books",
+      "logicalName": "書籍",
+      "columns": [
+        { "name": "id", "logicalName": "書籍ID", "type": "bigint", "notNull": true, "identity": "always" },
+        { "name": "publisher_id", "logicalName": "出版社ID", "type": "bigint", "notNull": true },
+        { "name": "isbn", "logicalName": "ISBN", "domain": "ISBN", "comment": "ISBN のない本は空にする" },
+        { "name": "title", "logicalName": "書名", "domain": "名称", "notNull": true },
+        { "name": "published_on", "logicalName": "出版日", "type": "date" }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "uniques": [
+        { "name": "books_isbn_key", "columns": ["isbn"] }
+      ],
+      "indexes": [
+        { "name": "books_publisher_id_idx", "columns": [{ "name": "publisher_id" }] }
+      ]
+    },
+    {
+      "name": "copies",
+      "logicalName": "蔵書",
+      "comment": "書籍 1 冊ごとの現物",
+      "columns": [
+        { "name": "id", "logicalName": "蔵書ID", "type": "bigint", "notNull": true, "identity": "always" },
+        { "name": "book_id", "logicalName": "書籍ID", "type": "bigint", "notNull": true },
+        { "name": "label", "logicalName": "管理番号", "type": "varchar(20)", "notNull": true },
+        { "name": "shelf", "logicalName": "棚", "type": "varchar(20)" }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "uniques": [
+        { "name": "copies_label_key", "columns": ["label"] }
+      ],
+      "indexes": [
+        { "name": "copies_book_id_idx", "columns": [{ "name": "book_id" }] }
+      ]
+    },
+    {
+      "name": "loans",
+      "logicalName": "貸出",
+      "columns": [
+        { "name": "id", "logicalName": "貸出ID", "type": "bigint", "notNull": true, "identity": "always" },
+        { "name": "copy_id", "logicalName": "蔵書ID", "type": "bigint", "notNull": true },
+        { "name": "member_id", "logicalName": "利用者ID", "type": "bigint", "notNull": true },
+        { "name": "loaned_at", "logicalName": "貸出日時", "domain": "日時", "notNull": true, "default": "now()" },
+        { "name": "due_on", "logicalName": "返却期限", "type": "date", "notNull": true },
+        { "name": "returned_at", "logicalName": "返却日時", "domain": "日時", "comment": "貸出中は空にする" }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "indexes": [
+        { "name": "loans_copy_id_idx", "columns": [{ "name": "copy_id" }] },
+        { "name": "loans_member_id_idx", "columns": [{ "name": "member_id" }, { "name": "loaned_at", "order": "desc" }] }
+      ]
+    },
+    {
+      "name": "members",
+      "logicalName": "利用者",
+      "columns": [
+        { "name": "id", "logicalName": "利用者ID", "type": "bigint", "notNull": true, "identity": "always" },
+        { "name": "card_number", "logicalName": "利用者カード番号", "type": "char(8)", "notNull": true },
+        { "name": "name", "logicalName": "氏名", "domain": "名称", "notNull": true },
+        { "name": "joined_at", "logicalName": "登録日時", "domain": "日時", "notNull": true, "default": "now()" }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "uniques": [
+        { "name": "members_card_number_key", "columns": ["card_number"] }
+      ]
+    },
+    {
+      "name": "publishers",
+      "logicalName": "出版社",
+      "columns": [
+        { "name": "id", "logicalName": "出版社ID", "type": "bigint", "notNull": true, "identity": "always" },
+        { "name": "name", "logicalName": "出版社名", "domain": "名称", "notNull": true }
+      ],
+      "primaryKey": { "columns": ["id"] }
+    }
+  ],
+  "views": [
+    {
+      "name": "book_loan_counts",
+      "logicalName": "書籍ごとの貸出回数",
+      "comment": "1 日に 1 回、REFRESH MATERIALIZED VIEW で更新する",
+      "materialized": true,
+      "sql": [
+        "SELECT b.id AS book_id, b.title, count(l.id) AS loan_count",
+        "FROM books b",
+        "LEFT JOIN copies c ON c.book_id = b.id",
+        "LEFT JOIN loans l ON l.copy_id = c.id",
+        "GROUP BY b.id, b.title"
+      ],
+      "columns": [
+        { "name": "book_id", "logicalName": "書籍ID", "type": "bigint" },
+        { "name": "title", "logicalName": "書名", "type": "varchar(200)" },
+        { "name": "loan_count", "logicalName": "貸出回数", "type": "bigint" }
+      ],
+      "indexes": [
+        { "name": "book_loan_counts_book_id_idx", "unique": true, "columns": [{ "name": "book_id" }] }
+      ]
+    },
+    {
+      "name": "open_loans",
+      "logicalName": "貸出中の蔵書",
+      "sql": [
+        "SELECT l.id AS loan_id, l.member_id, b.title, c.label, l.due_on",
+        "FROM loans l",
+        "JOIN copies c ON c.id = l.copy_id",
+        "JOIN books b ON b.id = c.book_id",
+        "WHERE l.returned_at IS NULL"
+      ],
+      "columns": [
+        { "name": "loan_id", "logicalName": "貸出ID", "type": "bigint" },
+        { "name": "member_id", "logicalName": "利用者ID", "type": "bigint" },
+        { "name": "title", "logicalName": "書名", "type": "varchar(200)" },
+        { "name": "label", "logicalName": "管理番号", "type": "varchar(20)" },
+        { "name": "due_on", "logicalName": "返却期限", "type": "date" }
+      ]
+    },
+    {
+      "name": "overdue_loans",
+      "logicalName": "延滞中の貸出",
+      "sql": [
+        "SELECT o.loan_id, m.card_number, m.name AS member_name, o.title, o.due_on",
+        "FROM open_loans o",
+        "JOIN members m ON m.id = o.member_id",
+        "WHERE o.due_on < CURRENT_DATE"
+      ],
+      "columns": [
+        { "name": "loan_id", "logicalName": "貸出ID", "type": "bigint" },
+        { "name": "card_number", "logicalName": "利用者カード番号", "type": "char(8)" },
+        { "name": "member_name", "logicalName": "氏名", "type": "varchar(200)" },
+        { "name": "title", "logicalName": "書名", "type": "varchar(200)" },
+        { "name": "due_on", "logicalName": "返却期限", "type": "date" }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "name": "book_authors_author_id_fkey",
+      "parent": { "table": "authors", "columns": ["id"] },
+      "child": { "table": "book_authors", "columns": ["author_id"] },
+      "childCardinality": "0..n",
+      "onDelete": "restrict"
+    },
+    {
+      "name": "book_authors_book_id_fkey",
+      "parent": { "table": "books", "columns": ["id"] },
+      "child": { "table": "book_authors", "columns": ["book_id"] },
+      "childCardinality": "0..n",
+      "onDelete": "cascade"
+    },
+    {
+      "name": "books_publisher_id_fkey",
+      "parent": { "table": "publishers", "columns": ["id"] },
+      "child": { "table": "books", "columns": ["publisher_id"] },
+      "childCardinality": "0..n",
+      "onDelete": "restrict"
+    },
+    {
+      "name": "copies_book_id_fkey",
+      "parent": { "table": "books", "columns": ["id"] },
+      "child": { "table": "copies", "columns": ["book_id"] },
+      "childCardinality": "0..n",
+      "onDelete": "restrict"
+    },
+    {
+      "name": "loans_copy_id_fkey",
+      "parent": { "table": "copies", "columns": ["id"] },
+      "child": { "table": "loans", "columns": ["copy_id"] },
+      "childCardinality": "0..n",
+      "onDelete": "restrict"
+    },
+    {
+      "name": "loans_member_id_fkey",
+      "parent": { "table": "members", "columns": ["id"] },
+      "child": { "table": "loans", "columns": ["member_id"] },
+      "childCardinality": "0..n",
+      "onDelete": "restrict"
+    }
+  ],
+  "layout": {
+    "authors": { "x": 80, "y": 420 },
+    "book_authors": { "x": 580, "y": 430 },
+    "book_loan_counts": { "x": 880, "y": 60 },
+    "books": { "x": 320, "y": 200 },
+    "copies": { "x": 580, "y": 260 },
+    "loans": { "x": 880, "y": 300 },
+    "members": { "x": 880, "y": 540 },
+    "open_loans": { "x": 1220, "y": 200 },
+    "overdue_loans": { "x": 1500, "y": 380 },
+    "publishers": { "x": 80, "y": 200 }
+  }
+}

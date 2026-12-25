@@ -9,7 +9,9 @@ import {
   resolveType,
   type Table,
 } from "../../model.ts";
+import { orderViews, viewSources } from "../../views.ts";
 import type { DesignIssue } from "../dialect.ts";
+import { type Add, checkUpdatable, checkViews, type ViewContext } from "../view-check.ts";
 import {
   canonicalType,
   comparable,
@@ -41,14 +43,45 @@ export function checkDesign(model: Model): DesignIssue[] {
     });
   }
   const tables = [...model.tables].sort((a, b) => compare(a.name, b.name));
-  checkObjectNames(tables, issues);
+  checkObjectNames(model, tables, issues);
   for (const t of tables) checkTable(model, t, issues);
   for (const r of model.relations) checkRelation(model, r, issues);
+  const empty = emptyViews(model);
+  checkViews(model, issues, (context) => checkView(context, empty));
   return issues.sort((a, b) => compare(a.severity, b.severity));
 }
 
-/** テーブル、主キー、ユニーク制約、インデックスの名前は、スキーマの中で重複できない */
-function checkObjectNames(tables: Table[], issues: DesignIssue[]): void {
+/** 中身を入れずに作るマテリアライズドビューと、それを読む普通のビュー → 中身のないもの */
+function emptyViews(model: Model): ReadonlyMap<string, string> {
+  const found = new Map<string, string>();
+  const sources = viewSources(model);
+  for (const v of orderViews(model, sources).ordered) {
+    const from = v.noData
+      ? v.name
+      : sources
+          .get(v.name)
+          ?.map((s) => found.get(s))
+          .find((s) => s !== undefined);
+    if (from !== undefined) found.set(v.name, from);
+  }
+  return found;
+}
+
+function checkView({ view, query, find, add }: ViewContext, empty: ReadonlyMap<string, string>): void {
+  const names = [view.name, ...view.columns.map((c) => c.name), ...(view.indexes ?? []).map((i) => i.name)];
+  checkLength(names, add);
+  checkUpdatable({ view, query, find, add });
+  const from = empty.get(view.name);
+  if (view.materialized && !view.noData && from !== undefined) {
+    add(
+      "error",
+      `中身を入れずに作る ${from} を読むので、作るときに失敗します。このビューも、中身を入れずに作ってください`,
+    );
+  }
+}
+
+/** テーブル、ビュー、主キー、ユニーク制約、インデックスの名前は、スキーマの中で重複できない */
+function checkObjectNames(model: Model, tables: Table[], issues: DesignIssue[]): void {
   const owners = new Map<string, string>();
   const claim = (name: string, what: string, table: string) => {
     const other = owners.get(name);
@@ -66,6 +99,10 @@ function checkObjectNames(tables: Table[], issues: DesignIssue[]): void {
     for (const u of t.uniques ?? []) claim(u.name, `${t.name} のユニーク制約`, t.name);
     for (const i of t.indexes ?? []) claim(i.name, `${t.name} のインデックス`, t.name);
   }
+  for (const v of model.views) claim(v.name, `ビュー ${v.name} `, v.name);
+  for (const v of model.views) {
+    for (const i of v.indexes ?? []) claim(i.name, `${v.name} のインデックス`, v.name);
+  }
 }
 
 function checkTable(model: Model, t: Table, issues: DesignIssue[]): void {
@@ -75,13 +112,17 @@ function checkTable(model: Model, t: Table, issues: DesignIssue[]): void {
   const names = [t.name, ...t.columns.map((c) => c.name)];
   names.push(...(t.uniques ?? []).map((u) => u.name), ...(t.indexes ?? []).map((i) => i.name));
   if (t.primaryKey?.name) names.push(t.primaryKey.name);
+  checkLength(names, add);
+  if (t.columns.length === 0) add("warning", "カラムがありません");
+  else if (!t.primaryKey) add("warning", "主キーがありません");
+  for (const c of t.columns) checkColumn(resolveType(model, c), c, (s, m) => add(s, `${c.name}: ${m}`));
+}
+
+function checkLength(names: readonly string[], add: Add): void {
   for (const n of names) {
     if (byteLength(n) > MAX_IDENTIFIER)
       add("warning", `名前「${n}」は ${MAX_IDENTIFIER} バイトを超えるので、途中で切られます`);
   }
-  if (t.columns.length === 0) add("warning", "カラムがありません");
-  else if (!t.primaryKey) add("warning", "主キーがありません");
-  for (const c of t.columns) checkColumn(resolveType(model, c), c, (s, m) => add(s, `${c.name}: ${m}`));
 }
 
 /** DDL が失敗する型の誤り */

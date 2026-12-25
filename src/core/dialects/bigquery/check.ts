@@ -7,12 +7,17 @@ import {
   relationKey,
   resolveType,
   type Table,
+  type View,
+  type ViewColumn,
 } from "../../model.ts";
 import { commentText } from "../comment.ts";
 import type { DesignIssue } from "../dialect.ts";
 import { relationTables } from "../keys.ts";
+import { checkViews } from "../view-check.ts";
+import { MAX_CLUSTER } from "./limits.ts";
 import { parsePartition } from "./partition.ts";
 import { baseType, canBeKey, canCluster, typeError } from "./types.ts";
+import { checkBigQueryView } from "./view-check.ts";
 
 const MAX_COLUMNS = 10_000;
 const MAX_COLUMN_NAME = 300;
@@ -21,7 +26,6 @@ const MAX_COLUMN_DESCRIPTION = 1024;
 const MAX_TABLE_DESCRIPTION = 16_384;
 const MAX_KEY = 16;
 const MAX_FOREIGN_KEYS = 64;
-export const MAX_CLUSTER = 4;
 
 const TABLE_NAME = /^[\p{L}\p{M}\p{N}\p{Pc}\p{Pd}\p{Zs}]+$/u;
 const COLUMN_NAME = /^[\p{L}\p{M}\p{N}\p{Pc}\p{Pd}\s&%=+:'<>#|]+$/u;
@@ -54,17 +58,19 @@ export function checkDesign(model: Model): DesignIssue[] {
       issues.push({ severity, relation: relationKey(r), message: `${r.name}: ${message}` }),
     );
   }
+  checkViews(model, issues, (context) => {
+    const { view, add } = context;
+    checkTableName(view, "ビュー", add);
+    for (const c of view.columns) {
+      checkColumnName(c, (severity, message) => add(severity, `${c.name}: ${message}`));
+    }
+    checkBigQueryView(model, context);
+  });
   return issues.sort((a, b) => compare(a.severity, b.severity));
 }
 
 function checkTable(model: Model, t: Table, add: Add): void {
-  if (!TABLE_NAME.test(t.name)) add("error", "テーブルの名前に使えるのは、文字、数字、空白、_、- だけです");
-  if (new TextEncoder().encode(t.name).length > MAX_TABLE_NAME) {
-    add("error", `テーブルの名前が ${MAX_TABLE_NAME} バイトを超えています`);
-  }
-  if ((commentText(t)?.length ?? 0) > MAX_TABLE_DESCRIPTION) {
-    add("error", `論理名とコメントが、合わせて ${MAX_TABLE_DESCRIPTION} 文字を超えています`);
-  }
+  checkTableName(t, "テーブル", add);
   if (t.columns.length === 0) add("error", "カラムがありません");
   if (t.columns.length > MAX_COLUMNS) add("error", `カラムが ${MAX_COLUMNS} 個を超えています`);
   const names = new Set<string>();
@@ -84,13 +90,27 @@ function checkTable(model: Model, t: Table, add: Add): void {
   }
 }
 
-function checkColumn(model: Model, t: Table, c: Column, add: Add): void {
+function checkTableName(t: Table | View, what: string, add: Add): void {
+  if (!TABLE_NAME.test(t.name)) add("error", `${what}の名前に使えるのは、文字、数字、空白、_、- だけです`);
+  if (new TextEncoder().encode(t.name).length > MAX_TABLE_NAME) {
+    add("error", `${what}の名前が ${MAX_TABLE_NAME} バイトを超えています`);
+  }
+  if ((commentText(t)?.length ?? 0) > MAX_TABLE_DESCRIPTION) {
+    add("error", `論理名とコメントが、合わせて ${MAX_TABLE_DESCRIPTION} 文字を超えています`);
+  }
+}
+
+function checkColumnName(c: Column | ViewColumn, add: Add): void {
   if (!COLUMN_NAME.test(c.name)) add("error", "カラムの名前に、使えない記号があります");
   if (COLUMN_PREFIX.test(c.name)) add("error", "カラムの名前のはじめが、BigQuery が内部で使うものと同じです");
   if (c.name.length > MAX_COLUMN_NAME) add("error", `カラムの名前が ${MAX_COLUMN_NAME} 文字を超えています`);
   if ((commentText(c)?.length ?? 0) > MAX_COLUMN_DESCRIPTION) {
     add("error", `論理名とコメントが、合わせて ${MAX_COLUMN_DESCRIPTION} 文字を超えています`);
   }
+}
+
+function checkColumn(model: Model, t: Table, c: Column, add: Add): void {
+  checkColumnName(c, add);
   const type = resolveType(model, c);
   const mistake = typeError(type);
   if (mistake) add("error", mistake);

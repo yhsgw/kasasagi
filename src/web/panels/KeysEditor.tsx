@@ -1,20 +1,15 @@
 import * as edit from "../../core/edit.ts";
-import type { Index, IndexColumn, Table, Unique } from "../../core/model.ts";
+import type { Index, IndexColumn, Item, Table, Unique } from "../../core/model.ts";
 import type { Editing } from "../useDocument.ts";
 import { TextField } from "./fields.tsx";
 
 // 行のキーには位置を使う。改名しても入力欄を作り直さないようにするため
 export function KeysEditor({ table, apply, attempt }: Editing & { table: Table }) {
   const uniques = table.uniques ?? [];
-  const indexes = table.indexes ?? [];
   const first = table.columns[0]?.name;
 
   const putUnique = (at: number, value: Unique | undefined) =>
     apply((m) => edit.putUnique(m, table.name, at, value));
-  const putIndex = (at: number, value: Index | undefined) =>
-    apply((m) => edit.putIndex(m, table.name, at, value));
-  const newName = (suffix: string) => (taken: string[]) =>
-    edit.freeName(`${table.name}_${first}_${suffix}`, taken);
 
   return (
     <div className="keys">
@@ -49,7 +44,7 @@ export function KeysEditor({ table, apply, attempt }: Editing & { table: Table }
           onClick={() =>
             apply((m) =>
               edit.putUnique(m, table.name, uniques.length, {
-                name: newName("key")(edit.objectNames(m, table.name)),
+                name: edit.freeName(`${table.name}_${first}_key`, edit.objectNames(m, table.name)),
                 columns: [first as string],
               }),
             )
@@ -58,64 +53,75 @@ export function KeysEditor({ table, apply, attempt }: Editing & { table: Table }
           ユニーク制約を追加
         </button>
       </section>
-      <section aria-label="インデックス">
-        <h3>インデックス</h3>
-        {indexes.map((x, i) => (
-          <div className="key-row" key={i}>
-            <TextField
-              label={`インデックス ${x.name} の名前`}
-              value={x.name}
-              onCommit={(name) => attempt((m) => edit.putIndex(m, table.name, i, { ...x, name }))}
-            />
-            <label className="check">
-              <input
-                type="checkbox"
-                aria-label={`${x.name} をユニークにする`}
-                checked={x.unique === true}
-                onChange={(e) => putIndex(i, { ...x, unique: e.target.checked || undefined })}
-              />
-              ユニーク
-            </label>
-            <ColumnPicker
-              label={x.name}
-              table={table}
-              columns={x.columns}
-              ordered
-              onChange={(columns) => putIndex(i, { ...x, columns })}
-            />
-            <button
-              type="button"
-              className="danger"
-              aria-label={`${x.name} を削除`}
-              onClick={() => putIndex(i, undefined)}
-            >
-              削除
-            </button>
-          </div>
-        ))}
-        <button
-          type="button"
-          disabled={first === undefined}
-          onClick={() =>
-            apply((m) =>
-              edit.putIndex(m, table.name, indexes.length, {
-                name: newName("idx")(edit.objectNames(m, table.name)),
-                columns: [{ name: first as string }],
-              }),
-            )
-          }
-        >
-          インデックスを追加
-        </button>
-      </section>
+      <IndexEditor table={table} apply={apply} attempt={attempt} />
     </div>
+  );
+}
+
+/** テーブルかマテリアライズドビューの、インデックス */
+export function IndexEditor({ table, apply, attempt }: Pick<Editing, "apply" | "attempt"> & { table: Item }) {
+  const indexes = table.indexes ?? [];
+  const first = table.columns[0]?.name;
+  const putIndex = (at: number, value: Index | undefined) =>
+    apply((m) => edit.putIndex(m, table.name, at, value));
+  return (
+    <section aria-label="インデックス">
+      <h3>インデックス</h3>
+      {indexes.map((x, i) => (
+        <div className="key-row" key={i}>
+          <TextField
+            label={`インデックス ${x.name} の名前`}
+            value={x.name}
+            onCommit={(name) => attempt((m) => edit.putIndex(m, table.name, i, { ...x, name }))}
+          />
+          <label className="check">
+            <input
+              type="checkbox"
+              aria-label={`${x.name} をユニークにする`}
+              checked={x.unique === true}
+              onChange={(e) => putIndex(i, { ...x, unique: e.target.checked || undefined })}
+            />
+            ユニーク
+          </label>
+          <ColumnPicker
+            label={x.name}
+            table={table}
+            columns={x.columns}
+            ordered
+            onChange={(columns) => putIndex(i, { ...x, columns })}
+          />
+          <button
+            type="button"
+            className="danger"
+            aria-label={`${x.name} を削除`}
+            onClick={() => putIndex(i, undefined)}
+          >
+            削除
+          </button>
+        </div>
+      ))}
+      <button
+        type="button"
+        disabled={first === undefined}
+        onClick={() =>
+          apply((m) =>
+            edit.putIndex(m, table.name, indexes.length, {
+              name: edit.freeName(`${table.name}_${first}_idx`, edit.objectNames(m, table.name)),
+              columns: [{ name: first as string }],
+            }),
+          )
+        }
+      >
+        インデックスを追加
+      </button>
+    </section>
   );
 }
 
 /** 順番に意味のある、カラムの並びを選ぶ */
 export function ColumnPicker(props: {
   label: string;
-  table: Table;
+  table: Item;
   columns: IndexColumn[];
   ordered?: boolean;
   /** 選べる数。省くと、いくつでも */
