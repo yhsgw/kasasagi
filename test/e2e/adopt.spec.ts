@@ -223,6 +223,44 @@ test("改名は、決めるまでその組だけを残す。決めると、位�
   expect(saved.views).toEqual(mine.views);
 });
 
+test("テーブルの改名を先に取り入れても、残した組と、外した選択を引き継ぐ", async ({ workspace, page }) => {
+  await workspace.open(serializeModel(mine));
+  await compareWith(
+    page,
+    workspace,
+    later((m) => {
+      const client = tableOf(m, "client");
+      client.name = "customers";
+      Object.assign(client.columns[1] ?? {}, { name: "phone", type: "text" });
+      client.columns.push({ name: "fax", type: "text" });
+      m.views = [];
+      m.relations = [];
+    }),
+  );
+  await row(page, /^違い: client テーブル/).click();
+  await page.getByLabel("名前が変わったものなら、相手での名前").selectOption("customers");
+  await button(page, "改名として扱う").click();
+  await row(page, /^違い: client\.tel カラム/).click();
+  await page.getByLabel("名前が変わったものなら、相手での名前").selectOption("phone");
+  await button(page, "改名として扱う").click();
+  await button(page, "すべて外す").click();
+  await row(page, /^改名: client テーブル/)
+    .locator(".check")
+    .click();
+  await adoptButton(page, 1).click();
+  await confirmation(page).getByRole("button", { name: "取り入れる", exact: true }).click();
+
+  await expect(workspace.table("customers")).toBeVisible();
+  // 決めた組は改名のまま残り、外したものは選ばれていない
+  await expect(row(page, /^改名: customers\.tel カラム.*phone/)).toHaveAttribute("aria-checked", "false");
+  await expect(row(page, /^違い: customers\.fax カラム/)).toHaveAttribute("aria-checked", "false");
+  await expect(row(page, /customers\.phone/)).toHaveCount(0);
+  await expect(button(page, /件を取り入れる$/)).toHaveCount(0);
+  await page.keyboard.press("Control+z");
+  await expect(row(page, /^改名: client\.tel カラム.*phone/)).toHaveAttribute("aria-checked", "false");
+  await expect(adoptButton(page, 1)).toBeVisible();
+});
+
 test("一覧に出していない違いと、確認済みのものは、取り入れない。件数も合わせる", async ({
   workspace,
   page,

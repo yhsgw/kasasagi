@@ -24,6 +24,7 @@ import type { Adoption } from "./useAdoption.ts";
 import type { ComparisonState } from "./useComparison.ts";
 
 type Shown = Row & ListRow;
+const NOT_ADOPTABLE = "図にできない定義なので、取り入れられません。";
 
 /** 値を、見えない文字も見える形にして 1 行で書く */
 const plain = (parts: readonly Part[]): string =>
@@ -136,7 +137,7 @@ export function CompareResult(props: {
     if (!adoption || !r || r.heading) return;
     setChosen({ key: r.key, at: i });
     if (r.type === "difference") setMessage(adoption.toggle([r.item.id], !adoption.chosen.has(r.item.id)));
-    else if (r.type === "note") setMessage("図にできない定義なので、取り入れられません");
+    else if (r.type === "note") setMessage(NOT_ADOPTABLE);
     else if (r.type === "candidate") setMessage("改名として扱うかどうかを、先に決めてください");
   };
   const checkedOf = (r: Shown): boolean | undefined =>
@@ -414,14 +415,13 @@ function Detail(props: {
       <>
         <pre>{lines(row.item.detail === "" ? plain(text.body) : row.item.detail)}</pre>
         {reasons}
-        {adoption && <p className="hint">図にできない定義なので、取り入れられません。</p>}
+        {adoption && props.message !== NOT_ADOPTABLE && <p className="hint">{NOT_ADOPTABLE}</p>}
       </>,
       record,
     );
 
   const d = row.item;
   const [mine, theirs] = (["mine", "theirs"] as const).map((side) => fullText(d, side));
-  /** 両方の値を下に並べるなら、同じことを 2 回書かない */
   const blocked = adoption?.plan.blocked.get(d.id);
   const refusal = blocked && describeRefusal(blocked, report);
   const toggle = (ids: readonly string[], on: boolean, label: string) =>
@@ -434,6 +434,7 @@ function Detail(props: {
   const owner = ownerOf(d);
   const siblings = adoption && owner !== undefined ? adoption.siblings(owner) : [];
   const allOn = siblings.every((id) => adoption?.chosen.has(id));
+  /** 両方の値を下に並べるなら、同じことを 2 回書かない */
   const both = d.field !== "sql" && d.op === "change" && (mine ?? theirs) !== undefined;
   return frame(
     title,

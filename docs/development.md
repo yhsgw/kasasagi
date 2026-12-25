@@ -32,6 +32,12 @@
 
 テスト用の DB は、テストのたびに起動します。データはメモリだけに置き、ポートは PC に公開しません。
 
+違いの取り入れは、でたらめに変えたモデルでも確かめます。回数と乱数の種は決めてあり、失敗すると種を表示します。環境変数で変えて動かすには、`ADOPT_TIMES`(回数)と `ADOPT_SEED`(最初の種)を使います。
+
+```sh
+./dev run sh -c "ADOPT_SEED=1234 ADOPT_TIMES=1 npx vitest run --configLoader native --project unit adopt-"
+```
+
 `./dev test-app` だけはコンテナの外で動き、`docker` と `curl` を使います。
 
 ## よく使うコマンド
