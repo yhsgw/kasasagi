@@ -10,6 +10,7 @@ import { readQuery } from "../../../src/core/sql/query.ts";
 import { MYSQL_QUERY } from "../../../src/core/sql/syntaxes.ts";
 import { viewSources } from "../../../src/core/views.ts";
 import { readDefinition } from "../../../src/server/import/mysql.ts";
+import { differencesFrom } from "../../compare-samples.ts";
 import { COMMON, MYSQL, mysqlViews, NOT_UPDATABLE, REJECTED_VIEWS, shopTables } from "../../view-samples.ts";
 import { withDatabase } from "./server.ts";
 import type { Target } from "./target.ts";
@@ -109,6 +110,12 @@ export function testViews({ source, hosts, convert }: Target): void {
         for (const [i, sql] of all.entries()) await db.query(`create view v${i} as ${sql}\n`);
         const { model: first, skipped } = await importFrom(host, name);
         expect(skipped.map((s) => `${s.kind} ${s.name}`)).toEqual(["ビューの作成者 root@%"]);
+        const own = mysqlViews(convert);
+        const known = {
+          ...first,
+          views: first.views.filter((v) => own.views.some((o) => o.name === v.name)),
+        };
+        expect(differencesFrom(own, known)).toEqual([]);
         expect(first.views).toHaveLength(all.length + mysqlViews(convert).views.length);
         expect(errors(first)).toEqual([]);
         expect(first.views.flatMap((v) => v.sql).join("\n")).not.toContain(name);

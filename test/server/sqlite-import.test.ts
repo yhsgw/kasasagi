@@ -10,6 +10,7 @@ import { canonicalType } from "../../src/core/dialects/sqlite/types.ts";
 import { parseModel, serializeModel } from "../../src/core/file.ts";
 import { type Model, resolveType } from "../../src/core/model.ts";
 import { importFiles } from "../../src/server/import/index.ts";
+import { differencesFrom, expectSampleComparison, sampleTables } from "../compare-samples.ts";
 import { generateModel } from "../generate.ts";
 import { builtinNamesModel, cyclicModel } from "../samples.ts";
 import { forSqlite, trickySqlite } from "../sqlite-samples.ts";
@@ -87,7 +88,14 @@ test.each<[string, Model]>([
   for (const { model: back, skipped } of [await fromSql(ddl), await open(makeDatabase(ddl))]) {
     expect(comparableForm(back)).toBe(comparableForm(model));
     expect(skipped).toEqual([]);
+    expect(differencesFrom(model, back)).toEqual([]);
   }
+});
+
+test("人が書いたままの型とデフォルトを、DB が残したものと比べられる", async () => {
+  const { model, sql } = sampleTables("sqlite");
+  const { model: back, skipped } = await open(makeDatabase(sql));
+  expectSampleComparison(model, back, skipped);
 });
 
 test("ビューの SELECT 文とコメントは、書いたまま戻る", async () => {
@@ -95,6 +103,7 @@ test("ビューの SELECT 文とコメントは、書いたまま戻る", async 
   const ddl = generateDdl(model);
   for (const { model: back, skipped } of [await fromSql(ddl), await open(makeDatabase(ddl))]) {
     expect(skipped).toEqual([]);
+    expect(differencesFrom(model, back)).toEqual([]);
     for (const v of model.views) {
       const found = back.views.find((b) => b.name === v.name);
       expect(found?.sql).toEqual(v.sql);

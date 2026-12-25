@@ -27,7 +27,7 @@
 | `./dev fast` | lint、型検査、単体テスト、サーバーのテスト。SQLite の DDL の実行と取り込みも含みます |
 | `./dev test-db` | PostgreSQL 19、18、15、MySQL 9.7、8.4、MariaDB 12.3、11.8、11.4 での、DDL の実行と取り込み |
 | `./dev test-e2e` | ブラウザでの操作 |
-| `./dev test-app` | 実行用イメージと `./kasasagi` での起動 |
+| `./dev test-app` | 実行用イメージと、`./kasasagi` での起動、`check`、`ddl`、`compare` のコマンド |
 | `./dev check` | 上のすべて |
 
 テスト用の DB は、テストのたびに起動します。データはメモリだけに置き、ポートは PC に公開しません。

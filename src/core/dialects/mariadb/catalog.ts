@@ -1,8 +1,10 @@
 // MariaDB の information_schema の読み方。MySQL と違うところだけを持つ。
+
 import type { Definition, Source } from "../mysql/catalog.ts";
 import { normalizeString, plainNumber } from "../mysql/catalog.ts";
 import { quoted } from "../mysql/ddl.ts";
 import { parseType } from "../mysql/types.ts";
+import type { NoteKind } from "../notes.ts";
 import { MARIADB } from "./product.ts";
 import { QUERY } from "./query.ts";
 
@@ -61,7 +63,7 @@ const isJsonCheck = (check: Definition["checks"][number]): boolean =>
 /** 普通のテーブルと外部キーの形にそろえる。表せないものは skip で知らせる */
 function prepare(
   found: Definition,
-  skip: (kind: string, target: string, detail?: string) => void,
+  skip: (kind: NoteKind, target: string, detail?: string) => void,
 ): Definition {
   const rowEnds = new Set(
     found.columns.filter((c) => c.generation === "ROW END").map((c) => `${c.table}\n${c.name}`),

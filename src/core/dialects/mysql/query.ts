@@ -26,6 +26,9 @@ export const COLUMNS = {
 export const COLUMNS_FROM = `COLUMNS c JOIN information_schema.TABLES t
        ON t.TABLE_SCHEMA = c.TABLE_SCHEMA AND t.TABLE_NAME = c.TABLE_NAME WHERE c.TABLE_SCHEMA = DATABASE()`;
 
+/** 'user'@'host' と user@host を比べる */
+const OWN = "REPLACE(GRANTEE, '''', '') = REPLACE(CURRENT_USER(), '''', '')";
+
 /** 項目の名前と、その値を作る式。並び順のまま出力する */
 export const SECTIONS = {
   tables: list(
@@ -93,6 +96,13 @@ export const SECTIONS = {
   ),
   routines: list({ name: "ROUTINE_NAME" }, "ROUTINES WHERE ROUTINE_SCHEMA = DATABASE()"),
   events: list({ name: "EVENT_NAME" }, "EVENTS WHERE EVENT_SCHEMA = DATABASE()"),
+  // 権限のないテーブルは、エラーにならずに見えないだけなので、全部が見えているかを確かめる。
+  // ほかの利用者の行も見えることがあるので、自分の行だけを読む
+  globalGrants: list({ type: "PRIVILEGE_TYPE" }, `USER_PRIVILEGES WHERE ${OWN}`),
+  databaseGrants: list(
+    { database: "TABLE_SCHEMA", type: "PRIVILEGE_TYPE" },
+    `SCHEMA_PRIVILEGES WHERE ${OWN} AND DATABASE() LIKE TABLE_SCHEMA`,
+  ),
 };
 
 /** 項目を 1 つの JSON にまとめる問い合わせ */
@@ -109,4 +119,8 @@ ${Object.entries(sections)
 ) AS definition;
 `;
 
-export const QUERY = definitionQuery(RESULT_MARK, SECTIONS);
+export const QUERY = definitionQuery(RESULT_MARK, {
+  ...SECTIONS,
+  // 有効なら、全体への権限があっても、一部のデータベースだけ取り消されていることがある
+  partialRevokes: "@@partial_revokes",
+});

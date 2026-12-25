@@ -16,6 +16,7 @@ import {
 import { parseComment } from "../comment.ts";
 import type { Skipped } from "../dialect.ts";
 import { atMostOne } from "../keys.ts";
+import type { NoteKind } from "../notes.ts";
 import { type DefinedView, viewsFrom } from "../view-definition.ts";
 import { defaultPrimaryKeyName } from "./check.ts";
 import { canonicalType, typeProblem } from "./types.ts";
@@ -101,7 +102,7 @@ export interface CatalogView {
 }
 
 export interface CatalogOther {
-  kind: string;
+  kind: NoteKind;
   name: string;
 }
 
@@ -131,7 +132,8 @@ const SERIALS = new Map([
 
 export function modelFromCatalog(name: string, catalog: Catalog): { model: Model; skipped: Skipped[] } {
   const skipped: Skipped[] = [];
-  const skip = (kind: string, target: string, detail: string) => skipped.push({ kind, name: target, detail });
+  const skip = (kind: NoteKind, target: string, detail: string) =>
+    skipped.push({ kind, name: target, detail });
 
   const columnsOf = Map.groupBy(catalog.columns, (c) => c.table);
   const sequences = new Map(catalog.sequences.map((s) => [`${s.table}.${s.column}`, s]));
@@ -262,7 +264,7 @@ export function modelFromCatalog(name: string, catalog: Catalog): { model: Model
   return { model, skipped };
 }
 
-type Skip = (kind: string, target: string, detail: string) => void;
+type Skip = (kind: NoteKind, target: string, detail: string) => void;
 
 const isOn = (value: string): boolean => /^(t(rue)?|on|y(es)?|1)$/i.test(value);
 

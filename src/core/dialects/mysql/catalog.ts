@@ -9,6 +9,7 @@ import {
   modelFromTables,
 } from "../definition.ts";
 import type { Skipped } from "../dialect.ts";
+import type { NoteKind } from "../notes.ts";
 import { type DefinedView, withoutDatabase } from "../view-definition.ts";
 import { quoted } from "./ddl.ts";
 import { MYSQL, type Product } from "./product.ts";
@@ -80,10 +81,14 @@ const Definition = z.object({
   events: rows({ name: z.string() }),
   periods: rows({ table: z.string(), name: z.string(), start: z.string(), end: z.string() }).default([]),
   periodKeys: rows({ table: z.string(), name: z.string() }).default([]),
+  // 前の版の問い合わせの結果には、権限の項目がない
+  globalGrants: rows({ type: z.string() }).optional(),
+  databaseGrants: rows({ database: z.string(), type: z.string() }).optional(),
+  partialRevokes: Flag.optional(),
 });
 export type Definition = z.infer<typeof Definition>;
 
-type Skip = (kind: string, target: string, detail?: string) => void;
+type Skip = (kind: NoteKind, target: string, detail?: string) => void;
 
 /** 読み取った結果の、製品ごとに違う読み方 */
 export interface Source {
@@ -148,7 +153,7 @@ export function modelFromDefinition(
   source: Source,
   name: string,
   definition: Definition,
-): { model: Model; skipped: Skipped[] } {
+): { model: Model; skipped: Skipped[]; partial?: true } {
   const skipped: Skipped[] = [];
   const skip: Skip = (kind, target, detail = "") => skipped.push({ kind, name: target, detail });
 
@@ -205,7 +210,20 @@ export function modelFromDefinition(
       );
   }
   const model = modelFromTables(source.product.database, name, tables, skipped, views);
-  return { model, skipped: skipped.sort((a, b) => compare(a.kind, b.kind) || compare(a.name, b.name)) };
+  skipped.sort((a, b) => compare(a.kind, b.kind) || compare(a.name, b.name));
+  return { model, skipped, ...(seesEverything(definition) ? {} : { partial: true }) };
+}
+
+/**
+ * データベースの全部のテーブルが見えている、と言い切れるか。
+ * ロールで得た権限は、ここには出ない。見えていても、確かめられないものとして扱う。
+ */
+function seesEverything({ globalGrants, databaseGrants, partialRevokes }: Definition): boolean {
+  const enough = (g: { type: string }) => g.type === "SELECT" || g.type === "REFERENCES";
+  if (!partialRevokes && globalGrants?.some(enough)) return true;
+  // 名前の模様が重なると、どれか 1 つの指定だけが効く。どれが効いてもよいときだけ、よしとする
+  const patterns = [...Map.groupBy(databaseGrants ?? [], (g) => g.database).values()];
+  return patterns.length > 0 && patterns.every((grants) => grants.some(enough));
 }
 
 /** MySQL の information_schema の式は、引用符と \ の前に \ が付いている。文字コードの指定も外す */
@@ -215,6 +233,7 @@ function plainExpression(expression: string): string {
     .replace(/(^|[^\w$`'])_(?:utf8mb4|utf8mb3|latin1|ascii|binary|cp932|ujis|sjis)(?=')/g, "$1");
 }
 
+const HIDDEN_COLUMN = "権限がなく、見えないカラムがあります";
 const OLD_RESULT = "新しい問い合わせで書き出すと、ビューも取り込めます";
 
 function convertView(
@@ -347,6 +366,8 @@ function addIndexes(source: Source, table: DefinedTable, found: Definition["inde
     if (first.type !== "BTREE" && first.type !== "HASH") reason = `${first.type} インデックス`;
     else if (columns.some((c) => c.expression !== null)) reason = "式インデックス";
     else if (columns.some((c) => c.part !== null)) reason = "カラムの先頭だけのインデックス";
+    // カラムごとの権限しかないと、インデックスは見えても、そのカラムが見えないことがある
+    else if (names.some((n) => !table.columns.some((c) => c.name === n))) reason = HIDDEN_COLUMN;
     if (reason !== undefined) {
       skip("インデックス", label, reason);
       continue;

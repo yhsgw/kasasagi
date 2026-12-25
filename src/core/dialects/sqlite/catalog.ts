@@ -7,6 +7,7 @@ import {
   modelFromTables,
 } from "../definition.ts";
 import type { Skipped } from "../dialect.ts";
+import type { NoteKind } from "../notes.ts";
 import type { DefinedView } from "../view-definition.ts";
 import { type ParsedTable, parseCreateTable, parseCreateView } from "./parse.ts";
 import { canonicalType } from "./types.ts";
@@ -70,7 +71,7 @@ const ACTIONS: Record<string, ReferentialAction | undefined> = {
 
 const same = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
-type Skip = (kind: string, target: string, detail?: string) => void;
+type Skip = (kind: NoteKind, target: string, detail?: string) => void;
 
 export function modelFromSqlite(name: string, found: SqliteDefinition): { model: Model; skipped: Skipped[] } {
   const skipped: Skipped[] = [...found.notes];

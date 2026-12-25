@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createConnection } from "mysql2/promise";
 import { describe, expect, test } from "vitest";
+import { compareModels } from "../../../src/core/compare/diff.ts";
 import { generateDdl } from "../../../src/core/dialects/index.ts";
 import { modelFromDefinition, parseDefinition } from "../../../src/core/dialects/mysql/catalog.ts";
 import { canonicalType } from "../../../src/core/dialects/mysql/types.ts";
@@ -10,6 +11,7 @@ import { parseModel, serializeModel } from "../../../src/core/file.ts";
 import { type Model, resolveType } from "../../../src/core/model.ts";
 import type { ConnectionInput } from "../../../src/server/import/connection.ts";
 import { readDefinition } from "../../../src/server/import/mysql.ts";
+import { differencesFrom, expectSampleComparison, sampleTables } from "../../compare-samples.ts";
 import { generateModel } from "../../generate.ts";
 import { builtinNamesModel, cyclicModel } from "../../samples.ts";
 import { withDatabase } from "./server.ts";
@@ -64,6 +66,16 @@ export function testImport({ source, hosts, convert, tricky, unsupported }: Targ
         const { model: back, skipped } = await importFrom(host, database, model.name);
         expect(comparableForm(back)).toBe(comparableForm(model));
         expect(skipped).toEqual([]);
+        expect(differencesFrom(model, back)).toEqual([]);
+      });
+    });
+
+    test("人が書いたままの型とデフォルトを、DB の書き直したものと比べられる", async () => {
+      await withDatabase(host, async (db, database) => {
+        const { model, sql } = sampleTables(source.product.database);
+        await db.query(sql);
+        const { model: back, skipped } = await importFrom(host, database);
+        expectSampleComparison(model, back, skipped);
       });
     });
 
@@ -98,6 +110,54 @@ export function testImport({ source, hosts, convert, tricky, unsupported }: Targ
       });
     });
 
+    test("全部のテーブルが見えていると言い切れない利用者を見分け、「モデルだけにある」と断定しない", async () => {
+      await withDatabase(host, async (db, database) => {
+        const [user, role] = [`partial_${process.pid}`, `partial_role_${process.pid}`];
+        const password = randomBytes(12).toString("hex");
+        await db.query(
+          "CREATE TABLE seen (id int, name int, KEY k (id, name)); CREATE TABLE unseen (id int)",
+        );
+        const all = (await importFrom(host, database)).model;
+        const isMysql = source.product.database === "mysql";
+        const like = database.replaceAll("_", "\\_").replace(/.$/, "%");
+        const withRole = `CREATE ROLE ${role}; GRANT SELECT ON ${database}.* TO ${role}; GRANT ${role} TO ${user}`;
+        const activate = `SET DEFAULT ROLE ${role} ${isMysql ? "TO" : "FOR"} ${user}`;
+        const cases: [grants: string, partial: boolean, tables: number][] = [
+          [`GRANT SELECT ON ${database}.* TO ${user}`, false, 2],
+          [`GRANT REFERENCES ON *.* TO ${user}`, false, 2],
+          [`GRANT SELECT ON \`${like}\`.* TO ${user}`, false, 2],
+          [`GRANT SELECT ON ${database}.seen TO ${user}`, true, 1],
+          [`GRANT SELECT (id) ON ${database}.seen TO ${user}`, true, 1],
+          [`GRANT EXECUTE ON ${database}.* TO ${user}; GRANT SELECT ON ${database}.seen TO ${user}`, true, 1],
+          // 見えてはいるが、確かめられない
+          [`${withRole}; ${activate}`, true, 2],
+          // 有効でないロールの権限は使えない
+          [`${withRole}; GRANT EXECUTE ON ${database}.* TO ${user}`, true, 0],
+        ];
+        const clean = () => db.query(`DROP USER IF EXISTS ${user}; DROP ROLE IF EXISTS ${role}`);
+        try {
+          for (const [grants, partial, tables] of cases) {
+            await clean();
+            await db.query(`CREATE USER ${user} IDENTIFIED BY '${password}'; ${grants}`);
+            const found = modelFromDefinition(source, "x", await read({ host, database, user, password }));
+            expect({ grants, partial: found.partial ?? false, tables: found.model.tables.length }).toEqual({
+              grants,
+              partial,
+              tables,
+            });
+            const { differences } = compareModels(all, found.model, {
+              from: "database",
+              skipped: found.skipped,
+              partial,
+            });
+            expect(differences.filter((d) => d.certainty === "sure")).toEqual([]);
+          }
+        } finally {
+          await clean();
+        }
+      });
+    });
+
     test.each(["SELECT", "REFERENCES"])(
       "%s の権限だけの利用者でも、外部キーまで読める",
       async (privilege) => {
@@ -110,11 +170,12 @@ export function testImport({ source, hosts, convert, tricky, unsupported }: Targ
           );
           const env = { ...process.env };
           try {
-            const { model, skipped } = modelFromDefinition(
+            const { model, skipped, partial } = modelFromDefinition(
               source,
               "x",
               await read({ host, database, user, password }),
             );
+            expect(partial).toBeUndefined();
             // MariaDB では、SELECT だけだと外部キーの動作が見えない
             const readsActions = source.product.database === "mysql" || privilege === "REFERENCES";
             if (privilege === "REFERENCES") {

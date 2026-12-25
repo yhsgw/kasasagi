@@ -107,3 +107,100 @@ for kind in mysql mariadb; do
   case "$out" in *"--database $kind"*) ;; *) fail "DB の種類が伝わらない" ;; esac
 done
 echo "OK: DB の種類ごとの環境変数"
+
+# ここから、check、ddl、compare のコマンド
+expect_code() { # 引数: 終了コード 引数…。出力は $work/out と $work/err に残す
+  local expected=$1 actual=0
+  shift
+  ./kasasagi "$@" >"$work/out" 2>"$work/err" || actual=$?
+  [ "$actual" = "$expected" ] || { cp "$work/out" "$work/log-out"; cp "$work/err" "$work/log-err"; fail "終了コードが $expected でなく $actual: $*"; }
+}
+
+# 起動の失敗は、「違いがある」の 1 と紛れないように 2 にする
+expect_code 2 examples/shop.kasasagi.json --port
+expect_code 2 examples/shop.kasasagi.json --database
+expect_code 2
+failing_docker() { # 引数: build の終了コード run の終了コード
+  mkdir -p "$work/failing"
+  printf '#!/bin/sh\ncase "$1" in build) exit %s ;; run) exit %s ;; *) exit 1 ;; esac\n' "$1" "$2" >"$work/failing/docker"
+  chmod +x "$work/failing/docker"
+}
+with_failing_docker() { (PATH="$work/failing:$PATH"; expect_code "$@") || exit 1; }
+failing_docker 1 0
+with_failing_docker 2 examples/shop.kasasagi.json
+with_failing_docker 2 check examples/shop.kasasagi.json
+for code in 125 126 127 137; do
+  failing_docker 0 "$code"
+  with_failing_docker 2 check examples/shop.kasasagi.json
+done
+for code in 0 1 2 3; do
+  failing_docker 0 "$code"
+  with_failing_docker "$code" check examples/shop.kasasagi.json
+done
+echo "OK: 起動できないときの終了コード"
+
+# パスワードを引数で渡されたら断り、値はどこにも出さない
+for given in --password=himitsu -phimitsu --pass=himitsu postgres://u:himitsu@h/d --unknown=himitsu -xhimitsu; do
+  for command in "compare examples/shop.kasasagi.json --db" examples/shop.kasasagi.json; do
+    # shellcheck disable=SC2086
+    expect_code 2 $command "$given"
+    grep -q himitsu "$work/out" "$work/err" && fail "断る文に値が出る: $given"
+  done
+done
+expect_code 2 compare examples/shop.kasasagi.json --db --password himitsu
+grep -q himitsu "$work/out" "$work/err" && fail "断る文に値が出る"
+
+# docker に渡す引数。接続しないコマンドは、ネットワークも接続情報も使わない
+cp examples/shop.kasasagi.json "$work/a.kasasagi.json"
+for command in "check $work/a.kasasagi.json" "ddl $work/a.kasasagi.json" "compare $work/a.kasasagi.json --with $work/a.kasasagi.json"; do
+  # shellcheck disable=SC2086
+  out=$(passed $command)
+  case "$out" in *"--network none"*) ;; *) fail "ネットワークにつながる: $command" ;; esac
+  case "$out" in *--env* | *pgpass* | *himitsu* | *--publish*) fail "余計なものを渡している: $command" ;; esac
+  case "$out" in *"target=/model/a.kasasagi.json\",readonly"*) ;; *) fail "モデルが読み取り専用でない: $command" ;; esac
+  # 書き込める場所を渡さない
+  [ "$(echo "$out" | grep -o 'type=bind' | wc -l)" -eq "$(echo "$out" | grep -o ',readonly' | wc -l)" ] || fail "書き込める場所を渡している: $command"
+done
+out=$(passed compare "$work/a.kasasagi.json" --db)
+case "$out" in *himitsu* | *MYSQL_*) fail "docker の引数に、余計なものが出る" ;; esac
+case "$out" in *"--env PGHOST --env PGPASSWORD"*) ;; *) fail "PostgreSQL の環境変数を渡していない" ;; esac
+case "$out" in *"--network none"* | *--publish* | *--tty*) fail "DB と比べるときの起動のしかたが違う" ;; esac
+out=$(passed compare "$work/m.kasasagi.json" --db --schema x)
+case "$out" in *"--env MYSQL_HOST --env MYSQL_PWD"*) ;; *) fail "MySQL の環境変数を渡していない" ;; esac
+case "$out" in *PGHOST* | *himitsu*) fail "MySQL のモデルに、余計なものを渡している" ;; esac
+echo "OK: コマンドで docker に渡すもの"
+
+# 本物のコンテナで動かす。パスには、空白や , を含める
+mkdir "$work/設計, 1"
+model="$work/設計, 1/shop.kasasagi.json"
+cp examples/shop.kasasagi.json "$model"
+expect_code 0 check "$model"
+expect_code 0 ddl "$model"
+[ ! -s "$work/err" ] || fail "成功したのに、標準エラーに何かが出る"
+expect_code 0 ddl "$model" --output "$work/設計, 1/shop.sql"
+cmp "$work/設計, 1/shop.sql" "$work/out" 2>/dev/null && fail "ファイルに書いたのに、標準出力にも出る"
+grep -q 'CREATE TABLE' "$work/設計, 1/shop.sql" || fail "DDL を書けない"
+[ -O "$work/設計, 1/shop.sql" ] || fail "書いたファイルの所有者が実行した人でない"
+expect_code 0 compare "$model" --with "$model"
+sed 's/"name": "orders"/"name": "orders_2"/; s/"table": "orders"/"table": "orders_2"/; s/^    "orders": {/    "orders_2": {/' "$model" >"$work/b.kasasagi.json"
+expect_code 1 compare "$model" --with "$work/b.kasasagi.json"
+grep -q 'table:orders_2' "$work/out" || fail "違いが出ない"
+[ ! -s "$work/err" ] || fail "結果の一部が標準エラーに出る"
+expect_code 1 compare "$model" --with "$work/b.kasasagi.json" --accept table:orders_2
+[ -O "$work/設計, 1/shop.kasasagi-reviewed.json" ] || fail "確認済みの記録を書けない"
+expect_code 1 compare "$model" --with "$work/b.kasasagi.json"
+grep -q '確認済みの 1 件' "$work/out" || fail "確認済みの記録を読まない"
+cmp -s examples/shop.kasasagi.json "$model" || fail "モデルが書き換わっている"
+
+# SQLite の取り込みは、権限を絞った別のプロセスで動く。ネットワークのないコンテナの中でも動くこと
+printf '{\n  "format": "kasasagi",\n  "formatVersion": 2,\n  "name": "x",\n  "database": "sqlite",\n  "tables": [{ "name": "a", "columns": [{ "name": "id", "type": "INTEGER" }] }],\n  "relations": []\n}\n' >"$work/lite.kasasagi.json"
+printf 'CREATE TABLE a (id INTEGER CHECK (id > 0));' >"$work/schema.sql"
+expect_code 3 compare "$work/lite.kasasagi.json" --with "$work/schema.sql"
+expect_code 2 compare "$work/lite.kasasagi.json" --with "$work/ない.sql"
+
+# つながらない DB。接続先と認証情報を、出力に出さない
+PGHOST=127.0.0.1 PGPORT=9 PGUSER=dare PGPASSWORD=himitsu expect_code 2 compare "$model" --db
+[ ! -s "$work/out" ] || fail "失敗したのに、標準出力に何かが出る"
+grep -Eq 'himitsu|dare|127\.0\.0\.1' "$work/err" && fail "失敗の理由に、接続先か認証情報が出る"
+grep -q '接続を断られました' "$work/err" || fail "つながらない理由が出ない"
+echo "OK: コマンドの実行"
