@@ -1,4 +1,5 @@
 // ビューの編集: 追加、改名、削除、SELECT 文からのカラムの読み取り、影響の知らせ。
+import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import { describeChange, describeImpact } from "../../src/core/changes.ts";
 import { checkDesign } from "../../src/core/dialects/index.ts";
@@ -182,6 +183,36 @@ test("元のテーブルのカラムをそのまま出すものは、型と論�
   expect(plan(m, "customer_sales")).toEqual([
     ["id", "bigint", "番号"],
     ["total", undefined, undefined],
+  ]);
+});
+
+test("例のファイルのビューは、正しい設計で、SELECT 文から読み取れるカラムと一致する", () => {
+  const text = readFileSync(new URL("../../examples/library-views.kasasagi.json", import.meta.url), "utf8");
+  const m = parseModel(text);
+  expect(checkDesign(m)).toEqual([]);
+  for (const v of m.views) {
+    const found = planColumns(m, v);
+    if ("problem" in found) throw new Error(found.problem);
+    expect(found.removed).toEqual([]);
+    expect(found.columns.map((c) => c.column)).toEqual(v.columns);
+  }
+});
+
+test("型ドメインを使うカラムは、元の型にする", () => {
+  const m = sales();
+  const customers = m.tables.map((t) =>
+    t.name === "customers"
+      ? {
+          ...t,
+          columns: t.columns.map(({ type, ...c }) =>
+            c.name === "name" ? { ...c, domain: "名称" } : { ...c, type },
+          ),
+        }
+      : t,
+  );
+  const model: Model = { ...m, domains: [{ name: "名称", type: "varchar(80)" }], tables: customers };
+  expect(plan(model, "active_customers", "SELECT name FROM customers")).toEqual([
+    ["name", "varchar(80)", "氏名"],
   ]);
 });
 

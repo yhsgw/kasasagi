@@ -15,6 +15,7 @@ import {
   emptyModel,
   type Model,
   type Table,
+  type View,
 } from "../../src/core/model.ts";
 import { trickyBigQuery } from "../bigquery-samples.ts";
 import { trickyMariadb } from "../mariadb-samples.ts";
@@ -374,4 +375,93 @@ test("MySQL と MariaDB の間では、両方で使えるものを書き換え�
     ["returning.offset", "stuck"],
     ["returning.id", "check"],
   ]);
+});
+
+// ---- ビュー ----
+
+/** すべての指定を持つ、PostgreSQL と BigQuery のモデル */
+function viewModel(database: "postgresql" | "bigquery"): Model {
+  const type = database === "bigquery" ? "INT64" : "bigint";
+  // ほかの DB に当たるもののない型
+  const other = database === "bigquery" ? "GEOGRAPHY" : "tsvector";
+  const materialized: Partial<View> =
+    database === "bigquery"
+      ? {
+          partitionBy: "day",
+          clusterBy: ["id"],
+          autoRefresh: false,
+          refreshMinutes: 60,
+          stalenessMinutes: 120,
+          nonIncremental: true,
+        }
+      : { indexes: [{ name: "cached_key", unique: true, columns: [{ name: "id" }] }], noData: true };
+  return {
+    ...emptyModel("views", database),
+    ...(database === "bigquery" ? { schema: "shop" } : {}),
+    tables: [
+      {
+        name: "orders",
+        columns: [
+          { name: "id", type },
+          { name: "extra", type: other },
+          { name: "day", type: "date" },
+        ],
+      },
+    ],
+    views: [
+      {
+        name: "active",
+        logicalName: "有効",
+        comment: "説明",
+        sql: ["SELECT id, extra", "FROM shop.orders"],
+        columns: [
+          { name: "id", logicalName: "番号", type },
+          { name: "extra", type: other },
+        ],
+        ...(database === "postgresql" ? { security: "invoker", checkOption: "local" } : {}),
+      },
+      {
+        name: "cached",
+        materialized: true,
+        sql: ["SELECT id, day FROM shop.orders"],
+        columns: [{ name: "id", type }, { name: "day" }],
+        ...materialized,
+      },
+    ],
+    layout: { orders: { x: 0, y: 0 }, active: { x: 300, y: 0 }, cached: { x: 300, y: 200 } },
+  };
+}
+
+describe.each(["postgresql", "bigquery"] as const)("%s のビュー", (from) => {
+  test.each(others(from))("%s の下書きに、SELECT 文を変えずに写し、すべてを確認に出す", async (to) => {
+    const source = viewModel(from);
+    const before = serializeModel(source);
+    const result = convertModel(source, to);
+    expect(serializeModel(source)).toBe(before);
+    expect(result.model.views.map((v) => v.sql)).toEqual(source.views.map((v) => v.sql));
+    expect(result.model.layout).toEqual(source.layout);
+    const at = (status: string) => result.notes.filter((n) => n.status === status).map((n) => n.target);
+    expect(at("check")).toEqual(expect.arrayContaining(["active", "cached"]));
+    // 変換した先のファイルとして、正しく読み書きできる
+    expect(parseModel(serializeModel(result.model)).views).toHaveLength(2);
+    const kept = to === "postgresql" || to === "bigquery";
+    expect(result.model.views[1]?.materialized).toBe(kept ? true : undefined);
+    expect(result.notes.some((n) => n.message.includes("普通のビューに変えました"))).toBe(!kept);
+    await expect(text(result)).toMatchFileSnapshot(`../frozen/convert/views-${from}-${to}.txt`);
+  });
+});
+
+test("ビューと同じ名前になるインデックスは、別の名前にする", () => {
+  const source: Model = {
+    ...emptyModel("x", "mysql"),
+    tables: [
+      {
+        name: "t",
+        columns: [{ name: "id", type: "int" }],
+        indexes: [{ name: "v", columns: [{ name: "id" }] }],
+      },
+    ],
+    views: [{ name: "v", sql: ["SELECT id FROM t"], columns: [] }],
+  };
+  expect(convertModel(source, "postgresql").model.tables[0]?.indexes?.[0]?.name).toBe("t_v");
 });

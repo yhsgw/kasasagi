@@ -18,10 +18,13 @@ function issuesOf(raw: unknown): string {
 }
 
 describe("書き出し", () => {
-  test.each(["shop", "library"])("例のファイルは、読んで書いても 1 文字も変わらない: %s", (name) => {
-    const text = readFileSync(new URL(`../../examples/${name}.kasasagi.json`, import.meta.url), "utf8");
-    expect(serializeModel(parseModel(text))).toBe(text);
-  });
+  test.each(["shop", "library", "library-views"])(
+    "例のファイルは、読んで書いても 1 文字も変わらない: %s",
+    (name) => {
+      const text = readFileSync(new URL(`../../examples/${name}.kasasagi.json`, import.meta.url), "utf8");
+      expect(serializeModel(parseModel(text))).toBe(text);
+    },
+  );
 
   test("保存形式の説明にある例は examples/shop.kasasagi.json と同じ", () => {
     const doc = readFileSync(new URL("../../docs/file-format.md", import.meta.url), "utf8");

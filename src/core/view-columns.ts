@@ -1,6 +1,6 @@
 // ビューのカラムの候補を、SELECT 文から作る。入れるかどうかは、利用者が決める。
 import { dialectOf } from "./dialects/index.ts";
-import { itemsOf, type Model, type View, type ViewColumn } from "./model.ts";
+import { type Model, resolveType, type View, type ViewColumn } from "./model.ts";
 import type { Output, Query, Source } from "./sql/query.ts";
 import { queryOf, targetFinder } from "./views.ts";
 
@@ -26,11 +26,17 @@ export function planColumns(model: Model, view: View): ColumnPlan | { problem: s
   if (!query.outputs?.length) return { problem: "カラムの並びを読み取れません。カラムを直接書いてください" };
 
   const find = targetFinder(model);
-  const items = new Map(itemsOf(model).map((t) => [t.name, t]));
+  const items = new Map<string, readonly ViewColumn[]>(model.views.map((v) => [v.name, v.columns]));
+  // 型ドメインは、元の型にする。ビューのカラムには書けない
+  for (const t of model.tables)
+    items.set(
+      t.name,
+      t.columns.map((c) => ({ name: c.name, logicalName: c.logicalName, type: resolveType(model, c) })),
+    );
   /** モデルにあり、カラムも書いてあるものだけ */
   const columnsOf = (source: Source | undefined): readonly ViewColumn[] | undefined => {
     const target = source && find(source.path, view.name);
-    const columns = typeof target === "object" ? items.get(target.name)?.columns : undefined;
+    const columns = typeof target === "object" ? items.get(target.name) : undefined;
     return columns?.length ? columns : undefined;
   };
 

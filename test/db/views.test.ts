@@ -1,9 +1,10 @@
 // ビューの DDL と、SELECT 文から読み取った元のテーブルとカラムを、実際の PostgreSQL と比べる。
+import { readFileSync } from "node:fs";
 import type pg from "pg";
 import { describe, expect, test } from "vitest";
 import { checkDesign, generateDdl } from "../../src/core/dialects/index.ts";
 import { modelFromCatalog } from "../../src/core/dialects/postgresql/catalog.ts";
-import { serializeModel } from "../../src/core/file.ts";
+import { parseModel, serializeModel } from "../../src/core/file.ts";
 import type { Model, View } from "../../src/core/model.ts";
 import { readQuery } from "../../src/core/sql/query.ts";
 import { POSTGRESQL_QUERY } from "../../src/core/sql/syntaxes.ts";
@@ -157,6 +158,18 @@ describe.each(HOSTS)("%s", (host) => {
       });
     },
   );
+
+  test("例のファイルの DDL を流して、取り込み直せる", async () => {
+    const text = readFileSync(new URL("../../examples/library-views.kasasagi.json", import.meta.url), "utf8");
+    const example = parseModel(text);
+    await withDatabase(host, async (db, database) => {
+      await db.query(generateDdl(example));
+      const { model, skipped } = await importFrom(host, database);
+      expect(skipped).toEqual([]);
+      expect(withoutSql(model)).toEqual(withoutSql(example));
+      expect(viewSources(model)).toEqual(viewSources(example));
+    });
+  });
 
   test("長い SELECT 文も、取り込んで作り直せる", async () => {
     await withDatabase(host, async (db, database) => {

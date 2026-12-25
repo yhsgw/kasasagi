@@ -66,12 +66,13 @@
 
 | 項目 | 内容 |
 |---|---|
-| `format`、`formatVersion` | 形式の名前と版です。`database` が `"postgresql"` なら `1`、ほかの DB なら `2` です |
+| `format`、`formatVersion` | 形式の名前と版です。ビューがあれば `3` です。なければ、`database` が `"postgresql"` のとき `1`、ほかの DB のとき `2` です |
 | `name` | モデルの名前 |
 | `database` | DB の種類。`"postgresql"`、`"mysql"`、`"mariadb"`、`"sqlite"`、`"bigquery"` のいずれかです |
 | `schema` | PostgreSQL ではスキーマ名です。MySQL と MariaDB ではデータベース名で、省けます。BigQuery ではデータセット名で、省けます。SQLite では書きません |
 | `domains` | 型ドメイン。名前と、元になる型 |
 | `tables` | テーブル。カラム、主キー、ユニーク制約、インデックスを含みます |
+| `views` | ビュー。SELECT 文、カラム、DB ごとの指定を含みます。なければ書きません |
 | `relations` | 外部キー。親と子のテーブル、カラムの対応、子の件数、削除と更新のときの動作 |
 | `layout` | 図の上での位置 |
 
@@ -79,20 +80,57 @@
 - `childCardinality` は、親 1 件に対する子の件数です。`0..1`、`1`、`0..n`、`1..n` のいずれかです。
 - `identity` は、自動採番の種類です。PostgreSQL と BigQuery では `always` か `byDefault`、ほかの DB では `byDefault` を書きます。
 - BigQuery のテーブルには、`partitionBy`(`PARTITION BY` の式)と `clusterBy`(`CLUSTER BY` のカラムの配列)も書けます。
+- ビューの `materialized` が `true` なら、マテリアライズドビューです。PostgreSQL と BigQuery で書けます。
 - 決められていない項目があるファイルは、エラーになって開けません。
+
+### ビュー
+
+```json
+"views": [
+  {
+    "name": "active_customers",
+    "logicalName": "有効な顧客",
+    "sql": [
+      "SELECT id, email",
+      "FROM customers",
+      "WHERE left_at IS NULL"
+    ],
+    "columns": [
+      { "name": "id", "logicalName": "顧客ID", "type": "bigint" },
+      { "name": "email", "logicalName": "メールアドレス", "type": "text" }
+    ],
+    "security": "invoker"
+  }
+]
+```
+
+- `sql` は SELECT 文です。1 行を 1 つの要素にするので、1 行を直したときの差分も 1 行になります。
+- `columns` は、SELECT 文が出力するカラムを、同じ順に書いたものです。`type` は図に表示するためのもので、DDL には出力しません。
+- 元になるテーブルは書きません。開くたびに、SELECT 文から求めます。
+- 名前は、テーブルとも重複できません。
+
+使える指定は DB で違います。
+
+| 指定 | 使える DB | 内容 |
+|---|---|---|
+| `security` | PostgreSQL、MySQL、MariaDB | `"invoker"` なら、使う人の権限で元のテーブルを読みます |
+| `checkOption` | PostgreSQL、MySQL、MariaDB | `"local"` か `"cascaded"`。`WITH CHECK OPTION` の種類です |
+| `materialized` | PostgreSQL、BigQuery | `true` ならマテリアライズドビュー。上の 2 つとは一緒に書けません |
+| `indexes`、`noData` | PostgreSQL | マテリアライズドビューのインデックスと、中身を入れずに作る指定 |
+| `partitionBy`、`clusterBy`、`autoRefresh`、`refreshMinutes`、`stalenessMinutes`、`nonIncremental` | BigQuery | マテリアライズドビューのデータの分け方と、更新のしかた |
 
 ## 名前による参照
 
 リレーションや配置は、テーブルとカラムを物理名で指します。内部の ID がないので、ファイルをそのまま読めます。
 
-このため、テーブル名はファイルの中で、カラム名はテーブルの中で重複できません。画面で名前を変えると、参照している箇所もすべて書き換わります。
+このため、テーブル名はファイルの中で、カラム名はテーブルの中で重複できません。画面で名前を変えると、参照している箇所も書き換わります。ただし、ビューの SELECT 文は書き換わりません。
 
 ## 差分の読みやすさ
 
 git で変更を追いやすいように、いつも決まった形で書き出します。
 
 - **1 カラムが 1 行です。** カラムを変えると、差分はその 1 行になります。末尾に追加したときは、カンマが付くので直前の行も変わります。
-- **並び順が決まっています。** テーブル、型ドメイン、リレーション、配置は名前順、カラムは定義した順です。同じ内容なら、いつも同じファイルになります。
+- **並び順が決まっています。** テーブル、ビュー、型ドメイン、リレーション、配置は名前順、カラムは定義した順です。同じ内容なら、いつも同じファイルになります。
 - **既定値は書きません。** たとえば `"notNull": false` は省かれます。
 - **配置は末尾にあります。** 図の上で動かしただけなら、変わるのは `layout` だけです。
 - **保存日時や編集者は書きません。** 内容を変えずに保存しても、差分は出ません。
@@ -109,6 +147,7 @@ git で変更を追いやすいように、いつも決まった形で書き出�
 
 `formatVersion` は、そのファイルを読むのに必要な版です。
 
-- 版 `1` は PostgreSQL のモデル、版 `2` はそれ以外の DB のモデルです。PostgreSQL のファイルは、版 `1` だけに対応した kasasagi でも開けます。
+- 版 `1` は PostgreSQL のモデル、版 `2` はそれ以外の DB のモデル、版 `3` はビューのあるモデルです。
+- 必要な中で、いちばん古い版で書きます。たとえば、ビューのない PostgreSQL のファイルは、版 `1` だけに対応した kasasagi でも開けます。
 - 将来、形式が変わったときは、古い版のファイルを読み込むときに新しい形式へ変換します。ファイルが書き換わるのは、保存したときだけです。
 - 使っている kasasagi より新しい版のファイルは、内容を壊さないように、開かずにエラーになります。

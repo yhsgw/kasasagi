@@ -9,6 +9,7 @@ import {
   emptyModel,
   freeName,
   type Index,
+  itemsOf,
   type Model,
   type Relation,
   relationKey,
@@ -20,6 +21,7 @@ import { convertDefault } from "./defaults.ts";
 import { isMysqlFamily, isSibling } from "./family.ts";
 import { defaultProblem } from "./functions.ts";
 import { type Common, leaveType, readType, writeType } from "./types.ts";
+import { convertViews } from "./views.ts";
 
 export interface ConversionNote {
   /** fixed は直したもの、check は確認が必要なもの、stuck は直せないもの、dropped は落としたもの */
@@ -34,7 +36,7 @@ export interface Conversion {
   notes: ConversionNote[];
 }
 
-type Note = (status: ConversionNote["status"], target: string, message: string) => void;
+export type Note = (status: ConversionNote["status"], target: string, message: string) => void;
 
 export function convertModel(source: Model, to: Database): Conversion {
   const notes: ConversionNote[] = [];
@@ -62,6 +64,12 @@ export function convertModel(source: Model, to: Database): Conversion {
     ...emptyModel(source.name, to),
     domains,
     tables,
+    views: convertViews(source, to, note, (type) => {
+      if (isSibling(source.database, to) && dialectOf({ database: to }).typeError(type) === undefined)
+        return type;
+      const common = readType(type, source.database);
+      return common && writeType(common, to, false)?.type;
+    }),
     relations,
     layout: source.layout,
   };
@@ -215,7 +223,7 @@ function nameKeeper(source: Model, to: Database, note: Note) {
   // PostgreSQL のほかは、大文字と小文字だけが違う名前も、同じとみなす
   const key = (name: string) => (to === "postgresql" ? name : name.toLowerCase());
   const primary = source.tables.map((t) => t.primaryKey?.name ?? `${t.name}_pkey`);
-  const global = new Set(shared ? [...source.tables.map((t) => t.name), ...primary].map(key) : []);
+  const global = new Set(shared ? [...itemsOf(source).map((t) => t.name), ...primary].map(key) : []);
   const perTable = new Map(source.tables.map((t) => [t.name, new Set<string>()]));
   return (kind: string, table: string, name: string): string => {
     const used = shared ? global : (perTable.get(table) ?? global);
