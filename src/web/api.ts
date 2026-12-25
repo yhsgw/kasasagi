@@ -1,7 +1,7 @@
 // サーバーとのやり取り。
-import type { Skipped } from "../core/catalog.ts";
+import type { ConnectionForm, Skipped } from "../core/dialects/dialect.ts";
 import type { FileIssue } from "../core/file.ts";
-import type { Model } from "../core/model.ts";
+import type { Database, Model } from "../core/model.ts";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -22,8 +22,12 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   try {
     res = await fetch(path, {
       method,
-      headers: { "x-kasasagi-token": token, "content-type": "application/json" },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      headers: {
+        "x-kasasagi-token": token,
+        // ファイルを送るときの形式は、ブラウザが決める
+        ...(body instanceof FormData ? {} : { "content-type": "application/json" }),
+      },
+      ...(body === undefined ? {} : { body: body instanceof FormData ? body : JSON.stringify(body) }),
     });
   } catch {
     throw new ApiError(0, "サーバーにつながりません。kasasagi が起動しているか確認してください");
@@ -37,6 +41,8 @@ export interface OpenedFile {
   fileName: string;
   revision: string | null;
   model: Model;
+  /** 新しいファイルで、DB の種類を選んでいない */
+  undecided: boolean;
 }
 
 export const openModel = () => call<OpenedFile>("GET", "api/model");
@@ -44,14 +50,18 @@ export const openModel = () => call<OpenedFile>("GET", "api/model");
 export const saveModel = (model: Model, baseRevision: string | null) =>
   call<{ revision: string }>("PUT", "api/model", { model, baseRevision });
 
-export interface ConnectionForm {
-  host: string;
-  port: string;
-  database: string;
-  user: string;
-  password: string;
-  tls: "" | "off" | "encrypt" | "verify";
+export interface Imported {
+  model: Model;
+  skipped: Skipped[];
 }
 
-export const importModel = (connection: ConnectionForm, schema: string, name: string) =>
-  call<{ model: Model; skipped: Skipped[] }>("POST", "api/import", { connection, schema, name });
+export const importModel = (database: Database, connection: ConnectionForm, schema: string, name: string) =>
+  call<Imported>("POST", "api/import", { database, connection, schema, name });
+
+export function importFiles(database: Database, files: Iterable<File>, name: string): Promise<Imported> {
+  const form = new FormData();
+  form.set("database", database);
+  form.set("name", name);
+  for (const file of files) form.append("file", file);
+  return call("POST", "api/import/files", form);
+}

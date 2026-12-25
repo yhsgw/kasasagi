@@ -1,0 +1,41 @@
+{
+  "format": "kasasagi",
+  "formatVersion": 2,
+  "name": "x",
+  "database": "bigquery",
+  "schema": "mart",
+  "tables": [
+    {
+      "name": "orders",
+      "columns": [
+        { "name": "id", "type": "INT64", "notNull": true },
+        { "name": "created", "type": "TIMESTAMP" },
+        { "name": "name", "type": "STRING" },
+        { "name": "amount", "type": "BIGNUMERIC(40, 5)" },
+        { "name": "address", "type": "STRUCT<city STRING, zip STRING>" },
+        { "name": "vector", "type": "STRUCT<result ARRAY<FLOAT64>, status STRING>" }
+      ],
+      "partitionBy": "DATE(created)"
+    }
+  ]
+}
+{"kind":"カラムの指定","name":"orders.address.zip","detail":"照合順序(und:ci)"}
+{"kind":"カラムの指定","name":"orders.amount","detail":"丸め方(ROUND_HALF_EVEN)"}
+{"kind":"カラムの指定","name":"orders.id","detail":"アクセスの制限"}
+{"kind":"カラムの指定","name":"orders.name","detail":"照合順序(und:ci)"}
+{"kind":"テーブルでないもの","name":"forecast","detail":"MODEL"}
+{"kind":"テーブルの指定","name":"orders","detail":"わかりやすい名前(Orders)"}
+{"kind":"テーブルの指定","name":"orders","detail":"ラベル(env, team)"}
+{"kind":"テーブルの指定","name":"orders","detail":"有効期限(expiration_timestamp)"}
+{"kind":"テーブルの指定","name":"orders","detail":"パーティションの有効期限(partition_expiration_days)"}
+{"kind":"テーブルの指定","name":"orders","detail":"パーティションでの絞り込みの必須(require_partition_filter)"}
+{"kind":"テーブルの指定","name":"orders","detail":"照合順序(und:ci)"}
+{"kind":"テーブルの指定","name":"orders","detail":"暗号化の鍵(kms_key_name)"}
+{"kind":"ビュー","name":"order_names","detail":""}
+{"kind":"マテリアライズドビュー","name":"order_totals","detail":""}
+{"kind":"入れ子のカラムのデフォルト値","name":"orders.address.zip","detail":"'000'"}
+{"kind":"入れ子のカラムの説明","name":"orders.address.city","detail":"市区町村"}
+{"kind":"別のデータセット","name":"zzz.zother","detail":"mart だけを取り込みました"}
+{"kind":"外部キー","name":"orders.orders_id_fkey","detail":"参照先の other.customers が、取り込みの対象にありません"}
+{"kind":"外部テーブル","name":"sheet","detail":""}
+{"kind":"生成列の式","name":"orders.vector","detail":"AI.EMBED(name)"}

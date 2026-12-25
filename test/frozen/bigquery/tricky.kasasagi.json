@@ -1,0 +1,60 @@
+{
+  "format": "kasasagi",
+  "formatVersion": 2,
+  "name": "tricky",
+  "database": "bigquery",
+  "schema": "sales_mart",
+  "tables": [
+    {
+      "name": "events",
+      "columns": [
+        { "name": "bucket", "type": "INT64" },
+        { "name": "payload", "type": "JSON" }
+      ],
+      "partitionBy": "RANGE_BUCKET(bucket, GENERATE_ARRAY(0, 100, 10))"
+    },
+    {
+      "name": "logs",
+      "columns": [
+        { "name": "line", "type": "STRING" }
+      ],
+      "partitionBy": "_PARTITIONDATE"
+    },
+    {
+      "name": "order",
+      "logicalName": "注文 \"引用符\" と 'q'",
+      "comment": "1 行目 \\n は改行ではない\n2 行目 */ -- 続き\t終わり",
+      "columns": [
+        { "name": "select", "logicalName": "番号", "type": "INT64", "notNull": true, "identity": "always" },
+        { "name": "region", "type": "STRING(10)", "notNull": true, "comment": "論理名なし\n2 行目" },
+        { "name": "金額", "type": "NUMERIC(12, 2)", "default": "0" },
+        { "name": "ordered_at", "type": "TIMESTAMP", "notNull": true, "default": "CURRENT_TIMESTAMP()" },
+        { "name": "tags", "type": "ARRAY<STRING>", "default": "['a', 'b']" },
+        { "name": "lines", "logicalName": "明細", "type": "ARRAY<STRUCT<sku STRING NOT NULL, qty INT64, `単 価` NUMERIC, opts STRUCT<gift BOOL>>>" }
+      ],
+      "primaryKey": { "columns": ["select", "region"] },
+      "partitionBy": "TIMESTAMP_TRUNC(ordered_at, MONTH)",
+      "clusterBy": ["region", "select"]
+    },
+    {
+      "name": "出荷",
+      "columns": [
+        { "name": "id", "type": "STRING", "notNull": true, "default": "GENERATE_UUID()" },
+        { "name": "order", "type": "INT64" },
+        { "name": "region", "type": "STRING" },
+        { "name": "day", "type": "DATE" },
+        { "name": "valid", "type": "RANGE<DATE>" }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "partitionBy": "day"
+    }
+  ],
+  "relations": [
+    {
+      "name": "出荷 fk",
+      "parent": { "table": "order", "columns": ["select", "region"] },
+      "child": { "table": "出荷", "columns": ["order", "region"] },
+      "childCardinality": "0..n"
+    }
+  ]
+}

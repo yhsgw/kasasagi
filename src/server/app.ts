@@ -4,10 +4,10 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import * as z from "zod";
-import { modelFromCatalog } from "../core/catalog.ts";
 import { ModelFileError, parseModel, serializeModel, validateModel } from "../core/file.ts";
-import { emptyModel } from "../core/model.ts";
-import { ImportError, readCatalog } from "./import.ts";
+import { DATABASES, type Database, emptyModel } from "../core/model.ts";
+import { ImportError } from "./import/connection.ts";
+import { importFiles, importModel } from "./import/index.ts";
 import { ConflictError, type ModelStore } from "./store.ts";
 
 export interface AppOptions {
@@ -16,11 +16,14 @@ export interface AppOptions {
   token: string;
   /** ブラウザから見たポート番号 */
   publicPort: number;
+  /** 新しいモデルの DB の種類。なければ、画面で選んでもらう */
+  database?: Database | undefined;
   /** ビルド済みの画面の場所。開発時は Vite が配信するので省略する */
   webRoot?: string;
 }
 
 const ImportRequest = z.strictObject({
+  database: z.enum(DATABASES),
   name: z.string(),
   schema: z.string(),
   connection: z.strictObject({
@@ -34,6 +37,8 @@ const ImportRequest = z.strictObject({
 });
 
 const MAX_BODY = 64 * 1024 * 1024;
+/** DB のファイルを、そのまま受け取れる大きさ */
+const MAX_FILES = 256 * 1024 * 1024;
 
 const CSP = [
   "default-src 'self'",
@@ -53,6 +58,9 @@ function sameToken(given: string | undefined, expected: string): boolean {
 
 const fail = (c: Context, status: 400 | 403 | 409 | 413 | 422 | 500 | 502, error: string, more = {}) =>
   c.json({ error, ...more }, status);
+
+const limitTo = (maxSize: number, message: string) =>
+  bodyLimit({ maxSize, onError: (c) => fail(c, 413, message) });
 
 export function createApp(options: AppOptions): Hono {
   const { store, token, publicPort, webRoot } = options;
@@ -93,7 +101,13 @@ export function createApp(options: AppOptions): Hono {
     c.header("Cache-Control", "no-store");
   });
 
-  app.use("/api/*", bodyLimit({ maxSize: MAX_BODY, onError: (c) => fail(c, 413, "データが大きすぎます") }));
+  app.use(
+    "/api/import/files",
+    limitTo(MAX_FILES, "ファイルが大きすぎます。定義だけを書き出したファイルを使ってください"),
+  );
+  app.use("/api/*", (c, next) =>
+    c.req.path === "/api/import/files" ? next() : limitTo(MAX_BODY, "データが大きすぎます")(c, next),
+  );
 
   app.get("/api/model", async (c) => {
     const file = await store.read();
@@ -101,7 +115,8 @@ export function createApp(options: AppOptions): Hono {
     return c.json({
       fileName: store.fileName,
       revision: file?.revision ?? null,
-      model: file ? parseModel(file.text) : emptyModel(name),
+      model: file ? parseModel(file.text) : emptyModel(name, options.database),
+      undecided: !file && options.database === undefined,
     });
   });
 
@@ -116,9 +131,20 @@ export function createApp(options: AppOptions): Hono {
   app.post("/api/import", async (c) => {
     const body = ImportRequest.safeParse(await readJson(c));
     if (!body.success) return fail(c, 400, "要求の形が正しくありません");
-    const { connection, schema, name } = body.data;
     // 接続情報は、この処理の中だけで使う。保存も記録もしない
-    return c.json(modelFromCatalog(name, await readCatalog(connection, schema)));
+    return c.json(await importModel(body.data));
+  });
+
+  // 利用者が DB から書き出したファイル。読み終えたら捨てる
+  app.post("/api/import/files", async (c) => {
+    const form = await c.req.formData().catch(() => undefined);
+    const database = z.enum(DATABASES).safeParse(form?.get("database"));
+    const name = form?.get("name");
+    const files = form?.getAll("file").filter((f) => f instanceof File) ?? [];
+    if (!database.success || typeof name !== "string" || files.length === 0) {
+      return fail(c, 400, "要求の形が正しくありません");
+    }
+    return c.json(await importFiles(database.data, name, files));
   });
 
   app.all("/api/*", (c) => c.json({ error: "その機能はありません" }, 404));

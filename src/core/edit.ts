@@ -1,9 +1,13 @@
 // モデルの編集操作。どれも元のモデルを変えず、新しいモデルを返す。
 // 名前で参照しているので、改名と削除のときの参照の書き換えは、ここだけで行う。
 
+import { dialectOf } from "./dialects/index.ts";
 import {
   type Column,
+  type Database,
   type Domain,
+  emptyModel,
+  freeName,
   type Index,
   type Model,
   nameProblem,
@@ -13,7 +17,6 @@ import {
   relationKey,
   resolveType,
   type Table,
-  typeProblem,
   type Unique,
 } from "./model.ts";
 
@@ -28,19 +31,12 @@ function assertName(name: string, taken: readonly string[], what: string): void 
   if (taken.includes(name)) throw new EditError(`${what}「${name}」は、すでにあります`);
 }
 
-function assertType(type: string): void {
-  const problem = typeProblem(type);
+function assertType(model: Model, type: string): void {
+  const problem = dialectOf(model).typeProblem(type);
   if (problem) throw new EditError(problem);
 }
 
-/** base、base_2、base_3 … のうち、使われていない最初の名前 */
-export function freeName(base: string, taken: Iterable<string>): string {
-  const used = new Set(taken);
-  if (!used.has(base)) return base;
-  let n = 2;
-  while (used.has(`${base}_${n}`)) n++;
-  return `${base}_${n}`;
-}
+export { freeName };
 
 const swap = (from: string, to: string) => (name: string) => (name === from ? to : name);
 const nonEmpty = <T>(items: T[]): T[] | undefined => (items.length > 0 ? items : undefined);
@@ -58,10 +54,19 @@ function mapTable(model: Model, name: string, change: (t: Table) => Table): Mode
 
 // ---- モデル ----
 
-export function updateModelInfo(model: Model, patch: { name?: string; schema?: string }): Model {
+export function updateModelInfo(model: Model, patch: { name?: string; schema?: string | undefined }): Model {
   if (patch.name !== undefined) assertName(patch.name, [], "");
   if (patch.schema !== undefined) assertName(patch.schema, [], "");
   return { ...model, ...patch };
+}
+
+/** DB の種類を選び直す。型や名前の決まりが違うので、何も作っていないときだけ変えられる */
+export function chooseDatabase(model: Model, database: Database): Model {
+  if (model.database === database) return model;
+  if (model.tables.length > 0 || model.domains.length > 0) {
+    throw new EditError("DB の種類は、テーブルと型ドメインがないときだけ変えられます");
+  }
+  return emptyModel(model.name, database);
 }
 
 // ---- テーブル ----
@@ -73,7 +78,7 @@ export function addTable(model: Model, position: Position): { model: Model; name
   );
   const table: Table = {
     name,
-    columns: [{ name: "id", type: "bigint", notNull: true, identity: "always" }],
+    columns: [{ name: "id", ...dialectOf(model).keyColumn }],
     primaryKey: { columns: ["id"] },
   };
   return {
@@ -140,12 +145,13 @@ export function moveTables(model: Model, positions: Record<string, Position>): M
 
 /** 仮の名前のカラムを足す。at を省くと末尾に足す */
 export function addColumn(model: Model, table: string, at?: number): Model {
+  const type = dialectOf(model).defaultType;
   return mapTable(model, table, (t) => {
     const name = freeName(
       "column_1",
       t.columns.map((c) => c.name),
     );
-    return { ...t, columns: t.columns.toSpliced(at ?? t.columns.length, 0, { name, type: "text" }) };
+    return { ...t, columns: t.columns.toSpliced(at ?? t.columns.length, 0, { name, type }) };
   });
 }
 
@@ -153,7 +159,7 @@ export type ColumnPatch = Partial<Omit<Column, "name">>;
 
 export function updateColumn(model: Model, table: string, column: string, patch: ColumnPatch): Model {
   if (patch.logicalName !== undefined) assertName(patch.logicalName, [], "");
-  if (patch.type !== undefined) assertType(patch.type);
+  if (patch.type !== undefined) assertType(model, patch.type);
   if (patch.domain !== undefined && !model.domains.some((d) => d.name === patch.domain)) {
     throw new EditError(`型ドメイン「${patch.domain}」がありません`);
   }
@@ -171,6 +177,12 @@ export function updateColumn(model: Model, table: string, column: string, patch:
   }));
 }
 
+/** パーティションの式が、このカラムを使っているか。BigQuery のカラムの名前は、大文字と小文字を区別しない */
+function partitionUses(model: Model, t: Table, column: string): boolean {
+  const used = t.partitionBy === undefined ? undefined : dialectOf(model).storage?.columnOf(t.partitionBy);
+  return used?.toLowerCase() === column.toLowerCase();
+}
+
 export function renameColumn(model: Model, table: string, from: string, to: string): Model {
   if (from === to) return model;
   const target = findTable(model, table);
@@ -186,6 +198,10 @@ export function renameColumn(model: Model, table: string, from: string, to: stri
     primaryKey: t.primaryKey && { ...t.primaryKey, columns: t.primaryKey.columns.map(re) },
     uniques: t.uniques?.map((u) => ({ ...u, columns: u.columns.map(re) })),
     indexes: t.indexes?.map((i) => ({ ...i, columns: i.columns.map((c) => ({ ...c, name: re(c.name) })) })),
+    ...(partitionUses(model, t, from)
+      ? { partitionBy: dialectOf(model).storage?.withColumn(t.partitionBy ?? "", to) }
+      : {}),
+    ...(t.clusterBy ? { clusterBy: t.clusterBy.map(re) } : {}),
   }));
   const fix = (end: Relation["parent"]) =>
     end.table === table ? { ...end, columns: end.columns.map(re) } : end;
@@ -202,7 +218,7 @@ export function renameColumn(model: Model, table: string, from: string, to: stri
 /**
  * カラムを消す。そのカラムを使う制約、索引、リレーションは丸ごと消す
  * (PostgreSQL の DROP COLUMN と同じ考え方。残りの列だけの制約は意味が変わるため)。
- * 主キーは、残りの列があれば残す。
+ * 主キーとクラスタリングは、残りの列があれば残す。
  */
 export function deleteColumn(model: Model, table: string, column: string): Model {
   const uses = (end: Relation["parent"]) => end.table === table && end.columns.includes(column);
@@ -212,6 +228,8 @@ export function deleteColumn(model: Model, table: string, column: string): Model
     primaryKey: withoutKeyColumn(t.primaryKey, column),
     uniques: t.uniques && nonEmpty(t.uniques.filter((u) => !u.columns.includes(column))),
     indexes: t.indexes && nonEmpty(t.indexes.filter((i) => !i.columns.some((c) => c.name === column))),
+    ...(partitionUses(model, t, column) ? { partitionBy: undefined } : {}),
+    ...(t.clusterBy ? { clusterBy: nonEmpty(t.clusterBy.filter((c) => c !== column)) } : {}),
   }));
   return { ...next, relations: model.relations.filter((r) => !uses(r.parent) && !uses(r.child)) };
 }
@@ -256,10 +274,12 @@ function assertColumns(t: Table, columns: readonly string[]): void {
   }
 }
 
-/** 制約と索引の名前は、テーブル名と同じ名前空間にある */
-export function objectNames(model: Model): string[] {
-  return model.tables.flatMap((t) => [
-    t.name,
+/** table に制約か索引を作るときに、使えない名前。重複できない範囲は、DB の種類で違う */
+export function objectNames(model: Model, table: string): string[] {
+  const shared = dialectOf(model).indexScope === "schema";
+  const tables = shared ? model.tables : model.tables.filter((t) => t.name === table);
+  return tables.flatMap((t) => [
+    ...(shared ? [t.name] : []),
     ...(t.uniques ?? []).map((u) => u.name),
     ...(t.indexes ?? []).map((i) => i.name),
   ]);
@@ -278,7 +298,7 @@ export function putUnique(model: Model, table: string, at: number, value: Unique
     const own = t.uniques?.[at]?.name;
     assertName(
       value.name,
-      objectNames(model).filter((n) => n !== own),
+      objectNames(model, table).filter((n) => n !== own),
       "制約、索引、またはテーブル",
     );
     assertColumns(t, value.columns);
@@ -292,7 +312,7 @@ export function putIndex(model: Model, table: string, at: number, value: Index |
     const own = t.indexes?.[at]?.name;
     assertName(
       value.name,
-      objectNames(model).filter((n) => n !== own),
+      objectNames(model, table).filter((n) => n !== own),
       "制約、索引、またはテーブル",
     );
     assertColumns(
@@ -303,6 +323,26 @@ export function putIndex(model: Model, table: string, at: number, value: Index |
   return mapTable(model, table, (x) => ({ ...x, indexes: replaceAt(x.indexes ?? [], at, value) }));
 }
 
+// ---- データの分け方と並べ方 ----
+
+export function updateStorage(
+  model: Model,
+  table: string,
+  patch: Partial<Pick<Table, "partitionBy" | "clusterBy">>,
+): Model {
+  const { storage } = dialectOf(model);
+  if (!storage) throw new EditError("この DB では、パーティションとクラスタリングを決められません");
+  const problem = patch.partitionBy === undefined ? undefined : storage.problem(patch.partitionBy);
+  if (problem) throw new EditError(problem);
+  if (patch.clusterBy) {
+    assertColumns(findTable(model, table), patch.clusterBy);
+    if (patch.clusterBy.length > storage.maxCluster) {
+      throw new EditError(`クラスタリングのカラムは ${storage.maxCluster} 個までです`);
+    }
+  }
+  return mapTable(model, table, (t) => ({ ...t, ...patch }));
+}
+
 // ---- 型ドメイン ----
 
 export function addDomain(model: Model, domain: Domain): Model {
@@ -311,7 +351,7 @@ export function addDomain(model: Model, domain: Domain): Model {
     model.domains.map((d) => d.name),
     "型ドメイン",
   );
-  assertType(domain.type);
+  assertType(model, domain.type);
   return { ...model, domains: [...model.domains, domain] };
 }
 
@@ -321,7 +361,7 @@ export function updateDomain(model: Model, name: string, next: Domain): Model {
     model.domains.map((d) => d.name).filter((n) => n !== name),
     "型ドメイン",
   );
-  assertType(next.type);
+  assertType(model, next.type);
   const domains = model.domains.map((d) => (d.name === name ? next : d));
   if (next.name === name) return { ...model, domains };
   return { ...model, domains, tables: mapDomainUsers(model, name, (c) => ({ ...c, domain: next.name })) };
@@ -361,16 +401,6 @@ export function foreignKeyColumnName(parentTable: string, parentColumn: string):
   return `${singular}_id`;
 }
 
-/** serial と identity は採番の指定なので、参照する側では元の整数型にする */
-export function referenceType(type: string): string {
-  const serial = new Map([
-    ["smallserial", "smallint"],
-    ["serial", "integer"],
-    ["bigserial", "bigint"],
-  ]);
-  return serial.get(type.toLowerCase()) ?? type;
-}
-
 export function addRelation(model: Model, input: RelationInput): { model: Model; key: string } {
   const parent = findTable(model, input.parent);
   const child = findTable(model, input.child);
@@ -388,7 +418,9 @@ export function addRelation(model: Model, input: RelationInput): { model: Model;
     created.push({
       name: pair.child,
       logicalName: from.logicalName,
-      ...(from.domain !== undefined ? { domain: from.domain } : { type: referenceType(from.type ?? "") }),
+      ...(from.domain !== undefined
+        ? { domain: from.domain }
+        : { type: dialectOf(model).referenceType(from.type ?? "") }),
       notNull: input.parent === input.child ? undefined : true,
     });
   }

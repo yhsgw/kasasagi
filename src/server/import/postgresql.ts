@@ -8,41 +8,41 @@ import type {
   CatalogOther,
   CatalogSequence,
   CatalogTable,
-} from "../core/catalog.ts";
+} from "../../core/dialects/postgresql/catalog.ts";
+import {
+  type ConnectionInput,
+  explainConnection,
+  ImportError,
+  isLocal,
+  LOCAL_FROM_CONTAINER,
+  portNumber,
+  readAuthority,
+} from "./connection.ts";
+
+const AUTHORITY = "PGSSLROOTCERT";
+
+/** TLS の指定。undefined なら、環境変数 PGSSLMODE に従う(なければ暗号化しない) */
+async function tlsOptions(tls: ConnectionInput["tls"]): Promise<pg.ClientConfig["ssl"]> {
+  if (tls === "off") return false;
+  if (tls === "encrypt") return { rejectUnauthorized: false };
+  const byMode = /^(prefer|require|verify-ca|verify-full)$/.test(process.env.PGSSLMODE ?? "");
+  if (tls !== "verify" && !byMode) return undefined;
+  const ca = await readAuthority(AUTHORITY);
+  if (ca !== undefined) return { rejectUnauthorized: true, ca };
+  return tls === "verify" ? { rejectUnauthorized: true } : undefined;
+}
 
 /** 空の項目は、PG* 環境変数、~/.pgpass、PostgreSQL の既定値の順に補う */
-export interface ConnectionInput {
-  host?: string;
-  port?: string;
-  database?: string;
-  user?: string;
-  password?: string;
-  tls?: "" | "off" | "encrypt" | "verify";
-}
-
-/** 利用者にそのまま見せてよい、取り込みの失敗 */
-export class ImportError extends Error {
-  override name = "ImportError";
-}
-
-const TLS = {
-  off: false,
-  encrypt: { rejectUnauthorized: false },
-  verify: { rejectUnauthorized: true },
-} as const;
-
 export async function readCatalog(input: ConnectionInput, schema: string): Promise<Catalog> {
-  const port = input.port ? Number(input.port) : undefined;
-  if (port !== undefined && !(Number.isInteger(port) && port > 0 && port < 65536)) {
-    throw new ImportError("ポート番号が正しくありません");
-  }
+  const port = portNumber(input.port);
+  const ssl = await tlsOptions(input.tls);
   const client = new pg.Client({
     ...(input.host ? { host: input.host } : {}),
     ...(port === undefined ? {} : { port }),
     ...(input.database ? { database: input.database } : {}),
     ...(input.user ? { user: input.user } : {}),
     ...(input.password ? { password: input.password } : {}),
-    ...(input.tls ? { ssl: TLS[input.tls] } : {}),
+    ...(ssl === undefined ? {} : { ssl }),
     connectionTimeoutMillis: 10_000,
     query_timeout: 60_000,
     application_name: "kasasagi",
@@ -64,23 +64,19 @@ export async function readCatalog(input: ConnectionInput, schema: string): Promi
   }
 }
 
-const isLocal = (host: string | undefined) => /^(localhost|127\.|::1$)/.test(host ?? "localhost");
-
 function explain(error: unknown, host: string | undefined): string {
   // 名前から複数のアドレスが見つかったときは、まとめたエラーになる
   const e = (error instanceof AggregateError ? error.errors[0] : error) as Error & { code?: string };
   const known: Record<string, string> = {
     ECONNREFUSED: "接続を断られました。ホスト名とポート番号、PostgreSQL が動いているかを確認してください",
-    ENOTFOUND: "ホストが見つかりません",
-    EAI_AGAIN: "ホストが見つかりません",
-    ETIMEDOUT: "時間内に接続できませんでした",
     "28P01": "ユーザー名かパスワードが違います",
     "3D000": "データベースがありません",
   };
   if (e.code === "ECONNREFUSED" && process.env.KASASAGI_IN_CONTAINER && isLocal(host)) {
-    return "接続を断られました。kasasagi はコンテナの中で動いているので、そのままでは localhost の PostgreSQL に接続できません。README の「localhost の PostgreSQL から取り込む」を見てください";
+    return LOCAL_FROM_CONTAINER;
   }
-  if (e.code && known[e.code]) return known[e.code] as string;
+  const reason = explainConnection(e.code, AUTHORITY) ?? (e.code && known[e.code]);
+  if (reason) return reason;
   if (/password must be a string/i.test(e.message)) return "パスワードが必要です";
   if (/timeout/i.test(e.message)) return "時間内に終わりませんでした";
   if (/does not support SSL/i.test(e.message)) return "サーバーが暗号化(TLS)に対応していません";

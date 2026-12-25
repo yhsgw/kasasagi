@@ -1,0 +1,53 @@
+{
+  "kind": "bigquery#table",
+  "type": "TABLE",
+  "tableReference": { "projectId": "p", "datasetId": "mart", "tableId": "orders" },
+  "friendlyName": "Orders",
+  "labels": { "env": "dev", "team": "sales" },
+  "expirationTime": "1893456000000",
+  "requirePartitionFilter": true,
+  "defaultCollation": "und:ci",
+  "encryptionConfiguration": { "kmsKeyName": "k" },
+  "timePartitioning": { "type": "DAY", "field": "created", "expirationMs": "86400000" },
+  "schema": {
+    "fields": [
+      { "name": "id", "type": "INTEGER", "mode": "REQUIRED", "policyTags": { "names": ["t"] } },
+      { "name": "created", "type": "TIMESTAMP" },
+      { "name": "name", "type": "STRING", "collation": "und:ci" },
+      { "name": "amount", "type": "BIGNUMERIC", "precision": "40", "scale": "5", "roundingMode": "ROUND_HALF_EVEN" },
+      {
+        "name": "address",
+        "type": "RECORD",
+        "fields": [
+          { "name": "city", "type": "STRING", "description": "市区町村" },
+          { "name": "zip", "type": "STRING", "defaultValueExpression": "'000'", "collation": "und:ci" }
+        ]
+      },
+      {
+        "name": "vector",
+        "type": "RECORD",
+        "fields": [
+          { "name": "result", "type": "FLOAT", "mode": "REPEATED" },
+          { "name": "status", "type": "STRING" }
+        ],
+        "generatedColumn": {
+          "generatedMode": "GENERATED_ALWAYS",
+          "generatedExpressionInfo": { "generationExpression": "AI.EMBED(name)", "stored": true }
+        }
+      }
+    ]
+  },
+  "tableConstraints": {
+    "foreignKeys": [
+      {
+        "referencedTable": { "projectId": "p", "datasetId": "other", "tableId": "customers" },
+        "columnReferences": [{ "referencingColumn": "id", "referencedColumn": "id" }]
+      }
+    ]
+  }
+}
+{ "type": "VIEW", "tableReference": { "datasetId": "mart", "tableId": "order_names" }, "view": { "query": "SELECT 1" } }
+{ "type": "MATERIALIZED_VIEW", "tableReference": { "datasetId": "mart", "tableId": "order_totals" } }
+{ "type": "EXTERNAL", "tableReference": { "datasetId": "mart", "tableId": "sheet" } }
+{ "type": "MODEL", "tableReference": { "datasetId": "mart", "tableId": "forecast" } }
+{ "type": "TABLE", "tableReference": { "datasetId": "zzz", "tableId": "zother" }, "schema": { "fields": [] } }

@@ -1,0 +1,110 @@
+{
+  "format": "kasasagi",
+  "formatVersion": 2,
+  "name": "tricky",
+  "database": "mysql",
+  "tables": [
+    {
+      "name": "no_key",
+      "columns": [
+        { "name": "x", "type": "json", "default": "'{}'" }
+      ]
+    },
+    {
+      "name": "order",
+      "logicalName": "注文 '引用符' \\ と \"記号\"",
+      "comment": "1 行目\n2 行目 'x'; -- コメントではない\n\n空行のあと",
+      "columns": [
+        { "name": "select", "logicalName": "番号", "type": "bigint", "notNull": true, "identity": "byDefault" },
+        { "name": "Mixed Case", "type": "varchar(20)", "notNull": true, "comment": "論理名なし" },
+        { "name": "quote\"d", "type": "decimal(12,2)", "default": "0" },
+        { "name": "金額", "type": "decimal(12,0)", "notNull": true },
+        { "name": "tags", "type": "text" },
+        { "name": "at", "type": "timestamp(3)", "notNull": true, "default": "CURRENT_TIMESTAMP(3)" },
+        { "name": "price$", "type": "double" },
+        { "name": "manager", "type": "bigint" }
+      ],
+      "primaryKey": { "columns": ["select"] },
+      "uniques": [
+        { "name": "order_uk", "columns": ["Mixed Case", "金額"] }
+      ],
+      "indexes": [
+        { "name": "Order Idx", "columns": [{ "name": "at", "order": "desc" }, { "name": "quote\"d" }] },
+        { "name": "order_unique_idx", "unique": true, "columns": [{ "name": "manager" }] }
+      ]
+    },
+    {
+      "name": "shipments",
+      "columns": [
+        { "name": "id", "type": "int", "notNull": true, "identity": "byDefault" },
+        { "name": "o", "type": "bigint" },
+        { "name": "n", "type": "int" },
+        { "name": "u", "type": "char(36)", "default": "uuid()" },
+        { "name": "previous", "type": "int" },
+        { "name": "seq", "type": "smallint", "notNull": true, "identity": "byDefault" }
+      ],
+      "primaryKey": { "columns": ["id"] }
+    },
+    {
+      "name": "明細",
+      "logicalName": "注文明細",
+      "columns": [
+        { "name": "order", "type": "bigint", "notNull": true },
+        { "name": "no", "type": "int", "notNull": true },
+        { "name": "code", "type": "char(3)", "default": "'abc'" },
+        { "name": "flag", "type": "boolean", "notNull": true, "default": "true" }
+      ],
+      "primaryKey": { "columns": ["order", "no"] }
+    }
+  ],
+  "relations": [
+    {
+      "name": "composite",
+      "parent": { "table": "明細", "columns": ["order", "no"] },
+      "child": { "table": "shipments", "columns": ["o", "n"] },
+      "childCardinality": "0..n",
+      "onDelete": "restrict"
+    },
+    {
+      "name": "meisai_fk",
+      "parent": { "table": "order", "columns": ["select"] },
+      "child": { "table": "明細", "columns": ["order"] },
+      "childCardinality": "0..n",
+      "onDelete": "cascade",
+      "onUpdate": "cascade"
+    },
+    {
+      "name": "previous",
+      "parent": { "table": "shipments", "columns": ["id"] },
+      "child": { "table": "shipments", "columns": ["previous"] },
+      "childCardinality": "0..n"
+    },
+    {
+      "name": "self",
+      "parent": { "table": "order", "columns": ["select"] },
+      "child": { "table": "order", "columns": ["manager"] },
+      "childCardinality": "0..1",
+      "onDelete": "setNull"
+    }
+  ]
+}
+{"status":"stuck","target":"shipments","message":"seq: 自動採番のカラムは、主キーかインデックスの先頭に置いてください"}
+{"status":"fixed","target":"明細.code","message":"デフォルト 'abc'::bpchar → 'abc'"}
+{"status":"fixed","target":"no_key.x","message":"デフォルト '{}'::jsonb → '{}'"}
+{"status":"fixed","target":"shipments.u","message":"デフォルト gen_random_uuid() → uuid()"}
+{"status":"fixed","target":"order.at","message":"デフォルト now() → CURRENT_TIMESTAMP(3)"}
+{"status":"dropped","target":"明細","message":"主キーの名前(meisai_pk)"}
+{"status":"fixed","target":"order.price$","message":"型 double precision → double"}
+{"status":"fixed","target":"shipments.n","message":"型 integer → int"}
+{"status":"fixed","target":"shipments.previous","message":"型 integer → int"}
+{"status":"fixed","target":"明細.no","message":"型 integer → int"}
+{"status":"fixed","target":"no_key.x","message":"型 jsonb → json"}
+{"status":"fixed","target":"order.金額","message":"型 numeric(12,0) → decimal(12,0)"}
+{"status":"fixed","target":"order.quote\"d","message":"型 numeric(12,2) → decimal(12,2)"}
+{"status":"fixed","target":"shipments.id","message":"型 serial → int"}
+{"status":"stuck","target":"order.tags","message":"型 text[] に当たるものがありません。仮に text と書きました"}
+{"status":"check","target":"order.at","message":"型 timestamptz(3) → timestamp(3)。2038 年 1 月までの時刻しか入りません"}
+{"status":"check","target":"shipments.u","message":"型 uuid → char(36)。文字列で持ちます"}
+{"status":"stuck","target":"shipments","message":"自動採番のカラムは、テーブルに 1 つだけ作れます"}
+{"status":"fixed","target":"order.select","message":"自動採番は、値を指定した追加も受け付けるようになります"}
+{"status":"dropped","target":"shipments.composite","message":"親のキーを変えたときの動作(setDefault)"}

@@ -1,5 +1,5 @@
 name: 動作の報告
-description: macOS など、未確認の環境で動いたかどうかを教えてください
+description: macOS やクラウドの DB など、未確認の環境で動いたかどうかを教えてください
 title: "動作の報告: "
 body:
   - type: markdown
@@ -15,7 +15,7 @@ body:
         OS と CPU(例: Apple Silicon):
         ブラウザ:
         Docker の版:
-        PostgreSQL の版(取り込みや DDL の場合):
+        DB の種類と版(取り込みや DDL の場合。例: MySQL 9.7、Aurora、D1):
     validations:
       required: true
   - type: textarea

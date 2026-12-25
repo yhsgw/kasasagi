@@ -8,6 +8,7 @@ image=kasasagi:local
 port=5178
 local_db=0
 file=
+database=
 
 usage() {
   cat <<'TEXT'
@@ -15,15 +16,17 @@ usage() {
 
   ファイルがなければ、空のモデルから始める(保存したときに作る)
 
-  --port <番号>   使うポート(既定 5178)
-  --local-db      localhost の PostgreSQL から取り込めるようにする(Linux だけ)
-  -h, --help      この説明
+  --database <種類>  新しいモデルの DB(postgresql、mysql、sqlite、bigquery)。省くと画面で選ぶ
+  --port <番号>      使うポート(既定 5178)
+  --local-db         localhost の DB から取り込めるようにする(Linux だけ)
+  -h, --help         この説明
 TEXT
 }
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --port) port=${2:?--port にはポート番号が必要です}; shift 2 ;;
+    --database) database=${2:?--database には DB の種類が必要です}; shift 2 ;;
     --local-db) local_db=1; shift ;;
     -h | --help) usage; exit 0 ;;
     -*) echo "知らないオプションです: $1" >&2; usage >&2; exit 2 ;;
@@ -54,13 +57,43 @@ args=(
 [ -t 0 ] && [ -t 1 ] && args+=(--interactive --tty)
 
 # 接続情報は、値をコマンドラインに出さず、名前だけを指定して渡す
-for name in PGHOST PGPORT PGDATABASE PGUSER PGPASSWORD PGSSLMODE; do
-  [ -n "${!name:-}" ] && args+=(--env "$name")
-done
-pgpass=${PGPASSFILE:-$HOME/.pgpass}
-if [ -f "$pgpass" ]; then
-  args+=(--mount "type=bind,source=$pgpass,target=/run/pgpass,readonly" --env PGPASSFILE=/run/pgpass)
-fi
+pass() { # 引数: 環境変数の名前…
+  local name
+  for name in "$@"; do
+    if [ -n "${!name:-}" ]; then args+=(--env "$name"); fi
+  done
+}
+
+# 環境変数で指定された CA 証明書のファイルを、読み取り専用で渡す
+pass_certificate() { # 引数: 環境変数の名前
+  local path=${!1:-}
+  [ -n "$path" ] || return 0
+  if [ "$path" = system ]; then
+    args+=(--env "$1")
+    return 0
+  fi
+  [ -f "$path" ] || { echo "CA 証明書のファイルがありません($1): $path" >&2; exit 2; }
+  path=$(cd "$(dirname "$path")" && pwd)/$(basename "$path")
+  args+=(--mount "type=bind,source=$path,target=/run/$1.pem,readonly" --env "$1=/run/$1.pem")
+}
+
+# 渡すのは、モデルの DB の種類で使うものだけにする。新しいモデルで種類が決まっていなければ、すべて渡す
+kind=$database
+[ -f "$file" ] && kind=$(sed -n 's/^ *"database": *"\([a-z0-9]*\)".*/\1/p' "$file" | head -n 1)
+case "$kind" in "" | postgresql)
+  pass PGHOST PGPORT PGDATABASE PGUSER PGPASSWORD PGSSLMODE
+  pass_certificate PGSSLROOTCERT
+  pgpass=${PGPASSFILE:-$HOME/.pgpass}
+  if [ -f "$pgpass" ]; then
+    args+=(--mount "type=bind,source=$pgpass,target=/run/pgpass,readonly" --env PGPASSFILE=/run/pgpass)
+  fi
+  ;;
+esac
+case "$kind" in "" | mysql)
+  pass MYSQL_HOST MYSQL_TCP_PORT MYSQL_DATABASE MYSQL_USER MYSQL_PWD
+  pass_certificate MYSQL_SSL_CA
+  ;;
+esac
 
 if [ "$local_db" = 1 ]; then
   if [ "$(uname -s)" != Linux ]; then
@@ -76,4 +109,6 @@ else
   listen=0.0.0.0
 fi
 
-exec docker "${args[@]}" "$image" "/data/$(basename "$file")" --port "$port" --host "$listen"
+options=(--port "$port" --host "$listen")
+[ -n "$database" ] && options+=(--database "$database")
+exec docker "${args[@]}" "$image" "/data/$(basename "$file")" "${options[@]}"

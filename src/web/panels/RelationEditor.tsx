@@ -1,10 +1,10 @@
+import { dialectOf } from "../../core/dialects/index.ts";
 import * as edit from "../../core/edit.ts";
 import {
   CARDINALITIES,
   type Cardinality,
   type Model,
   parentCardinality,
-  REFERENTIAL_ACTIONS,
   type ReferentialAction,
   type Relation,
   relationKey,
@@ -26,6 +26,14 @@ const ACTION_LABELS: Record<ReferentialAction, string> = {
   setNull: "SET NULL(子の値を NULL にする)",
   setDefault: "SET DEFAULT(子の値をデフォルトにする)",
 };
+
+/** 選べる動作。今の値が選べないものでも、見えるように加える */
+function actionsOf(model: Model, field: "onDelete" | "onUpdate", now: ReferentialAction | undefined) {
+  const actions = dialectOf(model)[field];
+  return now === undefined || actions.includes(now)
+    ? actions
+    : [...new Set(["noAction" as const, ...actions, now])];
+}
 
 export function RelationEditor(
   props: Editing & {
@@ -49,21 +57,25 @@ export function RelationEditor(
   };
   const update = (patch: Omit<edit.RelationPatch, "name">) =>
     apply((m) => edit.updateRelation(m, key, patch).model);
-  const action = (label: string, field: "onDelete" | "onUpdate") => (
-    <Labeled label={label}>
-      <select
-        aria-label={label}
-        value={relation[field] ?? "noAction"}
-        onChange={(e) => update({ [field]: e.target.value as ReferentialAction })}
-      >
-        {REFERENTIAL_ACTIONS.map((a) => (
-          <option key={a} value={a}>
-            {ACTION_LABELS[a]}
-          </option>
-        ))}
-      </select>
-    </Labeled>
-  );
+  const action = (label: string, field: "onDelete" | "onUpdate") => {
+    const actions = actionsOf(model, field, relation[field]);
+    if (actions.length === 0) return null;
+    return (
+      <Labeled label={label}>
+        <select
+          aria-label={label}
+          value={relation[field] ?? "noAction"}
+          onChange={(e) => update({ [field]: e.target.value as ReferentialAction })}
+        >
+          {actions.map((a) => (
+            <option key={a} value={a}>
+              {ACTION_LABELS[a]}
+            </option>
+          ))}
+        </select>
+      </Labeled>
+    );
+  };
   return (
     <section className="editor" aria-label="リレーションの編集">
       <div className="editor-head">

@@ -1,0 +1,112 @@
+{
+  "format": "kasasagi",
+  "formatVersion": 2,
+  "name": "tricky",
+  "database": "sqlite",
+  "tables": [
+    {
+      "name": "no_key",
+      "columns": [
+        { "name": "x", "type": "text", "default": "'{}'" }
+      ]
+    },
+    {
+      "name": "order",
+      "logicalName": "注文 '引用符' \\ と \"記号\"",
+      "comment": "1 行目\n2 行目 'x'; -- コメントではない\n\n空行のあと",
+      "columns": [
+        { "name": "select", "logicalName": "番号", "type": "integer", "notNull": true, "identity": "byDefault" },
+        { "name": "Mixed Case", "type": "varchar(20)", "notNull": true, "comment": "論理名なし" },
+        { "name": "quote\"d", "type": "decimal(12,2)", "default": "0" },
+        { "name": "金額", "type": "decimal(12,0)", "notNull": true },
+        { "name": "tags", "type": "text" },
+        { "name": "at", "type": "datetime", "notNull": true, "default": "CURRENT_TIMESTAMP" },
+        { "name": "price$", "type": "real" },
+        { "name": "manager", "type": "integer" }
+      ],
+      "primaryKey": { "columns": ["select"] },
+      "uniques": [
+        { "name": "order_uk", "columns": ["Mixed Case", "金額"] }
+      ],
+      "indexes": [
+        { "name": "Order Idx", "columns": [{ "name": "at", "order": "desc" }, { "name": "quote\"d" }] },
+        { "name": "order_unique_idx", "unique": true, "columns": [{ "name": "manager" }] }
+      ]
+    },
+    {
+      "name": "shipments",
+      "columns": [
+        { "name": "id", "type": "integer", "notNull": true, "identity": "byDefault" },
+        { "name": "o", "type": "integer" },
+        { "name": "n", "type": "integer" },
+        { "name": "u", "type": "text", "default": "gen_random_uuid()" },
+        { "name": "previous", "type": "integer" },
+        { "name": "seq", "type": "integer", "notNull": true }
+      ],
+      "primaryKey": { "columns": ["id"] }
+    },
+    {
+      "name": "明細",
+      "logicalName": "注文明細",
+      "columns": [
+        { "name": "order", "type": "integer", "notNull": true },
+        { "name": "no", "type": "integer", "notNull": true },
+        { "name": "code", "type": "char(3)", "default": "'abc'" },
+        { "name": "flag", "type": "boolean", "notNull": true, "default": "true" }
+      ],
+      "primaryKey": { "name": "meisai_pk", "columns": ["order", "no"] }
+    }
+  ],
+  "relations": [
+    {
+      "name": "composite",
+      "parent": { "table": "明細", "columns": ["order", "no"] },
+      "child": { "table": "shipments", "columns": ["o", "n"] },
+      "childCardinality": "0..n",
+      "onDelete": "restrict",
+      "onUpdate": "setDefault"
+    },
+    {
+      "name": "meisai_fk",
+      "parent": { "table": "order", "columns": ["select"] },
+      "child": { "table": "明細", "columns": ["order"] },
+      "childCardinality": "0..n",
+      "onDelete": "cascade",
+      "onUpdate": "cascade"
+    },
+    {
+      "name": "previous",
+      "parent": { "table": "shipments", "columns": ["id"] },
+      "child": { "table": "shipments", "columns": ["previous"] },
+      "childCardinality": "0..n"
+    },
+    {
+      "name": "self",
+      "parent": { "table": "order", "columns": ["select"] },
+      "child": { "table": "order", "columns": ["manager"] },
+      "childCardinality": "0..1",
+      "onDelete": "setNull"
+    }
+  ]
+}
+{"status":"fixed","target":"明細.code","message":"デフォルト 'abc'::bpchar → 'abc'"}
+{"status":"fixed","target":"no_key.x","message":"デフォルト '{}'::jsonb → '{}'"}
+{"status":"fixed","target":"order.at","message":"デフォルト now() → CURRENT_TIMESTAMP"}
+{"status":"stuck","target":"shipments.u","message":"デフォルトの式 gen_random_uuid() を、そのまま残しました。SQLite には gen_random_uuid() がないので、テーブルは作れますが、値を省いて行を追加すると失敗します"}
+{"status":"fixed","target":"order.manager","message":"型 bigint → integer"}
+{"status":"fixed","target":"order.select","message":"型 bigint → integer"}
+{"status":"fixed","target":"shipments.o","message":"型 bigint → integer"}
+{"status":"fixed","target":"明細.order","message":"型 bigint → integer"}
+{"status":"check","target":"明細.code","message":"型 char(3)。SQLite は、文字の長さを確かめません"}
+{"status":"fixed","target":"order.price$","message":"型 double precision → real"}
+{"status":"fixed","target":"no_key.x","message":"型 jsonb → text"}
+{"status":"check","target":"order.金額","message":"型 numeric(12,0) → decimal(12,0)。小数は、SQLite では近い値で持つので、金額などでは誤差が出ることがあります"}
+{"status":"check","target":"order.quote\"d","message":"型 numeric(12,2) → decimal(12,2)。小数は、SQLite では近い値で持つので、金額などでは誤差が出ることがあります"}
+{"status":"fixed","target":"shipments.id","message":"型 serial → integer"}
+{"status":"fixed","target":"shipments.seq","message":"型 smallint → integer"}
+{"status":"stuck","target":"order.tags","message":"型 text[] に当たるものがありません。仮に text と書きました"}
+{"status":"check","target":"order.at","message":"型 timestamptz(3) → datetime。時差の情報がなくなります"}
+{"status":"fixed","target":"shipments.u","message":"型 uuid → text"}
+{"status":"check","target":"order.Mixed Case","message":"型 varchar(20)。SQLite は、文字の長さを確かめません"}
+{"status":"dropped","target":"shipments.seq","message":"自動採番。SQLite では、1 つのカラムだけの主キーにしか付けられません"}
+{"status":"fixed","target":"order.select","message":"自動採番は、値を指定した追加も受け付けるようになります"}

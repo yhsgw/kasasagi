@@ -1,10 +1,10 @@
 // 開いているファイルの状態。読み込み、編集の履歴、保存、他での変更の検出を受け持つ。
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { type Change, describeChange, lostByRemoval } from "../core/changes.ts";
-import { EditError } from "../core/edit.ts";
+import { chooseDatabase, EditError } from "../core/edit.ts";
 import { type History, record, redo, startHistory, undo } from "../core/history.ts";
 import { fillLayout } from "../core/layout.ts";
-import type { Model } from "../core/model.ts";
+import type { Database, Model } from "../core/model.ts";
 import { ApiError, openModel, saveModel } from "./api.ts";
 
 export interface Doc {
@@ -12,6 +12,8 @@ export interface Doc {
   revision: string | null;
   saved: Model;
   history: History<Model>;
+  /** 新しいファイルで、DB の種類を選んでいない */
+  undecided: boolean;
   /** 直前の編集のまとまり。同じまとまりの編集が続く間は、1 回で戻せるようにまとめる */
   group?: string | undefined;
 }
@@ -95,7 +97,13 @@ export function useDocument() {
       setOpenError(undefined);
       dispatch({
         type: "open",
-        doc: { fileName: file.fileName, revision: file.revision, saved: model, history: startHistory(model) },
+        doc: {
+          fileName: file.fileName,
+          revision: file.revision,
+          saved: model,
+          history: startHistory(model),
+          undecided: file.undecided,
+        },
       });
     } catch (e) {
       dispatch({ type: "open", doc: undefined });
@@ -106,6 +114,20 @@ export function useDocument() {
   useEffect(() => {
     void open();
   }, [open]);
+
+  /** 新しいファイルの DB の種類を決める。編集ではないので、元に戻す対象にしない */
+  const decide = useCallback(
+    (database: Database) => {
+      const doc = latest.current;
+      if (!doc?.undecided) return;
+      const model = chooseDatabase(doc.history.present, database);
+      dispatch({
+        type: "open",
+        doc: { ...doc, saved: model, history: startHistory(model), undecided: false },
+      });
+    },
+    [dispatch],
+  );
 
   const attempt: Attempt = useCallback(
     (change, group) => {
@@ -223,6 +245,7 @@ export function useDocument() {
     doc,
     openError,
     open,
+    decide,
     apply,
     attempt,
     remove,

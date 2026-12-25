@@ -1,0 +1,80 @@
+{
+  "format": "kasasagi",
+  "formatVersion": 2,
+  "name": "x",
+  "database": "mysql",
+  "tables": [
+    {
+      "name": "items",
+      "columns": [
+        { "name": "id", "type": "int", "notNull": true, "identity": "byDefault" },
+        { "name": "name", "type": "varchar(200)" },
+        { "name": "price", "type": "decimal(8,2)", "default": "1.5" },
+        { "name": "doubled", "type": "decimal(10,2)" },
+        { "name": "hidden", "type": "int" },
+        { "name": "label", "type": "varchar(20)" },
+        { "name": "touched", "type": "timestamp" },
+        { "name": "place", "type": "point", "notNull": true },
+        { "name": "parent_id", "type": "int" },
+        { "name": "outside_id", "type": "int" }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "indexes": [
+        { "name": "items_comment", "columns": [{ "name": "label" }] },
+        { "name": "items_hidden", "columns": [{ "name": "price" }] },
+        { "name": "items_outside", "columns": [{ "name": "outside_id" }] }
+      ]
+    },
+    {
+      "name": "logs",
+      "columns": [
+        { "name": "id", "type": "int" },
+        { "name": "at", "type": "date" }
+      ]
+    },
+    {
+      "name": "parent",
+      "columns": [
+        { "name": "id", "type": "int", "notNull": true },
+        { "name": "code", "type": "varchar(10)", "notNull": true }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "uniques": [
+        { "name": "parent_code", "columns": ["code"] }
+      ]
+    },
+    {
+      "name": "plain",
+      "columns": [
+        { "name": "id", "type": "int", "notNull": true }
+      ],
+      "primaryKey": { "columns": ["id"] }
+    }
+  ],
+  "relations": [
+    {
+      "name": "items_parent",
+      "parent": { "table": "parent", "columns": ["id"] },
+      "child": { "table": "items", "columns": ["parent_id"] },
+      "childCardinality": "0..n"
+    }
+  ]
+}
+{"kind":"CHECK 制約","name":"items.items_chk_1","detail":"(`price` > 0)"}
+{"kind":"イベント","name":"nightly","detail":""}
+{"kind":"インデックス","name":"items.items_expr","detail":"式インデックス"}
+{"kind":"インデックス","name":"items.items_part","detail":"カラムの先頭だけのインデックス"}
+{"kind":"インデックス","name":"items.items_place","detail":"SPATIAL インデックス"}
+{"kind":"インデックス","name":"items.items_text","detail":"FULLTEXT インデックス"}
+{"kind":"インデックスの指定","name":"items.items_comment","detail":"COMMENT 説明"}
+{"kind":"インデックスの指定","name":"items.items_hidden","detail":"INVISIBLE"}
+{"kind":"カラムの指定","name":"items.hidden","detail":"INVISIBLE"}
+{"kind":"カラムの指定","name":"items.touched","detail":"ON UPDATE CURRENT_TIMESTAMP"}
+{"kind":"テーブルの指定","name":"plain","detail":"ENGINE = MyISAM"}
+{"kind":"トリガー","name":"items.items_trigger","detail":""}
+{"kind":"パーティションの定義","name":"logs","detail":"普通のテーブルとして取り込みました"}
+{"kind":"ビュー","name":"item_names","detail":""}
+{"kind":"外部キー","name":"items.items_outside","detail":"参照先の DB_other.outside が、取り込みの対象にありません"}
+{"kind":"照合順序","name":"items.label","detail":"COLLATE の指定は取り込みません"}
+{"kind":"生成列の式","name":"items.doubled","detail":"GENERATED ALWAYS AS ((`price` * 2))"}
+{"kind":"関数・プロシージャ","name":"touch","detail":""}

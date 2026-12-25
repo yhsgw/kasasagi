@@ -1,0 +1,39 @@
+{
+  "format": "kasasagi",
+  "formatVersion": 1,
+  "name": "cyclic",
+  "database": "postgresql",
+  "schema": "public",
+  "tables": [
+    {
+      "name": "a",
+      "columns": [
+        { "name": "id", "type": "uuid", "notNull": true },
+        { "name": "b_id", "type": "uuid" }
+      ],
+      "primaryKey": { "columns": ["id"] }
+    },
+    {
+      "name": "b",
+      "columns": [
+        { "name": "id", "type": "uuid", "notNull": true },
+        { "name": "a_id", "type": "uuid" }
+      ],
+      "primaryKey": { "columns": ["id"] }
+    }
+  ],
+  "relations": [
+    {
+      "name": "a_b_fk",
+      "parent": { "table": "b", "columns": ["id"] },
+      "child": { "table": "a", "columns": ["b_id"] },
+      "childCardinality": "0..n"
+    },
+    {
+      "name": "b_a_fk",
+      "parent": { "table": "a", "columns": ["id"] },
+      "child": { "table": "b", "columns": ["a_id"] },
+      "childCardinality": "0..n"
+    }
+  ]
+}

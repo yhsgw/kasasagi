@@ -5,14 +5,15 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
-import { modelFromCatalog } from "../../src/core/catalog.ts";
-import { generateDdl } from "../../src/core/ddl.ts";
+import { modelFromCatalog } from "../../src/core/dialects/postgresql/catalog.ts";
+import { generateDdl } from "../../src/core/dialects/postgresql/ddl.ts";
 import { parseModel, serializeModel } from "../../src/core/file.ts";
 import type { Model } from "../../src/core/model.ts";
-import { readCatalog } from "../../src/server/import.ts";
+import { readCatalog } from "../../src/server/import/postgresql.ts";
 import { generateModel } from "../generate.ts";
 import { builtinNamesModel, cyclicModel, trickyModel } from "../samples.ts";
-import { HOSTS, withDatabase } from "./server.ts";
+import { enableTls, HOSTS, withDatabase } from "./server.ts";
+import { UNSUPPORTED } from "./unsupported.ts";
 
 const example = parseModel(
   readFileSync(new URL("../../examples/shop.kasasagi.json", import.meta.url), "utf8"),
@@ -50,7 +51,7 @@ describe.each(HOSTS)("%s", (host) => {
   ])("往復すると元の定義に一致する: %s", async (_title, model) => {
     await withDatabase(host, async (db, database) => {
       await db.query(generateDdl(model));
-      const { model: back, skipped } = await importFrom(host, database, model.schema, model.name);
+      const { model: back, skipped } = await importFrom(host, database, model.schema as string, model.name);
       expect(comparableForm(back)).toBe(comparableForm(model));
       expect(skipped).toEqual([]);
     });
@@ -154,6 +155,52 @@ describe.each(HOSTS)("%s", (host) => {
   });
 });
 
+describe("専用の認証局を使う DB(CA 証明書の指定)", () => {
+  const host = HOSTS[1] as string;
+
+  test("指定した認証局の証明書なら接続し、別の認証局なら断る", async () => {
+    await withDatabase(host, async (db, database) => {
+      const certificates = await enableTls(db, host);
+      const dir = await mkdtemp(join(tmpdir(), "ca-"));
+      const env = { ...process.env };
+      const write = async (name: string, text: string) => {
+        await writeFile(join(dir, name), text);
+        return join(dir, name);
+      };
+      const read = (tls: "" | "encrypt" | "verify") =>
+        readCatalog({ host, database, user: "postgres", tls }, "public");
+      try {
+        await read("encrypt");
+        await expect(read("verify")).rejects.toThrow(/証明書を確かめられません.*PGSSLROOTCERT/);
+
+        process.env.PGSSLROOTCERT = await write("ca.pem", certificates.ca);
+        await read("verify");
+        process.env.PGSSLMODE = "verify-full";
+        await read("");
+        delete process.env.PGSSLMODE;
+
+        process.env.PGSSLROOTCERT = await write("other.pem", certificates.other);
+        await expect(read("verify")).rejects.toThrow("証明書を確かめられません");
+        // 証明書を確かめない接続では、ファイルを使わない
+        await read("encrypt");
+
+        process.env.PGSSLROOTCERT = await write("bad.pem", "証明書ではない");
+        await expect(read("verify")).rejects.toThrow(/CA 証明書.*PGSSLROOTCERT/);
+        process.env.PGSSLROOTCERT = join(dir, "none.pem");
+        await expect(read("verify")).rejects.toThrow(/CA 証明書.*PGSSLROOTCERT/);
+        // libpq と同じく、system は OS などが信頼する認証局を指す
+        process.env.PGSSLROOTCERT = "system";
+        await expect(read("verify")).rejects.toThrow("証明書を確かめられません");
+      } finally {
+        process.env = env;
+        await rm(dir, { recursive: true });
+        await db.query("alter system reset all");
+        await db.query("select pg_reload_conf()");
+      }
+    });
+  });
+});
+
 describe("接続情報の受け取り方(パスワードが必要な利用者)", () => {
   const host = HOSTS[0] as string;
   const user = "with_password";
@@ -230,44 +277,3 @@ describe("接続情報の受け取り方(パスワードが必要な利用者)",
     await expect(at({ tls: "verify" })).rejects.toThrow("暗号化(TLS)に対応していません");
   });
 });
-
-const UNSUPPORTED = `
-  create extension btree_gist;
-  create schema other; create table other.t (id int primary key);
-  create type mood as enum ('good', 'bad');
-  create domain email as varchar(100) check (value like '%@%');
-  create sequence loose_seq;
-  create table parent (id int primary key);
-  create table child (extra int) inherits (parent);
-  create table customized (id int generated always as identity (start with 100 increment by 10));
-  create table items (
-    id serial primary key,
-    parent_id int, other_id int references other.t,
-    code text, label text collate "C", mail email, feeling mood,
-    price int check (price > 0), doubled int generated always as (price * 2) stored,
-    during tstzrange,
-    constraint items_other_fkey foreign key (other_id) references other.t,
-    constraint items_parent_fkey foreign key (parent_id) references parent match full deferrable,
-    constraint items_code_key unique nulls not distinct (code),
-    constraint items_no_overlap exclude using gist (code with =, during with &&)
-  );
-  alter table items drop constraint items_other_id_fkey;
-  alter table items enable row level security;
-  create policy items_policy on items using (true);
-  create index items_expr on items (lower(code));
-  create index items_part on items (code) where price > 1;
-  create index items_hash on items using hash (code);
-  create index items_pattern on items (code text_pattern_ops);
-  create index items_include on items (code) include (label);
-  create index items_nulls on items (code desc nulls last);
-  create statistics items_stats on code, label from items;
-  create function touch() returns trigger language plpgsql as 'begin return new; end';
-  create trigger items_trigger before update on items for each row execute function touch();
-  create rule items_rule as on delete to items do instead nothing;
-  create view item_names as select code from items;
-  create materialized view item_cache as select code from items;
-  create table logs (at date not null) partition by range (at);
-  alter table logs enable row level security;
-  create table logs_2026 partition of logs for values from ('2026-01-01') to ('2027-01-01');
-  create table "bad\nname" (id int);
-`;

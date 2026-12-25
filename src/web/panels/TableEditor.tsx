@@ -1,17 +1,26 @@
 import { useState } from "react";
+import { dialectOf } from "../../core/dialects/index.ts";
 import * as edit from "../../core/edit.ts";
 import { type Model, type Relation, relationKey, type Table } from "../../core/model.ts";
 import type { Editing } from "../useDocument.ts";
 import { ColumnsEditor } from "./ColumnsEditor.tsx";
 import { isComposing, Labeled, optional, TextField } from "./fields.tsx";
 import { KeysEditor } from "./KeysEditor.tsx";
+import { StorageEditor } from "./StorageEditor.tsx";
 
-type Tab = "columns" | "keys" | "relations";
-const TABS: [Tab, string][] = [
-  ["columns", "カラム"],
-  ["keys", "ユニーク制約・インデックス"],
-  ["relations", "リレーション"],
-];
+type Tab = "columns" | "keys" | "storage" | "relations";
+
+/** 使う DB にないものは出さない。すでに書いてあるときは、消せるように出す */
+function tabsOf(model: Model, table: Table): [Tab, string][] {
+  const { noIndexes, storage } = dialectOf(model);
+  const keys = !noIndexes || table.uniques !== undefined || table.indexes !== undefined;
+  return [
+    ["columns", "カラム"],
+    ...(keys ? [["keys", "ユニーク制約・インデックス"] as [Tab, string]] : []),
+    ...(storage ? [["storage", "パーティション・クラスタリング"] as [Tab, string]] : []),
+    ["relations", "リレーション"],
+  ];
+}
 
 export function TableEditor(
   props: Editing & {
@@ -26,7 +35,9 @@ export function TableEditor(
   },
 ) {
   const { model, table, attempt } = props;
-  const [tab, setTab] = useState<Tab>("columns");
+  const [chosen, setTab] = useState<Tab>("columns");
+  const tabs = tabsOf(model, table);
+  const tab = tabs.some(([id]) => id === chosen) ? chosen : "columns";
   /** カラムの入力用の空の行へ、フォーカスを移すところか */
   const [toBlank, setToBlank] = useState(false);
   return (
@@ -75,7 +86,7 @@ export function TableEditor(
         </button>
       </div>
       <div className="tabs" role="tablist">
-        {TABS.map(([id, label]) => (
+        {tabs.map(([id, label]) => (
           <button type="button" role="tab" key={id} aria-selected={tab === id} onClick={() => setTab(id)}>
             {label}
           </button>
@@ -86,6 +97,7 @@ export function TableEditor(
           <ColumnsEditor {...props} toBlank={toBlank} onArrived={() => setToBlank(false)} />
         )}
         {tab === "keys" && <KeysEditor {...props} />}
+        {tab === "storage" && <StorageEditor {...props} />}
         {tab === "relations" && (
           <RelationList model={model} table={table} onPick={props.onPickRelation} onGo={props.onGo} />
         )}

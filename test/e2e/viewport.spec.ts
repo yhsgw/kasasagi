@@ -82,6 +82,8 @@ for (const [title, model, check] of sizes) {
   });
 
   test(`取り込んだ直後は、${title}が、いつも同じ位置で見える`, async ({ workspace, page }) => {
+    // 5 回開き直すので、遅い環境では時間がかかる
+    test.slow();
     await page.route("**/api/import", (route) => route.fulfill({ json: { model, skipped: [] } }));
     await workspace.open(library);
     const seen: string[] = [];

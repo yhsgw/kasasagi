@@ -1,9 +1,9 @@
 # kasasagi
 
-ER 図を描きながら PostgreSQL のテーブルを設計する、ブラウザで操作するローカルアプリです。
+ER 図を描きながら PostgreSQL、MySQL、SQLite、BigQuery のテーブルを設計する、ブラウザで操作するローカルアプリです。
 
 - **ER 図から DDL を作れます。** 主キー、外部キー、インデックス、コメントまで出力し、実行すると失敗する設計は先に知らせます。
-- **既存の DB から ER 図を起こせます。** PostgreSQL の定義を読み取り専用で読み、図に並べます。
+- **既存の DB から ER 図を起こせます。** テーブルの定義を読み取り専用で読み、図に並べます。
 - **設計の変更を git で追えます。** 1 カラム 1 行の JSON で保存するので、差分をそのままレビューできます。
 - **ローカルで動きます。** 設計を外部に送らず、DB の接続情報も保存しません。
 
@@ -18,9 +18,10 @@ ER 図を描きながら PostgreSQL のテーブルを設計する、ブラウ�
 | テーブルの設計 | カラム、主キー、ユニーク制約、インデックス、自動採番、デフォルト値、コメント。キーボードだけで続けて入力できます |
 | リレーション | 複合キー、自己参照、多重度、`ON DELETE` / `ON UPDATE` |
 | 型ドメイン | 「金額 = `numeric(12,0)`」のように、型に名前を付けて使い回せます |
-| DDL の生成 | `CREATE TABLE`、制約、インデックス、`COMMENT ON`。コピーとファイルへの保存ができます |
+| DDL の生成 | `CREATE TABLE`、制約、インデックス、コメント。コピーとファイルへの保存ができます |
 | 図の書き出し | SVG と PNG。全体か、選んだテーブルだけを書き出せます |
 | DB からの取り込み | 図にできなかった定義は、一覧で確認できます |
+| 別の DB の下書き | たとえば PostgreSQL のモデルから、MySQL のモデルの下書きを作れます。変えたところは一覧で確認できます |
 
 ## 始め方
 
@@ -34,7 +35,7 @@ cd kasasagi
 
 表示された URL(`http://127.0.0.1:5178/#token=…`)をブラウザで開くと、上の画像の例が表示されます。初回はイメージを作るため、数分かかることがあります。終了するには `Ctrl+C` を押します。
 
-新しく設計を始めるときは、作りたいファイルの名前を指定します。ファイルは、最初に保存したときに作られます。
+新しく設計を始めるときは、作りたいファイルの名前を指定します。DB の種類は、開いた画面で選びます。ファイルは、最初に保存したときに作られます。
 
 ```sh
 ./kasasagi ~/myapp.kasasagi.json
@@ -50,14 +51,14 @@ cd kasasagi
 | リレーションを作る | 親のテーブルの右上にある丸を、子のテーブルへドラッグする |
 | DDL を作る | 「DDL を作る」を押す |
 | 図を画像にする | 「図を書き出す」を押す |
-| 既存の DB を図にする | 「DB から取り込む」を押し、接続先を入力する |
+| 既存の DB を図にする | 「DB から取り込む」を押し、接続先を入力するか、ファイルを選ぶ |
 | 保存する | `Ctrl+S`(macOS は `Cmd+S`)。自動保存はしません |
 
 キーの一覧は、図で `?` を押すと表示されます。詳しくは[使い方](docs/usage.md)を見てください。
 
-### localhost の PostgreSQL から取り込む
+### localhost の DB から取り込む
 
-kasasagi と同じ PC で動いている PostgreSQL に接続するときの手順です。kasasagi はコンテナの中で動くので、そのままでは `localhost` に接続できません。
+kasasagi と同じ PC で動いている DB に接続するときの手順です。kasasagi はコンテナの中で動くので、そのままでは `localhost` に接続できません。
 
 - **Linux**: `./kasasagi ~/myapp.kasasagi.json --local-db` で起動し、ホストに `localhost` と入力します。
 - **macOS**: オプションを付けずに起動し、ホストに `host.docker.internal` と入力します。
@@ -68,17 +69,20 @@ kasasagi と同じ PC で動いている PostgreSQL に接続するときの手�
 |---|---|---|
 | OS | Linux(x86-64) | macOS、arm64(Apple Silicon を含む) |
 | ブラウザ | Chromium | Chrome、Safari、Firefox |
-| PostgreSQL | 19、15 | その他の版 |
+| [PostgreSQL](docs/databases/postgresql.md) | 19、18、15 | その他の版、Cloud SQL、Aurora |
+| [MySQL](docs/databases/mysql.md) | 9.7、8.4 | その他の新しい版、Cloud SQL、Aurora |
+| [SQLite](docs/databases/sqlite.md) | 3.54 | その他の版、Cloudflare D1 |
+| [BigQuery](docs/databases/bigquery.md)(試験的) | – | 本物の BigQuery |
 
 macOS でも動くように作っていますが、実機ではまだ確認できていません。Windows 用の起動スクリプトはありません。動いた、動かなかったという報告を [Issue](https://github.com/yhsgw/kasasagi/issues/new/choose) で歓迎します。
 
 次のことには対応していません。
 
-- PostgreSQL 以外の DB
+- 上の表にない DB
 - `ALTER` 文の生成と、既存の DB との差分の比較
 - DDL の実行など、DB への書き込み
-- CHECK 制約、ビュー、トリガー、関数、パーティション
-- 1 つのファイルで複数のスキーマを扱うこと
+- CHECK 制約、ビュー、トリガー、関数、パーティション(BigQuery のものを除く)
+- 1 つのファイルで、複数のスキーマやデータベースを扱うこと
 - 複数人での同時編集
 
 細かい制限は[使い方](docs/usage.md#制限と既知の問題)にあります。
@@ -86,6 +90,7 @@ macOS でも動くように作っていますが、実機ではまだ確認で�
 ## 文書
 
 - [使い方](docs/usage.md): 編集、キーの一覧、DDL、図の書き出し、DB からの取り込み、起動オプション
+- DB ごとの説明: [PostgreSQL](docs/databases/postgresql.md)、[MySQL](docs/databases/mysql.md)、[SQLite と Cloudflare D1](docs/databases/sqlite.md)、[BigQuery](docs/databases/bigquery.md)
 - [保存形式](docs/file-format.md): `.kasasagi.json` の仕様
 - [設計と安全性](docs/design.md): 全体の構成と、データや接続情報の扱い
 - [性能](docs/performance.md): 大きなモデルでの測定結果

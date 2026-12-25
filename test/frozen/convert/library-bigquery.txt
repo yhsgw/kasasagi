@@ -1,0 +1,173 @@
+{
+  "format": "kasasagi",
+  "formatVersion": 2,
+  "name": "library",
+  "database": "bigquery",
+  "domains": [
+    { "name": "ISBN", "type": "STRING(13)", "comment": "ハイフンなしの 13 桁" },
+    { "name": "名称", "type": "STRING(200)" },
+    { "name": "日時", "type": "TIMESTAMP" }
+  ],
+  "tables": [
+    {
+      "name": "authors",
+      "logicalName": "著者",
+      "columns": [
+        { "name": "id", "logicalName": "著者ID", "type": "INT64", "notNull": true, "identity": "always" },
+        { "name": "name", "logicalName": "著者名", "domain": "名称", "notNull": true }
+      ],
+      "primaryKey": { "columns": ["id"] }
+    },
+    {
+      "name": "book_authors",
+      "logicalName": "書籍の著者",
+      "columns": [
+        { "name": "book_id", "logicalName": "書籍ID", "type": "INT64", "notNull": true },
+        { "name": "author_id", "logicalName": "著者ID", "type": "INT64", "notNull": true },
+        { "name": "display_order", "logicalName": "表示順", "type": "INT64", "notNull": true, "default": "1" }
+      ],
+      "primaryKey": { "columns": ["book_id", "author_id"] }
+    },
+    {
+      "name": "books",
+      "logicalName": "書籍",
+      "columns": [
+        { "name": "id", "logicalName": "書籍ID", "type": "INT64", "notNull": true, "identity": "always" },
+        { "name": "publisher_id", "logicalName": "出版社ID", "type": "INT64", "notNull": true },
+        { "name": "isbn", "logicalName": "ISBN", "domain": "ISBN", "comment": "ISBN のない本は空にする" },
+        { "name": "title", "logicalName": "書名", "domain": "名称", "notNull": true },
+        { "name": "published_on", "logicalName": "出版日", "type": "DATE" }
+      ],
+      "primaryKey": { "columns": ["id"] }
+    },
+    {
+      "name": "copies",
+      "logicalName": "蔵書",
+      "comment": "書籍 1 冊ごとの現物",
+      "columns": [
+        { "name": "id", "logicalName": "蔵書ID", "type": "INT64", "notNull": true, "identity": "always" },
+        { "name": "book_id", "logicalName": "書籍ID", "type": "INT64", "notNull": true },
+        { "name": "label", "logicalName": "管理番号", "type": "STRING(20)", "notNull": true },
+        { "name": "shelf", "logicalName": "棚", "type": "STRING(20)" }
+      ],
+      "primaryKey": { "columns": ["id"] }
+    },
+    {
+      "name": "loans",
+      "logicalName": "貸出",
+      "columns": [
+        { "name": "id", "logicalName": "貸出ID", "type": "INT64", "notNull": true, "identity": "always" },
+        { "name": "copy_id", "logicalName": "蔵書ID", "type": "INT64", "notNull": true },
+        { "name": "member_id", "logicalName": "利用者ID", "type": "INT64", "notNull": true },
+        { "name": "loaned_at", "logicalName": "貸出日時", "domain": "日時", "notNull": true, "default": "CURRENT_TIMESTAMP()" },
+        { "name": "due_on", "logicalName": "返却期限", "type": "DATE", "notNull": true },
+        { "name": "returned_at", "logicalName": "返却日時", "domain": "日時", "comment": "貸出中は空にする" }
+      ],
+      "primaryKey": { "columns": ["id"] }
+    },
+    {
+      "name": "members",
+      "logicalName": "利用者",
+      "columns": [
+        { "name": "id", "logicalName": "利用者ID", "type": "INT64", "notNull": true, "identity": "always" },
+        { "name": "card_number", "logicalName": "利用者カード番号", "type": "STRING(8)", "notNull": true },
+        { "name": "name", "logicalName": "氏名", "domain": "名称", "notNull": true },
+        { "name": "joined_at", "logicalName": "登録日時", "domain": "日時", "notNull": true, "default": "CURRENT_TIMESTAMP()" }
+      ],
+      "primaryKey": { "columns": ["id"] }
+    },
+    {
+      "name": "publishers",
+      "logicalName": "出版社",
+      "columns": [
+        { "name": "id", "logicalName": "出版社ID", "type": "INT64", "notNull": true, "identity": "always" },
+        { "name": "name", "logicalName": "出版社名", "domain": "名称", "notNull": true }
+      ],
+      "primaryKey": { "columns": ["id"] }
+    }
+  ],
+  "relations": [
+    {
+      "name": "book_authors_author_id_fkey",
+      "parent": { "table": "authors", "columns": ["id"] },
+      "child": { "table": "book_authors", "columns": ["author_id"] },
+      "childCardinality": "0..n"
+    },
+    {
+      "name": "book_authors_book_id_fkey",
+      "parent": { "table": "books", "columns": ["id"] },
+      "child": { "table": "book_authors", "columns": ["book_id"] },
+      "childCardinality": "0..n"
+    },
+    {
+      "name": "books_publisher_id_fkey",
+      "parent": { "table": "publishers", "columns": ["id"] },
+      "child": { "table": "books", "columns": ["publisher_id"] },
+      "childCardinality": "0..n"
+    },
+    {
+      "name": "copies_book_id_fkey",
+      "parent": { "table": "books", "columns": ["id"] },
+      "child": { "table": "copies", "columns": ["book_id"] },
+      "childCardinality": "0..n"
+    },
+    {
+      "name": "loans_copy_id_fkey",
+      "parent": { "table": "copies", "columns": ["id"] },
+      "child": { "table": "loans", "columns": ["copy_id"] },
+      "childCardinality": "0..n"
+    },
+    {
+      "name": "loans_member_id_fkey",
+      "parent": { "table": "members", "columns": ["id"] },
+      "child": { "table": "loans", "columns": ["member_id"] },
+      "childCardinality": "0..n"
+    }
+  ],
+  "layout": {
+    "authors": { "x": 80, "y": 300 },
+    "book_authors": { "x": 580, "y": 260 },
+    "books": { "x": 320, "y": 80 },
+    "copies": { "x": 580, "y": 80 },
+    "loans": { "x": 880, "y": 80 },
+    "members": { "x": 580, "y": 400 },
+    "publishers": { "x": 80, "y": 80 }
+  }
+}
+{"status":"dropped","target":"book_authors.book_authors_author_id_idx","message":"インデックス"}
+{"status":"dropped","target":"books.books_publisher_id_idx","message":"インデックス"}
+{"status":"dropped","target":"copies.copies_book_id_idx","message":"インデックス"}
+{"status":"dropped","target":"loans.loans_copy_id_idx","message":"インデックス"}
+{"status":"dropped","target":"loans.loans_member_id_idx","message":"インデックス"}
+{"status":"fixed","target":"loans.loaned_at","message":"デフォルト now() → CURRENT_TIMESTAMP()"}
+{"status":"fixed","target":"members.joined_at","message":"デフォルト now() → CURRENT_TIMESTAMP()"}
+{"status":"dropped","target":"books.books_isbn_key","message":"ユニーク制約"}
+{"status":"dropped","target":"copies.copies_label_key","message":"ユニーク制約"}
+{"status":"dropped","target":"members.members_card_number_key","message":"ユニーク制約"}
+{"status":"fixed","target":"authors.id","message":"型 bigint → INT64"}
+{"status":"fixed","target":"book_authors.author_id","message":"型 bigint → INT64"}
+{"status":"fixed","target":"book_authors.book_id","message":"型 bigint → INT64"}
+{"status":"fixed","target":"books.id","message":"型 bigint → INT64"}
+{"status":"fixed","target":"books.publisher_id","message":"型 bigint → INT64"}
+{"status":"fixed","target":"copies.book_id","message":"型 bigint → INT64"}
+{"status":"fixed","target":"copies.id","message":"型 bigint → INT64"}
+{"status":"fixed","target":"loans.copy_id","message":"型 bigint → INT64"}
+{"status":"fixed","target":"loans.id","message":"型 bigint → INT64"}
+{"status":"fixed","target":"loans.member_id","message":"型 bigint → INT64"}
+{"status":"fixed","target":"members.id","message":"型 bigint → INT64"}
+{"status":"fixed","target":"publishers.id","message":"型 bigint → INT64"}
+{"status":"fixed","target":"型ドメイン ISBN","message":"型 char(13) → STRING(13)"}
+{"status":"fixed","target":"members.card_number","message":"型 char(8) → STRING(8)"}
+{"status":"fixed","target":"books.published_on","message":"型 date → DATE"}
+{"status":"fixed","target":"loans.due_on","message":"型 date → DATE"}
+{"status":"fixed","target":"book_authors.display_order","message":"型 smallint → INT64"}
+{"status":"fixed","target":"型ドメイン 日時","message":"型 timestamptz → TIMESTAMP"}
+{"status":"fixed","target":"copies.label","message":"型 varchar(20) → STRING(20)"}
+{"status":"fixed","target":"copies.shelf","message":"型 varchar(20) → STRING(20)"}
+{"status":"fixed","target":"型ドメイン 名称","message":"型 varchar(200) → STRING(200)"}
+{"status":"dropped","target":"book_authors.book_authors_book_id_fkey","message":"親を削除したときの動作(cascade)"}
+{"status":"dropped","target":"book_authors.book_authors_author_id_fkey","message":"親を削除したときの動作(restrict)"}
+{"status":"dropped","target":"books.books_publisher_id_fkey","message":"親を削除したときの動作(restrict)"}
+{"status":"dropped","target":"copies.copies_book_id_fkey","message":"親を削除したときの動作(restrict)"}
+{"status":"dropped","target":"loans.loans_copy_id_fkey","message":"親を削除したときの動作(restrict)"}
+{"status":"dropped","target":"loans.loans_member_id_fkey","message":"親を削除したときの動作(restrict)"}

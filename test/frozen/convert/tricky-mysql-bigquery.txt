@@ -1,0 +1,137 @@
+{
+  "format": "kasasagi",
+  "formatVersion": 2,
+  "name": "tricky",
+  "database": "bigquery",
+  "tables": [
+    {
+      "name": "no_key",
+      "columns": [
+        { "name": "x", "type": "STRING" }
+      ]
+    },
+    {
+      "name": "order",
+      "logicalName": "注文 '引用符' \\ と \"記号\"",
+      "comment": "1 行目\n2 行目 'x'; -- コメントではない\n\n空行のあと \\",
+      "columns": [
+        { "name": "select", "logicalName": "番号", "type": "INT64", "notNull": true, "identity": "byDefault" },
+        { "name": "Mixed Case", "type": "STRING(20)", "notNull": true, "comment": "論理名なし" },
+        { "name": "quote`d", "type": "NUMERIC(12, 2)", "default": "0" },
+        { "name": "金額", "type": "NUMERIC(12)", "notNull": true },
+        { "name": "state", "type": "enum", "notNull": true, "default": "'it''s'" },
+        { "name": "tags", "type": "set" },
+        { "name": "at", "type": "DATETIME", "notNull": true, "default": "CURRENT_DATETIME()" },
+        { "name": "price$", "type": "FLOAT64" },
+        { "name": "manager", "type": "INT64" }
+      ],
+      "primaryKey": { "columns": ["select"] }
+    },
+    {
+      "name": "shipments",
+      "columns": [
+        { "name": "id", "type": "INT64", "notNull": true, "identity": "byDefault" },
+        { "name": "o", "type": "INT64" },
+        { "name": "n", "type": "INT64" },
+        { "name": "u", "type": "STRING(36)", "default": "GENERATE_UUID()" },
+        { "name": "body", "type": "STRING", "default": "'it\\'s'" },
+        { "name": "data", "type": "JSON", "default": "json_object()" },
+        { "name": "total", "type": "INT64", "default": "(1 + 2)" },
+        { "name": "previous", "type": "INT64" },
+        { "name": "touched", "type": "TIMESTAMP", "notNull": true, "default": "CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP" },
+        { "name": "seen", "type": "TIMESTAMP" }
+      ],
+      "primaryKey": { "columns": ["id"] }
+    },
+    {
+      "name": "明細",
+      "logicalName": "注文明細",
+      "columns": [
+        { "name": "order", "type": "INT64", "notNull": true },
+        { "name": "no", "type": "INT64", "notNull": true },
+        { "name": "code", "type": "STRING(3)", "default": "'a\\\\b'" },
+        { "name": "flag", "type": "BOOL", "notNull": true, "default": "true" },
+        { "name": "bits", "type": "bit(3)", "default": "b'101'" },
+        { "name": "raw", "type": "BYTES(16)" },
+        { "name": "empty", "type": "STRING(10)", "notNull": true, "default": "''" },
+        { "name": "day", "type": "DATE", "default": "'2020-01-02'" }
+      ],
+      "primaryKey": { "columns": ["order", "no"] }
+    }
+  ],
+  "relations": [
+    {
+      "name": "composite",
+      "parent": { "table": "明細", "columns": ["order", "no"] },
+      "child": { "table": "shipments", "columns": ["o", "n"] },
+      "childCardinality": "0..n"
+    },
+    {
+      "name": "meisai_fk",
+      "parent": { "table": "order", "columns": ["select"] },
+      "child": { "table": "明細", "columns": ["order"] },
+      "childCardinality": "0..n"
+    },
+    {
+      "name": "previous",
+      "parent": { "table": "shipments", "columns": ["id"] },
+      "child": { "table": "shipments", "columns": ["previous"] },
+      "childCardinality": "0..n"
+    },
+    {
+      "name": "self",
+      "parent": { "table": "order", "columns": ["select"] },
+      "child": { "table": "order", "columns": ["manager"] },
+      "childCardinality": "0..1"
+    }
+  ]
+}
+{"status":"stuck","target":"order","message":"price$: カラムの名前に、使えない記号があります"}
+{"status":"stuck","target":"order","message":"quote`d: カラムの名前に、使えない記号があります"}
+{"status":"dropped","target":"order.Order Idx","message":"インデックス"}
+{"status":"dropped","target":"order.order_unique_idx","message":"インデックス"}
+{"status":"dropped","target":"明細.shared","message":"インデックス"}
+{"status":"fixed","target":"shipments.body","message":"デフォルト 'it''s' → 'it\\'s'"}
+{"status":"fixed","target":"order.at","message":"デフォルト CURRENT_TIMESTAMP(3) → CURRENT_DATETIME()"}
+{"status":"fixed","target":"shipments.u","message":"デフォルト uuid() → GENERATE_UUID()"}
+{"status":"check","target":"order.state","message":"デフォルトの式 'it''s' を、そのまま残しました"}
+{"status":"check","target":"shipments.total","message":"デフォルトの式 (1 + 2) を、そのまま残しました"}
+{"status":"stuck","target":"shipments.touched","message":"デフォルトの式 CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP を、そのまま残しました。BigQuery では ON UPDATE の書き方を使えないので、DDL が失敗します"}
+{"status":"check","target":"明細.bits","message":"デフォルトの式 b'101' を、そのまま残しました"}
+{"status":"check","target":"shipments.data","message":"デフォルトの式 json_object() を、そのまま残しました"}
+{"status":"dropped","target":"order.order_uk","message":"ユニーク制約"}
+{"status":"dropped","target":"order.shared","message":"ユニーク制約"}
+{"status":"stuck","target":"order.self","message":"同じテーブルを参照する外部キーは作れません"}
+{"status":"stuck","target":"shipments.previous","message":"同じテーブルを参照する外部キーは作れません"}
+{"status":"check","target":"order.manager","message":"型 bigint unsigned → INT64。符号なしの大きな値は入りません"}
+{"status":"check","target":"order.select","message":"型 bigint unsigned → INT64。符号なしの大きな値は入りません"}
+{"status":"check","target":"shipments.o","message":"型 bigint unsigned → INT64。符号なしの大きな値は入りません"}
+{"status":"check","target":"明細.order","message":"型 bigint unsigned → INT64。符号なしの大きな値は入りません"}
+{"status":"stuck","target":"明細.bits","message":"型 bit(3) に当たるものがありません"}
+{"status":"fixed","target":"明細.flag","message":"型 boolean → BOOL"}
+{"status":"fixed","target":"明細.code","message":"型 char(3) → STRING(3)"}
+{"status":"fixed","target":"shipments.u","message":"型 char(36) → STRING(36)"}
+{"status":"fixed","target":"明細.day","message":"型 date → DATE"}
+{"status":"fixed","target":"order.at","message":"型 datetime(3) → DATETIME"}
+{"status":"fixed","target":"order.金額","message":"型 decimal(12,0) → NUMERIC(12)"}
+{"status":"fixed","target":"order.quote`d","message":"型 decimal(12,2) → NUMERIC(12, 2)"}
+{"status":"fixed","target":"order.price$","message":"型 double → FLOAT64"}
+{"status":"stuck","target":"order.state","message":"型 enum('a','b c','it''s') に当たるものがありません。仮に enum と書きました"}
+{"status":"fixed","target":"shipments.id","message":"型 int → INT64"}
+{"status":"fixed","target":"shipments.n","message":"型 int → INT64"}
+{"status":"fixed","target":"shipments.previous","message":"型 int → INT64"}
+{"status":"fixed","target":"shipments.total","message":"型 int → INT64"}
+{"status":"fixed","target":"明細.no","message":"型 int → INT64"}
+{"status":"fixed","target":"shipments.data","message":"型 json → JSON"}
+{"status":"fixed","target":"no_key.x","message":"型 longtext → STRING"}
+{"status":"stuck","target":"order.tags","message":"型 set('x','y') に当たるものがありません。仮に set と書きました"}
+{"status":"fixed","target":"shipments.body","message":"型 text → STRING"}
+{"status":"fixed","target":"shipments.seen","message":"型 timestamp → TIMESTAMP"}
+{"status":"fixed","target":"shipments.touched","message":"型 timestamp → TIMESTAMP"}
+{"status":"fixed","target":"明細.raw","message":"型 varbinary(16) → BYTES(16)"}
+{"status":"fixed","target":"明細.empty","message":"型 varchar(10) → STRING(10)"}
+{"status":"fixed","target":"order.Mixed Case","message":"型 varchar(20) → STRING(20)"}
+{"status":"dropped","target":"明細.meisai_fk","message":"親のキーを変えたときの動作(cascade)"}
+{"status":"dropped","target":"明細.meisai_fk","message":"親を削除したときの動作(cascade)"}
+{"status":"dropped","target":"shipments.composite","message":"親を削除したときの動作(restrict)"}
+{"status":"dropped","target":"order.self","message":"親を削除したときの動作(setNull)"}

@@ -13,7 +13,6 @@ export function KeysEditor({ table, apply, attempt }: Editing & { table: Table }
     apply((m) => edit.putUnique(m, table.name, at, value));
   const putIndex = (at: number, value: Index | undefined) =>
     apply((m) => edit.putIndex(m, table.name, at, value));
-  /** 制約と索引の名前は、テーブルをまたいで重複できない */
   const newName = (suffix: string) => (taken: string[]) =>
     edit.freeName(`${table.name}_${first}_${suffix}`, taken);
 
@@ -50,7 +49,7 @@ export function KeysEditor({ table, apply, attempt }: Editing & { table: Table }
           onClick={() =>
             apply((m) =>
               edit.putUnique(m, table.name, uniques.length, {
-                name: newName("key")(edit.objectNames(m)),
+                name: newName("key")(edit.objectNames(m, table.name)),
                 columns: [first as string],
               }),
             )
@@ -100,7 +99,7 @@ export function KeysEditor({ table, apply, attempt }: Editing & { table: Table }
           onClick={() =>
             apply((m) =>
               edit.putIndex(m, table.name, indexes.length, {
-                name: newName("idx")(edit.objectNames(m)),
+                name: newName("idx")(edit.objectNames(m, table.name)),
                 columns: [{ name: first as string }],
               }),
             )
@@ -114,11 +113,15 @@ export function KeysEditor({ table, apply, attempt }: Editing & { table: Table }
 }
 
 /** 順番に意味のある、カラムの並びを選ぶ */
-function ColumnPicker(props: {
+export function ColumnPicker(props: {
   label: string;
   table: Table;
   columns: IndexColumn[];
   ordered?: boolean;
+  /** 選べる数。省くと、いくつでも */
+  max?: number;
+  /** すべて外せるか */
+  optional?: boolean;
   onChange(columns: IndexColumn[]): void;
 }) {
   const { columns, table, onChange, label } = props;
@@ -152,7 +155,7 @@ function ColumnPicker(props: {
               <option value="desc">降順</option>
             </select>
           )}
-          {columns.length > 1 && (
+          {(columns.length > 1 || props.optional) && (
             <button
               type="button"
               aria-label={`${label} から ${c.name} を外す`}
@@ -163,7 +166,7 @@ function ColumnPicker(props: {
           )}
         </span>
       ))}
-      {free.length > 0 && (
+      {free.length > 0 && columns.length < (props.max ?? Number.POSITIVE_INFINITY) && (
         <select
           aria-label={`${label} にカラムを足す`}
           value=""

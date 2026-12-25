@@ -90,9 +90,25 @@ button.danger {
   align-items: center;
   gap: 6px;
 }
+.toolbar .database {
+  padding: 1px 6px;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font-size: 12px;
+}
 .toolbar .status {
   min-width: 8em;
   color: var(--muted);
+}
+/* 幅 1280 の画面でも、1 段に収める */
+@media (max-width: 1400px) {
+  .toolbar {
+    gap: 5px;
+  }
+  .toolbar button {
+    padding-inline: 6px;
+  }
 }
 .canvas {
   grid-area: canvas;
@@ -720,6 +736,42 @@ label.choices {
 .connection > p,
 .connection > .actions {
   grid-column: 1 / -1;
+}
+.databases {
+  display: grid;
+  gap: 8px;
+}
+.databases label,
+.choices label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.choices {
+  display: flex;
+  gap: 16px;
+  margin: 0 0 8px;
+  padding: 0;
+  border: 0;
+}
+.from-file {
+  display: grid;
+  gap: 8px;
+}
+.from-file textarea {
+  height: 140px;
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+}
+.command {
+  margin: 0;
+  padding: 8px;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .skipped {
   max-height: 50vh;

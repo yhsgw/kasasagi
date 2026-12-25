@@ -6,12 +6,14 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { serve } from "@hono/node-server";
+import { DATABASES, isDatabase } from "../core/model.ts";
 import { createApp } from "./app.ts";
 import { ModelStore } from "./store.ts";
 
-const USAGE = `使い方: kasasagi <ファイル.kasasagi.json> [--port 5178] [--host 127.0.0.1]
+const USAGE = `使い方: kasasagi <ファイル.kasasagi.json> [--database <種類>] [--port 5178] [--host 127.0.0.1]
 
   ファイルがなければ、空のモデルから始める(保存したときに作る)
+  --database は、新しいモデルの DB の種類(${DATABASES.join("、")})。省くと画面で選ぶ
   --host を広げても、受け付けるのは 127.0.0.1 と localhost 宛ての要求だけ`;
 
 function exit(message: string): never {
@@ -24,6 +26,7 @@ function readArgs() {
     return parseArgs({
       allowPositionals: true,
       options: {
+        database: { type: "string" },
         port: { type: "string", default: "5178" },
         "public-port": { type: "string" },
         host: { type: "string", default: "127.0.0.1" },
@@ -53,6 +56,11 @@ const path = resolve(file);
 if (!existsSync(dirname(path))) exit(`フォルダがありません: ${dirname(file)}`);
 if (existsSync(path) && !statSync(path).isFile()) exit(`ファイルではありません: ${file}`);
 
+const { database } = values;
+if (database !== undefined && !isDatabase(database)) {
+  exit(`--database に使える値は ${DATABASES.join("、")} です`);
+}
+
 const port = portNumber(values.port);
 const publicPort = portNumber(values["public-port"] ?? values.port);
 const webRoot = fileURLToPath(new URL("../../dist", import.meta.url));
@@ -63,6 +71,7 @@ const app = createApp({
   store: new ModelStore(path),
   token,
   publicPort,
+  database,
   ...(values["api-only"] ? {} : { webRoot }),
 });
 

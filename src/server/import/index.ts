@@ -1,0 +1,83 @@
+// 既存の DB の定義を、モデルにして返す。接続のためのライブラリは、使うときに読み込む。
+import type { Skipped } from "../../core/dialects/dialect.ts";
+import type { Database, Model } from "../../core/model.ts";
+import { type ConnectionInput, ImportError } from "./connection.ts";
+
+export interface ImportRequest {
+  /** DB の種類 */
+  database: Database;
+  /** 作るモデルの名前 */
+  name: string;
+  /** PostgreSQL で読むスキーマ */
+  schema: string;
+  connection: ConnectionInput;
+}
+
+export interface Imported {
+  model: Model;
+  skipped: Skipped[];
+}
+
+export async function importModel(request: ImportRequest): Promise<Imported> {
+  const { database, name, schema, connection } = request;
+  switch (database) {
+    case "postgresql": {
+      const [{ readCatalog }, { modelFromCatalog }] = await Promise.all([
+        import("./postgresql.ts"),
+        import("../../core/dialects/postgresql/catalog.ts"),
+      ]);
+      return modelFromCatalog(name, await readCatalog(connection, schema));
+    }
+    case "sqlite":
+    case "bigquery":
+      throw new ImportError("この種類の DB の定義は、ファイルから取り込んでください");
+    case "mysql": {
+      const [{ readDefinition }, { modelFromDefinition }] = await Promise.all([
+        import("./mysql.ts"),
+        import("../../core/dialects/mysql/catalog.ts"),
+      ]);
+      return modelFromDefinition(name, await readDefinition(connection));
+    }
+  }
+}
+
+/** 利用者が DB から書き出したファイルを読む */
+export async function importFiles(database: Database, name: string, files: File[]): Promise<Imported> {
+  switch (database) {
+    case "sqlite": {
+      const [{ readSqlite }, { modelFromSqlite }] = await Promise.all([
+        import("./sqlite.ts"),
+        import("../../core/dialects/sqlite/catalog.ts"),
+      ]);
+      return modelFromSqlite(name, await readSqlite(files));
+    }
+    case "mysql": {
+      const { judgeVersion, modelFromDefinition, parseDefinition } = await import(
+        "../../core/dialects/mysql/catalog.ts"
+      );
+      const definition = parseDefinition((await files[0]?.text()) ?? "");
+      if (!definition) {
+        throw new ImportError(
+          "ファイルを読めません。画面に出る SQL の結果を、そのまま保存したファイルを選んでください",
+        );
+      }
+      const { refused } = judgeVersion(definition.version);
+      if (refused) throw new ImportError(refused);
+      return modelFromDefinition(name, definition);
+    }
+    case "bigquery": {
+      const { modelFromDefinition, parseDefinition } = await import(
+        "../../core/dialects/bigquery/catalog.ts"
+      );
+      const tables = parseDefinition(await Promise.all(files.map((f) => f.text())));
+      if (!tables) {
+        throw new ImportError(
+          "ファイルを読めません。bq show --format=prettyjson が書き出した JSON を選んでください",
+        );
+      }
+      return modelFromDefinition(name, tables);
+    }
+    case "postgresql":
+      throw new ImportError("この種類の DB では、ファイルから取り込めません");
+  }
+}

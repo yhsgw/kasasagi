@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Change } from "../core/changes.ts";
+import { dialectOf } from "../core/dialects/index.ts";
 import { addTable, deleteRelation, deleteTable, moveTables, renameTable, updateTable } from "../core/edit.ts";
 import type { Detail, NameMode } from "../core/geometry.ts";
 import { align, arrange, fillLayout, placeNew } from "../core/layout.ts";
@@ -7,6 +8,8 @@ import { own, type Position, relationKey } from "../core/model.ts";
 import type { ApiError } from "./api.ts";
 import { Diagram, type DiagramHandle } from "./diagram/Diagram.tsx";
 import { guardNativeUndo, isUnfinished } from "./nativeUndo.ts";
+import { ConvertDialog } from "./panels/ConvertDialog.tsx";
+import { DatabaseDialog } from "./panels/DatabaseDialog.tsx";
 import { DdlDialog } from "./panels/DdlDialog.tsx";
 import { EditorDock } from "./panels/EditorDock.tsx";
 import { ExportDialog } from "./panels/ExportDialog.tsx";
@@ -24,7 +27,9 @@ import { isTyping, useDocument } from "./useDocument.ts";
 import { useViewSettings } from "./viewSettings.ts";
 
 type Popup =
+  | { type: "database" }
   | { type: "settings" }
+  | { type: "convert" }
   | { type: "ddl" }
   | { type: "import" }
   | { type: "search" }
@@ -120,6 +125,11 @@ export function App() {
     if (tables.length === 1 || relation !== undefined) setSelection({ tables, relation });
     diagram.current?.showChange(change);
   }, []);
+
+  const undecided = doc?.undecided === true;
+  useEffect(() => {
+    if (undecided) setPopup({ type: "database" });
+  }, [undecided]);
 
   useEffect(() => {
     if (!entering) return;
@@ -283,6 +293,7 @@ export function App() {
     <div className="app">
       <header className="toolbar">
         <strong className="file-name">{doc.fileName}</strong>
+        <span className="database">{dialectOf(model).label}</span>
         <span className="status" data-testid="status">
           {saving ? "保存中…" : dirty ? "未保存の変更あり" : "保存済み"}
         </span>
@@ -462,6 +473,15 @@ export function App() {
         </EditorDock>
       )}
 
+      {popup?.type === "database" && (
+        <DatabaseDialog
+          initial={model.database}
+          onDecide={(database) => {
+            document.decide(database);
+            setPopup(undefined);
+          }}
+        />
+      )}
       {popup?.type === "search" && (
         <SearchDialog
           model={model}
@@ -488,7 +508,15 @@ export function App() {
         />
       )}
       {popup?.type === "settings" && (
-        <SettingsDialog model={model} {...editing} onClose={() => setPopup(undefined)} />
+        <SettingsDialog
+          model={model}
+          {...editing}
+          onConvert={() => setPopup({ type: "convert" })}
+          onClose={() => setPopup(undefined)}
+        />
+      )}
+      {popup?.type === "convert" && (
+        <ConvertDialog model={model} fileName={doc.fileName} onClose={() => setPopup(undefined)} />
       )}
       {popup?.type === "import" && (
         <ImportDialog

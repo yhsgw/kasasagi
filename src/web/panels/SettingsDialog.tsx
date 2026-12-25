@@ -1,14 +1,15 @@
 import { useState } from "react";
-import { typeError } from "../../core/check.ts";
+import { choiceLabel, dialectOf } from "../../core/dialects/index.ts";
 import * as edit from "../../core/edit.ts";
-import type { Model } from "../../core/model.ts";
+import { DATABASES, type Database, type Model } from "../../core/model.ts";
 import type { Editing } from "../useDocument.ts";
 import { Dialog, Labeled, optional, TextField } from "./fields.tsx";
 
-export function SettingsDialog(props: Editing & { model: Model; onClose(): void }) {
+export function SettingsDialog(props: Editing & { model: Model; onConvert(): void; onClose(): void }) {
   const { model, apply, attempt, onClose } = props;
   const [name, setName] = useState("");
   const [type, setType] = useState("");
+  const { typeError, schema, domainExample } = dialectOf(model);
   const uses = (domain: string) =>
     model.tables.reduce((n, t) => n + t.columns.filter((c) => c.domain === domain).length, 0);
   return (
@@ -21,13 +22,37 @@ export function SettingsDialog(props: Editing & { model: Model; onClose(): void 
             onCommit={(v) => attempt((m) => edit.updateModelInfo(m, { name: v }))}
           />
         </Labeled>
-        <Labeled label="PostgreSQL のスキーマ">
-          <TextField
-            label="PostgreSQL のスキーマ"
-            value={model.schema}
-            onCommit={(v) => attempt((m) => edit.updateModelInfo(m, { schema: v }))}
-          />
+        <Labeled label="DB の種類">
+          <select
+            aria-label="DB の種類"
+            value={model.database}
+            disabled={model.tables.length > 0 || model.domains.length > 0}
+            title="テーブルと型ドメインがないときだけ変えられます"
+            onChange={(e) => apply((m) => edit.chooseDatabase(m, e.target.value as Database))}
+          >
+            {DATABASES.map((d) => (
+              <option key={d} value={d}>
+                {choiceLabel(d)}
+              </option>
+            ))}
+          </select>
         </Labeled>
+        {model.tables.length > 0 && (
+          <button type="button" onClick={props.onConvert}>
+            別の DB の下書きを作る…
+          </button>
+        )}
+        {schema && (
+          <Labeled label={schema.label}>
+            <TextField
+              label={schema.label}
+              value={model.schema}
+              onCommit={(v) =>
+                attempt((m) => edit.updateModelInfo(m, { schema: schema.required ? v : optional(v) }))
+              }
+            />
+          </Labeled>
+        )}
       </div>
       <h3>型ドメイン</h3>
       <p className="hint">型に名前を付けて使い回せます。DDL では、元の型に展開します。</p>
@@ -105,7 +130,7 @@ export function SettingsDialog(props: Editing & { model: Model; onClose(): void 
           <input
             type="text"
             value={type}
-            placeholder="numeric(12,0)"
+            placeholder={domainExample}
             onChange={(e) => setType(e.target.value)}
           />
         </label>

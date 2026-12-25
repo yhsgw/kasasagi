@@ -1,0 +1,2 @@
+-- モデル: empty
+-- PostgreSQL 用。kasasagi で生成

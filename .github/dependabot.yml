@@ -49,5 +49,8 @@ updates:
       # サポート中の最新と最古の版を選んで手で上げる
       - dependency-name: "*postgres"
         update-types: ["version-update:semver-major"]
+      # サポートの長い版(LTS)を選んで手で上げる
+      - dependency-name: "*mysql"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
       # レジストリにはなく、ビルドして作るイメージなので、探しに行かない
       - dependency-name: "kasasagi-*"

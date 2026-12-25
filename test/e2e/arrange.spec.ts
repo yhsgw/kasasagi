@@ -38,6 +38,8 @@ function overlaps(text: string, mode: NameMode): string[] {
 }
 
 test("10 テーブルを続けて作り、カラムを入れても、重ならない", async ({ workspace, page }) => {
+  // 200 回ほど続けて入力するので、描画が遅い環境では時間がかかる
+  test.slow();
   await workspace.open();
   await expect(page.locator(".react-flow")).toBeFocused();
   for (let t = 1; t <= 10; t++) {

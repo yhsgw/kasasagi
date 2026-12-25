@@ -1,0 +1,8 @@
+{
+  "format": "kasasagi",
+  "formatVersion": 1,
+  "name": "empty",
+  "database": "postgresql",
+  "schema": "public",
+  "tables": []
+}

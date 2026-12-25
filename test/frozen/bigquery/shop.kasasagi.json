@@ -1,0 +1,43 @@
+{
+  "format": "kasasagi",
+  "formatVersion": 2,
+  "name": "shop",
+  "database": "bigquery",
+  "domains": [
+    { "name": "金額", "type": "NUMERIC(12,0)" }
+  ],
+  "tables": [
+    {
+      "name": "customers",
+      "logicalName": "顧客",
+      "columns": [
+        { "name": "id", "logicalName": "顧客ID", "type": "INT64", "notNull": true, "identity": "always" },
+        { "name": "email", "logicalName": "メールアドレス", "type": "STRING", "notNull": true }
+      ],
+      "primaryKey": { "columns": ["id"] }
+    },
+    {
+      "name": "orders",
+      "logicalName": "注文",
+      "columns": [
+        { "name": "id", "logicalName": "注文ID", "type": "INT64", "notNull": true, "identity": "always" },
+        { "name": "customer_id", "logicalName": "顧客ID", "type": "INT64", "notNull": true },
+        { "name": "total", "logicalName": "合計金額", "domain": "金額", "notNull": true, "default": "0" },
+        { "name": "ordered_at", "logicalName": "注文日時", "type": "TIMESTAMP", "notNull": true, "default": "CURRENT_TIMESTAMP()" }
+      ],
+      "primaryKey": { "columns": ["id"] }
+    }
+  ],
+  "relations": [
+    {
+      "name": "orders_customer_id_fkey",
+      "parent": { "table": "customers", "columns": ["id"] },
+      "child": { "table": "orders", "columns": ["customer_id"] },
+      "childCardinality": "0..n"
+    }
+  ],
+  "layout": {
+    "customers": { "x": 80, "y": 80 },
+    "orders": { "x": 420, "y": 80 }
+  }
+}
