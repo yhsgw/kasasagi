@@ -1,9 +1,10 @@
-import { type ReactNode, useMemo, useState } from "react";
-import type { Table } from "../../core/model.ts";
+import { Fragment, type ReactNode, useMemo, useState } from "react";
+import { type Item, viewLabel } from "../../core/model.ts";
 import { isComposing } from "./fields.tsx";
 
 export function Sidebar(props: {
-  tables: readonly Table[];
+  /** テーブルとビュー */
+  items: readonly Item[];
   selected: readonly string[];
   onPick(name: string): void;
   onAdd(): void;
@@ -13,11 +14,17 @@ export function Sidebar(props: {
   const [query, setQuery] = useState("");
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const label = (t: Table) => t.logicalName ?? t.name;
-    return props.tables
+    const label = (t: Item) => t.logicalName ?? t.name;
+    const found = props.items
       .filter((t) => q === "" || `${t.name}\n${t.logicalName ?? ""}`.toLowerCase().includes(q))
       .sort((a, b) => label(a).localeCompare(label(b), "ja"));
-  }, [props.tables, query]);
+    // テーブル、ビュー、マテリアライズドビューの順に分ける
+    const groups = Map.groupBy(found, (t) => viewLabel(t));
+    return [undefined, "ビュー", "マテリアライズドビュー"].map((kind) => ({
+      kind,
+      items: groups.get(kind) ?? [],
+    }));
+  }, [props.items, query]);
 
   return (
     <nav
@@ -50,20 +57,27 @@ export function Sidebar(props: {
         />
       </div>
       <ul>
-        {shown.map((t) => (
-          <li key={t.name}>
-            <button
-              type="button"
-              className={props.selected.includes(t.name) ? "current" : ""}
-              onClick={() => props.onPick(t.name)}
-            >
-              <span>{t.logicalName ?? t.name}</span>
-              {t.logicalName !== undefined && <small>{t.name}</small>}
-            </button>
-          </li>
+        {shown.map(({ kind, items }) => (
+          <Fragment key={kind ?? ""}>
+            {kind !== undefined && items.length > 0 && <li className="group">{kind}</li>}
+            {items.map((t) => (
+              <li key={t.name}>
+                <button
+                  type="button"
+                  className={props.selected.includes(t.name) ? "current" : ""}
+                  onClick={() => props.onPick(t.name)}
+                >
+                  <span>{t.logicalName ?? t.name}</span>
+                  {t.logicalName !== undefined && <small>{t.name}</small>}
+                </button>
+              </li>
+            ))}
+          </Fragment>
         ))}
       </ul>
-      {props.tables.length > 0 && shown.length === 0 && <p className="hint">見つかりません</p>}
+      {props.items.length > 0 && shown.every((g) => g.items.length === 0) && (
+        <p className="hint">見つかりません</p>
+      )}
       {props.children}
     </nav>
   );

@@ -1,4 +1,10 @@
-import { type Edge, type EdgeProps, useInternalNode, useViewportStore } from "@xyflow/react";
+import {
+  type Edge,
+  type EdgeProps,
+  type InternalNode,
+  useInternalNode,
+  useViewportStore,
+} from "@xyflow/react";
 import { memo, useMemo } from "react";
 import {
   type Box,
@@ -10,7 +16,7 @@ import {
   routePath,
   visibleRoute,
 } from "../../core/geometry.ts";
-import type { Relation } from "../../core/model.ts";
+import { isView, type Relation } from "../../core/model.ts";
 import { DETAIL_ZOOM, type TableNodeType } from "./TableNode.tsx";
 
 export type RelationEdgeType = Edge<{ relation: Relation; parentCardinality: "1" | "0..1" }, "relation">;
@@ -18,7 +24,7 @@ export type RelationEdgeType = Edge<{ relation: Relation; parentCardinality: "1"
 const CELL = 1000;
 
 /** 見えている範囲を、少し広めに区切ったもの。少し動かすたびに線を描き直さないため、区切りの単位で変わる */
-function useVisibleArea(): Box | undefined {
+export function useVisibleArea(): Box | undefined {
   const key = useViewportStore(({ transform: [x, y, zoom], width, height }) => {
     if (zoom < DETAIL_ZOOM) return "";
     const low = (v: number) => Math.floor(-v / zoom / CELL - 0.2) * CELL;
@@ -32,27 +38,28 @@ function useVisibleArea(): Box | undefined {
   }, [key]);
 }
 
+export const boxOf = (n: InternalNode<TableNodeType>): Box => ({
+  ...n.internals.positionAbsolute,
+  width: n.width ?? 0,
+  height: n.height ?? 0,
+});
+
 export const RelationEdge = memo(function RelationEdge(props: EdgeProps<RelationEdgeType>) {
   const parent = useInternalNode<TableNodeType>(props.source);
   const child = useInternalNode<TableNodeType>(props.target);
   const area = useVisibleArea();
   if (!parent || !child || !props.data) return null;
   const { relation, parentCardinality } = props.data;
-
-  const box = (n: typeof parent) => ({
-    ...n.internals.positionAbsolute,
-    width: n.width ?? 0,
-    height: n.height ?? 0,
-  });
   const [from, to] = connect(
-    box(parent),
+    boxOf(parent),
     columnOffset(parent.data.columns, relation.parent.columns[0]),
-    box(child),
+    boxOf(child),
     columnOffset(child.data.columns, relation.child.columns[0]),
   );
   const path = routePath(from, to);
   // 縮小すると破線は見分けられず、描画だけが重くなるので、実線にする
-  const dashed = area !== undefined && !isIdentifying(child.data.table, relation);
+  const { table } = child.data;
+  const dashed = area !== undefined && !isIdentifying(isView(table) ? undefined : table, relation);
   return (
     <g className={`relation${props.selected ? " selected" : ""}`} data-relation={relation.name}>
       <path

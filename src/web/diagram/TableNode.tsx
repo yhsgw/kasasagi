@@ -1,13 +1,13 @@
 import { Handle, type Node, type NodeProps, Position, useViewportStore } from "@xyflow/react";
 import { memo } from "react";
-import { columnTypeLabel, displayName, type NameMode } from "../../core/geometry.ts";
-import type { Column, Domain, Table } from "../../core/model.ts";
+import { columnTypeLabel, displayName, type NameMode, type Row } from "../../core/geometry.ts";
+import { type Domain, type Item, isView, viewLabel } from "../../core/model.ts";
 
 export type TableNodeType = Node<
   {
-    table: Table;
+    table: Item;
     /** 表示するカラム */
-    columns: Column[];
+    columns: Row[];
     domains: Domain[];
     foreignKeys: ReadonlySet<string>;
     mode: NameMode;
@@ -37,20 +37,33 @@ export function overviewNameSize(zoom: number): number {
 export const TableNode = memo(function TableNode({ data, selected }: NodeProps<TableNodeType>) {
   const { table, columns, domains, foreignKeys, mode, marked } = data;
   const detailed = useViewportStore((s) => s.transform[2] >= DETAIL_ZOOM);
-  const key = new Set(table.primaryKey?.columns);
+  const view = isView(table);
+  const kind = viewLabel(table);
+  const key = new Set(view ? undefined : table.primaryKey?.columns);
+  const name = displayName(table, detailed || mode !== "both" ? mode : "logical");
+  const look = view ? (table.materialized ? " view materialized" : " view") : "";
   return (
     <div
-      className={`table-node${selected ? " selected" : ""}${detailed ? "" : " overview"}`}
+      className={`table-node${look}${selected ? " selected" : ""}${detailed ? "" : " overview"}`}
       title={table.comment}
     >
       <Handle
         id="target"
         type="target"
         position={Position.Left}
+        // ビューは、外部キーの親にも子にもなれない
+        isConnectable={!view}
         isConnectableStart={false}
-        className="drop-area"
+        className={view ? "anchor" : "drop-area"}
       />
-      <div className="table-title">{displayName(table, detailed || mode !== "both" ? mode : "logical")}</div>
+      {kind !== undefined && detailed ? (
+        <div className="table-title">
+          <span>{name}</span>
+          <small>{kind}</small>
+        </div>
+      ) : (
+        <div className="table-title">{name}</div>
+      )}
       {detailed &&
         columns.map((c) => (
           <div
@@ -62,7 +75,9 @@ export const TableNode = memo(function TableNode({ data, selected }: NodeProps<T
               {key.has(c.name) && <b className="pk">PK</b>}
               {foreignKeys.has(c.name) && <b className="fk">FK</b>}
             </span>
-            <span className={`column-name${c.notNull || key.has(c.name) ? " required" : ""}`}>
+            <span
+              className={`column-name${("notNull" in c && c.notNull) || key.has(c.name) ? " required" : ""}`}
+            >
               {displayName(c, mode)}
             </span>
             <span className="column-type">{columnTypeLabel({ domains }, c, mode)}</span>
@@ -72,8 +87,9 @@ export const TableNode = memo(function TableNode({ data, selected }: NodeProps<T
         id="source"
         type="source"
         position={Position.Right}
-        className="link-handle"
-        title="ここから子のテーブルへドラッグして、リレーションを作る"
+        isConnectable={!view}
+        className={view ? "anchor" : "link-handle"}
+        title={view ? undefined : "ここから子のテーブルへドラッグして、リレーションを作る"}
       />
     </div>
   );

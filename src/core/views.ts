@@ -80,6 +80,15 @@ export function viewSources(model: Model): Map<string, string[]> {
   return new Map(model.views.map((v) => [v.name, sourcesOf(model, v, find)]));
 }
 
+export interface ViewLink {
+  source: string;
+  view: string;
+}
+
+/** 図に引く、元になるものからビューへの線。同じ組は 1 本だけ */
+export const viewLinks = (model: Model): ViewLink[] =>
+  [...viewSources(model)].flatMap(([view, from]) => from.map((source) => ({ source, view })));
+
 export interface ViewOrder {
   /** 元になるものが先に来る順。同じ段の中は名前の順 */
   ordered: View[];

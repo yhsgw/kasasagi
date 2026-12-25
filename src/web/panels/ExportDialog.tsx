@@ -17,6 +17,8 @@ export function ExportDialog(props: {
   fileName: string;
   selected: readonly string[];
   settings: ViewSettings;
+  /** 図に出していないビューがあるか */
+  hidden: boolean;
   onClose(): void;
 }) {
   const { model, selected } = props;
@@ -98,7 +100,10 @@ export function ExportDialog(props: {
         <input type="checkbox" checked={captioned} onChange={(e) => setCaptioned(e.target.checked)} />
         モデルの名前と日付を入れる
       </label>
-      <p className="hint">名前の表示と細かさは、今の図と同じになります。</p>
+      <p className="hint">
+        名前の表示と細かさは、今の図と同じになります。
+        {props.hidden && "ビューは、図に出していないので入りません。"}
+      </p>
       {tooLarge && (
         <p className="problem" role="alert">
           図が大きすぎて、PNG にできません({image.width}×{image.height})。

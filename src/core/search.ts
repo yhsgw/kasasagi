@@ -1,8 +1,11 @@
 // 名前とコメントから、テーブルとカラムを探す。
-import type { Model } from "./model.ts";
+import { itemsOf, type Model, viewLabel } from "./model.ts";
 
 export interface Hit {
+  /** テーブルかビューの名前 */
   table: string;
+  /** ビューのとき、その種類 */
+  view?: string | undefined;
   /** なければ、テーブルそのもの */
   column?: string | undefined;
   logicalName?: string | undefined;
@@ -27,13 +30,15 @@ export function buildIndex(model: Model): Entry[] {
     comment: normalize(comment),
     owner,
   });
-  const tables = model.tables.map((t) =>
-    entry({ table: t.name, logicalName: t.logicalName }, t.name, t.comment, ""),
+  const items = itemsOf(model);
+  const tables = items.map((t) =>
+    entry({ table: t.name, view: viewLabel(t), logicalName: t.logicalName }, t.name, t.comment, ""),
   );
-  const columns = model.tables.flatMap((t) => {
+  const columns = items.flatMap((t) => {
+    const view = viewLabel(t);
     const owner = normalize([t.name, t.logicalName, t.comment].join("\n"));
     return t.columns.map((c) =>
-      entry({ table: t.name, column: c.name, logicalName: c.logicalName }, c.name, c.comment, owner),
+      entry({ table: t.name, view, column: c.name, logicalName: c.logicalName }, c.name, c.comment, owner),
     );
   });
   return [...tables, ...columns];

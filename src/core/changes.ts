@@ -1,16 +1,16 @@
 // 編集の前後のモデルを比べて、何が変わったかを短い言葉で表す。
 // 編集は変えたところだけを作り直すので、同じオブジェクトなら変わっていないとみなせる。
-import { type Model, own, relationKey, type Table } from "./model.ts";
+import { type Item, isView, itemsOf, type Model, own, relationKey } from "./model.ts";
 
 export interface Change {
-  /** 変わったテーブルのうち、変えたあとのモデルにあるもの */
+  /** 変わったテーブルとビューのうち、変えたあとのモデルにあるもの */
   tables: string[];
   /** テーブルの内容は変わらず、リレーションだけが変わったときの relationKey の値 */
   relations: string[];
   text: string;
 }
 
-const label = (t: Table): string => t.logicalName ?? t.name;
+const label = (t: Item): string => t.logicalName ?? t.name;
 
 function moved(a: Model, b: Model, name: string): boolean {
   const [p, q] = [own(a.layout, name), own(b.layout, name)];
@@ -22,12 +22,13 @@ function moved(a: Model, b: Model, name: string): boolean {
  * 追加や削除は、利用者が行った編集の向きで表す。
  */
 export function describeChange(from: Model, to: Model, undone = true): Change {
-  const old = new Map(from.tables.map((t) => [t.name, t]));
-  const now = new Map(to.tables.map((t) => [t.name, t]));
-  const gone = from.tables.filter((t) => !now.has(t.name));
-  const changed: Table[] = [];
-  const appeared: Table[] = [];
-  for (const t of to.tables) {
+  const items = itemsOf(to);
+  const old = new Map(itemsOf(from).map((t) => [t.name, t]));
+  const now = new Map(items.map((t) => [t.name, t]));
+  const gone = itemsOf(from).filter((t) => !now.has(t.name));
+  const changed: Item[] = [];
+  const appeared: Item[] = [];
+  for (const t of items) {
     const before = old.get(t.name);
     if (before) {
       if (before !== t || moved(from, to, t.name)) changed.push(t);
@@ -43,11 +44,11 @@ export function describeChange(from: Model, to: Model, undone = true): Change {
   }
 
   const found = new Set([...changed, ...appeared]);
-  const tables = to.tables.filter((t) => found.has(t)).map((t) => t.name);
+  const tables = items.filter((t) => found.has(t)).map((t) => t.name);
   const count = found.size + gone.length;
   if (count > 0) {
     const [added, deleted] = undone ? [gone, appeared] : [appeared, gone];
-    const what = count === 1 ? label([...found, ...gone][0] as Table) : `${count} テーブル`;
+    const what = count === 1 ? label([...found, ...gone][0] as Item) : countItems([...found, ...gone]);
     const how = added.length === count ? " の追加" : deleted.length === count ? " の削除" : "";
     return { tables, relations: [], text: what + how };
   }
@@ -61,6 +62,12 @@ export function describeChange(from: Model, to: Model, undone = true): Change {
     return { tables: [], relations: relations.map(relationKey), text };
   }
   return { tables: [], relations: [], text: from.domains === to.domains ? "モデルの設定" : "型ドメイン" };
+}
+
+/** 「2 テーブル」「3 ビュー」。両方あれば「5 個」 */
+export function countItems(items: readonly Item[]): string {
+  const views = items.filter(isView).length;
+  return `${items.length} ${views === 0 ? "テーブル" : views === items.length ? "ビュー" : "個"}`;
 }
 
 /** 削除したもののほかに、一緒に消えたもの。なければ undefined */

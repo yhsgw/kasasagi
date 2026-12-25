@@ -9,6 +9,7 @@ import {
   emptyModel,
   freeName,
   type Index,
+  itemsOf,
   type Model,
   nameProblem,
   type Position,
@@ -135,7 +136,7 @@ export function deleteTable(model: Model, name: string): Model {
 export function moveTables(model: Model, positions: Record<string, Position>): Model {
   const layout = { ...model.layout };
   for (const [name, p] of Object.entries(positions)) {
-    findTable(model, name);
+    if (!itemsOf(model).some((t) => t.name === name)) throw new EditError(`「${name}」がありません`);
     layout[name] = { x: Math.round(p.x), y: Math.round(p.y) };
   }
   return { ...model, layout };

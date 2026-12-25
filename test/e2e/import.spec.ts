@@ -28,7 +28,9 @@ test("DB から取り込み、配置して保存できる。パスワードは�
     ).toBeVisible();
     await expect(page.getByText("取り込めなかったものはありません。")).toBeVisible();
     await button(page, "閉じる").click();
-    await expect(page.locator(".react-flow__node")).toHaveCount(4);
+    // ビューも図に出る
+    await expect(page.locator(".react-flow__node")).toHaveCount(5);
+    await expect(workspace.table("v")).toBeInViewport({ ratio: 1 });
     for (const t of trickyModel().tables) await expect(workspace.table(t.name)).toBeInViewport({ ratio: 1 });
     await workspace.save();
 
@@ -39,7 +41,7 @@ test("DB から取り込み、配置して保存できる。パスワードは�
     expect(model.views).toEqual([
       { name: "v", sql: ["SELECT 1 AS x"], columns: [{ name: "x", type: "integer" }] },
     ]);
-    expect(Object.keys(model.layout)).toHaveLength(4);
+    expect(Object.keys(model.layout)).toHaveLength(5);
 
     // 保存したファイル、サーバーの出力、ブラウザの保存領域のどこにも、接続情報がない
     const stored = await page.evaluate(() =>

@@ -1,5 +1,5 @@
 // モデルの基本。メモリ上の形は、ファイルの形(schema.ts)と同じにしている。
-import type { Column, Model, Relation } from "./schema.ts";
+import type { Column, Model, Relation, Table, View } from "./schema.ts";
 
 export type {
   Column,
@@ -100,6 +100,17 @@ export function emptyModel(name: string, database: Database = "postgresql"): Mod
     relations: [],
     layout: {},
   };
+}
+
+/** 図に置き、名前が重ならないもの */
+export type Item = Table | View;
+export const isView = (item: Item): item is View => "sql" in item;
+export const itemsOf = (model: Pick<Model, "tables" | "views">): Item[] => [...model.tables, ...model.views];
+
+/** 画面に出す、ビューの種類。テーブルなら undefined */
+export function viewLabel(item: Item): string | undefined {
+  if (!isView(item)) return undefined;
+  return item.materialized ? "マテリアライズドビュー" : "ビュー";
 }
 
 /** 型ドメインを元の型に展開した、カラムの実際の型 */

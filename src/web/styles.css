@@ -126,7 +126,10 @@ button.danger {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  border: 1px solid #7d8f9c;
+  --edge: #7d8f9c;
+  --head: #e6edf2;
+  position: relative;
+  border: 1px solid var(--edge);
   border-radius: 5px;
   background: var(--surface);
   font-size: 12.5px;
@@ -159,11 +162,49 @@ button.danger {
   padding: 0 24px 0 10px;
   overflow: hidden;
   border-bottom: 1px solid var(--line);
-  background: #e6edf2;
+  background: var(--head);
   font-weight: 600;
   line-height: 29px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* ビューは、色のほかに、角の丸みと見出しの文字でも見分けられるようにする */
+.table-node.view {
+  --edge: #75609c;
+  --head: #ebe3f7;
+  border-radius: 11px;
+}
+.table-node.materialized {
+  --head: #5d4a86;
+}
+.table-node.materialized::after {
+  position: absolute;
+  inset: 2px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  content: "";
+  pointer-events: none;
+}
+.view .table-title:has(small) {
+  display: flex;
+  gap: 10px;
+  justify-content: space-between;
+  padding-right: 10px;
+}
+.view .table-title span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.view .table-title small {
+  flex: none;
+  font-size: 10.5px;
+}
+.materialized .table-title,
+.focused .related .table-node.materialized .table-title {
+  color: #fff;
+}
+.focused .materialized:not(.selected) .table-title {
+  color: inherit;
 }
 .table-row {
   display: flex;
@@ -202,6 +243,10 @@ button.danger {
   margin-left: 12px;
   color: var(--muted);
 }
+.react-flow .anchor {
+  top: 15px;
+  visibility: hidden;
+}
 .react-flow .link-handle {
   top: 15px;
   right: 9px;
@@ -237,10 +282,27 @@ button.danger {
 .relation path.end {
   fill: var(--ground);
 }
+.react-flow .react-flow__edge-view {
+  pointer-events: none;
+}
+.view-link path {
+  fill: none;
+  stroke: #75609c;
+  stroke-width: 1.4;
+}
+.view-link path.end {
+  fill: var(--ground);
+}
 /* 何かを選んでいる間は、つながりのないものを薄くする。文字は読める濃さを保つ */
 .focused .table-node:not(.selected) {
   border-color: var(--line);
   color: var(--muted);
+}
+.focused .table-node.materialized:not(.selected)::after {
+  border-color: var(--line);
+}
+.focused .related .table-node.materialized::after {
+  border-color: var(--accent);
 }
 .focused .table-node:not(.selected) .table-title {
   background: var(--surface);
@@ -252,12 +314,12 @@ button.danger {
   color: var(--ink);
 }
 .focused .related .table-node .table-title {
-  background: #e6edf2;
+  background: var(--head);
 }
-.focused .relation path {
+.focused :is(.relation, .view-link) path {
   stroke: #bcc8d0;
 }
-.related .relation path,
+.related :is(.relation, .view-link) path,
 .relation.selected path,
 .relation:hover path.line {
   stroke: var(--accent);
@@ -325,6 +387,11 @@ button.danger {
 .sidebar li {
   content-visibility: auto;
   contain-intrinsic-size: auto 27px;
+}
+.sidebar li.group {
+  padding: 8px 8px 2px;
+  color: var(--muted);
+  font-size: 12px;
 }
 .sidebar li button {
   display: flex;
