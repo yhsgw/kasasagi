@@ -65,6 +65,7 @@ export const postgresql: Dialect = {
     names: "fold",
     security: true,
     checkOption: true,
+    rewrites: true,
     materialized: "postgresql",
   },
   generateDdl,

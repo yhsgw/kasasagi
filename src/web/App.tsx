@@ -1,10 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Change } from "../core/changes.ts";
+import { type Change, countItems } from "../core/changes.ts";
 import { dialectOf } from "../core/dialects/index.ts";
-import { addTable, deleteRelation, deleteTable, moveTables, renameTable, updateTable } from "../core/edit.ts";
+import {
+  addTable,
+  addView,
+  deleteItem,
+  deleteRelation,
+  moveTables,
+  renameTable,
+  updateTable,
+} from "../core/edit.ts";
 import type { Detail, NameMode } from "../core/geometry.ts";
 import { align, arrange, fillLayout, placeNew } from "../core/layout.ts";
-import { itemsOf, own, type Position, relationKey } from "../core/model.ts";
+import { type Item, itemsOf, own, type Position, relationKey } from "../core/model.ts";
 import type { ApiError } from "./api.ts";
 import { Diagram, type DiagramHandle } from "./diagram/Diagram.tsx";
 import { guardNativeUndo, isUnfinished } from "./nativeUndo.ts";
@@ -22,6 +30,7 @@ import { SearchDialog } from "./panels/SearchDialog.tsx";
 import { SettingsDialog } from "./panels/SettingsDialog.tsx";
 import { Sidebar } from "./panels/Sidebar.tsx";
 import { TableEditor } from "./panels/TableEditor.tsx";
+import { ViewEditor } from "./panels/ViewEditor.tsx";
 import { NOTHING, type Selection } from "./selection.ts";
 import { isTyping, useDocument } from "./useDocument.ts";
 import { useViewSettings } from "./viewSettings.ts";
@@ -77,6 +86,8 @@ export function App() {
   );
   const table =
     selection.tables.length === 1 ? model?.tables.find((t) => t.name === selection.tables[0]) : undefined;
+  const view =
+    selection.tables.length === 1 ? model?.views.find((v) => v.name === selection.tables[0]) : undefined;
   const relation = model?.relations.find((r) => relationKey(r) === selection.relation);
 
   if (opened && selection.tables.length === 0 && selection.relation === undefined) setOpened(false);
@@ -124,13 +135,14 @@ export function App() {
   const removeSelected = useCallback(() => {
     const { tables, relation } = selection;
     if (relation !== undefined) apply((m) => deleteRelation(m, relation));
-    else if (tables.length > 0) {
-      const what = tables.length === 1 ? (tables[0] as string) : `${tables.length} テーブル`;
-      remove(what, (m) => tables.filter((n) => m.tables.some((t) => t.name === n)).reduce(deleteTable, m));
+    else if (model && tables.length > 0) {
+      const items = itemsOf(model).filter((t) => tables.includes(t.name));
+      const what = items.length === 1 ? (items[0] as Item).name : countItems(items);
+      remove(what, (m) => items.map((t) => t.name).reduce(deleteItem, m));
     }
     setSelection(NOTHING);
     diagram.current?.focus();
-  }, [apply, remove, selection]);
+  }, [apply, remove, selection, model]);
 
   /** 元に戻したところ、やり直したところを選んで見せる */
   const { undo, redo } = document;
@@ -203,6 +215,21 @@ export function App() {
     [apply, open, selection.tables],
   );
 
+  const onAddView = useCallback(() => {
+    let name = "";
+    const added = apply((m) => {
+      const near = selection.tables.length === 1 ? selection.tables[0] : undefined;
+      const result = addView(m, placeNew(m, near, diagram.current?.spot() ?? { x: 0, y: 0 }));
+      name = result.name;
+      return result.model;
+    });
+    if (!added) return;
+    change({ views: true });
+    setSpot(undefined);
+    open({ table: name });
+    setEntering(true);
+  }, [apply, change, open, selection.tables]);
+
   const onArrange = useCallback(() => {
     const names = selection.tables;
     apply((m) => arrange(m, names));
@@ -252,6 +279,9 @@ export function App() {
           // 押したキーが、移った先の欄に入らないようにする
           e.preventDefault();
           onAddTable();
+        } else if (key === "v") {
+          e.preventDefault();
+          onAddView();
         } else if (key === "enter" && !(e.target instanceof HTMLButtonElement)) {
           const focused = (e.target as HTMLElement).closest<HTMLElement>(".react-flow__node")?.dataset.id;
           const [only, ...rest] = selection.tables;
@@ -283,6 +313,7 @@ export function App() {
     travel,
     removeSelected,
     onAddTable,
+    onAddView,
     travelVisits,
     open,
     selection,
@@ -399,6 +430,7 @@ export function App() {
         selected={selection.tables}
         onPick={(name) => open({ table: name })}
         onAdd={() => onAddTable()}
+        onAddView={onAddView}
       >
         <div className="view-settings">
           <label>
@@ -467,8 +499,7 @@ export function App() {
         />
         {selection.tables.length > 1 && (
           <fieldset className="align" aria-label="選んだテーブルの整列">
-            {selection.tables.length}{" "}
-            {selection.tables.every((n) => model.tables.some((t) => t.name === n)) ? "テーブル" : "個"}
+            {countItems(itemsOf(model).filter((t) => selection.tables.includes(t.name)))}
             {ALIGN.map(([how, label]) => (
               <button key={how} type="button" onClick={() => apply((m) => align(m, selection.tables, how))}>
                 {label}
@@ -478,7 +509,7 @@ export function App() {
         )}
         {empty && <p className="empty">左上の「テーブルを追加」から始めてください。</p>}
       </main>
-      {opened && (table || relation) && (
+      {opened && (table || view || relation) && (
         <EditorDock
           height={settings.editorHeight}
           onHeight={(editorHeight) => change({ editorHeight })}
@@ -501,6 +532,20 @@ export function App() {
               onPickRelation={(key) => open({ relation: key })}
               onGo={visit}
               onLeave={() => diagram.current?.focus(table.name)}
+            />
+          )}
+          {view && (
+            <ViewEditor
+              key={editors.of(view.name)}
+              model={model}
+              view={view}
+              {...editing}
+              onRenamed={(name) => {
+                editors.renamed(view.name, name);
+                visits.renamed(view.name, name);
+                setSelection({ tables: [name], relation: undefined });
+              }}
+              onGo={visit}
             />
           )}
           {relation && (

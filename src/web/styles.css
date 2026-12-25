@@ -377,6 +377,15 @@ button.danger {
   gap: 8px;
   padding: 10px;
 }
+.sidebar .add {
+  display: flex;
+  gap: 4px;
+}
+.sidebar .add button {
+  flex: 1;
+  padding-inline: 4px;
+  white-space: nowrap;
+}
 .sidebar ul {
   flex: 1;
   margin: 0;
@@ -583,6 +592,67 @@ button.danger {
 textarea {
   display: block;
   resize: vertical;
+}
+.definition {
+  display: grid;
+  grid-template-columns: minmax(300px, 1fr) minmax(420px, 1fr);
+  gap: 16px;
+  height: 100%;
+}
+.sql-side {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+}
+.sql-side .issues {
+  flex: none;
+  margin: 0;
+}
+.columns-side {
+  min-height: 0;
+  overflow: auto;
+}
+.side-head,
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin: 0;
+}
+.side-head {
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+/* 書いたときの改行とは別に、長い行は折り返して見せる */
+textarea.sql {
+  flex: 1;
+  width: 100%;
+  min-height: 90px;
+  resize: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 4;
+  font:
+    12.5px / 1.5 ui-monospace,
+    Menlo,
+    Consolas,
+    monospace;
+}
+.refresh {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+  padding-top: 6px;
+}
+.read-columns {
+  display: grid;
+  gap: 12px;
+}
+.read-list {
+  max-height: 50vh;
+  overflow: auto;
 }
 .keys {
   display: grid;

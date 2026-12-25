@@ -8,6 +8,7 @@ export function Sidebar(props: {
   selected: readonly string[];
   onPick(name: string): void;
   onAdd(): void;
+  onAddView(): void;
   /** 一覧の下に置くもの */
   children: ReactNode;
 }) {
@@ -45,9 +46,14 @@ export function Sidebar(props: {
       }}
     >
       <div className="sidebar-head">
-        <button type="button" className="primary" onClick={props.onAdd}>
-          テーブルを追加
-        </button>
+        <div className="add">
+          <button type="button" className="primary" onClick={props.onAdd}>
+            テーブルを追加
+          </button>
+          <button type="button" onClick={props.onAddView}>
+            ビューを追加
+          </button>
+        </div>
         <input
           type="search"
           aria-label="テーブルを探す"

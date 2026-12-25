@@ -23,7 +23,10 @@ export function ImportDialog(props: {
   const [error, setError] = useState("");
   const [result, setResult] = useState<Imported>();
 
-  if (result) return <ImportResult {...result} onClose={props.onClose} />;
+  if (result)
+    return (
+      <ImportResult {...result} rewrites={dialectOf(props.model).views.rewrites} onClose={props.onClose} />
+    );
 
   const run: Run = async (load) => {
     setBusy(true);
@@ -196,7 +199,7 @@ function FileFields(props: {
   );
 }
 
-function ImportResult(props: Imported & { onClose(): void }) {
+function ImportResult(props: Imported & { rewrites: boolean | undefined; onClose(): void }) {
   const { tables, relations, views } = props.model;
   const groups = [...Map.groupBy(props.skipped, (s) => s.kind)];
   return (
@@ -205,6 +208,11 @@ function ImportResult(props: Imported & { onClose(): void }) {
         テーブル {tables.length} 件、リレーション {relations.length} 件
         {views.length > 0 && `、ビュー ${views.length} 件`}を取り込みました。まだ保存していません。
       </p>
+      {props.rewrites && views.length > 0 && (
+        <p className="hint">
+          ビューの SELECT 文は、DB が書き直したものです。書いたときの改行とコメントは残っていません。
+        </p>
+      )}
       {groups.length === 0 ? (
         <p className="hint">取り込めなかったものはありません。</p>
       ) : (

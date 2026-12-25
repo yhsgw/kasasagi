@@ -83,7 +83,7 @@ export const familyDialect = (
     },
   },
   indexScope: "table",
-  views: { syntax: MYSQL_QUERY, names: "insensitive", security: true, checkOption: true },
+  views: { syntax: MYSQL_QUERY, names: "insensitive", security: true, checkOption: true, rewrites: true },
   typeProblem,
   generateDdl: (model) => generateDdl(model, product),
   checkDesign: (model) => checkDesign(model, product),

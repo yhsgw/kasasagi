@@ -45,6 +45,19 @@ export const VIEW_SECURITIES = ["invoker"] as const;
 /** ビューを通した更新で、条件に合わない行を断るか。local は、このビューの条件だけを調べる */
 export const CHECK_OPTIONS = ["local", "cascaded"] as const;
 
+/** マテリアライズドビューだけの指定と、普通のビューだけの指定 */
+export const MATERIALIZED_ONLY = [
+  "indexes",
+  "noData",
+  "partitionBy",
+  "clusterBy",
+  "autoRefresh",
+  "refreshMinutes",
+  "stalenessMinutes",
+  "nonIncremental",
+] as const satisfies (keyof View)[];
+export const PLAIN_ONLY = ["security", "checkOption"] as const satisfies (keyof View)[];
+
 /** 制御文字(改行、タブ、NUL など)を含む文字列か */
 export function hasControlChar(s: string): boolean {
   for (let i = 0; i < s.length; i++) {

@@ -74,6 +74,8 @@ export interface ViewTraits {
    * fold は、引用符がなければ小文字にそろえてから、同じかを調べる
    */
   names: "fold" | "insensitive" | "exact";
+  /** DB が、SELECT 文を書いたままの形では持たないか */
+  rewrites?: boolean;
   /** 呼び出した人の権限で動くビューを作れるか */
   security?: boolean;
   /** WITH CHECK OPTION を付けられるか */

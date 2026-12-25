@@ -1,12 +1,12 @@
 import { dialectOf } from "../../core/dialects/index.ts";
 import * as edit from "../../core/edit.ts";
-import type { Model, Table } from "../../core/model.ts";
+import type { Item, Model } from "../../core/model.ts";
 import type { Editing } from "../useDocument.ts";
 import { Labeled, optional, TextField } from "./fields.tsx";
 import { ColumnPicker } from "./KeysEditor.tsx";
 
 /** データの分け方(パーティション)と並べ方(クラスタリング) */
-export function StorageEditor({ model, table, apply, attempt }: Editing & { model: Model; table: Table }) {
+export function StorageEditor({ model, table, apply, attempt }: Editing & { model: Model; table: Item }) {
   const { storage } = dialectOf(model);
   if (!storage) return null;
   return (

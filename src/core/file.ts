@@ -5,7 +5,9 @@ import {
   FORMAT_VERSION,
   formatVersionOf,
   isDatabase,
+  MATERIALIZED_ONLY,
   type Model,
+  PLAIN_ONLY,
   relationKey,
   type View,
 } from "./model.ts";
@@ -166,19 +168,6 @@ export function integrityIssues(model: Model): FileIssue[] {
   for (const n of Object.keys(model.layout)) if (!names.has(n)) add("layout", `テーブル「${n}」がありません`);
   return issues;
 }
-
-/** マテリアライズドビューだけの指定と、普通のビューだけの指定 */
-const MATERIALIZED_ONLY = [
-  "indexes",
-  "noData",
-  "partitionBy",
-  "clusterBy",
-  "autoRefresh",
-  "refreshMinutes",
-  "stalenessMinutes",
-  "nonIncremental",
-] as const;
-const PLAIN_ONLY = ["security", "checkOption"] as const;
 
 function checkView(v: View, add: (path: string, message: string) => void): void {
   const known = new Set(v.columns.map((c) => c.name));

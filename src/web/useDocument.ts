@@ -1,6 +1,6 @@
 // 開いているファイルの状態。読み込み、編集の履歴、保存、他での変更の検出を受け持つ。
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
-import { type Change, describeChange, lostByRemoval } from "../core/changes.ts";
+import { type Change, describeChange, describeImpact, lostByRemoval } from "../core/changes.ts";
 import { chooseDatabase, EditError } from "../core/edit.ts";
 import { type History, record, redo, startHistory, undo } from "../core/history.ts";
 import { fillLayout } from "../core/layout.ts";
@@ -29,8 +29,8 @@ export interface Notice {
 export type Apply = (change: (model: Model) => Model, group?: string) => boolean;
 /** 編集を適用する。断られたら理由を返す。理由を入力欄のそばに出すときに使う */
 export type Attempt = (change: (model: Model) => Model, group?: string) => string | undefined;
-/** 削除を適用する。ほかのものも一緒に消えたら知らせる */
-export type Remove = (what: string, change: (model: Model) => Model) => void;
+/** 削除を適用する。ほかのものも一緒に消えたら、done の言葉に続けて知らせる */
+export type Remove = (what: string, change: (model: Model) => Model, done?: string) => void;
 
 /** 編集欄に渡す操作 */
 export interface Editing {
@@ -134,8 +134,11 @@ export function useDocument() {
       const present = latest.current?.history.present;
       if (!present) return "ファイルが開かれていません";
       try {
-        dispatch({ type: "edit", model: change(present), group });
-        setNotice((n) => (n?.error || n?.undoable ? undefined : n));
+        const next = change(present);
+        dispatch({ type: "edit", model: next, group });
+        const impact = describeImpact(present, next);
+        if (impact !== undefined) setNotice({ text: impact, error: false, undoable: true });
+        else setNotice((n) => (n?.error || n?.undoable ? undefined : n));
         return undefined;
       } catch (e) {
         if (!(e instanceof EditError)) throw e;
@@ -155,13 +158,16 @@ export function useDocument() {
   );
 
   const remove: Remove = useCallback(
-    (what, change) => {
+    (what, change, done = "を削除しました") => {
       const before = latest.current?.history.present;
       if (!before || !apply(change)) return;
-      const lost = lostByRemoval(before, latest.current?.history.present ?? before);
-      if (lost) {
+      const after = latest.current?.history.present ?? before;
+      const lost = lostByRemoval(before, after);
+      const impact = describeImpact(before, after);
+      if (lost || impact) {
+        const and = [`${what} ${done}`, lost && `${lost}も消えました`, impact];
         setNotice({
-          text: `${what} を削除しました。${lost}も消えました`,
+          text: and.filter(Boolean).join("。"),
           error: false,
           undoable: true,
         });
