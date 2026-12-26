@@ -127,6 +127,82 @@ test("alter: 読み取りだけの利用者で SQL を作り、流すと違い�
   });
 });
 
+test("alter: 案内された指定を、そのまま足していける。終了コードと、JSON と、ファイル", async () => {
+  const odd = "注文 '明細' $HOME";
+  const column = (name: string, type: string) => ({ name, type });
+  const wanted: Model = {
+    ...emptyModel("x"),
+    tables: [
+      {
+        name: "clients",
+        columns: [column("id", "integer"), column("full name", "text"), column("n", "integer")],
+      },
+      { name: "a", columns: [column("id", "integer")] },
+    ],
+  };
+  await writeFile(path, serializeModel(wanted));
+  const output = join(dir, "change.sql");
+  await withDatabase(HOSTS[0] as string, async (db, name) => {
+    await db.query(`create table customers (id integer, name text, n text); insert into customers values (1, 'x', '7');
+      create table a (id integer, "${odd}" text); create view v as select 1 as x`);
+    await db.query("drop view v");
+    const env = { PGHOST: HOSTS[0] as string, PGUSER: "postgres", PGDATABASE: name };
+    const alter = (...args: string[]) => command("alter", env, ...args);
+    const renames = ["--rename", "clients=customers", "--rename", 'clients."full name"=customers.name'];
+
+    const refused = async (words: RegExp, ...args: string[]) => {
+      const found = await alter("--output", output, ...args);
+      expect(found).toMatchObject({ code: 2, out: "" });
+      expect(found.err).toMatch(words);
+      await expect(readFile(output)).rejects.toThrow();
+    };
+    await refused(/モデルにありません/, "--rename", "nothing=customers");
+    await refused(/相手にありません/, "--rename", "clients=nothing");
+    await refused(/2 回使っています/, "--rename", "clients=customers", "--rename", "a=customers");
+    await refused(/この id はありません/, "--include", "column:a.nothing");
+    // 1 つでもだめなら、ほかも出さない
+    await refused(
+      /この id はありません/,
+      ...renames,
+      "--include",
+      "column:clients.n:type",
+      "--include",
+      "table:zzz",
+    );
+    // 改名した後の名前で呼ぶ
+    await refused(/この id はありません/, ...renames, "--include", "column:customers.n:type");
+
+    const first = await alter(...renames, "--format", "json");
+    expect(first).toMatchObject({ code: 3, err: "" });
+    const found = JSON.parse(first.out);
+    expect(found).toMatchObject({ result: "partial", renameCandidates: [] });
+    expect(found.included.map((i: { id: string }) => i.id)).toEqual([
+      "table:clients:name",
+      'column:clients."full name":name',
+    ]);
+    const ids = found.omitted.flatMap((o: { include: string[] }) => o.include);
+    expect(ids).toEqual(expect.arrayContaining(["column:clients.n:type", `column:a.${JSON.stringify(odd)}`]));
+
+    const options = ids.flatMap((id: string) => ["--include", id]);
+    const text = await alter(...renames, ...options, ...options);
+    expect(text.code).toBe(0);
+    expect(text.err).toContain("確かめる SELECT 文");
+    const both = await alter(...renames, ...options, "--format", "json", "--output", output);
+    expect(both).toMatchObject({ code: 0, err: "" });
+    expect(JSON.parse(both.out)).toMatchObject({ result: "complete", sql: text.out, omitted: [] });
+    expect(await readFile(output, "utf8")).toBe(text.out);
+    await db.query(text.out);
+    expect(await alter("--format", "json")).toMatchObject({ code: 0 });
+    expect((await db.query('select n, "full name" as f from clients')).rows).toEqual([{ n: 7, f: "x" }]);
+
+    // 命令として読まれる文字があれば、文字のままでは出さない。JSON なら出せる
+    await db.query('alter table a add "::add-mask::x" text');
+    await db.query('alter table a rename "::add-mask::x" to "##[group]x"');
+    expect(await alter()).toMatchObject({ code: 2, out: "" });
+    expect((await alter("--format", "json")).code).toBe(3);
+  });
+});
+
 test("つながらないときも、パスワード、利用者の名前、ホストを出さない", async () => {
   const [host, mysql, mariadb] = [HOSTS[0], MYSQL_HOSTS[0], MARIADB_HOSTS[0]] as [string, string, string];
   const password = secret();

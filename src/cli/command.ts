@@ -4,8 +4,9 @@
 import { readFile, stat, writeFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { type ParseArgsOptionsConfig, parseArgs } from "node:util";
-import { planAlter } from "../core/alter/plan.ts";
-import { writeAlteration } from "../core/alter/write.ts";
+import { includeOption, normalId } from "../core/alter/options.ts";
+import { type Alteration, planAlter } from "../core/alter/plan.ts";
+import { alterationJson, writeAlteration } from "../core/alter/write.ts";
 import type { Renames } from "../core/compare/diff.ts";
 import {
   canReview,
@@ -54,6 +55,10 @@ const USAGE = `使い方:
       --accept <id>             その違いを、確認済みの記録に足す(繰り返し可)
       --format text|json|markdown
   kasasagi alter   <モデル> --db [--schema <名前>] [--output <ファイル>] [--no-transaction]
+    alter に付けられる指定:
+      --rename <名前>=<名前>   モデルと DB の名前の組を、改名の SQL にする(繰り返し可)
+      --include <id>           データを失うか、失敗しうる変更を、SQL に含める(繰り返し可)
+      --format text|json
 
 終了コード: 0 違いなし、1 違いがある(check、ddl、alter では設計のエラー)、2 実行できなかった、3 要確認だけ
 alter では、0 は違いのすべてを SQL にした、3 は SQL に含めていない違いが残る`;
@@ -231,14 +236,18 @@ async function writeSql(text: string, path: string | undefined, output: Output):
   );
 }
 
-/** DB をモデルに合わせる SQL。安全な変更だけを出し、ほかは理由を書く。DB には流さない */
+/** DB をモデルに合わせる SQL。安全な変更と、指定された変更だけを出し、ほかは理由を書く。DB には流さない */
 async function alter(args: string[], output: Output): Promise<ExitCode> {
   const { values, file } = read(args, {
     db: { type: "boolean", default: false },
     schema: { type: "string" },
     output: { type: "string" },
     "no-transaction": { type: "boolean", default: false },
+    rename: { type: "string", multiple: true, default: [] },
+    include: { type: "string", multiple: true, default: [] },
+    format: { type: "string", default: "text" },
   });
+  const format = choice("--format", values.format, ["text", "json"]);
   const mine = await readModel(file);
   if (mine.database !== "postgresql") {
     fail(
@@ -255,13 +264,35 @@ async function alter(args: string[], output: Output): Promise<ExitCode> {
       "DB に、見えるテーブルが 1 つもありません。接続先、スキーマ、利用者の権限を確認してください。空の DB に初めて作るときは、ddl を使ってください",
     );
   }
-  const alteration = planAlter(mine, now, facts);
+  const renames = readRenames(values.rename, mine, now.model);
+  const include = new Set(values.include.map(normalId));
+  const alteration = planAlter(mine, now, facts, { renames, include });
+  refuseProblems(alteration);
   const { sql, summary } = writeAlteration(alteration, { transaction: !values["no-transaction"] });
+  const needless = [...include].filter((id) => alteration.verdicts.get(id) === "safe");
+  for (const id of needless)
+    output.stderr(`${safeLine(`${id} は、--include で指定しなくても SQL に入ります`)}\n`);
+  if (format === "json") {
+    // JSON は見えない文字を番号で書くので、そのまま画面に出せる
+    if (values.output !== undefined) await writeSql(sql, values.output, output);
+    output.stdout(safeJson(alterationJson(alteration, sql, basename(file))));
+    return alteration.omitted.length > 0 ? 3 : 0;
+  }
   await writeSql(sql, values.output, output);
   const where = values.output === undefined ? " です" : ` を ${basename(values.output)} に書きました`;
   const head = `DB を、モデル ${mine.name} に合わせる SQL${where}。DB には流していません。`;
   output.stderr(`${safeLine(head)}\n\n${summary}`);
   return alteration.omitted.length > 0 ? 3 : 0;
+}
+
+/** 指定された変更を 1 つでも SQL にできなければ、一部だけの SQL を流さないように、何も出さない */
+function refuseProblems({ problems }: Alteration): void {
+  if (problems.length === 0) return;
+  const lines = problems.flatMap(({ id, reason, needs }) => [
+    `  - ${visible(id)}: ${visible(reason)}`,
+    ...(needs.length > 0 ? [`      一緒に指定するもの: ${needs.map(includeOption).join(" ")}`] : []),
+  ]);
+  fail(["指定された変更に、SQL にできないものがあるので、SQL を出しません", ...lines].join("\n"));
 }
 
 async function compareCommand(args: string[], output: Output): Promise<ExitCode> {

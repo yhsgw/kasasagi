@@ -58,10 +58,10 @@ test("使えない指定は 2 で終わり、値を出さない", async () => {
   const path = save(emptyModel("x"));
   expect((await alter(path)).err).toContain("--db を指定してください");
   for (const args of [
-    ["--include", "himitsu"],
+    ["--accept", "himitsu"],
     ["--with", "himitsu"],
-    ["--format", "json"],
-    ["--rename", "himitsu=b"],
+    ["--format", "himitsu"],
+    ["--ignore", "himitsu"],
   ]) {
     const found = await alter(path, "--db", ...args);
     expect(found).toMatchObject({ code: 2, out: "" });
