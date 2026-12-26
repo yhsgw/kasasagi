@@ -38,7 +38,7 @@
 ./dev run sh -c "ADOPT_SEED=1234 ADOPT_TIMES=1 npx vitest run --configLoader native --project unit adopt-"
 ```
 
-`./dev test-app` だけはコンテナの外で動き、`docker` と `curl` を使います。
+`./dev test-app` だけはコンテナの外で動き、`docker`、`curl`、`git` を使います。
 
 ## よく使うコマンド
 
