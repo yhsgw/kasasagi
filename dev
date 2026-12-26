@@ -70,7 +70,7 @@ db_down() { compose rm -sf "${DATABASES[@]}" >/dev/null 2>&1 || true; }
 test_app() { scripts/test-app.sh && scripts/test-ci-guide.sh; }
 
 # 手引きの検査は DB を 3 つ起動する。画面テスト、DB のテストと 3 つ重ねると、画面テストが時間切れに
-# なるほど遅くなるので、DB のテストのあとに動かす。画面テストより先に終わるので、全体の時間は延びない
+# なるほど遅くなるので、DB のテストのあとに動かす。それでも、重なる間は画面テストが遅くなり、全体が 1 分ほど延びる
 db_then_guide() {
   local failed=0
   in_dev npm run -s test:db || failed=1
