@@ -1,11 +1,13 @@
 // SQLite の DB のファイルと .sql を読む。利用者が選んだファイルは信頼できないので、
 // 権限を絞った別のプロセス(sqlite-reader.ts)で開き、時間と大きさに上限を付ける。
 import { spawn } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtempSync, rmSync } from "node:fs";
+import { rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { SqliteDefinition } from "../../core/dialects/sqlite/catalog.ts";
+import { onExit } from "../cleanup.ts";
 import { ImportError } from "./connection.ts";
 
 const TIMEOUT = 20_000;
@@ -28,7 +30,9 @@ export async function readSqlite(files: readonly File[]): Promise<SqliteDefiniti
   if (database && contents.length > (wal ? 2 : 1)) {
     throw new ImportError("DB のファイルと .sql は、別々に取り込んでください");
   }
-  const dir = await mkdtemp(join(tmpdir(), "kasasagi-sqlite-"));
+  // 作ってから登録するまでの間に終わると残るので、待たずに続けて行う
+  const dir = mkdtempSync(join(tmpdir(), "kasasagi-sqlite-"));
+  const cleaned = onExit(() => rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
   try {
     if (!database) {
       await writeFile(join(dir, "sql"), Buffer.concat(contents.flatMap((c) => [c, Buffer.from("\n;\n")])));
@@ -48,6 +52,7 @@ export async function readSqlite(files: readonly File[]): Promise<SqliteDefiniti
     return found;
   } finally {
     await rm(dir, { recursive: true, force: true });
+    cleaned();
   }
 }
 
@@ -68,6 +73,7 @@ function read(kind: "db" | "sql", dir: string): Promise<SqliteDefinition> {
     ],
     { env: {}, stdio: ["ignore", "pipe", "ignore"], timeout: TIMEOUT, killSignal: "SIGKILL" },
   );
+  const cleaned = onExit(() => child.kill("SIGKILL"));
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;
@@ -78,6 +84,7 @@ function read(kind: "db" | "sql", dir: string): Promise<SqliteDefinition> {
     });
     child.on("error", reject);
     child.on("close", (code, signal) => {
+      cleaned();
       if (size > MAX_OUTPUT) reject(new ImportError("定義が大きすぎます"));
       else if (signal !== null) reject(new ImportError("時間内に読み終わりませんでした"));
       else if (code !== 0) reject(new ImportError("SQLite のファイルとして読めませんでした"));

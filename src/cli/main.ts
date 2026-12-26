@@ -8,6 +8,8 @@ process.on("uncaughtException", (e) => {
 });
 process.stdout.on("error", () => process.exit(2));
 
+const { cleanOnSignal } = await import("../server/cleanup.ts");
+cleanOnSignal();
 const { run } = await import("./command.ts");
 process.exitCode = await run(process.argv.slice(2), {
   stdout: (text) => process.stdout.write(text),

@@ -1,7 +1,10 @@
 // モデルファイルの読み書き。書きかけで壊さず、他での変更も上書きしない。
 import { createHash, randomBytes } from "node:crypto";
-import { open, readFile, realpath, rename, rm, stat } from "node:fs/promises";
+import { rmSync } from "node:fs";
+import { lstat, open, readFile, realpath, rename, rm, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
+import { ModelFileError } from "../core/file.ts";
+import { onExit } from "./cleanup.ts";
 
 /** ファイルの内容から決まる版。ファイルがまだないときは null */
 export type Revision = string | null;
@@ -12,7 +15,25 @@ export class ConflictError extends Error {
 
 const revisionOf = (content: string): string => createHash("sha256").update(content).digest("hex");
 
-const missing = (e: unknown): boolean => (e as NodeJS.ErrnoException).code === "ENOENT";
+const codeOf = (e: unknown) => (e as NodeJS.ErrnoException).code;
+
+/**
+ * シンボリックリンクなら、指している先を返す。
+ * 先のないリンクは、「ファイルがない」のとは別に扱う。同じにすると、保存でリンクを普通のファイルに置き換えてしまう
+ */
+export async function followLinks(path: string): Promise<string> {
+  const link = await lstat(path).catch((e) => {
+    if (codeOf(e) === "ENOENT") return undefined;
+    throw e;
+  });
+  if (!link?.isSymbolicLink()) return path;
+  return realpath(path).catch((e) => {
+    if (codeOf(e) === "ENOENT")
+      throw new ModelFileError(`リンクの先のファイルがありません: ${basename(path)}`);
+    if (codeOf(e) === "ELOOP") throw new ModelFileError(`リンクが循環しています: ${basename(path)}`);
+    throw e;
+  });
+}
 
 export class ModelStore {
   readonly path: string;
@@ -31,7 +52,9 @@ export class ModelStore {
       const text = await readFile(this.path, "utf8");
       return { text, revision: revisionOf(text) };
     } catch (e) {
-      if (missing(e)) return null;
+      if (codeOf(e) !== "ENOENT" && codeOf(e) !== "ELOOP") throw e;
+      await followLinks(this.path);
+      if (codeOf(e) === "ENOENT") return null;
       throw e;
     }
   }
@@ -55,8 +78,9 @@ export class ModelStore {
     const target = current ? await realpath(this.path) : this.path;
     const mode = current ? (await stat(target)).mode & 0o777 : 0o644;
     const temporary = join(dirname(target), `.${basename(target)}.${randomBytes(6).toString("hex")}.tmp`);
+    const handle = await open(temporary, "wx", mode);
+    const cleaned = onExit(() => rmSync(temporary, { force: true }));
     try {
-      const handle = await open(temporary, "wx", mode);
       try {
         await handle.writeFile(text, "utf8");
         await handle.sync();
@@ -67,6 +91,8 @@ export class ModelStore {
     } catch (e) {
       await rm(temporary, { force: true });
       throw e;
+    } finally {
+      cleaned();
     }
     return revision;
   }
