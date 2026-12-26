@@ -25,9 +25,9 @@
 | コマンド | 確かめること |
 |---|---|
 | `./dev fast` | lint、型検査、単体テスト、サーバーのテスト。SQLite の DDL の実行と取り込みも含みます |
-| `./dev test-db` | PostgreSQL 19、18、15、MySQL 9.7、8.4、MariaDB 12.3、11.8、11.4 での、DDL の実行と取り込み |
+| `./dev test-db` | PostgreSQL 19、18、15、MySQL 9.7、8.4、MariaDB 12.3、11.8、11.4 での、DDL の実行と取り込み。PostgreSQL では、`alter` の SQL と、[止めずに、安全に変える手順](safe-changes.md)の SQL も流します |
 | `./dev test-e2e` | ブラウザでの操作 |
-| `./dev test-app` | 実行用イメージと、`./kasasagi` での起動、`check`、`ddl`、`compare` のコマンド。[CI の手引き](ci.md)の例を取り出し、使い捨ての DB で書いてあるとおりに動かします |
+| `./dev test-app` | 実行用イメージと、`./kasasagi` での起動、`check`、`ddl`、`compare`、`alter` のコマンド。[CI の手引き](ci.md)の例を取り出し、使い捨ての DB で書いてあるとおりに動かします |
 | `./dev check` | 上のすべて |
 
 テスト用の DB は、テストのたびに起動します。データはメモリだけに置き、ポートは PC に公開しません。
@@ -36,6 +36,14 @@
 
 ```sh
 ./dev run sh -c "ADOPT_SEED=1234 ADOPT_TIMES=1 npx vitest run --configLoader native --project unit adopt-"
+```
+
+`alter` の SQL も、データ、トリガー、ビューなどを混ぜたでたらめな DB に流して確かめます。`ALTER_DB_TIMES`(版ごとの回数)と `ALTER_SEED`(最初の種)で変えられます。1 つの種だけを流すときは、次のように DB を起動しておきます。
+
+```sh
+HOST_UID=$(id -u) HOST_GID=$(id -g) docker compose up -d --wait db-new db-18 db-old
+./dev run sh -c "ALTER_SEED=1234 ALTER_DB_TIMES=1 npx vitest run --configLoader native --project db alter-random"
+./dev down
 ```
 
 `./dev test-app` だけはコンテナの外で動き、`docker`、`curl`、`git` を使います。

@@ -1,4 +1,5 @@
 // 既存の DB の定義を、モデルにして返す。接続のためのライブラリは、使うときに読み込む。
+import type { Facts } from "../../core/alter/facts.ts";
 import type { Skipped } from "../../core/dialects/dialect.ts";
 import type { Database, Model } from "../../core/model.ts";
 import { type ConnectionInput, ImportError } from "./connection.ts";
@@ -49,6 +50,18 @@ export async function importModel(request: ImportRequest): Promise<Imported> {
       return modelFromDefinition(source, name, await readDefinition(source, connection));
     }
   }
+}
+
+/** 変更用の SQL を作るために、定義と、それを使っているものを読む。PostgreSQL だけ */
+export async function importForAlter(
+  request: Omit<ImportRequest, "database">,
+): Promise<Imported & { facts: Facts }> {
+  const [{ readForAlter }, { modelFromCatalog }] = await Promise.all([
+    import("./postgresql.ts"),
+    import("../../core/dialects/postgresql/catalog.ts"),
+  ]);
+  const { catalog, facts } = await readForAlter(request.connection, request.schema);
+  return { ...modelFromCatalog(request.name, catalog), facts };
 }
 
 /** 利用者が DB から書き出したファイルを読む */

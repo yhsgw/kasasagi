@@ -24,6 +24,7 @@ usage() {
   ./kasasagi check <ファイル>      設計の誤りを調べる
   ./kasasagi ddl <ファイル>        DDL を出す
   ./kasasagi compare <ファイル> …  DB や別のファイルと比べる
+  ./kasasagi alter <ファイル> …    DB をモデルに合わせる SQL を出す(DB には流さない)
   くわしくは ./kasasagi compare --help
 TEXT
 }
@@ -35,6 +36,7 @@ command_usage() {
   ./kasasagi ddl     <モデル> [--output <ファイル>]
   ./kasasagi compare <モデル> --db [--schema <名前>] [--local-db]
   ./kasasagi compare <モデル> --with <別の .kasasagi.json か、DB から書き出したファイル>
+  ./kasasagi alter   <モデル> --db [--schema <名前>] [--local-db] [--output <ファイル>] [--no-transaction]
 
 check
   --strict                    注意だけのときも 1 で終わる
@@ -47,9 +49,15 @@ compare
   --reviewed <ファイル>       確認済みの記録(既定は、モデルの隣の <名前>.kasasagi-reviewed.json)
   --accept <id>               その違いを、確認済みの記録に足す(繰り返し可)
   --format text|json|markdown
+alter(PostgreSQL だけ)
+  DB をモデルに合わせる SQL を出す。DB には何も書かない。安全な変更だけを SQL にし、ほかは理由を書く
+  --db、--schema、--local-db  compare と同じ
+  --output <ファイル>         SQL をファイルに書く
+  --no-transaction            BEGIN と COMMIT を書かない(移行のツールが、自分で囲むとき)
 
 終了コード
-  0 違いなし   1 違いがある(check と ddl では設計のエラー)   2 実行できなかった   3 要確認だけ
+  0 違いなし   1 違いがある(check、ddl、alter では設計のエラー)   2 実行できなかった   3 要確認だけ
+  alter では、0 は違いのすべてを SQL にした、3 は SQL に含めていない違いが残る
 TEXT
 }
 
@@ -156,7 +164,7 @@ mount_folder_of() { # 引数: ファイル 置くフォルダ。そのファイ�
   mount "$(cd "$(dirname "$1")" && pwd)" "$2"
 }
 
-run_command() { # 引数: check、ddl、compare と、その引数
+run_command() { # 引数: check、ddl、compare、alter と、その引数
   local command=$1 with='' reviewed='' output='' use_db=0 accept=0 status=0 options
   shift
   options=()
@@ -165,7 +173,7 @@ run_command() { # 引数: check、ddl、compare と、その引数
       -h | --help) command_usage; exit 0 ;;
       --db) use_db=1; options+=("$1"); shift ;;
       --local-db) local_db=1; shift ;;
-      --strict) options+=("$1"); shift ;;
+      --strict | --no-transaction) options+=("$1"); shift ;;
       --with | --reviewed | --output | --schema | --rename | --ignore | --accept | --format)
         [ $# -ge 2 ] || die "$1 には値が必要です"
         case "$1" in
@@ -185,8 +193,9 @@ run_command() { # 引数: check、ddl、compare と、その引数
   done
   [ -n "$file" ] || { command_usage >&2; exit 2; }
   case "$file" in *.kasasagi.json) ;; *) die "モデルのファイルの名前は .kasasagi.json で終わるようにしてください" ;; esac
-  [ "$command" = compare ] || [ "$use_db$local_db$accept$with$reviewed" = 000 ] || die "$command では使えない指定があります"
-  [ "$command" = ddl ] || [ -z "$output" ] || die "$command では --output を使えません"
+  [ "$command" = compare ] || [ "$accept$with$reviewed" = 0 ] || die "$command では使えない指定があります"
+  case "$command" in check | ddl) [ "$use_db$local_db" = 00 ] || die "$command では使えない指定があります" ;; esac
+  case "$command" in check | compare) [ -z "$output" ] || die "$command では --output を使えません" ;; esac
   [ "$local_db" = 0 ] || [ "$use_db" = 1 ] || die "--local-db は --db と一緒に使ってください"
 
   mount_file "$file" /model
@@ -229,7 +238,7 @@ run_command() { # 引数: check、ddl、compare と、その引数
 }
 
 refuse_secrets "$@"
-case "${1:-}" in check | ddl | compare) run_command "$@" ;; esac
+case "${1:-}" in check | ddl | compare | alter) run_command "$@" ;; esac
 
 while [ $# -gt 0 ]; do
   case "$1" in

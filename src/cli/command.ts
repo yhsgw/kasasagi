@@ -1,8 +1,11 @@
-// check、ddl、compare。結果は標準出力、知らせと失敗の理由は標準エラーに出す。
-// 終了コード: 0 は違いなし、1 は確かな違い(check と ddl では設計のエラー)、2 は実行できなかった、3 は要確認だけ。
+// check、ddl、compare、alter。結果は標準出力、知らせと失敗の理由は標準エラーに出す。
+// 終了コード: 0 は違いなし、1 は確かな違い(check、ddl、alter では設計のエラー)、2 は実行できなかった、
+// 3 は要確認だけ(alter では、SQL に含めていない違いが残る)。
 import { readFile, stat, writeFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { type ParseArgsOptionsConfig, parseArgs } from "node:util";
+import { planAlter } from "../core/alter/plan.ts";
+import { writeAlteration } from "../core/alter/write.ts";
 import type { Renames } from "../core/compare/diff.ts";
 import {
   canReview,
@@ -19,7 +22,7 @@ import { checkDesign, dialectOf, generateDdl } from "../core/dialects/index.ts";
 import { ModelFileError, parseModel } from "../core/file.ts";
 import { itemsOf, type Model } from "../core/model.ts";
 import { ImportError, withoutConnection } from "../server/import/connection.ts";
-import { importModel } from "../server/import/index.ts";
+import { importForAlter, importModel } from "../server/import/index.ts";
 import { readOther } from "../server/import/other.ts";
 import {
   fingerprint,
@@ -50,8 +53,10 @@ const USAGE = `使い方:
       --reviewed <ファイル>     確認済みの記録(既定は、モデルの隣の <名前>.kasasagi-reviewed.json)
       --accept <id>             その違いを、確認済みの記録に足す(繰り返し可)
       --format text|json|markdown
+  kasasagi alter   <モデル> --db [--schema <名前>] [--output <ファイル>] [--no-transaction]
 
-終了コード: 0 違いなし、1 違いがある(check と ddl では設計のエラー)、2 実行できなかった、3 要確認だけ`;
+終了コード: 0 違いなし、1 違いがある(check、ddl、alter では設計のエラー)、2 実行できなかった、3 要確認だけ
+alter では、0 は違いのすべてを SQL にした、3 は SQL に含めていない違いが残る`;
 
 /** 実行できなかった理由。そのまま利用者に見せる */
 class CommandError extends Error {}
@@ -73,6 +78,8 @@ export async function run(args: string[], output: Output): Promise<ExitCode> {
         return await ddl(rest, output);
       case "compare":
         return await compareCommand(rest, output);
+      case "alter":
+        return await alter(rest, output);
       case "help":
       case "--help":
       case "-h":
@@ -80,7 +87,7 @@ export async function run(args: string[], output: Output): Promise<ExitCode> {
         return 0;
       default:
         // 打ち間違いの中に、パスワードがあるかもしれないので、値は出さない
-        return fail(`check、ddl、compare のどれかを指定してください\n\n${USAGE}`);
+        return fail(`check、ddl、compare、alter のどれかを指定してください\n\n${USAGE}`);
     }
   } catch (e) {
     output.stderr(`${safeLines(withoutConnection(explain(e)))}\n`);
@@ -190,31 +197,71 @@ async function check(args: string[], output: Output): Promise<ExitCode> {
 async function ddl(args: string[], output: Output): Promise<ExitCode> {
   const { values, file } = read(args, { output: { type: "string" } });
   const model = await readModel(file);
+  if (hasErrors(model, "DDL", output)) return 1;
+  await writeSql(generateDdl(model), values.output, output);
+  if (values.output !== undefined) output.stderr(`${safeLine(`${basename(values.output)} に書きました`)}\n`);
+  return 0;
+}
+
+/** 設計にエラーがあれば、理由を出して true を返す */
+function hasErrors(model: Model, what: string, output: Output): boolean {
   const errors = checkDesign(model).filter((i) => i.severity === "error");
-  if (errors.length > 0) {
-    const lines = [
-      `設計にエラーが ${errors.length} 件あるので、DDL を出しません`,
-      ...errors.map((i) => `  - ${i.message}`),
-    ];
-    output.stderr(`${lines.map(safeLine).join("\n")}\n`);
-    return 1;
-  }
-  const text = generateDdl(model);
-  if (values.output === undefined) {
+  if (errors.length === 0) return false;
+  const lines = [
+    `設計にエラーが ${errors.length} 件あるので、${what} を出しません`,
+    ...errors.map((i) => `  - ${i.message}`),
+  ];
+  output.stderr(`${lines.map(safeLine).join("\n")}\n`);
+  return true;
+}
+
+async function writeSql(text: string, path: string | undefined, output: Output): Promise<void> {
+  if (path === undefined) {
     if (hasCommands(text)) {
       fail(
         "コメントなどに、端末や CI への命令として読まれる文字(:: で始まる行、##[、制御文字)があるので、画面には出しません。--output でファイルに書いてください",
       );
     }
     output.stdout(text);
-    return 0;
+    return;
   }
-  if (values.output.endsWith(".kasasagi.json")) fail("--output に、モデルのファイルは指定できません");
-  await writeFile(values.output, text).catch((e: NodeJS.ErrnoException) =>
+  if (path.endsWith(".kasasagi.json")) fail("--output に、モデルのファイルは指定できません");
+  await writeFile(path, text).catch((e: NodeJS.ErrnoException) =>
     fail(`--output のファイルに書けません(${e.code})`),
   );
-  output.stderr(`${safeLine(`${basename(values.output)} に書きました`)}\n`);
-  return 0;
+}
+
+/** DB をモデルに合わせる SQL。安全な変更だけを出し、ほかは理由を書く。DB には流さない */
+async function alter(args: string[], output: Output): Promise<ExitCode> {
+  const { values, file } = read(args, {
+    db: { type: "boolean", default: false },
+    schema: { type: "string" },
+    output: { type: "string" },
+    "no-transaction": { type: "boolean", default: false },
+  });
+  const mine = await readModel(file);
+  if (mine.database !== "postgresql") {
+    fail(
+      `alter を使えるのは、PostgreSQL のモデルだけです。このモデルは ${dialectOf(mine).label} 用です。違いは compare で確かめられます`,
+    );
+  }
+  if (!values.db) fail("alter には --db を指定してください。環境変数で指定した DB の定義を読みます");
+  if (hasErrors(mine, "SQL", output)) return 1;
+  const schema = values.schema ?? mine.schema ?? "public";
+  const { facts, ...found } = await importForAlter({ name: mine.name, schema, connection: { tls: "" } });
+  const now: Other = { ...found, theirs: { kind: "database", database: "postgresql", schema } };
+  if (refusal(now) !== undefined) {
+    fail(
+      "DB に、見えるテーブルが 1 つもありません。接続先、スキーマ、利用者の権限を確認してください。空の DB に初めて作るときは、ddl を使ってください",
+    );
+  }
+  const alteration = planAlter(mine, now, facts);
+  const { sql, summary } = writeAlteration(alteration, { transaction: !values["no-transaction"] });
+  await writeSql(sql, values.output, output);
+  const where = values.output === undefined ? " です" : ` を ${basename(values.output)} に書きました`;
+  const head = `DB を、モデル ${mine.name} に合わせる SQL${where}。DB には流していません。`;
+  output.stderr(`${safeLine(head)}\n\n${summary}`);
+  return alteration.omitted.length > 0 ? 3 : 0;
 }
 
 async function compareCommand(args: string[], output: Output): Promise<ExitCode> {

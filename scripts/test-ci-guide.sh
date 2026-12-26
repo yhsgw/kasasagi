@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # docs/ci.md の例から、DB の設定とコマンドを取り出して、書いてあるとおりに動かす。
+# docs/safe-changes.md の「基本の流れ」も、同じ DB で動かす。ほかの SQL は test/db/safe-changes.test.ts で動かす。
 # CI のランナーの代わりに、使い捨ての DB を 127.0.0.1 の空いているポートで起動する。
 # macOS 標準の bash 3.2 でも動く書き方にしている。
 set -euo pipefail
@@ -24,16 +25,16 @@ fail() {
 
 # --- 文書から取り出す ---
 
-block() { # 引数: 見出し 何番めのコードか
+block() { # 引数: 見出し 何番めのコードか [文書]
   awk -v title="$1" -v n="$2" '
     /^ *```/ { if (code) code = 0; else { code = 1; if (inside) count++ } next }
     code { if (inside && count == n) print; next }
     /^#+ / { line = $0; sub(/^#+ /, "", line); inside = (line == title) }
-  ' "$guide"
+  ' "${3:-$guide}"
 }
-save_block() { # 引数: 見出し 何番めのコードか ファイル
-  block "$1" "$2" >"$work/$3"
-  [ -s "$work/$3" ] || fail "docs/ci.md の「$1」に、$2 番めのコードがない"
+save_block() { # 引数: 見出し 何番めのコードか ファイル [文書]
+  block "$1" "$2" "${4:-$guide}" >"$work/$3"
+  [ -s "$work/$3" ] || fail "${4:-$guide} の「$1」に、$2 番めのコードがない"
 }
 # ここから下は、YAML のうち、手引きの例で使う書き方だけを読む
 under() { # 引数: ファイル 項目の行(字下げを含む)。その下の、字下げの深い行を、字下げを除いて出す
@@ -60,6 +61,7 @@ save_block "結果の扱い" 1 allow-review.sh
 save_block "要確認が出たとき" 1 accept-view.sh
 save_block "移行のツールが作るテーブル" 1 accept-table.sh
 save_block "名前を変えたとき" 1 rename.sh
+save_block "基本の流れ" 1 basic.sh "$root/docs/safe-changes.md"
 
 # --- 安全のための設定が、例から抜けていないこと ---
 
@@ -100,13 +102,21 @@ client() { # 引数: コマンド イメージ。ランナーにあるコマン�
   cat >"$work/bin/$1" <<TEXT
 #!/bin/sh
 exec docker run --rm --interactive --network host --user "\$(id -u):\$(id -g)" \\
-  --env PGHOST --env PGPORT --env PGDATABASE --env PGUSER --env MYSQL_HOST --env MYSQL_TCP_PORT \\
+  --env PGHOST --env PGPORT --env PGDATABASE --env PGUSER --env PGOPTIONS --env MYSQL_HOST --env MYSQL_TCP_PORT \\
   --mount "type=bind,source=\$PWD,target=/repo,readonly" --workdir /repo --entrypoint $1 $2 "\$@"
 TEXT
   chmod +x "$work/bin/$1"
 }
 client psql "$(pinned "$(image_of "$work/postgresql.yml")")"
 client mysql "$(pinned "$(image_of "$work/mysql.yml")")"
+# サーバーより古い pg_dump は使えないので、いつもイメージの中のものを使う。写しを書けるように、フォルダを書ける形で渡す
+cat >"$work/bin/pg_dump" <<TEXT
+#!/bin/sh
+exec docker run --rm --network host --user "\$(id -u):\$(id -g)" \\
+  --env PGHOST --env PGPORT --env PGDATABASE --env PGUSER \\
+  --mount "type=bind,source=\$PWD,target=/repo" --workdir /repo --entrypoint pg_dump $(pinned "$(image_of "$work/postgresql.yml")") "\$@"
+TEXT
+chmod +x "$work/bin/pg_dump"
 if ! command -v sqlite3 >/dev/null; then
   cat >"$work/bin/sqlite3" <<'TEXT'
 #!/bin/sh
@@ -228,6 +238,21 @@ test_postgresql() {
   empty_db
   expect_step failed "$example" "$migrate_step"
   rm db/migrations/0002_cancel.sql db/migrations/0003_last.sql
+
+  # DB をモデルに合わせる、基本の流れ。流した変更の違いはなくなり、含めなかったものだけが残る
+  echo 'DROP INDEX orders_customer_id_idx; ALTER TABLE orders ADD COLUMN cancelled_at timestamptz;' >db/migrations/0002_cancel.sql
+  empty_db
+  expect_step 0 "$example" "$migrate_step"
+  expect_step 1 "$example" "$compare_step"
+  cp db/myapp.kasasagi.json myapp.kasasagi.json
+  # 同じ PC の DB なので --local-db を足す。手で 1 行ずつ流すときと同じように、3 で終わる alter の後も続ける
+  sed 's/^\(\.\/kasasagi .*--db\)/\1 --local-db/; s/^\.\/kasasagi alter .*/& || [ $? = 3 ]/' "$work/basic.sh" >"$log/run.sh"
+  expect_script 1 "$log/run.sh"
+  [ -s before.dump ] || fail "写しがない"
+  grep -q '^CREATE INDEX orders_customer_id_idx ON public.orders' change.sql || fail "足す SQL がない"
+  grep -q '違い 1 件' "$log/out" || fail "流したあとの違いが 1 件でない"
+  grep -q 'id=column:orders.cancelled_at' "$log/out" || fail "含めなかった違いが残らない"
+  rm db/migrations/0002_cancel.sql
 
   # つながらないときは 2。違いがないことにはしない
   PGPORT=9 expect_step 2 "$example" "$compare_step"

@@ -1,5 +1,6 @@
 // 既存の PostgreSQL の定義を読む。読み取り専用で、カタログだけを見る(テーブルのデータは読まない)。
 import pg from "pg";
+import type { Facts, Use } from "../../core/alter/facts.ts";
 import type {
   Catalog,
   CatalogColumn,
@@ -33,8 +34,21 @@ async function tlsOptions(tls: ConnectionInput["tls"]): Promise<pg.ClientConfig[
   return tls === "verify" ? { rejectUnauthorized: true } : undefined;
 }
 
+export const readCatalog = (input: ConnectionInput, schema: string): Promise<Catalog> =>
+  reading(input, (client) => query(client, schema));
+
+/** 変更用の SQL を作るときの読み方。定義と、それを使っているものを、同じ時点の内容で読む */
+export const readForAlter = (
+  input: ConnectionInput,
+  schema: string,
+): Promise<{ catalog: Catalog; facts: Facts }> =>
+  reading(input, async (client) => ({
+    catalog: await query(client, schema),
+    facts: await readFacts(client, schema),
+  }));
+
 /** 空の項目は、PG* 環境変数、~/.pgpass、PostgreSQL の既定値の順に補う */
-export async function readCatalog(input: ConnectionInput, schema: string): Promise<Catalog> {
+async function reading<T>(input: ConnectionInput, run: (client: pg.Client) => Promise<T>): Promise<T> {
   const port = portNumber(input.port);
   const ssl = await tlsOptions(input.tls);
   const client = new pg.Client({
@@ -55,9 +69,9 @@ export async function readCatalog(input: ConnectionInput, schema: string): Promi
     await client.query("BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY");
     // 型や式の中の名前を、必ずスキーマつきで出力させる
     await client.query("SET LOCAL search_path = ''");
-    const catalog = await query(client, schema);
+    const found = await run(client);
     await client.query("COMMIT");
-    return catalog;
+    return found;
   } catch (e) {
     throw e instanceof ImportError ? e : new ImportError(explain(e, input.host || process.env.PGHOST));
   } finally {
@@ -243,6 +257,138 @@ async function query(client: pg.Client, schema: string): Promise<Catalog> {
   );
 
   return { schema, tables, columns, sequences, constraints, indexes, views, others };
+}
+
+async function readFacts(client: pg.Client, schema: string): Promise<Facts> {
+  const rows = async <T>(sql: string): Promise<T[]> => (await client.query(sql, [schema])).rows as T[];
+
+  // 配列の型の名前は、重なると PostgreSQL が自動で変える
+  const names = await rows<{ name: string }>(
+    `select c.relname as name from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = $1
+     union
+     select t.typname from pg_type t join pg_namespace n on n.oid = t.typnamespace
+      where n.nspname = $1 and not exists (select from pg_type e where e.typarray = t.oid)`,
+  );
+
+  const tables = await rows<{ name: string; linked: string | null; replica: boolean; unlogged: boolean }>(
+    `select c.relname as name, c.relreplident = 'i' as replica, c.relpersistence = 'u' as unlogged,
+            case when c.relkind = 'p' or c.relispartition then 'パーティションに分けたテーブルです'
+                 when exists (select from pg_inherits i where c.oid in (i.inhrelid, i.inhparent))
+                   then '継承で、ほかのテーブルとつながっています'
+                 when c.reloftype <> 0 then '型から作ったテーブルです'
+                 when exists (select from pg_attribute a join pg_class u on u.oid = a.attrelid
+                                join pg_type r on r.oid = c.reltype
+                               where a.atttypid in (r.oid, r.typarray) and not a.attisdropped
+                                 and u.relkind in ('r', 'p', 'm', 'f', 'c'))
+                   then 'このテーブルの行の型を、ほかで使っています' end as linked
+       from pg_class c join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = $1 and c.relkind in ('r', 'p')`,
+  );
+
+  // 単純なインデックス、主キー、ユニーク制約、同じスキーマの外部キーは、型を変えても PostgreSQL が作り直す。
+  // それ以外は、知らない種類のものも含めて、すべて「使っているもの」として返す
+  const uses = await rows<{ table: string; column: string | null; kind: Use["kind"]; name: string }>(
+    `with target as (
+       select c.oid, c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = $1 and c.relkind in ('r', 'p')
+     ), used as (
+       select distinct t.relname, a.attname, d.classid, d.objid, d.refobjid, d.refobjsubid
+         from pg_depend d
+         join target t on t.oid = d.refobjid
+         left join pg_attribute a on a.attrelid = d.refobjid and a.attnum = d.refobjsubid and d.refobjsubid > 0
+        where d.refclassid = 'pg_class'::regclass
+          and (d.refobjsubid > 0 or (d.deptype = 'n' and d.classid not in
+                 ('pg_constraint'::regclass, 'pg_class'::regclass, 'pg_type'::regclass)))
+     )
+     select u.relname as "table", u.attname as "column",
+            case u.classid
+              when 'pg_rewrite'::regclass then case when r.rulename = '_RETURN' then 'ビュー' else 'ルール' end
+              when 'pg_policy'::regclass then '行レベルセキュリティのポリシー'
+              when 'pg_attrdef'::regclass then '生成列'
+              when 'pg_constraint'::regclass then
+                case k.contype when 'c' then 'CHECK 制約' when 'x' then '排他制約'
+                               when 'f' then '外部キー' else 'ほかの定義' end
+              when 'pg_class'::regclass then case when o.relkind in ('i', 'I') then 'インデックス' else 'ほかの定義' end
+              when 'pg_statistic_ext'::regclass then '拡張統計情報'
+              when 'pg_proc'::regclass then '関数'
+              when 'pg_publication_rel'::regclass then 'パブリケーション'
+              else 'ほかの定義' end as kind,
+            coalesce(v.relname, p.polname, g.attname, k.conname, o.relname, s.stxname, f.proname, b.pubname, '')
+              as name
+       from used u
+       left join pg_rewrite r on u.classid = 'pg_rewrite'::regclass and r.oid = u.objid
+       left join pg_class v on v.oid = r.ev_class
+       left join pg_policy p on u.classid = 'pg_policy'::regclass and p.oid = u.objid
+       left join pg_attrdef e on u.classid = 'pg_attrdef'::regclass and e.oid = u.objid
+       left join pg_attribute g on g.attrelid = e.adrelid and g.attnum = e.adnum
+       left join pg_constraint k on u.classid = 'pg_constraint'::regclass and k.oid = u.objid
+       left join pg_class o on u.classid = 'pg_class'::regclass and o.oid = u.objid
+       left join pg_index i on i.indexrelid = o.oid
+       left join pg_am m on m.oid = o.relam
+       left join pg_statistic_ext s on u.classid = 'pg_statistic_ext'::regclass and s.oid = u.objid
+       left join pg_proc f on u.classid = 'pg_proc'::regclass and f.oid = u.objid
+       left join pg_publication_rel l on u.classid = 'pg_publication_rel'::regclass and l.oid = u.objid
+       left join pg_publication b on b.oid = l.prpubid
+      where u.classid <> 'pg_trigger'::regclass
+        and not (u.classid = 'pg_attrdef'::regclass and e.adrelid = u.refobjid and e.adnum = u.refobjsubid)
+        and not (u.classid = 'pg_constraint'::regclass and k.contype in ('p', 'u', 'n'))
+        and not (u.classid = 'pg_constraint'::regclass and k.contype = 'f' and k.convalidated
+                 and coalesce(to_jsonb(k) ->> 'conenforced', 'true') = 'true'
+                 and k.conrelid in (select oid from target) and k.confrelid in (select oid from target))
+        and not (u.classid = 'pg_class'::regclass and o.relkind = 'S')
+        and not (u.classid = 'pg_class'::regclass and o.relkind in ('i', 'I') and m.amname = 'btree'
+                 and i.indexprs is null and i.indpred is null
+                 and not exists (select from unnest(string_to_array(i.indclass::text, ' ')::oid[]) x
+                                   join pg_opclass q on q.oid = x where not q.opcdefault))
+     union all
+     -- トリガーの関数の中身は読めないので、どのカラムを使うかは分からない
+     select t.relname, null, 'トリガー', g.tgname
+       from pg_trigger g join target t on t.oid = g.tgrelid where not g.tgisinternal
+     order by 1, 3, 4, 2`,
+  );
+
+  const keys = await rows<{ table: string; name: string }>(
+    `select c.relname as "table", x.relname as name
+       from pg_index i join pg_class c on c.oid = i.indrelid join pg_class x on x.oid = i.indexrelid
+       join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = $1 and i.indisunique
+        and (not i.indimmediate or not i.indisvalid or i.indpred is not null or i.indexprs is not null
+             or exists (select from pg_constraint k where k.conindid = i.indexrelid
+                         and (k.contype = 'x' or to_jsonb(k) ->> 'conperiod' = 'true')))`,
+  );
+  const loose = await rows<{ table: string; name: string }>(
+    `select c.relname as "table", a.attname as name
+       from pg_attribute a join pg_class c on c.oid = a.attrelid join pg_collation l on l.oid = a.attcollation
+       join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = $1 and c.relkind in ('r', 'p') and a.attnum > 0 and not a.attisdropped
+        and to_jsonb(l) ->> 'collisdeterministic' = 'false'`,
+  );
+  const sequences = await rows<{ table: string; column: string; sequence: string }>(
+    `select c.relname as "table", a.attname as "column", format('%I.%I', q.nspname, s.relname) as sequence
+       from pg_depend d
+       join pg_class s on s.oid = d.objid and s.relkind = 'S'
+       join pg_namespace q on q.oid = s.relnamespace
+       join pg_class c on c.oid = d.refobjid
+       join pg_namespace n on n.oid = c.relnamespace
+       join pg_attribute a on a.attrelid = c.oid and a.attnum = d.refobjsubid
+      where n.nspname = $1 and d.classid = 'pg_class'::regclass and d.refclassid = 'pg_class'::regclass
+        and d.deptype = 'a' and a.attidentity = ''`,
+  );
+  const byTable = (items: readonly { table: string; name: string }[]) => {
+    const found = new Map<string, Set<string>>();
+    for (const i of items) found.set(i.table, (found.get(i.table) ?? new Set()).add(i.name));
+    return found;
+  };
+  return {
+    names: new Set(names.map((n) => n.name)),
+    linked: new Map(tables.flatMap((t) => (t.linked === null ? [] : [[t.name, t.linked] as const]))),
+    replicaIndex: new Set(tables.filter((t) => t.replica).map((t) => t.name)),
+    unusableKeys: byTable(keys),
+    unlogged: new Set(tables.filter((t) => t.unlogged).map((t) => t.name)),
+    looseCollations: byTable(loose),
+    uses: uses.map(({ column, ...u }) => ({ ...u, ...(column === null ? {} : { column }) })),
+    sequences,
+  };
 }
 
 type Rows = <T>(sql: string, values: unknown[]) => Promise<T[]>;
