@@ -24,7 +24,7 @@ ER 図を描きながら PostgreSQL、MySQL、MariaDB、SQLite、BigQuery のテ
 | DB からの取り込み | 図にできなかった定義は、一覧で確認できます |
 | 比較 | DB、別のファイル、開いたときや最後に保存したときの内容との[違い](docs/usage.md#比べる)を、一覧と図で確認できます |
 | 選んで取り入れる | DB や別のファイルとの違いから、選んだものだけを[モデルに反映](docs/usage.md#選んで取り入れる)できます。図の配置や論理名は残ります |
-| コマンド | 設計の検査、DDL の出力、DB や別のファイルとの比較を、画面を開かずに[コマンド](docs/commands.md)で行えます。スクリプトからも使えます |
+| コマンド | 設計の検査、DDL の出力、DB や別のファイルとの比較を、画面を開かずに[コマンド](docs/commands.md)で行えます。スクリプトからも使えます。[CI](docs/ci.md) でモデルと DB のずれを見つけられます |
 | 別の DB の下書き | たとえば PostgreSQL のモデルから、MySQL のモデルの下書きを作れます。変えたところは一覧で確認できます |
 
 ## 始め方
@@ -102,6 +102,7 @@ Windows 用の起動スクリプトはありません。動いた、動かなか
 
 - [使い方](docs/usage.md): 編集、キーの一覧、DDL、図の書き出し、DB からの取り込み、比較、起動オプション
 - [コマンド](docs/commands.md): 設計の検査、DDL の出力、DB や別のファイルとの比較
+- [CI の手引き](docs/ci.md): プルリクエストのたびに、モデルと移行の SQL のずれを見つける
 - DB ごとの説明: [PostgreSQL](docs/databases/postgresql.md)、[MySQL](docs/databases/mysql.md)、[MariaDB](docs/databases/mariadb.md)、[SQLite と Cloudflare D1](docs/databases/sqlite.md)、[BigQuery](docs/databases/bigquery.md)
 - [保存形式](docs/file-format.md): `.kasasagi.json` の仕様
 - [設計と安全性](docs/design.md): 全体の構成と、データや接続情報の扱い

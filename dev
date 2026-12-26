@@ -24,7 +24,7 @@ usage() {
   fast             DB と画面を使わない検査だけを実行する
   test-db          テスト用の DB を使うテストを実行する
   test-e2e         画面テストを実行する
-  test-app         実行用イメージと起動スクリプト ./kasasagi を確認する
+  test-app         実行用イメージ、起動スクリプト ./kasasagi、CI の手引きの例を確認する
   bench            保存形式の性能を測る
   bench-screen     画面の性能を測る
   format           コードを整形する
@@ -67,6 +67,8 @@ DATABASES=(db-new db-18 db-old mysql-97 mysql-84 mariadb-123 mariadb-118 mariadb
 db_up() { compose up -d --wait "${DATABASES[@]}"; }
 db_down() { compose rm -sf "${DATABASES[@]}" >/dev/null 2>&1 || true; }
 
+test_app() { scripts/test-app.sh && scripts/test-ci-guide.sh; }
+
 fast() {
   parallel \
     "lint=in_dev npm run -s lint" \
@@ -88,7 +90,7 @@ check() {
   parallel \
     "db=in_dev npm run -s test:db" \
     "e2e=compose run --rm -T --no-deps e2e npm run -s test:e2e" \
-    "app=scripts/test-app.sh" || failed=1
+    "app=test_app" || failed=1
   return "$failed"
 }
 
@@ -105,7 +107,7 @@ case "$command" in
     parallel "db-start=db_up" "build=in_dev npm run -s build"
     compose run --rm -T --no-deps e2e npm run -s test:e2e -- "$@"
     ;;
-  test-app) scripts/test-app.sh ;;
+  test-app) test_app ;;
   bench) in_dev npm run -s bench ;;
   bench-screen)
     in_dev npm run -s build

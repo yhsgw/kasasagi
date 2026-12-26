@@ -1,0 +1,325 @@
+#!/usr/bin/env bash
+# docs/ci.md の例から、DB の設定とコマンドを取り出して、書いてあるとおりに動かす。
+# CI のランナーの代わりに、使い捨ての DB を 127.0.0.1 の空いているポートで起動する。
+# macOS 標準の bash 3.2 でも動く書き方にしている。
+set -euo pipefail
+cd "$(dirname "$0")/.."
+root=$PWD
+guide=$root/docs/ci.md
+
+work=$(mktemp -d)
+log=$work # 並行して動かす組ごとに分ける
+containers=
+cleanup() {
+  # shellcheck disable=SC2086
+  [ -z "$containers" ] || docker rm --force --volumes $containers >/dev/null 2>&1 || true
+  rm -rf "$work"
+}
+trap cleanup EXIT
+fail() {
+  echo "失敗: $1" >&2
+  cat "$log/out" "$log/err" >&2 2>/dev/null || true
+  exit 1
+}
+
+# --- 文書から取り出す ---
+
+block() { # 引数: 見出し 何番めのコードか
+  awk -v title="$1" -v n="$2" '
+    /^ *```/ { if (code) code = 0; else { code = 1; if (inside) count++ } next }
+    code { if (inside && count == n) print; next }
+    /^#+ / { line = $0; sub(/^#+ /, "", line); inside = (line == title) }
+  ' "$guide"
+}
+save_block() { # 引数: 見出し 何番めのコードか ファイル
+  block "$1" "$2" >"$work/$3"
+  [ -s "$work/$3" ] || fail "docs/ci.md の「$1」に、$2 番めのコードがない"
+}
+# ここから下は、YAML のうち、手引きの例で使う書き方だけを読む
+under() { # 引数: ファイル 項目の行(字下げを含む)。その下の、字下げの深い行を、字下げを除いて出す
+  awk -v key="$2" '
+    function depth(s) { match(s, /^ */); return RLENGTH }
+    found && NF && depth($0) <= depth(key) { exit }
+    found { if (!cut && NF) cut = depth($0); print substr($0, cut + 1) }
+    $0 == key { found = 1 }
+  ' "$1"
+}
+step() { # 引数: ファイル ステップの名前。run の中身を出す
+  under "$1" "      - name: $2" >"$log/step"
+  if grep -q '^run: |$' "$log/step"; then under "$log/step" 'run: |'; else sed -n 's/^run: //p' "$log/step"; fi
+}
+variables() { # 引数: ファイル 項目の行。名前=値 の形で出す
+  under "$1" "$2" | sed -n 's/^\([A-Z_]*\): *"\{0,1\}\([^"]*\)"\{0,1\}$/\1=\2/p'
+}
+
+save_block "GitHub Actions の例" 1 postgresql.yml
+save_block "MySQL、MariaDB" 1 mysql.yml
+save_block "MySQL、MariaDB" 2 mariadb.yml
+save_block "SQLite" 1 sqlite.yml
+save_block "結果の扱い" 1 allow-review.sh
+save_block "要確認が出たとき" 1 accept-view.sh
+save_block "移行のツールが作るテーブル" 1 accept-table.sh
+save_block "名前を変えたとき" 1 rename.sh
+
+# --- 安全のための設定が、例から抜けていないこと ---
+
+example=$work/postgresql.yml
+uses=$(grep -c 'uses:' "$example")
+[ "$uses" -gt 0 ] || fail "アクションがない"
+[ "$(grep -Ec 'uses: [a-z/-]+@[0-9a-f]{40} # v[0-9.]+$' "$example")" = "$uses" ] || fail "ハッシュで固定していないアクションがある"
+[ "$(grep -c '^ *persist-credentials: false$' "$example")" = "$uses" ] || fail "persist-credentials: false のない checkout がある"
+[ "$(under "$example" 'permissions:')" = "contents: read" ] || fail "permissions が contents: read だけでない"
+grep -q '^ *KASASAGI_COMMIT: <固定するコミット>$' "$example" || fail "kasasagi のコミットを固定する行がない"
+grep -Eq 'pull_request_target|secrets\.|continue-on-error|--accept' "$work"/*.yml && fail "例に、使ってはいけないものがある"
+echo "OK: 手引きの例の設定"
+
+if [ "$(uname -s)" != Linux ]; then
+  echo "手引きの手順は --local-db を使うので、Linux だけで動かす"
+  exit 0
+fi
+
+# --- ランナーの代わり ---
+
+# 手元の設定に左右されないようにする
+unset PGHOST PGPORT PGDATABASE PGUSER PGPASSWORD PGSSLMODE PGSSLROOTCERT
+unset MYSQL_HOST MYSQL_TCP_PORT MYSQL_DATABASE MYSQL_USER MYSQL_PWD MYSQL_SSL_CA
+export PGPASSFILE=$work/none RUNNER_TEMP=$work/temp
+
+# 例のイメージの名前を、テストで使っているダイジェスト付きのものに置き換える
+pinned() { # 引数: 名前:版
+  local found
+  found=$(sed -n "s#^ *image: \(\(docker.io/\)\{0,1\}\(library/\)\{0,1\}${1}\.[^ ]*@sha256:[0-9a-f]*\)\$#\1#p" compose.yaml | head -n 1)
+  [ -n "$found" ] || fail "テストしていない版のイメージ: $1"
+  echo "$found"
+}
+image_of() { sed -n 's/^ *image: //p' "$1"; }
+
+mkdir "$work/bin" "$work/temp"
+client() { # 引数: コマンド イメージ。ランナーにあるコマンドがなければ、イメージの中のもので代える
+  command -v "$1" >/dev/null && return
+  cat >"$work/bin/$1" <<TEXT
+#!/bin/sh
+exec docker run --rm --interactive --network host --user "\$(id -u):\$(id -g)" \\
+  --env PGHOST --env PGPORT --env PGDATABASE --env PGUSER --env MYSQL_HOST --env MYSQL_TCP_PORT \\
+  --mount "type=bind,source=\$PWD,target=/repo,readonly" --workdir /repo --entrypoint $1 $2 "\$@"
+TEXT
+  chmod +x "$work/bin/$1"
+}
+client psql "$(pinned "$(image_of "$work/postgresql.yml")")"
+client mysql "$(pinned "$(image_of "$work/mysql.yml")")"
+if ! command -v sqlite3 >/dev/null; then
+  cat >"$work/bin/sqlite3" <<'TEXT'
+#!/bin/sh
+[ "$1" = -bail ] || exit 9
+exec docker run --rm --interactive --network none --user "$(id -u):$(id -g)" \
+  --mount "type=bind,source=$(dirname "$2"),target=/data" --entrypoint node kasasagi-cli:local -e '
+  const { DatabaseSync } = require("node:sqlite");
+  new DatabaseSync("/data/" + process.argv[1]).exec(require("node:fs").readFileSync(0, "utf8"));' "$(basename "$2")"
+TEXT
+  chmod +x "$work/bin/sqlite3"
+fi
+export PATH="$work/bin:$PATH"
+
+start_db() { # 引数: 例のファイル ポート データの場所。コンテナの ID を出す
+  local args line options
+  args=(--detach --publish "127.0.0.1::$2" --tmpfs "$3" --memory 768m --security-opt no-new-privileges)
+  while read -r line; do args+=(--env "$line"); done < <(variables "$1" '        env:')
+  options=$(under "$1" '        options: >-' | tr '\n' ' ')
+  eval "args+=($options)"
+  docker run "${args[@]}" "$(pinned "$(image_of "$1")")"
+}
+wait_db() { # 引数: コンテナ
+  local i state
+  for i in $(seq 1 480); do
+    state=$(docker inspect --format '{{.State.Health.Status}}' "$1") || break
+    [ "$state" = healthy ] && return
+    sleep 0.25
+  done
+  docker logs "$1" >"$log/out" 2>&1 || true
+  fail "DB が起動しない"
+}
+port_of() { docker port "$1" "$2/tcp" | sed -n 's/^127.0.0.1://p'; }
+
+# 例のリポジトリ
+repo() { # 引数: 名前
+  log=$work/log-$1
+  mkdir -p "$log" "$work/$1/db/migrations"
+  ln -s "$root" "$work/$1/.kasasagi"
+  printf '#!/bin/sh\nexec "%s/kasasagi" "$@"\n' "$root" >"$work/$1/kasasagi"
+  chmod +x "$work/$1/kasasagi"
+  cd "$work/$1"
+}
+expect_script() { # 引数: 終了コード(「0 以外」は failed) スクリプトのファイル
+  local actual=0
+  # run: と同じように動かす
+  bash -e "$2" >"$log/out" 2>"$log/err" || actual=$?
+  if [ "$1" = failed ]; then
+    [ "$actual" != 0 ] || fail "失敗しない: $(cat "$2")"
+  else
+    [ "$actual" = "$1" ] || fail "終了コードが $1 でなく $actual: $(cat "$2")"
+  fi
+}
+expect_step() { # 引数: 終了コード 例のファイル ステップの名前
+  step "$2" "$3" >"$log/run.sh"
+  [ -s "$log/run.sh" ] || fail "ステップがない: $3"
+  expect_script "$1" "$log/run.sh"
+}
+check_step="設計を検査する" migrate_step="移行の SQL を流す" compare_step="モデルと比べる"
+
+# kasasagi を取り出すステップ。取り出し元を、小さなリポジトリに置き換える。最新ではなく、指定したコミットになること
+mkdir "$work/fetch"
+origin() { git -C "$work/origin" -c user.name=x -c user.email=x@example.com -c commit.gpgsign=false "$@"; }
+git init --quiet "$work/origin"
+echo 1 >"$work/origin/version" && origin add version && origin commit --quiet --message 1
+KASASAGI_COMMIT=$(origin rev-parse HEAD)
+echo 2 >"$work/origin/version" && origin commit --quiet --all --message 2
+export KASASAGI_COMMIT
+(
+  cd "$work/fetch"
+  export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.file://$work/origin.insteadOf"
+  export GIT_CONFIG_VALUE_0=https://github.com/yhsgw/kasasagi.git
+  expect_step 0 "$example" "kasasagi を取り出す"
+)
+[ "$(cat "$work/fetch/.kasasagi/version")" = 1 ] || fail "指定したコミットを取り出さない"
+
+# 要確認だけを通す例。1 と 2 は失敗のままにする。終了コードだけを返す、代わりのコマンドで確かめる
+mkdir -p "$work/codes/.kasasagi"
+printf '#!/bin/sh\nexit "$CODE"\n' >"$work/codes/.kasasagi/kasasagi"
+chmod +x "$work/codes/.kasasagi/kasasagi"
+for pair in 0:0 1:1 2:2 3:0; do
+  (cd "$work/codes" && CODE=${pair%:*} expect_script "${pair#*:}" "$work/allow-review.sh")
+done
+
+# 3 つの DB を同時に起動しておく
+pg=$(start_db "$work/postgresql.yml" 5432 /var/lib/postgresql); containers="$pg"
+my=$(start_db "$work/mysql.yml" 3306 /var/lib/mysql); containers="$containers $my"
+maria=$(start_db "$work/mariadb.yml" 3306 /var/lib/mysql); containers="$containers $maria"
+
+# --- PostgreSQL ---
+
+# CI では、毎回空の DB から始まる
+empty_db() {
+  docker exec "$pg" psql --quiet --username postgres --dbname postgres \
+    --command "DROP DATABASE $PGDATABASE" --command "CREATE DATABASE $PGDATABASE" >"$log/out" 2>&1 || fail "DB を空にできない"
+}
+
+test_postgresql() {
+  repo postgresql
+  wait_db "$pg"
+  for line in $(variables "$example" '    env:'); do export "${line?}"; done
+  PGPORT=$(port_of "$pg" 5432)
+  export PGPORT
+  cp "$root/examples/shop.kasasagi.json" db/myapp.kasasagi.json
+  ./kasasagi ddl db/myapp.kasasagi.json --output db/migrations/0001_first.sql 2>/dev/null
+  expect_step 0 "$example" "$check_step"
+  expect_step 0 "$example" "$migrate_step"
+  expect_step 0 "$example" "$compare_step"
+
+  # 移行だけを変えると、ずれを見つける
+  echo 'ALTER TABLE orders ADD COLUMN cancelled_at timestamptz;' >db/migrations/0002_cancel.sql
+  empty_db
+  expect_step 0 "$example" "$migrate_step"
+  expect_step 1 "$example" "$compare_step"
+  grep -q 'id=column:orders.cancelled_at' "$log/out" || fail "ずれが結果に出ない"
+
+  # 途中の移行が失敗したら、続きが通っても失敗にする
+  echo 'ALTER TABLE nothing ADD COLUMN x integer;' >db/migrations/0002_cancel.sql
+  echo 'SELECT 1;' >db/migrations/0003_last.sql
+  empty_db
+  expect_step failed "$example" "$migrate_step"
+  rm db/migrations/0002_cancel.sql db/migrations/0003_last.sql
+
+  # つながらないときは 2。違いがないことにはしない
+  PGPORT=9 expect_step 2 "$example" "$compare_step"
+
+  # 改名の指定。名前の違いは残るので、1 のまま
+  cat >db/myapp.kasasagi.json <<'TEXT'
+{
+  "format": "kasasagi",
+  "formatVersion": 1,
+  "name": "myapp",
+  "database": "postgresql",
+  "schema": "public",
+  "tables": [{ "name": "customers", "columns": [{ "name": "id", "type": "integer", "notNull": true }, { "name": "tel", "type": "text" }], "primaryKey": { "columns": ["id"] } }],
+  "relations": []
+}
+TEXT
+  echo 'CREATE TABLE customers (id integer PRIMARY KEY, phone text);' >db/migrations/0001_first.sql
+  empty_db
+  expect_step 0 "$example" "$migrate_step"
+  expect_step 1 "$example" "$compare_step"
+  grep -q -e '--rename customers.tel=customers.phone' "$log/out" || fail "改名の指定が結果に出ない"
+  expect_script 1 "$work/rename.sh"
+  grep -q '違い 1 件' "$log/out" || fail "改名のほかに違いが出る"
+
+  # 確認済みにする。ツールのテーブルと、DB が書き直したビュー
+  cp "$root/examples/library-views.kasasagi.json" db/myapp.kasasagi.json
+  ./kasasagi ddl db/myapp.kasasagi.json --output db/migrations/0001_first.sql 2>/dev/null
+  echo 'CREATE TABLE schema_migrations (version text PRIMARY KEY);' >db/migrations/0002_tool.sql
+  empty_db
+  expect_step 0 "$example" "$migrate_step"
+  expect_step 1 "$example" "$compare_step"
+  expect_script 3 "$work/accept-table.sh"
+  expect_step 3 "$example" "$compare_step"
+  views=$(sed -n 's/.* id=\(view:[^ ]*:sql\)$/\1/p' "$log/out")
+  [ -n "$views" ] || fail "要確認のビューがない"
+  accept=
+  for id in $views; do accept="$accept --accept $id"; done
+  sed "s/ --accept view:monthly_sales:sql/$accept/" "$work/accept-view.sh" >"$log/run.sh"
+  grep -qF -e "$accept" "$log/run.sh" || fail "手引きの --accept の例が変わっている"
+  expect_script 0 "$log/run.sh"
+  [ -s db/myapp.kasasagi-reviewed.json ] || fail "確認済みの記録がモデルの隣にない"
+  expect_step 0 "$example" "$compare_step"
+  echo "OK: PostgreSQL の手順"
+}
+
+# --- MySQL、MariaDB、SQLite ---
+
+small_repo() { # 引数: DB の種類
+  repo "$1"
+  cat >db/myapp.kasasagi.json <<TEXT
+{
+  "format": "kasasagi",
+  "formatVersion": 2,
+  "name": "myapp",
+  "database": "$1",
+  "tables": [{ "name": "items", "columns": [{ "name": "id", "type": "integer", "notNull": true }, { "name": "name", "type": "varchar(20)" }], "primaryKey": { "columns": ["id"] } }],
+  "relations": []
+}
+TEXT
+  echo 'CREATE TABLE items (id integer NOT NULL PRIMARY KEY, name varchar(20));' >db/migrations/0001_first.sql
+}
+drift() { # 引数: 手順の例 比べるステップのある例。0 になることを確かめたあと、移行だけを変える
+  expect_step 0 "$example" "$check_step"
+  expect_step 0 "$1" "$migrate_step"
+  expect_step 0 "$2" "$compare_step"
+  rm db/migrations/0001_first.sql
+  echo 'ALTER TABLE items ADD COLUMN price integer;' >db/migrations/0002_price.sql
+  expect_step 0 "$1" "$migrate_step"
+  expect_step 1 "$2" "$compare_step"
+  grep -q 'id=column:items.price' "$log/out" || fail "ずれが結果に出ない"
+}
+
+test_mysql() { # 引数: mysql か mariadb、コンテナ
+  small_repo "$1"
+  wait_db "$2"
+  for line in $(variables "$work/mysql.yml" '    env:'); do export "${line?}"; done
+  MYSQL_TCP_PORT=$(port_of "$2" 3306)
+  export MYSQL_TCP_PORT
+  drift "$work/mysql.yml" "$example"
+  echo "OK: $1 の手順"
+}
+test_sqlite() {
+  small_repo sqlite
+  drift "$work/sqlite.yml" "$work/sqlite.yml"
+  echo "OK: sqlite の手順"
+}
+
+# 組ごとに別のシェルで動かす。イメージは先に作っておき、同時に作らせない
+./kasasagi check examples/shop.kasasagi.json >/dev/null
+pids=
+(trap - EXIT; test_postgresql) & pids="$pids $!"
+(trap - EXIT; test_mysql mysql "$my"; test_mysql mariadb "$maria"; test_sqlite) & pids="$pids $!"
+failed=0
+for pid in $pids; do wait "$pid" || failed=1; done
+exit "$failed"
