@@ -304,10 +304,15 @@ export class Judge {
       return held("mayFail", `DB の型 ${idName(c.domain)} の条件に合うかを、確かめられません`);
     const wanted = this.wanted.get(table)?.columns.find((x) => x.name === c.name) as Column;
     // 型の変更を SQL にするかどうかで変わらないように、両方の型で確かめる
-    const types = [resolveType(this.now, c), resolveType(this.mine, wanted)];
-    return types.every((t) => this.isUsableDefault(to, t))
+    const [before, after] = [resolveType(this.now, c), resolveType(this.mine, wanted)];
+    if (!this.isUsableDefault(to, after))
+      return held("mayFail", "このデフォルトが、カラムの型に合うかを確かめられません");
+    return this.isUsableDefault(to, before)
       ? "safe"
-      : held("mayFail", "このデフォルトが、カラムの型に合うかを確かめられません");
+      : held(
+          "mayFail",
+          `今の型 ${before} に入るかを確かめられません。型を ${after} に変えた後に、もう一度作ると SQL になります`,
+        );
   }
 
   // ---- キーと外部キー ----
@@ -339,6 +344,17 @@ export class Judge {
     const child = this.wanted.get(r.child.table);
     if (!child) return held("cannot", "子のテーブルがありません");
     if (!parent) return "safe";
+    if (this.facts.unlogged.has(parent.name))
+      return held(
+        "cannot",
+        `参照先の ${idName(parent.name)} は UNLOGGED のテーブルなので、普通のテーブルからは参照できません`,
+      );
+    const loose = r.parent.columns.find((c) => this.facts.looseCollations.get(parent.name)?.has(c));
+    if (loose !== undefined)
+      return held(
+        "cannot",
+        `参照先の ${idName(loose)} は、違う文字を同じとみなす照合順序です。参照する側も同じ照合順序でないと、DB が断ることがあります`,
+      );
     const wanted = [...r.parent.columns].sort().join("\n");
     const unusable = this.facts.unusableKeys.get(parent.name);
     const keys = [

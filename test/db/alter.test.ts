@@ -329,3 +329,84 @@ test.each(HOSTS.flatMap((host) => HELD.map(([name, ...rest]) => [host, name, ...
     });
   },
 );
+
+/** 新しいテーブルから参照すると、テーブルやカラムの性質の違いで、DB が断る参照先 */
+const UNREFERABLE: [string, setup: string, type: string, reason: RegExp][] = [
+  ["UNLOGGED のテーブル", "create unlogged table p (id integer primary key)", "integer", /UNLOGGED/],
+  [
+    "非決定的な照合順序のカラム",
+    `create collation nd (provider = icu, locale = 'und', deterministic = false);
+     create table p (id text collate nd primary key)`,
+    "text",
+    /照合順序/,
+  ],
+  [
+    "非決定的な照合順序の DOMAIN のカラム",
+    `create collation nd (provider = icu, locale = 'und', deterministic = false);
+     create domain d as text collate nd; create table p (id d primary key)`,
+    "text",
+    /照合順序/,
+  ],
+];
+test.each(HOSTS.flatMap((host) => UNREFERABLE.map((c) => [host, ...c] as const)))(
+  "%s で、参照できないものへの外部キーだけを外し、テーブルは足す: %s",
+  async (host, _name, setup, type, reason) => {
+    await withDatabase(host, async (db, name) => {
+      await db.query(setup);
+      const key = { columns: ["id"] };
+      const mine = model(
+        [
+          { name: "p", columns: [column("id", type, { notNull: true })], primaryKey: key },
+          { name: "c", columns: [column("id", type, { notNull: true })], primaryKey: key },
+        ],
+        [reference("c", "id", "p")],
+      );
+      const a = await apply(mine, db, host, name);
+      expect(idsOf(a).included).toEqual(["table:c"]);
+      const held = a.omitted.find((o) => o.difference.object === "relation");
+      expect(held?.reason).toMatch(reason);
+    });
+  },
+);
+
+/** 参照先のテーブルの性質が違っても、参照できるもの */
+const REFERABLE: [string, setup: string][] = [
+  ["パーティションの親", "create table p (id integer primary key) partition by range (id)"],
+  [
+    "一部が UNLOGGED の、パーティションの親",
+    "create table p (id integer primary key) partition by range (id); create unlogged table p1 partition of p for values from (0) to (9)",
+  ],
+  ["継承の親", "create table p (id integer primary key); create table p1 () inherits (p)"],
+  ["型から作ったテーブル", "create type y as (id integer); create table p of y (primary key (id))"],
+  [
+    "行レベルセキュリティのあるテーブル",
+    "create table p (id integer primary key); alter table p enable row level security, force row level security",
+  ],
+];
+test.each(HOSTS.flatMap((host) => REFERABLE.map((c) => [host, ...c] as const)))(
+  "%s で、参照できる: %s",
+  async (host, _name, setup) => {
+    await withDatabase(host, async (db, name) => {
+      await db.query(setup);
+      const c = { ...table("c", column("p_id", "integer")) };
+      const a = await apply(model([table("p"), c], [reference("c", "p_id", "p")]), db, host, name);
+      expect(idsOf(a).included).toEqual(["relation:c.c_p_id_fkey", "table:c"]);
+    });
+  },
+);
+
+test.each(HOSTS)("広げた後の型にだけ入るデフォルトは、もう一度作ると SQL になる: %s", async (host) => {
+  await withDatabase(host, async (db, name) => {
+    await db.query("create table t (id integer primary key, s varchar(5))");
+    const mine = model([table("t", column("s", "varchar(9)", { default: "'opened'" }))]);
+    const first = await apply(mine, db, host, name);
+    expect(idsOf(first)).toEqual({ included: ["column:t.s:type"], omitted: ["column:t.s:default"] });
+    expect(first.omitted[0]?.reason).toBe(
+      "今の型 varchar(5) に入るかを確かめられません。型を varchar(9) に変えた後に、もう一度作ると SQL になります",
+    );
+    expect(idsOf(await apply(mine, db, host, name))).toEqual({
+      included: ["column:t.s:default"],
+      omitted: [],
+    });
+  });
+});

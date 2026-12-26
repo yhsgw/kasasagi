@@ -12,6 +12,8 @@ const NOTHING: Facts = {
   linked: new Map(),
   replicaIndex: new Set(),
   unusableKeys: new Map(),
+  unlogged: new Set(),
+  looseCollations: new Map(),
   uses: [],
   sequences: [],
 };

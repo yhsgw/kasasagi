@@ -33,6 +33,10 @@ export interface Facts {
   replicaIndex: ReadonlySet<string>;
   /** 外部キーから参照できない、延期できるキーなどの名前。テーブルごと */
   unusableKeys: ReadonlyMap<string, ReadonlySet<string>>;
+  /** 普通のテーブルからは参照できない、UNLOGGED のテーブル */
+  unlogged: ReadonlySet<string>;
+  /** 違う文字を同じとみなす照合順序のカラム。テーブルごと。参照する側と照合順序が違うと、新しい版は断る */
+  looseCollations: ReadonlyMap<string, ReadonlySet<string>>;
   uses: readonly Use[];
   /** serial のカラムの採番。SQL にそのまま書ける、スキーマつきの名前 */
   sequences: readonly { table: string; column: string; sequence: string }[];

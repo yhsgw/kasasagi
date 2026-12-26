@@ -270,8 +270,8 @@ async function readFacts(client: pg.Client, schema: string): Promise<Facts> {
       where n.nspname = $1 and not exists (select from pg_type e where e.typarray = t.oid)`,
   );
 
-  const tables = await rows<{ name: string; linked: string | null; replica: boolean }>(
-    `select c.relname as name, c.relreplident = 'i' as replica,
+  const tables = await rows<{ name: string; linked: string | null; replica: boolean; unlogged: boolean }>(
+    `select c.relname as name, c.relreplident = 'i' as replica, c.relpersistence = 'u' as unlogged,
             case when c.relkind = 'p' or c.relispartition then 'パーティションに分けたテーブルです'
                  when exists (select from pg_inherits i where c.oid in (i.inhrelid, i.inhparent))
                    then '継承で、ほかのテーブルとつながっています'
@@ -356,6 +356,13 @@ async function readFacts(client: pg.Client, schema: string): Promise<Facts> {
              or exists (select from pg_constraint k where k.conindid = i.indexrelid
                          and (k.contype = 'x' or to_jsonb(k) ->> 'conperiod' = 'true')))`,
   );
+  const loose = await rows<{ table: string; name: string }>(
+    `select c.relname as "table", a.attname as name
+       from pg_attribute a join pg_class c on c.oid = a.attrelid join pg_collation l on l.oid = a.attcollation
+       join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = $1 and c.relkind in ('r', 'p') and a.attnum > 0 and not a.attisdropped
+        and to_jsonb(l) ->> 'collisdeterministic' = 'false'`,
+  );
   const sequences = await rows<{ table: string; column: string; sequence: string }>(
     `select c.relname as "table", a.attname as "column", format('%I.%I', q.nspname, s.relname) as sequence
        from pg_depend d
@@ -367,13 +374,18 @@ async function readFacts(client: pg.Client, schema: string): Promise<Facts> {
       where n.nspname = $1 and d.classid = 'pg_class'::regclass and d.refclassid = 'pg_class'::regclass
         and d.deptype = 'a' and a.attidentity = ''`,
   );
-  const unusableKeys = new Map<string, Set<string>>();
-  for (const k of keys) unusableKeys.set(k.table, (unusableKeys.get(k.table) ?? new Set()).add(k.name));
+  const byTable = (items: readonly { table: string; name: string }[]) => {
+    const found = new Map<string, Set<string>>();
+    for (const i of items) found.set(i.table, (found.get(i.table) ?? new Set()).add(i.name));
+    return found;
+  };
   return {
     names: new Set(names.map((n) => n.name)),
     linked: new Map(tables.flatMap((t) => (t.linked === null ? [] : [[t.name, t.linked] as const]))),
     replicaIndex: new Set(tables.filter((t) => t.replica).map((t) => t.name)),
-    unusableKeys,
+    unusableKeys: byTable(keys),
+    unlogged: new Set(tables.filter((t) => t.unlogged).map((t) => t.name)),
+    looseCollations: byTable(loose),
     uses: uses.map(({ column, ...u }) => ({ ...u, ...(column === null ? {} : { column }) })),
     sequences,
   };
