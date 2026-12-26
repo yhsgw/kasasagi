@@ -1,6 +1,6 @@
 // 選んで取り入れる操作の、場面ごとの決まり。
 import { describe, expect, test } from "vitest";
-import { adopt, type Effect } from "../../src/core/compare/adopt.ts";
+import { adopt as adoptWith, type Effect } from "../../src/core/compare/adopt.ts";
 import {
   canAdopt,
   choose,
@@ -23,6 +23,7 @@ import { follow, renamesBetween, startLineage } from "../../src/core/compare/lin
 import { type Pairing, renamesFrom } from "../../src/core/compare/renames.ts";
 import type { Skipped } from "../../src/core/dialects/dialect.ts";
 import { checkDesign, generateDdl } from "../../src/core/dialects/index.ts";
+import { placeAdded } from "../../src/core/layout.ts";
 import {
   type Column,
   type Database,
@@ -32,6 +33,10 @@ import {
   type Table,
   type View,
 } from "../../src/core/model.ts";
+
+/** 画面と同じように、足したものを図に置く */
+const adopt = (plan: Plan, mine: Model, chosen: ReadonlySet<string>) =>
+  adoptWith(plan, mine, chosen, placeAdded);
 
 const column = (name: string, more: Partial<Column> = {}): Column => ({ name, type: "integer", ...more });
 const table = (name: string, columns: (string | Column)[], more: Partial<Table> = {}): Table => ({

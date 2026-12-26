@@ -1,7 +1,7 @@
 // 取り入れる操作のテストで使う。モデルをでたらめに変えた相手を作り、守るはずの性質を確かめる。
 // 乱数は種から決まるので、失敗したら、出た種で同じことを繰り返せる。
 import { expect } from "vitest";
-import { adopt } from "../src/core/compare/adopt.ts";
+import { adopt as adoptWith } from "../src/core/compare/adopt.ts";
 import { choose, everything, type Plan, planAll, unchoose } from "../src/core/compare/choose.ts";
 import type { Difference, Renames } from "../src/core/compare/diff.ts";
 import { compareWith, contentOf, NO_RENAMES, type Other } from "../src/core/compare/evaluate.ts";
@@ -14,7 +14,7 @@ import { defaultPrimaryKeyName } from "../src/core/dialects/postgresql/check.ts"
 import * as edit from "../src/core/edit.ts";
 import { EditError } from "../src/core/edit.ts";
 import { validateModel } from "../src/core/file.ts";
-import { fillLayout } from "../src/core/layout.ts";
+import { fillLayout, placeAdded } from "../src/core/layout.ts";
 import {
   CARDINALITIES,
   type Database,
@@ -33,6 +33,10 @@ import { viewSources } from "../src/core/views.ts";
 import { random } from "./generate.ts";
 
 type Rand = () => number;
+
+/** 画面と同じように、足したものを図に置く */
+const adopt = (plan: Plan, mine: Model, chosen: ReadonlySet<string>) =>
+  adoptWith(plan, mine, chosen, placeAdded);
 const pick = <T>(rand: Rand, items: readonly T[]): T | undefined => items[Math.floor(rand() * items.length)];
 const some = <T>(rand: Rand, items: readonly T[], rate = 0.5): T[] => items.filter(() => rand() < rate);
 const maybeReversed = <T>(rand: Rand, items: readonly T[]): readonly T[] =>

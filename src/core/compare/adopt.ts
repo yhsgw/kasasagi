@@ -5,7 +5,6 @@ import { atMostOne, uniqueKeys } from "../dialects/keys.ts";
 import { defaultPrimaryKeyName } from "../dialects/postgresql/check.ts";
 import { EditError, renameColumn, renameTable, renameView, renameViewColumn } from "../edit.ts";
 import { integrityIssues } from "../integrity.ts";
-import { placeAdded } from "../layout.ts";
 import {
   type Cardinality,
   type Column,
@@ -62,8 +61,14 @@ export interface Adopted {
 /**
  * 選んだ違いを取り入れたモデルを返す。mine は、比べたときの手元のモデルでなければならない。
  * 取り入れられないものや、要るものの足りない選択は断り、一部だけを取り入れることはしない。
+ * place は、足したものを図に置く部品。画面では placeAdded を渡す。実行用のコマンドには、配置の部品がない
  */
-export function adopt(plan: Plan, mine: Model, chosen: ReadonlySet<string>): Adopted {
+export function adopt(
+  plan: Plan,
+  mine: Model,
+  chosen: ReadonlySet<string>,
+  place: (model: Model) => Model,
+): Adopted {
   if (mine !== plan.mine)
     throw new EditError("比べたあとにモデルが変わったので、取り入れていません。一覧を確かめてください");
   for (const id of chosen) {
@@ -73,7 +78,7 @@ export function adopt(plan: Plan, mine: Model, chosen: ReadonlySet<string>): Ado
       throw new EditError(`一緒に要るものが選ばれていないので、何も変えていません: ${id}`);
   }
   if (chosen.size === 0) return { model: mine, effects: [] };
-  const adopted = new Adopter(plan, chosen).run();
+  const adopted = new Adopter(plan, chosen).run(place);
   const [issue] = integrityIssues(adopted.model);
   if (issue)
     throw new EditError(`モデルが成り立たなくなるので、何も変えていません: ${issue.path}: ${issue.message}`);
@@ -111,7 +116,7 @@ class Adopter {
     }
   }
 
-  run(): Adopted {
+  run(place: (model: Model) => Model): Adopted {
     const { mine } = this.plan;
     for (const d of this.chosen) {
       if (d.op !== "remove") continue;
@@ -150,7 +155,7 @@ class Adopter {
       next.layout = Object.fromEntries(Object.entries(mine.layout).filter(([n]) => !gone.has(n)));
     next.relations = this.relations(next);
     this.impact(next);
-    return { model: this.rename(placeAdded(next)), effects: this.effects };
+    return { model: this.rename(place(next)), effects: this.effects };
   }
 
   private tell(kind: Effect["kind"], name: string, detail?: string, difference?: Difference): void {

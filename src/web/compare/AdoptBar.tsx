@@ -5,6 +5,7 @@ import type { Plan } from "../../core/compare/choose.ts";
 import type { Report } from "../../core/compare/evaluate.ts";
 import { visible } from "../../core/compare/safe-text.ts";
 import { EditError } from "../../core/edit.ts";
+import { placeAdded } from "../../core/layout.ts";
 import type { Model } from "../../core/model.ts";
 import { Dialog } from "../panels/fields.tsx";
 import { describeEffect, EFFECTS } from "./adoption-text.ts";
@@ -51,7 +52,10 @@ export function AdoptBar(props: {
       return;
     }
     const from = report.theirs.kind === "database" ? "DB " : "ファイル";
-    const refused = props.onAdopt(`${from}から ${ids.size} 件を取り入れ`, (m) => adopt(plan, m, ids).model);
+    const refused = props.onAdopt(
+      `${from}から ${ids.size} 件を取り入れ`,
+      (m) => adopt(plan, m, ids, placeAdded).model,
+    );
     setProblem(refused);
     if (refused !== undefined) return;
     const tables = new Map(
@@ -70,7 +74,7 @@ export function AdoptBar(props: {
     setProblem(undefined);
     if (!current) return setProblem(CHANGED);
     try {
-      const { effects } = adopt(plan, plan.mine, chosen);
+      const { effects } = adopt(plan, plan.mine, chosen, placeAdded);
       if (effects.length > 0) setAsking({ plan, chosen, effects });
       else run({ plan, chosen });
     } catch (e) {
