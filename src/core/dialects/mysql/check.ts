@@ -10,7 +10,7 @@ import {
 } from "../../model.ts";
 import { commentText } from "../comment.ts";
 import type { DesignIssue } from "../dialect.ts";
-import { hasRequired, isReferable, relationTables } from "../keys.ts";
+import { hasRequired, isReferable, relationTables, uniqueKeys } from "../keys.ts";
 import { checkUpdatable, checkViews } from "../view-check.ts";
 import { nowPrecision, parseDefault } from "./ddl.ts";
 import type { Product } from "./product.ts";
@@ -256,6 +256,16 @@ function keySize(type: string): number {
   return byteSize(type);
 }
 
+/**
+ * どのカラムも自分自身を参照しているか。一部だけが同じなら、参照できる。
+ * MySQL は、子の側に使うインデックスを参照先に数えないので、同じ並びのユニークが 2 つあるときだけは作れる。
+ */
+function pointsToItself(parent: Table, child: Table, r: Relation): boolean {
+  if (parent !== child || r.child.columns.some((c, i) => c !== r.parent.columns[i])) return false;
+  const wanted = r.parent.columns.join("\n");
+  return uniqueKeys(parent).filter((k) => k.join("\n") === wanted).length < 2;
+}
+
 function checkRelation(model: Model, r: Relation, product: Product, add: Add): void {
   const { parent, child } = relationTables(model, r);
   if (!parent || !child) return;
@@ -263,6 +273,12 @@ function checkRelation(model: Model, r: Relation, product: Product, add: Add): v
     add(
       "error",
       `参照先の ${parent.name}(${r.parent.columns.join(", ")}) が、主キーでもユニークでもありません`,
+    );
+  }
+  if (product.refusesSelfReference && pointsToItself(parent, child, r)) {
+    add(
+      "error",
+      `${child.name}(${r.child.columns.join(", ")}) が、自分自身を参照しています。いつも成り立つので意味がなく、${product.label} では外部キーを作るときに失敗します。参照する側に別のカラムを選ぶか、このリレーションを削除してください`,
     );
   }
   if (product.allowsLongKeys) {

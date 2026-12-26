@@ -27,6 +27,8 @@ export interface Product {
   timestampLimit: string;
   /** 上限を超える長さのユニーク制約と、先頭だけの索引を、エラーにせずに作るか */
   allowsLongKeys: boolean;
+  /** カラムが自分自身を参照する外部キーを、断るか */
+  refusesSelfReference: boolean;
   /** 別のテーブルの外部キーと、名前が重なったとき */
   duplicateRelation: { severity: DesignIssue["severity"]; message: string };
 }
@@ -95,6 +97,7 @@ export const MYSQL: Product = {
   strictNowDigits: true,
   timestampLimit: "2038 年 1 月までの時刻しか入りません",
   allowsLongKeys: false,
+  refusesSelfReference: true,
   duplicateRelation: {
     severity: "error",
     message: "外部キーの名前が重複しています。MySQL では、データベースの中で重複できません",

@@ -61,6 +61,41 @@ describe.each(HOSTS)("%s", (host) => {
     });
   });
 
+  test("数値どうしの参照は、検査でエラーにした組だけを、PostgreSQL も断る", async () => {
+    const types = "smallint,integer,bigint,numeric,numeric(10,2),numeric(12,4),real,double precision";
+    const list = types.split(/,(?!\d)/);
+    await withDatabase(host, async (db) => {
+      const wrong: string[] = [];
+      for (const parent of list) {
+        for (const child of list) {
+          const model: Model = {
+            ...emptyModel("x"),
+            tables: [
+              { name: "p", columns: [{ name: "c", type: parent }], primaryKey: { columns: ["c"] } },
+              { name: "t", columns: [{ name: "c", type: child }], primaryKey: { columns: ["c"] } },
+            ],
+            relations: [
+              {
+                name: "f",
+                parent: { table: "p", columns: ["c"] },
+                child: { table: "t", columns: ["c"] },
+                childCardinality: "0..1",
+              },
+            ],
+          };
+          const refused = checkDesign(model).some((i) => i.severity === "error");
+          const failed = await db.query(generateDdl(model)).then(
+            () => false,
+            () => true,
+          );
+          if (refused !== failed) wrong.push(`${parent} ← ${child}: 検査 ${refused}、DB ${failed}`);
+          await db.query("rollback; drop table if exists t, p");
+        }
+      }
+      expect(wrong).toEqual([]);
+    });
+  });
+
   test("検査でエラーにした設計は、PostgreSQL も実際に断る", async () => {
     const broken: [string, Partial<Model["tables"][number]["columns"][number]>][] = [
       ["整数でない自動採番", { type: "text", identity: "always" }],

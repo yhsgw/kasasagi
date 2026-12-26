@@ -157,14 +157,37 @@ export function isBuiltin(type: string): boolean {
   return BUILTIN_TYPES.has(base) || base.startsWith("interval ");
 }
 
+/** 数値の型の広さ。狭い型から広い型へは、値を失わずに自動で変換される */
+const NUMBER_WIDTH = new Map([
+  ["smallint", 0],
+  ["integer", 0],
+  ["bigint", 0],
+  ["numeric", 1],
+  ["real", 2],
+  ["double precision", 2],
+]);
+
+function numberWidth({ base, array }: ParsedType): number | undefined {
+  return array === "" ? NUMBER_WIDTH.get(base) : undefined;
+}
+
+/**
+ * 数値どうしの外部キーで、子の型のほうが広いか。値を比べるには、子の値を親の型に変えられなければならない。
+ * 逆向き(親が numeric で子が integer など)は、参照できる。
+ */
+export function isWiderNumber(parent: string, child: string): boolean {
+  const [a, b] = [numberWidth(parseType(parent)), numberWidth(parseType(child))];
+  return a !== undefined && b !== undefined && b > a;
+}
+
 /** 外部キーの両側の型の相性 */
 export function comparable(parent: string, child: string): "same" | "different" | "impossible" {
   const [a, b] = [parseType(parent), parseType(child)];
   if (a.base === b.base && a.array === b.array) return "same";
+  if (isWiderNumber(parent, child)) return "impossible";
   const group = (t: ParsedType) => {
     if (t.array !== "" || !BUILTIN_TYPES.has(t.base)) return "unknown";
-    if (["smallint", "integer", "bigint", "numeric", "real", "double precision"].includes(t.base))
-      return "number";
+    if (NUMBER_WIDTH.has(t.base)) return "number";
     if (["text", "varchar", "char", "name"].includes(t.base)) return "text";
     if (["date", "timestamp", "timestamptz"].includes(t.base)) return "date";
     return t.base;

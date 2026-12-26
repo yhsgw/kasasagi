@@ -1,0 +1,238 @@
+# CI でモデルと DB のずれを見つける
+
+モデルを直したのに移行の SQL を書き忘れた、移行だけを足してモデルを直し忘れた、というずれを、プルリクエストのたびに見つける手順です。
+
+CI の中に空の DB を用意し、移行の SQL を最初から全部流して、できた DB をモデルと比べます。
+
+- 本番の DB につながないので、**本番の認証情報は要りません。**
+- モデルにも DB にも、kasasagi は何も書きません。
+- 本番の DB が移行の SQL のとおりになっているかは、この手順では分かりません。[本番の DB と比べるとき](#本番の-db-と比べるとき)を見てください。
+
+## GitHub Actions の例
+
+PostgreSQL の例です。リポジトリに、次のファイルがあるものとします。
+
+| ファイル | 内容 |
+|---|---|
+| `db/myapp.kasasagi.json` | モデル |
+| `db/migrations/*.sql` | 移行の SQL。`0001_….sql`、`0002_….sql` のように、名前の順に流します |
+
+次の内容を `.github/workflows/schema.yml` に置き、`<固定するコミット>` を[書き換えます](#版を固定する)。
+
+```yaml
+name: schema
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      db:
+        # 本番と同じメジャー版にする
+        image: postgres:18
+        env:
+          # このジョブの間だけ動く空の DB なので、パスワードを付けない
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: myapp
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGDATABASE: myapp
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: kasasagi を取り出す
+        env:
+          KASASAGI_COMMIT: <固定するコミット>
+        run: |
+          git init --quiet .kasasagi
+          git -C .kasasagi fetch --quiet --depth 1 https://github.com/yhsgw/kasasagi.git "$KASASAGI_COMMIT"
+          git -C .kasasagi checkout --quiet FETCH_HEAD
+      - name: 設計を検査する
+        run: .kasasagi/kasasagi check db/myapp.kasasagi.json
+      - name: 移行の SQL を流す
+        run: |
+          for file in db/migrations/*.sql; do
+            psql --no-psqlrc --quiet --set ON_ERROR_STOP=1 --file "$file"
+          done
+      - name: モデルと比べる
+        run: .kasasagi/kasasagi compare db/myapp.kasasagi.json --db --local-db
+```
+
+- 移行のツールを使っているときは、「移行の SQL を流す」の中を、そのツールのコマンドに置き換えます。
+- `public` 以外のスキーマは、モデルに書いたスキーマの名前で比べます。`--schema <名前>` で変えられます。
+- コマンド用のイメージをジョブのたびに作るので、比べる時間のほかに、その時間がかかります。
+
+### MySQL、MariaDB
+
+違うのは、DB、環境変数、SQL を流すコマンドです。検査と比較のコマンドは同じです。
+
+```yaml
+    services:
+      db:
+        image: mysql:8.4
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: "1"
+          MYSQL_DATABASE: myapp
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 60
+    env:
+      MYSQL_HOST: 127.0.0.1
+      MYSQL_USER: root
+      MYSQL_DATABASE: myapp
+    steps:
+      - name: 移行の SQL を流す
+        run: |
+          for file in db/migrations/*.sql; do
+            mysql --user="$MYSQL_USER" "$MYSQL_DATABASE" < "$file"
+          done
+```
+
+MariaDB では、さらに `services` を次のようにします。
+
+```yaml
+    services:
+      db:
+        image: mariadb:11.8
+        env:
+          MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: "1"
+          MARIADB_DATABASE: myapp
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 60
+```
+
+### SQLite
+
+`services` と `env` は要りません。移行の SQL から DB のファイルを作り、`--with` で比べます。
+
+```yaml
+    steps:
+      - name: 移行の SQL を流す
+        run: |
+          for file in db/migrations/*.sql; do
+            sqlite3 -bail "$RUNNER_TEMP/myapp.db" < "$file"
+          done
+      - name: モデルと比べる
+        run: .kasasagi/kasasagi compare db/myapp.kasasagi.json --with "$RUNNER_TEMP/myapp.db"
+```
+
+BigQuery には、CI の中で動かせる DB がないので、この手順は使えません。
+
+## 結果の扱い
+
+終了コードが 0 でないと、そのステップは失敗になります。例のまま、**1、2、3 のどれも失敗にする**ことを勧めます。
+
+| 終了コード | 意味 | すること |
+|---|---|---|
+| 0 | 違いがない | – |
+| 1 | 違いがある。`check` では、設計にエラーがある | モデルか移行の SQL の、足りないほうを直す |
+| 2 | 比べられなかった | 失敗の理由を見て、設定や接続を直す。違いがないという意味ではありません |
+| 3 | 確かな違いはないが、人が確かめるものがある | 下の[要確認が出たとき](#要確認が出たとき) |
+
+3 を成功として扱うと、要確認が残っていることに気づきにくくなります。初めのうちだけ 3 を通したいときは、比べるステップを次のようにします。1 と 2 は失敗のままです。
+
+```sh
+status=0
+.kasasagi/kasasagi compare db/myapp.kasasagi.json --db --local-db || status=$?
+[ "$status" = 3 ] || exit "$status"
+```
+
+### 要確認が出たとき
+
+ビューの SELECT 文やデフォルト値の式は、DB が書き直して保存するので、同じかどうかを言い切れないことがあります。ビューがあると、初めの 1 回は要確認が出ると考えてください。
+
+1. 開発に使う PC に、CI と同じ版の空の DB を用意して、移行の SQL を流し、CI と同じように比べます。macOS では `--local-db` を付けずに、ホストに `host.docker.internal` を指定します。
+2. モデルと DB の値を見比べます。本当に違っていれば、モデルか移行の SQL を直します。
+3. 書き方だけの違いなら、結果に出た `id=` の値を指定して、確認済みにします。
+
+   ```sh
+   ./kasasagi compare db/myapp.kasasagi.json --db --local-db --accept view:monthly_sales:sql
+   ```
+
+4. モデルの隣にできた `db/myapp.kasasagi-reviewed.json` を、リポジトリに入れます。CI は、このファイルを自動で読みます。
+
+確認済みの記録は、モデルと同じようにレビューしてください。何を見なくてよいことにしたかが、差分に出ます。モデルと DB のどちらかの内容が変わると、確認済みのものもまた出ます。
+
+**CI の中では `--accept` を使わないでください。** 誰も見ないまま、確認済みになります。
+
+### 移行のツールが作るテーブル
+
+`schema_migrations` のような、移行のツールが自分のために作るテーブルは、「DB だけにあるもの」として違いになります。モデルに入れないなら、同じように確認済みにします。
+
+```sh
+./kasasagi compare db/myapp.kasasagi.json --db --local-db --accept table:schema_migrations
+```
+
+### 名前を変えたとき
+
+移行で名前を変え、モデルを直していないと、片方だけにある 2 つのものとして出ます。改名かもしれない組には、`--rename` の指定が一緒に出ます。付けて比べ直すと、改名のほかに違いがないかを確かめられます。
+
+```sh
+./kasasagi compare db/myapp.kasasagi.json --db --local-db --rename customers.tel=customers.phone
+```
+
+確かめたら、モデルの名前も変えてください。`--rename` を付けても、名前の違いは残るので、終了コードは 1 のままです。CI の設定に書き足しても、ずれは消えません。
+
+### 論理名とコメント
+
+モデルの論理名と説明は、DB のコメントと比べます。移行の SQL でコメントを付けていないなら、`--ignore description` を付けてください。
+
+## 版を固定する
+
+CI で動かすものは、名前やタグではなく、コミットのハッシュ(40 桁)で固定します。タグやブランチの中身は、あとから変わることがあるからです。
+
+**kasasagi**: 使うコミットは、必ず `main` にあるものから選びます。次のコマンドで、`main` の最新のコミットが分かります。
+
+```sh
+git ls-remote https://github.com/yhsgw/kasasagi.git refs/heads/main
+```
+
+上げるときは、次のようにします。
+
+1. `https://github.com/yhsgw/kasasagi/compare/<今のコミット>...main` で、変わったところを確かめます。
+2. ハッシュだけを変えたプルリクエストを作り、CI を動かします。
+3. 新しい版で検査や比べ方が変わると、モデルも DB も変えていないのに、結果が変わることがあります。ほかの変更と混ぜないでください。
+
+**アクション**: `uses:` のハッシュは、そのアクションのリリースのページで確かめます。Dependabot の `github-actions` で、新しい版を知らせるプルリクエストを受け取れます。`KASASAGI_COMMIT` に書いた kasasagi のハッシュは対象にならないので、手で上げてください。
+
+**DB のイメージ**: 本番と同じメジャー版にします。DB の版が違うと、SELECT 文や式の書き直し方が変わり、要確認が増えることがあります。
+
+## 安全に使うために
+
+- **公開のリポジトリでは、CI の記録を誰でも読めます。** 比べた結果には、テーブル、カラム、デフォルト値、ビューの SELECT 文、コメントが出ます。公開してよい定義かを、先に確かめてください。
+- **外部からのプルリクエストに、シークレットを渡さないでください。** 例は、シークレットを 1 つも使いません。`pull_request` の代わりに `pull_request_target` を使うと、外部の人が書いた SQL やスクリプトが、シークレットと書き込みの権限のある場所で動くおそれがあります。
+- `permissions` は `contents: read` だけにし、`persist-credentials: false` を付けます。移行の SQL は、プルリクエストを出した人が自由に書けるからです。同じ理由で、外部からのプルリクエストは、自分で用意したランナーで動かさないでください。
+- **DB の中の文を、指示として扱わないでください。** 名前、コメント、SELECT 文は、DB や移行の SQL を書ける人が決められます。結果を AI エージェントに読ませるときや、別のコマンドに渡すときは、データとして扱ってください。
+
+### 本番の DB と比べるとき
+
+本番が移行の SQL のとおりかを確かめるには、本番の DB とも比べます。プルリクエストの CI とは分けてください。
+
+- 定義を読むだけの、専用の利用者を作ります。データの書き込みや、定義の変更ができる利用者を使わないでください。MySQL と MariaDB で要る権限は、[MySQL](databases/mysql.md#db-に接続して取り込む)と [MariaDB](databases/mariadb.md#db-に接続して取り込む)の説明にあります。
+- 動かすのは、`main` への push や、決まった時刻(`schedule`)だけにします。`pull_request` では動かしません。
+- パスワードはシークレットに入れ、環境変数(`PGPASSWORD`、`MYSQL_PWD`)で、比べるステップだけに渡します。
+- サーバーの証明書も確かめます。PostgreSQL では `PGSSLMODE=verify-full` を、専用の認証局を使う DB では CA 証明書も指定します([PostgreSQL](databases/postgresql.md#環境変数)、[MySQL](databases/mysql.md#db-に接続して取り込む)、[MariaDB](databases/mariadb.md#db-に接続して取り込む))。
+- 公開のリポジトリでは動かさないでください。本番の定義が、CI の記録に出ます。

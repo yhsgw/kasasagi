@@ -18,6 +18,7 @@ import {
   isBuiltin,
   isInteger,
   isSerial,
+  isWiderNumber,
   referenceType,
   typeMistake,
 } from "./types.ts";
@@ -184,7 +185,12 @@ function checkRelation(model: Model, r: Relation, issues: DesignIssue[]): void {
     const [a, b] = [referenceType(resolveType(model, from)), referenceType(resolveType(model, to))];
     const result = comparable(a, b);
     const detail = `${parent.name}.${name}(${a})と ${child.name}.${to.name}(${b})`;
-    if (result === "impossible") add("error", `${detail}は型が合わず、参照できません`);
+    if (isWiderNumber(a, b)) {
+      add(
+        "error",
+        `${detail}は参照できません。子の数値の型が親より広いので、外部キーを作るときに失敗します。子を ${a} にするか、親を ${b} にして、型をそろえてください`,
+      );
+    } else if (result === "impossible") add("error", `${detail}は型が合わず、参照できません`);
     if (result === "different") add("warning", `${detail}の型が違います`);
   });
 

@@ -124,7 +124,44 @@ test("主キーの既定の名前は、PostgreSQL と同じく 63 バイトに�
   expect(defaultPrimaryKeyName("注".repeat(21))).toBe(`${"注".repeat(19)}_pkey`);
 });
 
+/** 数値の型の広さ。子の型が親より広いと、PostgreSQL は外部キーを作らない(test/db で全部の組を確かめる) */
+const NUMBERS = [
+  ["smallint", "integer", "bigint"],
+  ["numeric", "numeric(10,2)", "numeric(12,4)"],
+  ["real", "double precision"],
+];
+
 describe("設計の検査", () => {
+  test("数値どうしの参照は、子の型が親より広いときだけエラーにする", () => {
+    for (const [i, parents] of NUMBERS.entries()) {
+      for (const [j, children] of NUMBERS.entries()) {
+        for (const parent of parents) {
+          for (const child of children) {
+            const m = structuredClone(example);
+            m.tables = m.tables.slice(0, 2);
+            m.relations = m.relations.slice(0, 1);
+            m.views = [];
+            const [r] = m.relations;
+            const put = (table: string, column: string, type: string) => {
+              const c = m.tables.find((t) => t.name === table)?.columns.find((x) => x.name === column);
+              Object.assign(c ?? {}, { type, identity: undefined, default: undefined });
+            };
+            put(r?.parent.table ?? "", r?.parent.columns[0] ?? "", parent);
+            put(r?.child.table ?? "", r?.child.columns[0] ?? "", child);
+            const found = checkDesign(m).filter((x) => x.relation !== undefined);
+            const same = parent.split("(")[0] === child.split("(")[0];
+            expect(
+              found.map((x) => x.severity),
+              `${parent} ← ${child}`,
+            ).toEqual(j > i ? ["error"] : same ? [] : ["warning"]);
+            // なぜだめかと、どう直すかを書く
+            if (j > i) expect(found[0]?.message).toMatch(/失敗します。.*型をそろえてください/);
+          }
+        }
+      }
+    }
+  });
+
   test("正しいモデルにはエラーを出さない", () => {
     expect(checkDesign(example)).toEqual([]);
     for (const m of [trickyModel(), trickyModel("Sales"), cyclicModel(), generateModel(50)]) {
