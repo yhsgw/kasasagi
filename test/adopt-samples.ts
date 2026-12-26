@@ -9,7 +9,7 @@ import { follow, renamesBetween, startLineage } from "../src/core/compare/lineag
 import { type Pairing, renamesFrom } from "../src/core/compare/renames.ts";
 import type { Skipped } from "../src/core/dialects/dialect.ts";
 import { checkDesign, dialectOf } from "../src/core/dialects/index.ts";
-import { atMostOne } from "../src/core/dialects/keys.ts";
+import { atMostOne, uniqueKeys } from "../src/core/dialects/keys.ts";
 import { defaultPrimaryKeyName } from "../src/core/dialects/postgresql/check.ts";
 import * as edit from "../src/core/edit.ts";
 import { EditError } from "../src/core/edit.ts";
@@ -35,6 +35,8 @@ import { random } from "./generate.ts";
 type Rand = () => number;
 const pick = <T>(rand: Rand, items: readonly T[]): T | undefined => items[Math.floor(rand() * items.length)];
 const some = <T>(rand: Rand, items: readonly T[], rate = 0.5): T[] => items.filter(() => rand() < rate);
+const maybeReversed = <T>(rand: Rand, items: readonly T[]): readonly T[] =>
+  rand() < 0.4 ? items.toReversed() : items;
 
 /** 種類の名前と、値。どの DB でも、型とデフォルトが合う組にしている */
 const TYPES: Record<Database, readonly [type: string, defaults: readonly string[]][]> = {
@@ -235,11 +237,57 @@ const CHANGES: Record<string, Change> = {
   },
   addRelation(m, rand) {
     const [parent, child] = [pick(rand, m.tables), pick(rand, m.tables)];
-    const keys = parent?.primaryKey?.columns;
+    const keys = parent && pick(rand, uniqueKeys(parent));
     const columns = child && some(rand, child.columns).slice(0, keys?.length);
     if (!parent || !child || !keys || columns?.length !== keys.length) return m;
-    const pairs = keys.map((p, i) => ({ parent: p, child: columns[i]?.name as string }));
+    // 画面ではキーの並びになるが、取り込んだものや、別の DB から変えたものは、違うことがある
+    const pairs = maybeReversed(rand, keys).map((p, i) => ({ parent: p, child: columns[i]?.name as string }));
     return edit.addRelation(m, { parent: parent.name, child: child.name, pairs }).model;
+  },
+  /** 2 つのカラムのキーを作り、新しいカラムから参照する。キーの並びは、あとで変わることがある */
+  addComposite(m, rand) {
+    const [parent, child] = [pick(rand, m.tables), pick(rand, m.tables)];
+    const keys = parent && maybeReversed(rand, some(rand, parent.columns)).slice(0, 2);
+    if (!parent || !child || keys?.length !== 2 || dialectOf(m).noIndexes) return m;
+    const name = freeName(`${parent.name.slice(0, 20)}_key`, edit.objectNames(m, parent.name));
+    const columns = keys.map((c) => c.name);
+    const keyed = edit.putUnique(m, parent.name, parent.uniques?.length ?? 0, { name, columns });
+    const names = child.columns.map((c) => c.name);
+    const pairs = maybeReversed(rand, columns).map((p, i) => ({
+      parent: p,
+      child: freeName(`ref_${i}`, names),
+      create: true,
+    }));
+    return edit.addRelation(keyed, { parent: parent.name, child: child.name, pairs }).model;
+  },
+  /** キーの並びを逆にし、それを参照するリレーションも、同じ名前のまま逆にする */
+  reverseKey(m, rand) {
+    const r = pick(
+      rand,
+      m.relations.filter((x) => x.parent.columns.length > 1),
+    );
+    if (!r) return m;
+    const isSame = (columns: readonly string[]) =>
+      columns.toSorted().join("\n") === r.parent.columns.toSorted().join("\n");
+    const flip = <T extends { columns: string[] }>(x: T): T =>
+      isSame(x.columns) ? { ...x, columns: x.columns.toReversed() } : x;
+    return {
+      ...m,
+      tables: m.tables.map((t) =>
+        t.name === r.parent.table
+          ? { ...t, primaryKey: t.primaryKey && flip(t.primaryKey), uniques: t.uniques?.map(flip) }
+          : t,
+      ),
+      relations: m.relations.map((x) =>
+        x.parent.table === r.parent.table && isSame(x.parent.columns)
+          ? {
+              ...x,
+              parent: { ...x.parent, columns: x.parent.columns.toReversed() },
+              child: { ...x.child, columns: x.child.columns.toReversed() },
+            }
+          : x,
+      ),
+    };
   },
   changeRelation(m, rand) {
     const r = pick(rand, m.relations);
@@ -360,9 +408,7 @@ function key(m: Model, rand: Rand, isUnique: boolean): Model {
   if (old && how < 0.4) return put(m, t.name, at, undefined);
   const name = freeName(`${t.name.slice(0, 20)}_${isUnique ? "key" : "idx"}`, edit.objectNames(m, t.name));
   if (old && how < 0.6) return put(m, t.name, at, { ...old, name } as never);
-  const columns = some(rand, t.columns, 0.3)
-    .slice(0, 2)
-    .map((c) => c.name);
+  const columns = maybeReversed(rand, some(rand, t.columns, 0.3).slice(0, 2)).map((c) => c.name);
   if (columns.length === 0) return m;
   const value = isUnique ? { columns } : { columns: columns.map((c) => ({ name: c })) };
   return put(m, t.name, at, { name: old?.name ?? name, ...value } as never);
@@ -373,6 +419,16 @@ export interface Scrambled {
   theirs: Model;
   /** 本当に改名したもの。利用者が決める組の代わりにする */
   pairings: Pairing[];
+}
+
+/** できない編集なら undefined */
+function attempted(run: () => Model | undefined): Model | undefined {
+  try {
+    return run();
+  } catch (e) {
+    if (e instanceof EditError) return undefined;
+    throw e;
+  }
 }
 
 /**
@@ -388,18 +444,19 @@ export function scramble(
   let named = structuredClone(base);
   if (namesKeys(base))
     for (const t of base.tables) if (rand() < 0.3) named = nameKey(named, t.name, someKeyName(rand, t.name));
+  // 複合キーの参照は、例のモデルにほとんどないので、半分では、はじめから持たせる
+  if (rand() < 0.5) {
+    const composite = attempted(() => settle(CHANGES.addComposite?.(named, rand) ?? named));
+    named = composite ?? named;
+  }
   const mine = startLineage(fillLayout(named));
   let theirs = mine;
   const names = Object.keys(CHANGES);
   for (let done = 0, tried = 0; done < times && tried < times * 20; tried++) {
     const change = CHANGES[pick(rand, names) as string] as Change;
-    try {
-      const next = follow(theirs, (m) => settle(change(m, rand)) ?? m);
-      if (next !== theirs) done++;
-      theirs = next;
-    } catch (e) {
-      if (!(e instanceof EditError)) throw e;
-    }
+    const next = attempted(() => follow(theirs, (m) => settle(change(m, rand)) ?? m)) ?? theirs;
+    if (next !== theirs) done++;
+    theirs = next;
   }
   const { tables, columns } = renamesBetween(theirs, mine);
   const pairings: Pairing[] = [...tables].map(([to, from]) => ({ object: "table", mine: from, theirs: to }));
