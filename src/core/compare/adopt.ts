@@ -1,7 +1,7 @@
 // 選んだ違いを手元のモデルに取り入れる。選んだもののほかは、何も変えない。
 
 import { dialectOf } from "../dialects/index.ts";
-import { atMostOne } from "../dialects/keys.ts";
+import { atMostOne, uniqueKeys } from "../dialects/keys.ts";
 import { defaultPrimaryKeyName } from "../dialects/postgresql/check.ts";
 import { EditError, renameColumn, renameTable, renameView, renameViewColumn } from "../edit.ts";
 import { integrityIssues } from "../integrity.ts";
@@ -481,6 +481,7 @@ class Adopter {
         }
       }
       const [old, now] = [before?.get(r.child.table), after?.get(to.child.table)];
+      if (touched(to.parent.table)) to = this.inTheirOrder(to, after?.get(to.parent.table));
       result.push(old && now ? this.limited(to, atMostOne(old, r.child.columns), now, r.name) : to);
     }
     for (const d of this.chosen) {
@@ -498,6 +499,19 @@ class Adopter {
       return { table: name, columns: columns.map((c) => this.sides.columnOf(name, c)) };
     };
     return { parent: end(r.parent), child: end(r.child) };
+  }
+  /**
+   * 参照先のキーの並びが変わって、同じ並びのキーがなくなったら、相手の並びにそろえる。
+   * カラムの組は同じで意味は変わらないので、違いには出ていない。そのままだと、DB によっては作れなくなる
+   */
+  private inTheirOrder(r: Relation, parent: Table | undefined): Relation {
+    if (r.parent.columns.length < 2 || !parent) return r;
+    const wanted = r.parent.columns.join("\n");
+    if (uniqueKeys(parent).some((k) => k.join("\n") === wanted)) return r;
+    const pairs = ({ parent: p, child: c }: Pick<Relation, "parent" | "child">) =>
+      JSON.stringify([p.table, c.table, p.columns.map((n, i) => `${n}\n${c.columns[i]}`).sort()]);
+    const same = this.plan.other.model.relations.map((x) => this.ends(x)).find((x) => pairs(x) === pairs(r));
+    return same ? { ...r, ...same } : r;
   }
   /** 多重度の上限を、子のカラムが重複できるかに合わせる。下限と、重複できるかが変わらないものは、そのまま */
   private limited(r: Relation, was: boolean, child: Table, tell?: string): Relation {

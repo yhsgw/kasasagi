@@ -22,7 +22,7 @@ import {
 import { follow, renamesBetween, startLineage } from "../../src/core/compare/lineage.ts";
 import { type Pairing, renamesFrom } from "../../src/core/compare/renames.ts";
 import type { Skipped } from "../../src/core/dialects/dialect.ts";
-import { generateDdl } from "../../src/core/dialects/index.ts";
+import { checkDesign, generateDdl } from "../../src/core/dialects/index.ts";
 import {
   type Column,
   type Database,
@@ -746,5 +746,55 @@ describe("テーブルの改名と、主キーの名前", () => {
     expect(names(keyed("writers", "authors_pkey"), keyed("authors", "authors_pkey"))).toEqual([
       "table:writers:name",
     ]);
+  });
+});
+
+describe("複合キーの並び", () => {
+  /** (x, y) が (a, b) を参照する。order は、親のカラムの並び */
+  const composite = (keys: Partial<Table>, order: string): Model =>
+    model(
+      {
+        tables: [
+          table(
+            "p",
+            ["a", "b"].map((name) => column(name, { type: "int", notNull: true })),
+            keys,
+          ),
+          table(
+            "t",
+            ["x", "y"].map((name) => column(name, { type: "int" })),
+          ),
+        ],
+        relations: [
+          {
+            ...relation("f", ["t", ""], ["p", ""]),
+            parent: { table: "p", columns: [...order] },
+            child: { table: "t", columns: [...order].map((c) => (c === "a" ? "x" : "y")) },
+          },
+        ],
+      },
+      "mysql",
+    );
+  const errors = (m: Model) => checkDesign(m).filter((i) => i.severity === "error");
+  const mine = composite({ primaryKey: { columns: ["a", "b"] } }, "ab");
+
+  test("主キーの並びを取り入れると、それを参照するリレーションの並びも、相手と同じになる", () => {
+    const theirs = composite({ primaryKey: { columns: ["b", "a"] } }, "ba");
+    const p = plan(mine, theirs);
+    const { model: after } = adopt(p, mine, everything(p));
+    expect(after.relations).toEqual(theirs.relations);
+    expect(errors(after)).toEqual([]);
+  });
+
+  test("元の並びのキーが残るなら、リレーションは変えない", () => {
+    const theirs = composite(
+      { primaryKey: { columns: ["a", "b"] }, uniques: [{ name: "u", columns: ["b", "a"] }] },
+      "ba",
+    );
+    const p = plan(mine, theirs);
+    const { model: after } = adopt(p, mine, everything(p));
+    expect(after.tables[0]?.uniques).toHaveLength(1);
+    expect(after.relations[0]).toBe(mine.relations[0]);
+    expect(errors(after)).toEqual([]);
   });
 });

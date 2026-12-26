@@ -147,6 +147,15 @@ const column = (type: string, more: Partial<Column> = {}): Column => ({ name: "c
 const table = (...columns: Column[]) => ({ name: "t", columns });
 const LONG = "あ".repeat(51);
 
+/** キーと並びが違っても、インデックスがあるので、MariaDB だけが受け付ける参照先 */
+export const INDEXED_PARENTS: [string, Partial<Model>][] = [
+  ["同じ並びのインデックスがある参照先", compositeReference("ba", { primary: "ab", indexes: ["ba"] })],
+  [
+    "後ろに主キーが続くインデックスのある参照先",
+    compositeReference("cab", { primary: "abc", indexes: ["c"] }),
+  ],
+];
+
 /** 検査がエラーにする設計。MySQL も断ることを、本物で確かめる */
 export const REJECTED: [string, Partial<Model>][] = [
   ["カラムがない", { tables: [table()] }],
@@ -238,6 +247,15 @@ export const REJECTED: [string, Partial<Model>][] = [
       ],
     ),
   ],
+  ["主キーと並びの違う参照先", compositeReference("ba", { primary: "ab" })],
+  ["ユニーク制約と並びの違う参照先", compositeReference("ba", { uniques: ["ab"] })],
+  ["ユニークなインデックスと並びの違う参照先", compositeReference("ba", { uniqueIndexes: ["aB"] })],
+  ["後ろの 2 つだけ並びの違う参照先", compositeReference("acb", { primary: "abc" })],
+  [
+    "空にできるユニーク制約と、並びの違う参照先",
+    compositeReference("ba", { uniques: ["ab"], indexes: ["b"], nullable: true }),
+  ],
+  ...INDEXED_PARENTS,
 ];
 
 /** 検査が通す設計。MySQL も受け付けることを、本物で確かめる */
@@ -282,7 +300,60 @@ export const ACCEPTED: [string, Partial<Model>][] = [
   ["同じテーブルの別のカラムへの参照", selfReference(["b"], ["a"], [["a"]])],
   ["並びを入れ替えた、自分自身への参照", selfReference(["b", "a"], ["a", "b"], [["a", "b"]])],
   ["同じカラムのユニーク制約もある、自分自身への参照", selfReference(["a"], ["a"], [["a"], ["a"]])],
+  ["主キーと同じ並びの参照先", compositeReference("ba", { primary: "ba" })],
+  [
+    "並びの違う主キーと、同じ並びのユニーク制約",
+    compositeReference("ba", { primary: "ab", uniques: ["ba"] }),
+  ],
+  [
+    "並びの違う主キーと、同じ並びのユニークなインデックス",
+    compositeReference("cab", { primary: "abc", uniqueIndexes: ["CaB"] }),
+  ],
 ];
+
+/** 親のキーとインデックス。1 文字が 1 つのカラムで、大文字は降順 */
+export interface ParentKeys {
+  primary?: string;
+  uniques?: string[];
+  uniqueIndexes?: string[];
+  indexes?: string[];
+  nullable?: boolean;
+}
+
+/** カラムの組への参照。parent は参照先の並び */
+export function compositeReference(parent: string, keys: ParentKeys): Partial<Model> {
+  const index = (prefix: string, unique?: true) => (columns: string, i: number) => ({
+    name: `${prefix}${i}`,
+    ...(unique ? { unique } : {}),
+    columns: [...columns].map((c) => ({
+      name: c.toLowerCase(),
+      ...(c < "a" ? { order: "desc" as const } : {}),
+    })),
+  });
+  return {
+    tables: [
+      {
+        name: "p",
+        columns: [..."abc"].map((name) => ({ name, type: "int", notNull: keys.nullable ? undefined : true })),
+        primaryKey: keys.primary === undefined ? undefined : { columns: [...keys.primary] },
+        uniques: keys.uniques?.map((columns, i) => ({ name: `u${i}`, columns: [...columns] })),
+        indexes: [
+          ...(keys.uniqueIndexes ?? []).map(index("ui", true)),
+          ...(keys.indexes ?? []).map(index("i")),
+        ],
+      },
+      { name: "t", columns: [..."xyz"].map((name) => ({ name, type: "int" })) },
+    ],
+    relations: [
+      {
+        name: "f",
+        parent: { table: "p", columns: [...parent] },
+        child: { table: "t", columns: [..."xyz"].slice(0, parent.length) },
+        childCardinality: "0..n",
+      },
+    ],
+  };
+}
 
 /** 1 つのテーブルの中の参照。keys は、主キーと、あればユニーク制約 */
 export function selfReference(

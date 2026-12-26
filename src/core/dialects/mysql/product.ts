@@ -29,6 +29,8 @@ export interface Product {
   allowsLongKeys: boolean;
   /** カラムが自分自身を参照する外部キーを、断るか */
   refusesSelfReference: boolean;
+  /** 外部キーの参照先に、ユニークでないインデックスも使うか。並びは、どちらの DB でも同じでなければならない */
+  referencesAnyIndex: boolean;
   /** 別のテーブルの外部キーと、名前が重なったとき */
   duplicateRelation: { severity: DesignIssue["severity"]; message: string };
 }
@@ -98,6 +100,7 @@ export const MYSQL: Product = {
   timestampLimit: "2038 年 1 月までの時刻しか入りません",
   allowsLongKeys: false,
   refusesSelfReference: true,
+  referencesAnyIndex: false,
   duplicateRelation: {
     severity: "error",
     message: "外部キーの名前が重複しています。MySQL では、データベースの中で重複できません",
