@@ -2,10 +2,12 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { checkDesign, generateDdl } from "../../../src/core/dialects/index.ts";
+import { relationsInOrder } from "../../../src/core/dialects/mysql/ddl.ts";
 import { ALIAS_NAMES, canonicalType } from "../../../src/core/dialects/mysql/types.ts";
 import { parseModel } from "../../../src/core/file.ts";
-import { emptyModel, type Model } from "../../../src/core/model.ts";
+import { emptyModel, type Model, relationKey } from "../../../src/core/model.ts";
 import { generateModel } from "../../generate.ts";
+import { compositeReference, type ParentKeys } from "../../mysql-samples.ts";
 import { builtinNamesModel, cyclicModel } from "../../samples.ts";
 import { withDatabase } from "./server.ts";
 import type { Target } from "./target.ts";
@@ -99,6 +101,57 @@ export function testDdl({ source, hosts, convert, tricky, rejected, accepted }: 
           await db.query(`DROP DATABASE ${name}; CREATE DATABASE ${name}; USE ${name}`);
         }
         expect(passed).toEqual([]);
+      });
+    });
+
+    test("外部キーの参照先のカラムの並びの判定が、本物と一致する", async () => {
+      const parents: ParentKeys[] = [
+        { primary: "abc" },
+        { uniqueIndexes: ["aBc"] },
+        { primary: "ab", uniques: ["ba"] },
+        { primary: "ab", uniqueIndexes: ["Ba"] },
+        ...["b", "bc", "bA", "bac", "cb"].map((index) => ({ primary: "ab", indexes: [index] })),
+        ...["c", "cb", "b"].map((index) => ({ primary: "abc", indexes: [index] })),
+        { uniques: ["ab"], indexes: ["b"] },
+        { uniques: ["ab"], indexes: ["b"], nullable: true },
+        { uniques: ["bc", "ab"], indexes: ["b"] },
+        { primary: "c", uniques: ["ab"], indexes: ["b"] },
+      ];
+      const orders = (key: string): string[] =>
+        key === "" ? [""] : [...key].flatMap((c) => orders(key.replace(c, "")).map((rest) => c + rest));
+      await withDatabase(host, async (db, name) => {
+        const wrong: string[] = [];
+        let refused = 0;
+        for (const keys of parents) {
+          const key = keys.primary && keys.primary.length > 1 ? keys.primary : keys.uniques?.at(-1);
+          // 同じ親を、並びごとに別の子から参照する
+          const parts = orders(key ?? "abc").map((order) => ({ order, ...compositeReference(order, keys) }));
+          const model: Model = {
+            ...emptyModel("x", source.product.database),
+            tables: parts.flatMap(({ order, tables = [] }, i) =>
+              tables.slice(i === 0 ? 0 : 1).map((t) => (t.name === "t" ? { ...t, name: order } : t)),
+            ),
+            relations: parts.flatMap(({ order, relations = [] }) =>
+              relations.map((r) => ({ ...r, name: `f_${order}`, child: { ...r.child, table: order } })),
+            ),
+          };
+          const found = new Set(errors(model).map((i) => i.relation));
+          const [tables, ...foreignKeys] = generateDdl(model).split(/(?=^ALTER TABLE )/m);
+          await db.query(tables as string);
+          expect(foreignKeys.length).toBe(parts.length);
+          for (const [i, r] of relationsInOrder(model).entries()) {
+            const accepted = await db.query(foreignKeys[i] as string).then(
+              () => true,
+              () => false,
+            );
+            if (!accepted) refused++;
+            if (accepted === found.has(relationKey(r)))
+              wrong.push(`${JSON.stringify(keys)} ${r.parent.columns}: ${accepted ? "通る" : "失敗する"}`);
+          }
+          await db.query(`DROP DATABASE ${name}; CREATE DATABASE ${name}; USE ${name}`);
+        }
+        expect(wrong).toEqual([]);
+        expect(refused).toBeGreaterThan(5);
       });
     });
 

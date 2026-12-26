@@ -12,7 +12,7 @@ import { commentText } from "../comment.ts";
 import type { DesignIssue } from "../dialect.ts";
 import { hasRequired, isReferable, relationTables, uniqueKeys } from "../keys.ts";
 import { checkUpdatable, checkViews } from "../view-check.ts";
-import { nowPrecision, parseDefault } from "./ddl.ts";
+import { nowPrecision, parseDefault, relationsInOrder } from "./ddl.ts";
 import type { Product } from "./product.ts";
 import {
   byteSize,
@@ -266,16 +266,86 @@ function pointsToItself(parent: Table, child: Table, r: Relation): boolean {
   return uniqueKeys(parent).filter((k) => k.join("\n") === wanted).length < 2;
 }
 
+/** MariaDB で、キーをそのままの値では作れない長さか */
+function isTooLong(model: Model, t: Table, names: readonly string[]): boolean {
+  const types = names
+    .map((n) => t.columns.find((c) => c.name === n))
+    .map((c) => (c ? resolveType(model, c) : ""));
+  return types.some(isShortened) || types.reduce((sum, type) => sum + partSize(type), 0) > MAX_KEY;
+}
+
+const startsWith = (columns: readonly string[], head: readonly string[]): boolean =>
+  head.every((c, i) => c === columns[i]);
+
+/**
+ * 参照先のカラムと同じ並びのキーがあるか。
+ * MariaDB は、ユニークでないインデックスの先頭の部分でもよく、外部キーのために自動で作るインデックスも使う。
+ */
+function hasSameOrder(model: Model, parent: Table, r: Relation, product: Product): boolean {
+  const wanted = r.parent.columns;
+  const isSame = (k: readonly string[]) => k.length === wanted.length && startsWith(k, wanted);
+  if (uniqueKeys(parent).some(isSame)) return true;
+  if (!product.referencesAnyIndex) return false;
+
+  // 値の要約で作ったユニーク制約は、参照先に使えない
+  const uniques = uniqueKeys(parent).filter((k) => !isTooLong(model, parent, k));
+  // serial のカラムは、書かなくても必須でユニークになる
+  const serials = parent.columns.filter((c) => isSerial(resolveType(model, c))).map((c) => c.name);
+  const required = new Set([
+    ...serials,
+    ...parent.columns.filter((c) => c.notNull || c.identity !== undefined).map((c) => c.name),
+  ]);
+  const candidates = [...serials.map((c) => [c]), ...uniques];
+  // どのインデックスにも、主キーか、なければ初めの必須のユニークのカラムが、後ろに付く
+  const main = parent.primaryKey?.columns ?? candidates.find((k) => k.every((c) => required.has(c))) ?? [];
+  const isUsable = (k: readonly string[]) =>
+    startsWith([...k, ...main.filter((c) => !k.includes(c))], wanted);
+  const keys = [...candidates, ...(parent.indexes ?? []).map((i) => i.columns.map((c) => c.name))];
+  if (keys.some(isUsable)) return true;
+
+  // 自動のインデックスは、DDL の順に増え、あとから長いものができると、短いものは消える。
+  // このリレーションを付けるときから最後まで、使えるものが残っていなければならない
+  let automatic: string[][] = [];
+  let made = false;
+  for (const other of relationsInOrder(model)) {
+    made ||= other === r;
+    if (made && !automatic.some(isUsable)) return false;
+    const { table, columns } = other.child;
+    if (table === parent.name && ![...keys, ...automatic].some((k) => startsWith(k, columns)))
+      automatic = [...automatic.filter((k) => !startsWith(columns, k)), columns];
+  }
+  return automatic.some(isUsable);
+}
+
+/** 画面で作るリレーションは、主キーかユニーク制約の並びになる。ユニークなインデックスは選べないので、並びを変えてもらう */
+function wrongOrder(parent: Table, r: Relation, product: Product): string {
+  const wanted = r.parent.columns;
+  const isSameSet = (k: readonly string[]) =>
+    k.length === wanted.length && k.every((c) => wanted.includes(c));
+  const key = [parent.primaryKey?.columns, ...(parent.uniques ?? []).map((u) => u.columns)].find(
+    (k) => k !== undefined && isSameSet(k),
+  );
+  const index = parent.indexes?.find((i) => i.unique && isSameSet(i.columns.map((c) => c.name)));
+  const order = (key ?? index?.columns.map((c) => c.name) ?? []).join(", ");
+  const fix = key
+    ? "このリレーションを削除して作り直すと、キーと同じ並びになります。名前、子の件数、親を変えたときの動作は、決め直してください"
+    : `インデックス ${index?.name} のカラムを外して足し直し、(${wanted.join(", ")}) の並びにしてください`;
+  return `参照先の ${parent.name}(${wanted.join(", ")}) は、カラムの並びがキーの (${order}) と違います。${product.label} では外部キーを作るときに失敗します。${fix}`;
+}
+
 function checkRelation(model: Model, r: Relation, product: Product, add: Add): void {
   const { parent, child } = relationTables(model, r);
   if (!parent || !child) return;
+  const pointsHere = product.refusesSelfReference && pointsToItself(parent, child, r);
   if (!isReferable(parent, r.parent.columns)) {
     add(
       "error",
       `参照先の ${parent.name}(${r.parent.columns.join(", ")}) が、主キーでもユニークでもありません`,
     );
+  } else if (!pointsHere && !hasSameOrder(model, parent, r, product)) {
+    add("error", wrongOrder(parent, r, product));
   }
-  if (product.refusesSelfReference && pointsToItself(parent, child, r)) {
+  if (pointsHere) {
     add(
       "error",
       `${child.name}(${r.child.columns.join(", ")}) が、自分自身を参照しています。いつも成り立つので意味がなく、${product.label} では外部キーを作るときに失敗します。参照する側に別のカラムを選ぶか、このリレーションを削除してください`,
@@ -287,10 +357,7 @@ function checkRelation(model: Model, r: Relation, product: Product, add: Add): v
       [parent, r.parent.columns],
       [child, r.child.columns],
     ] as const) {
-      const types = names
-        .map((n) => t.columns.find((c) => c.name === n))
-        .map((c) => (c ? resolveType(model, c) : ""));
-      if (types.some(isShortened) || types.reduce((sum, type) => sum + partSize(type), 0) > MAX_KEY) {
+      if (isTooLong(model, t, names)) {
         add("error", `${t.name}(${names.join(", ")}) が長すぎて、外部キーに使えません`);
       }
     }

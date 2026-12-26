@@ -1,7 +1,9 @@
 // MariaDB のモデルの見本。MySQL の見本をもとに、違うところだけを差し替える。
 import type { Column, Model } from "../src/core/model.ts";
 import {
+  compositeReference,
   forMysql,
+  INDEXED_PARENTS,
   ACCEPTED as MYSQL_ACCEPTED,
   REJECTED as MYSQL_REJECTED,
   reference,
@@ -59,11 +61,12 @@ const indexed = (...columns: Column[]): Partial<Model> => ({
 });
 
 /** 検査がエラーにする設計。MariaDB も断ることを、本物で確かめる */
-const isSelfReference = (title: string) => title.startsWith("自分自身を参照するカラム");
+const onlyMysql = (title: string) =>
+  title.startsWith("自分自身を参照するカラム") || INDEXED_PARENTS.some(([t]) => t === title);
 
 export const REJECTED: [string, Partial<Model>][] = [
   ...MYSQL_REJECTED.filter(
-    ([title]) => !["大きすぎるキー", "ON UPDATE の桁数の違い"].includes(title) && !isSelfReference(title),
+    ([title]) => !["大きすぎるキー", "ON UPDATE の桁数の違い"].includes(title) && !onlyMysql(title),
   ),
   [
     "大きすぎる主キー",
@@ -78,6 +81,9 @@ export const REJECTED: [string, Partial<Model>][] = [
   ["小数の多すぎる decimal", { tables: [table(column("decimal(65,39)"))] }],
   ["カラムの多すぎるインデックス", indexed(...many(33))],
   ["長いユニーク制約への参照", longParent("varchar(769)", "varchar(10)")],
+  ["あとから付ける、参照先の外部キーのインデックス", parentWithForeignKeys("a", ["b"])],
+  // (b, c) のインデックスができると、(b) のものは消える
+  ["途中で消える、参照先の外部キーのインデックス", parentWithForeignKeys("t", ["b"], ["b", "c"])],
   ["長いカラムからの参照", reference("varchar(10)", "varchar(769)")],
   ["text どうしの参照", longParent("text", "text")],
   ["uuid と文字列の参照", reference("uuid", "char(36)")],
@@ -88,15 +94,43 @@ export const ACCEPTED: [string, Partial<Model>][] = [
   // MariaDB は、値の決まる式を、テーブルを作るときに確かめる
   ...MYSQL_ACCEPTED.filter(([title]) => title !== "datetime のデフォルト (1) + (2)"),
   ["int のデフォルト (1) + (2)", { tables: [table(column("int", { default: "(1) + (2)" }))] }],
-  // 自分自身を参照するカラムは、MySQL だけが断る
-  ...MYSQL_REJECTED.filter(([title]) => title === "ON UPDATE の桁数の違い" || isSelfReference(title)),
+  // 自分自身を参照するカラムと、ユニークでないインデックスを使う参照は、MySQL だけが断る
+  ...MYSQL_REJECTED.filter(([title]) => title === "ON UPDATE の桁数の違い" || onlyMysql(title)),
   ["長いユニーク制約", { tables: [{ ...table(column("text")), uniques: [{ name: "u", columns: ["c"] }] }] }],
   ["長いカラムのインデックス", indexed(column("varchar(769)"))],
   ["text のインデックス", indexed(column("text"))],
+  ["先に付ける、参照先の外部キーのインデックス", parentWithForeignKeys("t", ["b"])],
   ["カラムの多いインデックス", indexed(...many(32))],
   ["uuid と binary の参照", reference("uuid", "binary(16)")],
   ["小数の多い decimal", { tables: [table(column("decimal(65,38)"))] }],
 ];
+
+/**
+ * 主キーが (a, b) の p を、child から (b, a) の並びで参照する。
+ * p にも外部キーがあり、そのカラムに自動でインデックスができる。外部キーは、子のテーブルの名前の順に付く
+ */
+function parentWithForeignKeys(child: string, ...own: string[][]): Partial<Model> {
+  const model = compositeReference("ba", { primary: "ab" });
+  const [parent, other] = model.tables ?? [];
+  if (!parent || !other) throw new Error("見本がない");
+  const top = {
+    name: "q",
+    columns: parent.columns,
+    uniques: own.map((columns, i) => ({ name: `q${i}`, columns })),
+  };
+  return {
+    tables: [parent, { ...other, name: child }, top],
+    relations: [
+      ...(model.relations ?? []).map((r) => ({ ...r, child: { ...r.child, table: child } })),
+      ...own.map((columns, i) => ({
+        name: `p${i}`,
+        parent: { table: "q", columns },
+        child: { table: "p", columns },
+        childCardinality: "0..n" as const,
+      })),
+    ],
+  };
+}
 
 /** 主キーではなく、ユニーク制約を参照する */
 function longParent(parent: string, child: string): Partial<Model> {

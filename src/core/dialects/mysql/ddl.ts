@@ -82,6 +82,10 @@ interface Names {
   table(name: string): string;
 }
 
+/** 外部キーを付ける順番 */
+export const relationsInOrder = (model: Model): Relation[] =>
+  [...model.relations].sort((a, b) => compare(a.child.table, b.child.table) || compare(a.name, b.name));
+
 export function generateDdl(model: Model, product: Product): string {
   const { schema } = model;
   const id = (name: string) => ident(name, product);
@@ -91,9 +95,7 @@ export function generateDdl(model: Model, product: Product): string {
     table: (name) => (schema === undefined ? id(name) : `${id(schema)}.${id(name)}`),
   };
   const tables = [...model.tables].sort((a, b) => compare(a.name, b.name));
-  const relations = [...model.relations].sort(
-    (a, b) => compare(a.child.table, b.child.table) || compare(a.name, b.name),
-  );
+  const relations = relationsInOrder(model);
   const sections = [
     `-- モデル: ${model.name}\n-- ${product.label} ${product.versions} 用。kasasagi で生成`,
     schema === undefined ? "" : `CREATE DATABASE IF NOT EXISTS ${id(schema)};`,

@@ -44,6 +44,7 @@ export const MARIADB: Product = {
   timestampLimit: "11.4 では 2038 年 1 月、新しい版でも 2106 年 2 月までの時刻しか入りません",
   allowsLongKeys: true,
   refusesSelfReference: false,
+  referencesAnyIndex: true,
   duplicateRelation: {
     severity: "warning",
     message:
