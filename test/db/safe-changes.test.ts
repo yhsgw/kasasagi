@@ -1,7 +1,15 @@
 // docs/safe-changes.md の SQL を取り出し、書いてある順に流す。
 import { readFileSync } from "node:fs";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type pg from "pg";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
+import { run as command } from "../../src/cli/command.ts";
+import { renameTable } from "../../src/core/edit.ts";
+import { serializeModel } from "../../src/core/file.ts";
+import type { Model } from "../../src/core/model.ts";
+import { importModel } from "../../src/server/import/index.ts";
 import { HOSTS, withDatabase } from "./server.ts";
 
 const guide = readFileSync(new URL("../../docs/safe-changes.md", import.meta.url), "utf8");
@@ -376,6 +384,84 @@ test.each(HOSTS)("長く止めない書き方は、読み書きを止めずに�
       expect(await failure(db, "alter table payments add column z integer")).toBe("55P03");
       await other.query("rollback");
     });
+  });
+});
+
+/** 手引きに書いた alter の指定。モデルのファイルと --output は除く */
+function optionsIn(heading: string): string[] {
+  const [, section = ""] = guide.split(new RegExp(`^#+ ${heading}$`, "m"));
+  const [, line = ""] =
+    section.match(/^```sh\n\.\/kasasagi alter \S+ --db --output \S+((?: |\\\n)[^`]*)```$/m) ?? [];
+  const found = line.replaceAll("\\\n", " ").split(/\s+/).filter(Boolean);
+  if (found.length === 0) throw new Error(`手引きの「${heading}」に、alter の例がない`);
+  return found;
+}
+/** 今の DB から作ったモデルを edit で直し、手引きの指定で作った SQL を流す。違いがなくなる */
+async function altered(
+  db: pg.Client,
+  host: string,
+  name: string,
+  heading: string,
+  edit: (m: Model) => Model,
+) {
+  const connection = { host, user: "postgres", database: name, tls: "" as const };
+  const { model } = await importModel({ database: "postgresql", name: "x", schema: "public", connection });
+  const dir = await mkdtemp(join(tmpdir(), "guide-"));
+  for (const [key, value] of Object.entries({ PGHOST: host, PGUSER: "postgres", PGDATABASE: name }))
+    vi.stubEnv(key, value);
+  try {
+    const path = join(dir, "myapp.kasasagi.json");
+    await writeFile(path, serializeModel(edit(model)));
+    const alter = async (...args: string[]) => {
+      let [out, err] = ["", ""];
+      const done = await command(["alter", path, "--db", ...args], {
+        stdout: (t) => {
+          out += t;
+        },
+        stderr: (t) => {
+          err += t;
+        },
+      });
+      return { code: done, out, err };
+    };
+    const made = await alter(...optionsIn(heading));
+    expect(made, made.err).toMatchObject({ code: 0 });
+    await db.query(made.out);
+    expect(await alter()).toMatchObject({ code: 0 });
+    return made.out;
+  } finally {
+    vi.unstubAllEnvs();
+    await rm(dir, { recursive: true });
+  }
+}
+const without = (column: string) => (m: Model) => ({
+  ...m,
+  tables: m.tables.map((t) => ({
+    ...t,
+    columns: t.columns.filter((c) => c.name !== column),
+    indexes: t.indexes?.filter((i) => !i.columns.some((c) => c.name === column)),
+  })),
+});
+
+test.each(HOSTS)("手引きの alter の指定は、そのまま使える: %s", async (host) => {
+  await withDatabase(host, async (db, name) => {
+    await until(db, "swap");
+    // トリガーと関数を消してから
+    const [remove, forget] = sql(STEP.drop).filter((s) => /^DROP/.test(s)) as [string, string];
+    const written = "insert into payments (customer_id, amount) values (1, 5)";
+    await db.query("begin");
+    await db.query("alter table payments drop column amount_old");
+    expect(await failure(db, written)).toBe("42703");
+    await db.query("rollback");
+    await run(db, [remove, forget]);
+    await altered(db, host, name, STEP.drop, without("amount_old"));
+    await db.query(written);
+
+    const dropped = await altered(db, host, name, "列を消す", without("note"));
+    expect(dropped).toContain("SELECT count(*) FROM public.payments WHERE note IS NOT NULL;");
+
+    await altered(db, host, name, "改名する", (m) => renameTable(m, "customers", "clients"));
+    expect((await db.query("select count(*) from clients")).rows).toEqual([{ count: "1" }]);
   });
 });
 

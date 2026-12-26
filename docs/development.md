@@ -38,7 +38,7 @@
 ./dev run sh -c "ADOPT_SEED=1234 ADOPT_TIMES=1 npx vitest run --configLoader native --project unit adopt-"
 ```
 
-`alter` の SQL も、データ、トリガー、ビューなどを混ぜたでたらめな DB に流して確かめます。`ALTER_DB_TIMES`(版ごとの回数)と `ALTER_SEED`(最初の種)で変えられます。1 つの種だけを流すときは、次のように DB を起動しておきます。
+`alter` の SQL も、データ、トリガー、ビューなどを混ぜたでたらめな DB に流して確かめます。改名と `--include` を混ぜたもの(`alter-chosen-random`)もあります。`ALTER_DB_TIMES`(版ごとの回数)と `ALTER_SEED`(最初の種)で変えられます。1 つの種だけを流すときは、次のように DB を起動しておきます。
 
 ```sh
 HOST_UID=$(id -u) HOST_GID=$(id -g) docker compose up -d --wait db-new db-18 db-old

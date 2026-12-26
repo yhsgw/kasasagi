@@ -2,7 +2,9 @@
 
 動いている PostgreSQL の表を、サービスを長く止めず、データを失わずに変える手順です。MySQL と MariaDB の違いは[最後](#mysql-と-mariadb)にまとめています。
 
-kasasagi は DB に何も書きません。[`alter`](commands.md#db-を変える-sql-を作る) は SQL を作るだけで、流すのは人です。安全な変更だけを SQL にするので、残りはこの手順を見て書いてください。
+kasasagi は DB に何も書きません。[`alter`](commands.md#db-を変える-sql-を作る) は SQL を作るだけで、流すのは人です。何も指定しなければ、安全な変更だけを SQL にします。
+
+危険な変更も、`--rename` と `--include` で 1 つずつ指定すれば SQL に入ります。**ただし、普通の `ALTER` で書くので、止めずに行う手順にはなりません。** 小さな表か、止められる時間があるときに使ってください。大きな表の変更は、この手順を見て自分で書きます。
 
 ## どの方法を使うか
 
@@ -54,7 +56,7 @@ PGOPTIONS='-c lock_timeout=5s' psql --no-psqlrc --set ON_ERROR_STOP=1 --file=cha
 
 ## 長く止めない書き方
 
-どれも、`alter` は SQL にしないか、普通の書き方で出します。インデックスの追加だけは `alter` の SQL に入るので、大きな表では、その文を次のものに置き換えてください。
+`alter` は、どれも普通の書き方で出します。インデックスの追加は、何も指定しなくても `alter` の SQL に入るので、大きな表では、その文を次のものに置き換えてください。ユニーク制約、必須、外部キーは、`--include` で指定したときだけ入ります。大きな表では指定せず、次の文を使ってください。
 
 `CONCURRENTLY` の付いた文は、トランザクションの中では流せません。`BEGIN` と `COMMIT` で囲まず、1 つずつ流します。
 
@@ -119,7 +121,13 @@ COMMIT;
 
 列は、[列を並べて移す](#列を並べて移す)か、短く止めて `RENAME COLUMN` を流します。
 
-`alter` は改名の SQL を作りません。流した後は、モデルの名前も変えてください。
+短く止めて改名するだけなら、モデルの名前を先に変え、`--rename` を付けて SQL を作れます。`=` の前がモデルの名前です。
+
+```sh
+./kasasagi alter myapp.kasasagi.json --db --output change.sql --rename clients=customers
+```
+
+この SQL は、古い名前のビューを作りません。両方の名前で動かすときは、上の文を使ってください。
 
 ### 列を消す
 
@@ -134,6 +142,12 @@ ALTER TABLE payments ALTER COLUMN note DROP NOT NULL;
 
 ```sql
 ALTER TABLE payments DROP COLUMN note;
+```
+
+消す文は、モデルから列を消した後に、`alter` でも作れます。消える値の数を調べる SELECT 文と、一緒に消えるもの、使っていて失敗するものの名前が出ます。
+
+```sh
+./kasasagi alter myapp.kasasagi.json --db --output change.sql --include column:payments.note
 ```
 
 消すのはすぐ終わりますが、戻せません。**`CASCADE` は付けないでください。** 使っているビューなども一緒に消えます。付けなければ、使っているものがあるときは失敗し、名前が分かります。
@@ -324,6 +338,15 @@ COMMIT;
 
 元の列のインデックスも一緒に消えます。最後に、もう一度 `compare` で比べます。
 
+列を消す文は、`alter` でも作れます。**先に、上のトリガーと関数を消す文を流してください。** 残したまま列を消すと、その表への書き込みがすべて失敗します。`alter` は、トリガーの関数の中を調べません。
+
+```sh
+./kasasagi alter myapp.kasasagi.json --db --output change.sql \
+  --include column:payments.amount_old --include index:payments.payments_amount_old_idx
+```
+
+手順 1 から 6 では、`--rename` も `--include` も使いません。入れ替えは、トリガーとビューの作り直しと一緒に、1 つのトランザクションで行う必要があるためです。
+
 ## 落とし穴
 
 | 起きること | 防ぎ方 |
@@ -346,8 +369,9 @@ COMMIT;
 |---|---|---|
 | 何が違うかを調べる | `compare` | |
 | 列を足す、必須を外す、デフォルト、広がる型、テーブルとインデックスの追加 | `alter` | 大きな表のインデックスは、`CONCURRENTLY` の文に書き換える |
-| 必須にする、ユニーク制約、外部キー、改名、消す | `alter` が、含めなかった理由を出す | SQL |
-| 列を並べて移す | | トリガー、データの移し替え、入れ替えの SQL |
+| 小さな表か、止められるときの、必須にする、ユニーク制約、外部キー、型の変更、改名、消す | `alter` に `--rename` か `--include` を付ける | 流す前に、SQL に書いてある SELECT 文で確かめる |
+| 大きな表の、必須にする、ユニーク制約、外部キー | `alter` が、含めなかった理由を出す | [長く止めない書き方](#長く止めない書き方)の SQL |
+| 列を並べて移す | 最後に元の列を消すところだけ、`alter` に `--include` を付ける | トリガー、データの移し替え、入れ替えの SQL |
 | ビュー、トリガー、CHECK 制約、権限を直す | `alter` と `compare` が、あることを知らせる | SQL |
 | 終わった後に確かめる | `compare` | データの中身は比べないので、件数などは人が確かめる |
 
@@ -358,7 +382,7 @@ COMMIT;
 - **一時的な列は、モデルに書かないでください。** 出てくる違いが `payments.amount_new` や `payments.amount_old` だけなら、手順どおりです。
 - モデルの `amount` の型は、手順 6 の入れ替えと一緒に変えます。先に変えると、途中の `compare` に型の違いも出ます。
 - [CI](ci.md) などで違いを 0 件にしておきたいときは、`compare --accept column:payments.amount_new` のように、その違いだけを確認済みにします。元の列を消したら、記録も消してください。
-- **途中で作った `alter` の SQL は、流さないでください。** 並べて移すはずの型の変更が入ることがあります。
+- **途中で作った `alter` の SQL は、流さないでください。** 並べて移すはずの型の変更が入ることがあります。要約に出る `--rename` や `--include` も、手順 7 までは使わないでください。
 
 ## MySQL と MariaDB
 
