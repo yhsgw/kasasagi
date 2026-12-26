@@ -80,7 +80,7 @@ fi
 
 # --- ランナーの代わり ---
 
-# 手元の設定に左右されないようにする
+# 実行する人の環境変数に左右されないようにする
 unset PGHOST PGPORT PGDATABASE PGUSER PGPASSWORD PGSSLMODE PGSSLROOTCERT
 unset MYSQL_HOST MYSQL_TCP_PORT MYSQL_DATABASE MYSQL_USER MYSQL_PWD MYSQL_SSL_CA
 export PGPASSFILE=$work/none RUNNER_TEMP=$work/temp
