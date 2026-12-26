@@ -130,6 +130,37 @@ export function narrowed(model: Model, rand: Rand): Model {
   return { ...model, domains: [], tables };
 }
 
+/** 値を、でたらめに乱す。制約で入らない値は、あきらめる */
+export async function roughen(db: pg.Client, model: Model, rand: Rand): Promise<void> {
+  const pick = <T>(items: readonly T[]): T => items[Math.floor(rand() * items.length)] as T;
+  for (const t of model.tables)
+    for (const c of t.columns) {
+      if (rand() > 0.25) continue;
+      const type = resolveType(model, c);
+      const value = isNumber(type)
+        ? pick(["40000", "-5", "1.55", "0", "3000000000", "null"])
+        : /^(text|varchar)/.test(type)
+          ? pick([
+              "'007'",
+              "' 12'",
+              "'1.50'",
+              "'abc'",
+              "'ab  '",
+              "''",
+              "repeat('あ', 1000)",
+              "'12345678901'",
+              "null",
+            ])
+          : /^time/.test(type)
+            ? pick(["'2020-05-05 10:20:30.123456'", "'infinity'", "null"])
+            : "null";
+      const where = rand() < 0.3 ? "" : ` where ctid = (select min(ctid) from ${ident(t.name)})`;
+      await db
+        .query(`update ${ident(t.name)} set ${ident(c.name)} = ${value}${where}`)
+        .catch(() => undefined);
+    }
+}
+
 /** モデルのテーブルを、ひとつ欠けさせる。ビューが読むものと、参照されるものは残す */
 export function withoutTable(model: Model, rand: Rand): Model {
   const free = model.tables.filter(
