@@ -1,5 +1,6 @@
 // テストごとに、一時フォルダのファイルで本物のサーバーを起動する。
 import { type ChildProcess, spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -32,11 +33,24 @@ export class Workspace {
     args = ["--database", "postgresql"],
   ): Promise<void> {
     if (content !== undefined) await writeFile(this.path, content);
+    await this.page.goto(await this.start(env, args));
+  }
+
+  /** 同じポートで起動し直し、新しい URL を返す。画面はそのまま */
+  async restart(): Promise<string> {
+    const { server } = this;
+    this.close();
+    if (server) await once(server, "exit");
+    this.output = "";
+    return this.start({}, []);
+  }
+
+  private start(env: Record<string, string>, args: string[]): Promise<string> {
     const server = spawn("node", ["src/server/cli.ts", this.path, "--port", String(this.port), ...args], {
       env: { ...process.env, ...env },
     });
     this.server = server;
-    const url = await new Promise<string>((resolve, reject) => {
+    return new Promise<string>((resolve, reject) => {
       const onData = (chunk: Buffer) => {
         this.output += chunk.toString();
         const found = this.output.match(/http:\S+/);
@@ -46,7 +60,6 @@ export class Workspace {
       server.stderr.on("data", onData);
       server.on("exit", () => reject(new Error(`サーバーが終了した: ${this.output}`)));
     });
-    await this.page.goto(url);
   }
 
   close(): void {

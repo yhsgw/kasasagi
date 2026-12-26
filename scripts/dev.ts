@@ -3,7 +3,17 @@ import { spawn } from "node:child_process";
 
 const file = process.argv[2] ?? "examples/shop.kasasagi.json";
 const port = process.env.KASASAGI_DEV_PORT ?? "5173";
-const api = ["--watch", "src/server/cli.ts", file, "--api-only", "--port", "5199", "--public-port", port];
+const api = [
+  "--watch",
+  "src/server/cli.ts",
+  file,
+  "--api-only",
+  "--no-open",
+  "--port",
+  "5199",
+  "--public-port",
+  port,
+];
 
 const children = [
   spawn("node", api, { stdio: "inherit" }),

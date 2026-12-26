@@ -1,5 +1,4 @@
 // ローカルサーバー。画面の配信と、モデルファイルの読み書きだけを受け持つ。
-import { timingSafeEqual } from "node:crypto";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -20,11 +19,14 @@ import {
   withReviewed,
 } from "./reviewed.ts";
 import { ConflictError, ModelStore } from "./store.ts";
+import { same, type Ticket } from "./ticket.ts";
 
 export interface AppOptions {
   store: ModelStore;
   /** 起動ごとに作る合言葉。URL の # 以降で画面に渡す */
   token: string;
+  /** token に替えられる、一度だけ使える合言葉。ブラウザを自動で開くときだけある */
+  ticket?: Ticket | undefined;
   /** ブラウザから見たポート番号 */
   publicPort: number;
   /** 新しいモデルの DB の種類。なければ、画面で選んでもらう */
@@ -47,6 +49,8 @@ const ImportRequest = z.strictObject({
   }),
 });
 
+const EnterRequest = z.strictObject({ code: z.string() });
+
 const MAX_BODY = 64 * 1024 * 1024;
 /** DB のファイルを、そのまま受け取れる大きさ */
 const MAX_FILES = 256 * 1024 * 1024;
@@ -62,12 +66,6 @@ const CSP = [
   "form-action 'none'",
   "frame-ancestors 'none'",
 ].join("; ");
-
-function sameToken(given: string | undefined, expected: string): boolean {
-  const a = Buffer.from(given ?? "");
-  const b = Buffer.from(expected);
-  return a.length === b.length && timingSafeEqual(a, b);
-}
 
 const fail = (c: Context, status: 400 | 403 | 409 | 413 | 422 | 500 | 502, error: string, more = {}) =>
   c.json({ error, ...more }, status);
@@ -101,14 +99,34 @@ export function createApp(options: AppOptions): Hono {
     c.header("Cross-Origin-Resource-Policy", "same-origin");
   });
 
+  // token なしで呼べるのは、ここだけ。断る理由は、使用済み、時間切れ、まちがいのどれでも同じ文にする
+  app.post("/api/enter", limitTo(1024, "データが大きすぎます"), async (c) => {
+    c.header("Cache-Control", "no-store");
+    if (!origins.has(c.req.header("origin") ?? "")) return fail(c, 403, "他のサイトからは使えません");
+    const body = EnterRequest.safeParse(await readJson(c)).data;
+    if (!body) return fail(c, 400, "要求の形が正しくありません");
+    if (!options.ticket?.take(body.code)) {
+      return fail(
+        c,
+        403,
+        "ブラウザを自動で開いたときの URL は、1 回だけ、起動してから 60 秒の間だけ使えます。kasasagi を起動した端末に出ている、#token= の付いた URL を、このタブで開いてください",
+      );
+    }
+    return c.json({ token });
+  });
+
   app.use("/api/*", async (c, next) => {
     const origin = c.req.header("origin");
     const changes = c.req.method !== "GET" && c.req.method !== "HEAD";
     if (origin === undefined ? changes : !origins.has(origin)) {
       return fail(c, 403, "他のサイトからは使えません");
     }
-    if (!sameToken(c.req.header("x-kasasagi-token"), token)) {
-      return fail(c, 403, "起動時に表示された URL から開き直してください");
+    if (!same(c.req.header("x-kasasagi-token") ?? "", token)) {
+      return fail(
+        c,
+        403,
+        "kasasagi を起動した端末に出ている、#token= の付いた URL を、このタブで開いてください。起動し直すと、前の URL は使えなくなります",
+      );
     }
     await next();
     c.header("Cache-Control", "no-store");
