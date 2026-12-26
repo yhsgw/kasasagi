@@ -36,7 +36,7 @@ command_usage() {
   ./kasasagi ddl     <モデル> [--output <ファイル>]
   ./kasasagi compare <モデル> --db [--schema <名前>] [--local-db]
   ./kasasagi compare <モデル> --with <別の .kasasagi.json か、DB から書き出したファイル>
-  ./kasasagi alter   <モデル> --db [--schema <名前>] [--local-db] [--output <ファイル>] [--no-transaction]
+  ./kasasagi alter   <モデル> --db [--schema <名前>] [--local-db] [--output <ファイル>]
 
 check
   --strict                    注意だけのときも 1 で終わる
@@ -50,9 +50,12 @@ compare
   --accept <id>               その違いを、確認済みの記録に足す(繰り返し可)
   --format text|json|markdown
 alter(PostgreSQL だけ)
-  DB をモデルに合わせる SQL を出す。DB には何も書かない。安全な変更だけを SQL にし、ほかは理由を書く
+  DB をモデルに合わせる SQL を出す。DB には何も書かない。安全な変更と、指定した変更だけを SQL にし、ほかは理由を書く
   --db、--schema、--local-db  compare と同じ
+  --rename <名前>=<名前>     モデルと DB の名前の組を、改名の SQL にする(繰り返し可)
+  --include <id>              データを失うか、失敗しうる変更を、SQL に含める(繰り返し可。id は要約に出る)
   --output <ファイル>         SQL をファイルに書く
+  --format text|json          json は、SQL と理由を JSON で標準出力に出す
   --no-transaction            BEGIN と COMMIT を書かない(移行のツールが、自分で囲むとき)
 
 終了コード
@@ -165,7 +168,7 @@ mount_folder_of() { # 引数: ファイル 置くフォルダ。そのファイ�
 }
 
 run_command() { # 引数: check、ddl、compare、alter と、その引数
-  local command=$1 with='' reviewed='' output='' use_db=0 accept=0 status=0 options
+  local command=$1 with='' reviewed='' output='' use_db=0 accept=0 include=0 status=0 options
   shift
   options=()
   while [ $# -gt 0 ]; do
@@ -174,13 +177,14 @@ run_command() { # 引数: check、ddl、compare、alter と、その引数
       --db) use_db=1; options+=("$1"); shift ;;
       --local-db) local_db=1; shift ;;
       --strict | --no-transaction) options+=("$1"); shift ;;
-      --with | --reviewed | --output | --schema | --rename | --ignore | --accept | --format)
+      --with | --reviewed | --output | --schema | --rename | --include | --ignore | --accept | --format)
         [ $# -ge 2 ] || die "$1 には値が必要です"
         case "$1" in
           --with) with=$2 ;;
           --reviewed) reviewed=$2 ;;
           --output) output=$2 ;;
           --accept) accept=1; options+=("$1=$2") ;;
+          --include) include=1; options+=("$1=$2") ;;
           *) options+=("$1=$2") ;;
         esac
         shift 2
@@ -194,6 +198,7 @@ run_command() { # 引数: check、ddl、compare、alter と、その引数
   [ -n "$file" ] || { command_usage >&2; exit 2; }
   case "$file" in *.kasasagi.json) ;; *) die "モデルのファイルの名前は .kasasagi.json で終わるようにしてください" ;; esac
   [ "$command" = compare ] || [ "$accept$with$reviewed" = 0 ] || die "$command では使えない指定があります"
+  [ "$command" = alter ] || [ "$include" = 0 ] || die "$command では使えない指定があります"
   case "$command" in check | ddl) [ "$use_db$local_db" = 00 ] || die "$command では使えない指定があります" ;; esac
   case "$command" in check | compare) [ -z "$output" ] || die "$command では --output を使えません" ;; esac
   [ "$local_db" = 0 ] || [ "$use_db" = 1 ] || die "--local-db は --db と一緒に使ってください"

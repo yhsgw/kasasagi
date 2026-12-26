@@ -1,6 +1,6 @@
 // 既存の PostgreSQL の定義を読む。読み取り専用で、カタログだけを見る(テーブルのデータは読まない)。
 import pg from "pg";
-import type { Facts, Use } from "../../core/alter/facts.ts";
+import { castKey, type Facts, type Fallout, type Use } from "../../core/alter/facts.ts";
 import type {
   Catalog,
   CatalogColumn,
@@ -11,6 +11,7 @@ import type {
   CatalogTable,
   CatalogView,
 } from "../../core/dialects/postgresql/catalog.ts";
+import { canonicalType } from "../../core/dialects/postgresql/types.ts";
 import {
   type ConnectionInput,
   explainConnection,
@@ -363,6 +364,15 @@ async function readFacts(client: pg.Client, schema: string): Promise<Facts> {
       where n.nspname = $1 and c.relkind in ('r', 'p') and a.attnum > 0 and not a.attisdropped
         and to_jsonb(l) ->> 'collisdeterministic' = 'false'`,
   );
+  const collatedIndexes = await rows<Facts["collatedIndexes"][number]>(
+    `select c.relname as "table", a.attname as "column", x.relname as name
+       from pg_index i join pg_class c on c.oid = i.indrelid join pg_class x on x.oid = i.indexrelid
+       join pg_namespace n on n.oid = c.relnamespace
+       cross join unnest(string_to_array(i.indkey::text, ' ')::int[], string_to_array(i.indcollation::text, ' ')::oid[])
+         as k (attnum, coll)
+       join pg_attribute a on a.attrelid = c.oid and a.attnum = k.attnum
+      where n.nspname = $1 and k.attnum > 0 and k.coll <> 0 and k.coll <> a.attcollation`,
+  );
   const sequences = await rows<{ table: string; column: string; sequence: string }>(
     `select c.relname as "table", a.attname as "column", format('%I.%I', q.nspname, s.relname) as sequence
        from pg_depend d
@@ -373,6 +383,43 @@ async function readFacts(client: pg.Client, schema: string): Promise<Facts> {
        join pg_attribute a on a.attrelid = c.oid and a.attnum = d.refobjsubid
       where n.nspname = $1 and d.classid = 'pg_class'::regclass and d.refclassid = 'pg_class'::regclass
         and d.deptype = 'a' and a.attidentity = ''`,
+  );
+  const fallout = await readFallout(rows);
+  const owners = await rows<{ name: string; table: string; column: string | null }>(
+    `select i.relname as name, c.relname as "table", null as "column"
+       from pg_index x join pg_class i on i.oid = x.indexrelid join pg_class c on c.oid = x.indrelid
+       join pg_namespace n on n.oid = c.relnamespace where n.nspname = $1
+     union all
+     select s.relname, c.relname, a.attname
+       from pg_depend d join pg_class s on s.oid = d.objid and s.relkind = 'S'
+       join pg_class c on c.oid = d.refobjid join pg_attribute a on a.attrelid = c.oid and a.attnum = d.refobjsubid
+       join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = $1 and s.relnamespace = n.oid and d.classid = 'pg_class'::regclass
+        and d.refclassid = 'pg_class'::regclass and d.deptype in ('a', 'i')`,
+  );
+  const constraints = await rows<{ table: string; name: string }>(
+    `select c.relname as "table", k.conname as name
+       from pg_constraint k join pg_class c on c.oid = k.conrelid join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = $1`,
+  );
+  const references = await rows<Facts["references"][number]>(
+    `select c.relname as child, k.conname as name, p.relname as parent, i.relname as key
+       from pg_constraint k join pg_class c on c.oid = k.conrelid join pg_class p on p.oid = k.confrelid
+       join pg_class i on i.oid = k.conindid join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = $1 and p.relnamespace = n.oid and k.contype = 'f' and k.conparentid = 0`,
+  );
+  const privileges = await rows<{ table: string; column: string | null; secure: boolean; granted: boolean }>(
+    `select c.relname as "table", null as "column", c.relrowsecurity as secure, c.relacl is not null as granted
+       from pg_class c join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = $1 and c.relkind in ('r', 'p') and (c.relrowsecurity or c.relacl is not null)
+     union all
+     select c.relname, a.attname, false, true
+       from pg_attribute a join pg_class c on c.oid = a.attrelid join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = $1 and c.relkind in ('r', 'p') and a.attacl is not null and not a.attisdropped`,
+  );
+  const casts = await rows<{ from: string; to: string; context: "i" | "a" | "e" }>(
+    `select format_type(castsource, null) as "from", format_type(casttarget, null) as "to", castcontext as context
+       from pg_cast where $1::text is not null`,
   );
   const byTable = (items: readonly { table: string; name: string }[]) => {
     const found = new Map<string, Set<string>>();
@@ -387,8 +434,132 @@ async function readFacts(client: pg.Client, schema: string): Promise<Facts> {
     unlogged: new Set(tables.filter((t) => t.unlogged).map((t) => t.name)),
     looseCollations: byTable(loose),
     uses: uses.map(({ column, ...u }) => ({ ...u, ...(column === null ? {} : { column }) })),
+    collatedIndexes,
     sequences,
+    fallout,
+    owners: new Map(owners.map(({ name, table, column }) => [name, at({ table, column })])),
+    constraints: byTable(constraints),
+    references,
+    privileges: privileges.filter((p) => p.granted).map(({ table, column }) => at({ table, column })),
+    rowSecurity: new Set(privileges.filter((p) => p.secure).map((p) => p.table)),
+    casts: new Map(
+      casts.map((c) => [
+        castKey(canonicalType(c.from).replace(/\(1\)$/, ""), canonicalType(c.to).replace(/\(1\)$/, "")),
+        c.context,
+      ]),
+    ),
   };
+}
+
+const at = ({ table, column }: { table: string; column: string | null }) => ({
+  table,
+  ...(column === null ? {} : { column }),
+});
+
+/**
+ * テーブル、カラム、キーを消したときに、一緒に消えるものと、消せなくするもの。
+ * PostgreSQL が CASCADE なしで消すときと同じ決まりで、pg_depend をたどる
+ */
+async function readFallout(rows: <T>(sql: string) => Promise<T[]>): Promise<Fallout[]> {
+  const found = await rows<{
+    table: string;
+    column: string | null;
+    key: string | null;
+    fate: Fallout["fate"];
+    kind: Fallout["kind"];
+    name: string;
+    owner: string | null;
+  }>(
+    `with recursive target as (
+       select c.oid, c.relname, c.relnamespace from pg_class c join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = $1 and c.relkind in ('r', 'p')
+     ), root as (
+       select t.relname as tab, null::name as col, null::name as key,
+              'pg_class'::regclass::oid as classid, t.oid as objid, 0 as sub from target t
+       union all
+       select t.relname, a.attname, null, 'pg_class'::regclass, t.oid, a.attnum
+         from target t join pg_attribute a on a.attrelid = t.oid and a.attnum > 0 and not a.attisdropped
+       union all
+       select t.relname, null, k.conname, 'pg_constraint'::regclass, k.oid, 0
+         from target t join pg_constraint k on k.conrelid = t.oid and k.contype in ('p', 'u')
+       union all
+       select t.relname, null, i.relname, 'pg_class'::regclass, i.oid, 0
+         from target t join pg_index x on x.indrelid = t.oid join pg_class i on i.oid = x.indexrelid
+        where not exists (select from pg_constraint k where k.conindid = i.oid and k.contype in ('p', 'u', 'x'))
+     ), gone as (
+       select r.tab, r.col, r.key, r.classid, r.objid, r.sub from root r
+       union
+       select g.tab, g.col, g.key, d.classid, d.objid, d.objsubid
+         from gone g join pg_depend d on d.refclassid = g.classid and d.refobjid = g.objid
+                                     and (g.sub = 0 or d.refobjsubid = g.sub)
+        where d.deptype in ('a', 'i', 'P', 'S', 'x')
+     ), hit as (
+       select g.tab, g.col, g.key, 'goes' as fate, g.classid, g.objid, g.sub from gone g
+        where not exists (select from root r where r.tab = g.tab and r.col is not distinct from g.col
+                            and r.key is not distinct from g.key and r.classid = g.classid
+                            and r.objid = g.objid and r.sub = g.sub)
+       union
+       select g.tab, g.col, g.key, 'blocks', d.classid, d.objid, d.objsubid
+         from gone g join pg_depend d on d.refclassid = g.classid and d.refobjid = g.objid
+                                     and (g.sub = 0 or d.refobjsubid = g.sub)
+        where d.deptype = 'n'
+          and not exists (select from gone o where o.tab = g.tab and o.col is not distinct from g.col
+                            and o.key is not distinct from g.key and o.classid = d.classid
+                            and o.objid = d.objid and o.sub in (0, d.objsubid))
+     )
+     select h.tab as "table", h.col as "column", h.key, h.fate, x.kind, coalesce(x.name, '') as name, x.owner
+       from hit h, lateral (
+         select case when r.rulename = '_RETURN' then 'ビュー' else 'ルール' end as kind,
+                case when r.rulename = '_RETURN' then v.relname else r.rulename end as name, null::name as owner
+           from pg_rewrite r join pg_class v on v.oid = r.ev_class
+          where h.classid = 'pg_rewrite'::regclass and r.oid = h.objid
+         union all
+         select case k.contype when 'c' then 'CHECK 制約' when 'x' then '排他制約' when 'f' then '外部キー' else 'ほかの定義' end,
+                k.conname, (select t.relname from target t where t.oid = k.conrelid)
+           from pg_constraint k
+          where h.classid = 'pg_constraint'::regclass and k.oid = h.objid
+            and (h.fate = 'blocks' or k.contype in ('c', 'x'))
+         union all
+         select case when a.attgenerated <> '' then '生成列' else 'デフォルト' end,
+                a.attname, (select t.relname from target t where t.oid = a.attrelid)
+           from pg_attrdef e join pg_attribute a on a.attrelid = e.adrelid and a.attnum = e.adnum
+          where h.classid = 'pg_attrdef'::regclass and e.oid = h.objid and h.fate = 'blocks'
+         union all
+         select 'トリガー', g.tgname, null from pg_trigger g
+          where h.classid = 'pg_trigger'::regclass and g.oid = h.objid and not g.tgisinternal
+         union all
+         select '行レベルセキュリティのポリシー', p.polname, null from pg_policy p
+          where h.classid = 'pg_policy'::regclass and p.oid = h.objid
+         union all
+         select '拡張統計情報', s.stxname, null from pg_statistic_ext s
+          where h.classid = 'pg_statistic_ext'::regclass and s.oid = h.objid
+         union all
+         select 'パブリケーション', b.pubname, null from pg_publication_rel l join pg_publication b on b.oid = l.prpubid
+          where h.classid = 'pg_publication_rel'::regclass and l.oid = h.objid
+         union all
+         select '関数', f.proname, null from pg_proc f where h.classid = 'pg_proc'::regclass and f.oid = h.objid
+         union all
+         select case c.relkind when 'S' then 'シーケンス' when 'i' then 'インデックス' when 'I' then 'インデックス'
+                               when 'r' then 'テーブル' when 'p' then 'テーブル' else 'ほかの定義' end,
+                c.relname, null
+           from pg_class c
+          where h.classid = 'pg_class'::regclass and c.oid = h.objid and c.relnamespace <> 'pg_toast'::regnamespace
+            -- 主キーなどのインデックスは制約の一部で、型の一部のものは、その型と一緒に出る
+            and not (c.relkind in ('i', 'I') and exists (select from pg_constraint k where k.conindid = c.oid
+                                                            and k.conrelid = (select indrelid from pg_index where indexrelid = c.oid)))
+         union all
+         select 'ほかの定義', (pg_identify_object(h.classid, h.objid, h.sub)).identity, null
+          where h.fate = 'blocks' and h.classid not in (select unnest(array['pg_rewrite', 'pg_constraint', 'pg_attrdef',
+                  'pg_trigger', 'pg_policy', 'pg_statistic_ext', 'pg_publication_rel', 'pg_proc', 'pg_class']::regclass[]))
+       ) x
+      order by 1, 2 nulls first, 3 nulls first, 4, 5, 6`,
+  );
+  return found.map(({ column, key, owner, ...f }) => ({
+    ...f,
+    ...(column === null ? {} : { column }),
+    ...(key === null ? {} : { key }),
+    ...(owner === null ? {} : { owner }),
+  }));
 }
 
 type Rows = <T>(sql: string, values: unknown[]) => Promise<T[]>;

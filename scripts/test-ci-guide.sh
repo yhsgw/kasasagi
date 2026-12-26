@@ -277,6 +277,23 @@ TEXT
   expect_script 1 "$work/rename.sh"
   grep -q '違い 1 件' "$log/out" || fail "改名のほかに違いが出る"
 
+  # alter の要約に出た指定を、端末に貼るのと同じように使う。特別な文字を含む名前でも、そのまま動く
+  cat >db/migrations/0002_odd.sql <<'TEXT'
+ALTER TABLE customers ADD COLUMN "it's $HOME `id` ""x"" #1" integer, ADD COLUMN "postgres://注文 \ !*" integer;
+INSERT INTO customers VALUES (1, '090');
+TEXT
+  empty_db
+  expect_step 0 "$example" "$migrate_step"
+  echo './kasasagi alter db/myapp.kasasagi.json --db --local-db' >"$log/run.sh"
+  expect_script 3 "$log/run.sh"
+  options=$(sed -n -e 's/^ *改名なら //p' -e 's/^ *含めるには //p' "$log/err" | tr '\n' ' ')
+  [ "$(echo "$options" | grep -o -e '--[a-z]*' | tr '\n' ' ')" = "--include --include --rename " ] || fail "案内が違う: $options"
+  printf './kasasagi alter db/myapp.kasasagi.json --db --local-db --output change.sql %s\n' "$options" >"$log/run.sh"
+  expect_script 0 "$log/run.sh"
+  psql --no-psqlrc --quiet --set ON_ERROR_STOP=1 --file=change.sql >"$log/out" 2>&1 || fail "案内した変更の SQL が失敗する"
+  expect_step 0 "$example" "$compare_step"
+  rm db/migrations/0002_odd.sql
+
   # 確認済みにする。ツールのテーブルと、DB が書き直したビュー
   cp "$root/examples/library-views.kasasagi.json" db/myapp.kasasagi.json
   ./kasasagi ddl db/myapp.kasasagi.json --output db/migrations/0001_first.sql 2>/dev/null

@@ -347,5 +347,5 @@ function toText(r: Report, markdown: boolean): string {
 }
 
 /** そのまま貼り付けられるように、必要なら引用符で囲む */
-const shellWord = (text: string): string =>
+export const shellWord = (text: string): string =>
   /^[\p{L}\p{N}_.=-]+$/u.test(text) ? text : `'${text.replaceAll("'", "'\\''")}'`;

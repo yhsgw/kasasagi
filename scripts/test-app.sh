@@ -173,8 +173,17 @@ case "$out" in *"--env PGHOST --env PGPASSWORD"*) ;; *) fail "alter に、Postgr
 case "$out" in *himitsu* | *--publish* | *"--network none"*) fail "alter の起動のしかたが違う" ;; esac
 case "$out" in *"alter /model/a.kasasagi.json --db --no-transaction"*) ;; *) fail "alter の指定を渡していない" ;; esac
 [ "$(echo "$out" | grep -o 'type=bind' | wc -l)" -eq "$(echo "$out" | grep -o ',readonly' | wc -l)" ] || fail "alter に、書き込める場所を渡している"
+# 空白、引用符、$ を含む名前も、1 つの引数のまま渡る
+printf '#!/bin/sh\n[ "$1" = run ] && printf "%%s\\n" "$@"\nexit 0\n' >"$work/bin/docker"
+out=$(passed alter "$work/a.kasasagi.json" --db --format json \
+  --include 'column:t."it'\''s $HOME"' --include 'table:"a\u003a//b"' --rename '"-a"="b c"')
+for given in "--include=column:t.\"it's \$HOME\"" '--include=table:"a\u003a//b"' '--rename="-a"="b c"' --format=json; do
+  printf '%s\n' "$out" | grep -qxF -- "$given" || fail "alter に渡らない指定: $given"
+done
+printf '#!/bin/sh\n[ "$1" = run ] && echo "$@"\nexit 0\n' >"$work/bin/docker"
 # そのコマンドにない指定は、起動する前に断る
 for command in "alter $work/a.kasasagi.json --db --accept x" "alter $work/a.kasasagi.json --with $work/a.kasasagi.json" \
+  "compare $work/a.kasasagi.json --db --include x" "ddl $work/a.kasasagi.json --include x" \
   "check $work/a.kasasagi.json --db" "ddl $work/a.kasasagi.json --db" "compare $work/a.kasasagi.json --db --output $work/x"; do
   # shellcheck disable=SC2086
   expect_code 2 $command
