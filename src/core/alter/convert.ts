@@ -25,6 +25,8 @@ const FLOATS = ["real", "double precision"];
 const TIMES = ["timestamp", "timestamptz", "time", "timetz", "interval"];
 const ZONED = ["timestamptz", "timetz"];
 
+export const isText = (type: string): boolean => !parsed(type).array && TEXTS.includes(parsed(type).base);
+
 /** 変換の種類。assign は型を書くだけでよいもの、using は USING が要るもの、undefined は変換がないもの */
 export function castPath(from: string, to: string, casts: Facts["casts"]): "assign" | "using" | undefined {
   const [a, b] = [parsed(from), parsed(to)];

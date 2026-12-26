@@ -364,6 +364,15 @@ async function readFacts(client: pg.Client, schema: string): Promise<Facts> {
       where n.nspname = $1 and c.relkind in ('r', 'p') and a.attnum > 0 and not a.attisdropped
         and to_jsonb(l) ->> 'collisdeterministic' = 'false'`,
   );
+  const collatedIndexes = await rows<Facts["collatedIndexes"][number]>(
+    `select c.relname as "table", a.attname as "column", x.relname as name
+       from pg_index i join pg_class c on c.oid = i.indrelid join pg_class x on x.oid = i.indexrelid
+       join pg_namespace n on n.oid = c.relnamespace
+       cross join unnest(string_to_array(i.indkey::text, ' ')::int[], string_to_array(i.indcollation::text, ' ')::oid[])
+         as k (attnum, coll)
+       join pg_attribute a on a.attrelid = c.oid and a.attnum = k.attnum
+      where n.nspname = $1 and k.attnum > 0 and k.coll <> 0 and k.coll <> a.attcollation`,
+  );
   const sequences = await rows<{ table: string; column: string; sequence: string }>(
     `select c.relname as "table", a.attname as "column", format('%I.%I', q.nspname, s.relname) as sequence
        from pg_depend d
@@ -425,6 +434,7 @@ async function readFacts(client: pg.Client, schema: string): Promise<Facts> {
     unlogged: new Set(tables.filter((t) => t.unlogged).map((t) => t.name)),
     looseCollations: byTable(loose),
     uses: uses.map(({ column, ...u }) => ({ ...u, ...(column === null ? {} : { column }) })),
+    collatedIndexes,
     sequences,
     fallout,
     owners: new Map(owners.map(({ name, table, column }) => [name, at({ table, column })])),

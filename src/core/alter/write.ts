@@ -74,10 +74,12 @@ function warningsOf(a: Alteration, s: Step): string[] {
   if (!s.held) return [];
   const { counts = [], beyond = [], fine } = s.checks ?? {};
   const lines = [`[${riskLabel(s.held.risk)}] ${visible(s.held.reason)}`];
-  for (const c of counts) lines.push(`確かめる(0 件ならよい): ${c.text}`, `  ${c.sql}`);
-  for (const b of beyond) lines.push(b);
+  // 件数で分からないことが残るなら、0 件でも流せるとは言わない
+  const label = beyond.length > 0 ? "確かめる(0 件でも、下の注意が残ります)" : "確かめる(0 件ならよい)";
+  for (const c of counts) lines.push(`${label}: ${c.text}`, `  ${c.sql}`);
   if (fine) lines.push("この型の組では、どの行の値も変わらず、値のために失敗することもありません");
-  else if (counts.length + beyond.length === 0) lines.push("行の数では確かめられません");
+  for (const b of beyond) lines.push(`注意: ${visible(b)}`);
+  if (!fine && counts.length + beyond.length === 0) lines.push("行の数では確かめられません");
   const hidden = [s.table, s.difference?.object === "relation" ? parentOf(s.difference) : undefined].filter(
     (t) => t !== undefined && a.facts.rowSecurity.has(t),
   );
@@ -125,6 +127,9 @@ export function writeAlteration(a: Alteration, options: { transaction: boolean }
     lines.push(
       `-- 注意: 指定して含めた、データを失うか失敗しうる変更が ${risky.length} 件あります。`,
       "--   SELECT 文があれば、流す前に確かめてください。確かめたあとの書き込みで、結果が変わることもあります。",
+      ...(risky.some((s) => (s.checks?.beyond.length ?? 0) > 0)
+        ? ["--   「注意」と書いたことは、件数が 0 でも確かめられていません。"]
+        : []),
     );
   if (needsGuide) lines.push(`-- ${guide}`);
   if (together) lines.push(`-- [時間] ${TOGETHER}。`);
@@ -166,6 +171,8 @@ export function writeAlteration(a: Alteration, options: { transaction: boolean }
     }
     if (risky.some((s) => (s.checks?.counts.length ?? 0) > 0))
       out.push("  流す前に確かめる SELECT 文を、SQL の中のコメントに書いています");
+    if (risky.some((s) => (s.checks?.beyond.length ?? 0) > 0))
+      out.push("  件数では確かめられないことも、SQL の中に「注意」と書いています");
     if (together) out.push(`  [時間] ${TOGETHER}`);
   } else out.push("SQL にした変更はありません");
   if (left > 0) {

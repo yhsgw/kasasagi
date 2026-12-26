@@ -46,7 +46,7 @@ const guided = (risk: Risk, reason: string): Held => ({ risk, reason, guide: tru
 export const canInclude = (h: Held): boolean =>
   h.closed !== true && (h.open === true || h.risk === "mayFail" || h.risk === "loses");
 
-type Named = Pick<Fallout, "kind" | "name"> & Partial<Fallout>;
+type Named = { kind: string; name: string } & Partial<Pick<Fallout, "table" | "owner">>;
 const describeUse = (u: Named): string => {
   if (u.name === "") return u.kind;
   // ほかのテーブルのものなら、テーブルの名前も書く

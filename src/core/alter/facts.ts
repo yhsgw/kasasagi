@@ -60,6 +60,8 @@ export interface Facts {
   /** 違う文字を同じとみなす照合順序のカラム。テーブルごと。参照する側と照合順序が違うと、新しい版は断る */
   looseCollations: ReadonlyMap<string, ReadonlySet<string>>;
   uses: readonly Use[];
+  /** カラムと違う照合順序を指定したインデックス。文字でない型に変えると、作り直せない */
+  collatedIndexes: readonly { table: string; column: string; name: string }[];
   /** serial のカラムの採番。SQL にそのまま書ける、スキーマつきの名前 */
   sequences: readonly { table: string; column: string; sequence: string }[];
   fallout: readonly Fallout[];
@@ -111,6 +113,7 @@ export function renameFacts(f: Facts, to: NewNames): Facts {
       ...at(u),
       ...(u.kind === "生成列" ? { name: to.column(u.table, u.name) } : {}),
     })),
+    collatedIndexes: f.collatedIndexes.map(at),
     sequences: f.sequences.map(at),
     fallout: f.fallout.map((x) => ({
       ...at(x),

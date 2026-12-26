@@ -248,7 +248,15 @@ ALTER TABLE public.customers ADD CONSTRAINT customers_code_key UNIQUE (code);
 `kasasagi` は、この文を流しません。写して、SQL を流す前に自分で流してください。改名も一緒にするときは、改名する前の名前で書いてあります。
 
 - **0 件なら、今のデータのために失敗することも、値が変わることもありません。** 小数の末尾の 0 が増えるなど、書き方だけの違いは変わったと数えません。
-- 件数では言えない変更には、そう書きます。文字から日時への変更、`json` から `jsonb` への変更などです。
+- **ただし、件数で分かるのは値のことだけです。** 型を変えるカラムを CHECK 制約やインデックスなどが使っていると、値に問題がなくても、新しい型に合わずに失敗することがあります。そのときは、SELECT 文の下に `注意:` と、使っているものの名前を書きます。0 件でも、写しの DB で一度流して確かめてください。
+
+  ```sql
+  -- 確かめる(0 件でも、下の注意が残ります): 入らない値か、変わる値がある行の数
+  --   SELECT …
+  -- 注意: CHECK 制約 orders_note_check が、新しい型で使えるかは、件数では確かめられません。使えなければ失敗します。写しの DB で一度流して確かめてください
+  ```
+
+- ほかにも、件数では言えないことには `注意:` を付けるか、その件数で分からないことを書きます。文字から日時への変更、`json` から `jsonb` への変更などです。
 - 確かめた後に書き込みがあれば、結果は変わります。
 - **エラーにならずに値が変わる変更**には、そのことを書きます。小数の丸め、時間帯の読み替え、`json` の重なったキーなどです。成功しても、値は元に戻せません。
 
@@ -289,7 +297,7 @@ ALTER TABLE public.customers ADD CONSTRAINT customers_code_key UNIQUE (code);
 |---|---|
 | `result` | `same` は違いなし、`complete` はすべてを SQL にした、`partial` は含めていない違いが残る |
 | `sql` | `--output` で書くものと同じ SQL |
-| `included` | SQL にした変更。`risk` は `safe`、`mayFail`(失敗しうる)、`loses`(失う)。安全でないものには、`reason`(理由)、`checks`(確かめる SELECT 文)、`notes`(件数では言えないことと、流した後にすること)が付く |
+| `included` | SQL にした変更。`risk` は `safe`、`mayFail`(失敗しうる)、`loses`(失う)。安全でないものには、`reason`(理由)、`checks`(確かめる SELECT 文)、`notes`(SQL の `注意:` と同じ、件数では言えないことと、流した後にすること)が付く |
 | `omitted` | SQL に含めていない変更。`risk` は上の 2 つと `cannot`、`rename`、`unsure`、`outside`。`include` は、含めるために `--include` で指定する id のすべて。含められないものは空 |
 | `renameCandidates` | 改名かもしれない組 |
 | `notCompared` | 図にできない定義 |

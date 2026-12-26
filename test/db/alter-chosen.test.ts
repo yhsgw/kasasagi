@@ -3,6 +3,7 @@
 import type pg from "pg";
 import { describe, expect, test } from "vitest";
 import { sequenceName } from "../../src/core/alter/sequences.ts";
+import { alterationJson } from "../../src/core/alter/write.ts";
 import type { Renames } from "../../src/core/compare/diff.ts";
 import { emptyModel, type Model, type Relation, type Table } from "../../src/core/model.ts";
 import { applyChosen, idsOf, planFor } from "./alter-run.ts";
@@ -32,6 +33,8 @@ const renames = (tables: [string, string][], columns: [string, [string, string][
   columns: new Map(columns.map(([t, list]) => [t, new Map(list)])),
 });
 
+const keyed = (t: Table, more: Partial<Table>): Table => ({ ...t, ...more });
+
 interface Kind {
   name: string;
   before: string;
@@ -43,6 +46,8 @@ interface Kind {
   fails?: string[];
   /** 0 件でなく、エラーにならずに値が変わるか消えるもの */
   loses?: string[];
+  /** 残る違い */
+  left?: string[];
 }
 
 const T = "create table t (id integer primary key, a integer, b varchar(10), c numeric(6,2));";
@@ -242,6 +247,27 @@ const KINDS: Kind[] = [
     fails: values("'x'", "''"),
     loses: values("'007'"),
   }),
+  {
+    name: "文字を数にすると重なる値のある、ユニーク制約",
+    before: "create table t (id integer primary key, a text, b integer, constraint k unique (a, b));",
+    mine: model([
+      keyed(table("t", column("a", "numeric(10,2)"), column("b", "integer")), {
+        uniques: [{ name: "k", columns: ["a", "b"] }],
+      }),
+    ]),
+    include: ["column:t.a:type"],
+    good: ["insert into t values (1, '1', 1), (2, '1.0', 2), (3, '1', null), (4, '1.0', null)"],
+    fails: ["insert into t values (1, '1', 1), (2, '1.0', 1)"],
+  },
+  {
+    name: "文字を数にすると重なる値のある、モデルにないユニークインデックス",
+    before: "create table t (id integer primary key, a text); create unique index i on t (a);",
+    mine: model([table("t", column("a", "numeric"))]),
+    include: ["column:t.a:type"],
+    good: ["insert into t values (1, '1'), (2, '1.5')"],
+    fails: ["insert into t values (1, '1'), (2, '1.0')"],
+    left: ["index:t.i"],
+  },
   typed("text", "boolean", { good: values("'true'"), fails: values("'x'"), loses: values("'yes'") }),
   typed("text", "date", { good: values("null"), fails: values("'x'"), loses: values("'2020-01-02 03:04'") }),
   typed("timestamptz", "timestamp", { good: values("null") }),
@@ -281,8 +307,164 @@ describe.each(HOSTS)("確かめる SELECT 文の両側: %s", (host) => {
           expect(await textOf(db)).not.toBe(before);
           expect(ran.sql).toMatch(/エラーにならずに|消えます/);
         }
-        if (!isFailure) expect(idsOf(ran.plan).omitted).toEqual([]);
+        if (!isFailure) expect(idsOf(ran.plan).omitted).toEqual(k.left ?? []);
       }
+    });
+  });
+});
+
+/** どの件数も 0 なのに、定義のために失敗するもの。件数では分からないことが書いてある */
+interface Blind {
+  name: string;
+  before: string;
+  mine: Model;
+  include: string[];
+  note: RegExp;
+  /** 失敗する、いちばん古い版 */
+  since?: number;
+}
+const retyped = (
+  name: string,
+  before: string,
+  to: string,
+  note: RegExp,
+  more: Partial<Table> = {},
+): Blind => ({
+  name,
+  before,
+  mine: model([keyed(table("t", column("a", to)), more)]),
+  include: ["column:t.a:type"],
+  note,
+});
+const TEXT = "create table t (id integer primary key, a text); insert into t values (1, '5'), (2, null);";
+const JSON_TABLE = "create table t (id integer primary key, a json);";
+const generated = (kind: string) =>
+  `create table p (id integer primary key); insert into p values (2);
+   create table t (id integer primary key, a integer generated always as (id * 2) ${kind}); insert into t values (1);`;
+const BLIND: Blind[] = [
+  retyped(
+    "CHECK 制約",
+    `${TEXT} alter table t add constraint dep check (a <> '')`,
+    "integer",
+    /CHECK 制約 dep が、新しい型/,
+  ),
+  retyped(
+    "部分インデックス",
+    `${TEXT} create index dep on t (id) where a <> ''`,
+    "integer",
+    /インデックス dep が、新しい型/,
+  ),
+  retyped(
+    "演算子クラス",
+    `${TEXT} create index dep on t (a text_pattern_ops)`,
+    "integer",
+    /インデックス dep が、新しい型/,
+  ),
+  retyped(
+    "照合順序を指定したインデックス",
+    `${TEXT} create index dep on t (a collate "C")`,
+    "integer",
+    /インデックス dep が、新しい型/,
+    {
+      indexes: [{ name: "dep", columns: [{ name: "a" }] }],
+    },
+  ),
+  retyped(
+    "排他制約",
+    "create table t (id integer primary key, a int4range, constraint dep exclude using gist (a with &&));",
+    "text",
+    /排他制約 dep が、新しい型/,
+  ),
+  retyped(
+    "式の拡張統計",
+    `${TEXT} create statistics dep on (lower(a)) from t`,
+    "integer",
+    /拡張統計情報 dep が、新しい型/,
+  ),
+  retyped(
+    "モデルにないインデックス",
+    "create table t (id integer primary key, a text); create index dep on t (a)",
+    "json",
+    /インデックス dep が、新しい型/,
+  ),
+  retyped(
+    "モデルにないユニーク制約",
+    "create table t (id integer primary key, a text constraint dep unique)",
+    "json",
+    /ユニーク制約 dep が、新しい型/,
+  ),
+  {
+    name: "型の変更を含めずに、インデックスだけを足す",
+    before: JSON_TABLE,
+    mine: model([
+      keyed(table("t", column("a", "text")), { indexes: [{ name: "i", columns: [{ name: "a" }] }] }),
+    ]),
+    include: ["index:t.i"],
+    note: /型 json/,
+  },
+  {
+    name: "子だけが、違う文字を同じとみなす照合順序",
+    before: `create collation ci (provider = icu, locale = 'und-u-ks-level2', deterministic = false);
+      create table p (id text primary key); create table t (id integer primary key, a text collate ci);`,
+    mine: model(
+      [
+        table("t", column("a", "text")),
+        { ...table("p"), columns: [column("id", "text", { notNull: true })] },
+      ],
+      [reference("t", ["a"], "p", ["id"])],
+    ),
+    include: ["relation:t.fk"],
+    note: /違う文字を同じとみなす照合順序/,
+    since: 18,
+  },
+  {
+    name: "仮想の生成列のユニーク制約",
+    before: generated("virtual"),
+    mine: model([keyed(table("t", A), { uniques: [{ name: "k", columns: ["a"] }] }), table("p")]),
+    include: ["unique:t.k"],
+    note: /生成列 a/,
+    since: 18,
+  },
+  {
+    name: "仮想の生成列からの外部キー",
+    before: generated("virtual"),
+    mine: model([table("t", A), table("p")], [reference("t", ["a"], "p", ["id"])]),
+    include: ["relation:t.fk"],
+    note: /生成列 a/,
+    since: 18,
+  },
+  {
+    name: "空にする外部キーを、生成列に付ける",
+    before: generated("stored"),
+    mine: model(
+      [table("t", A), table("p")],
+      [{ ...reference("t", ["a"], "p", ["id"]), onDelete: "setNull" }],
+    ),
+    include: ["relation:t.fk"],
+    note: /生成列 a/,
+  },
+];
+
+describe.each(HOSTS)("件数が 0 でも、定義のために失敗するもの: %s", (host) => {
+  test.each(BLIND.map((b) => [b.name, b] as const))("%s", async (_, b) => {
+    await withDatabase(host, async (db, name) => {
+      const { rows } = await db.query("select current_setting('server_version_num')::integer / 10000 as v");
+      const isOld = rows[0].v < (b.since ?? 0);
+      if (isOld && b.before.includes("virtual")) return;
+      await db.query(b.before);
+      const ran = await applyChosen(b.mine, db, host, name, { ...none, include: new Set(b.include) });
+      expect(
+        [...ran.counts.values()].flat().filter((n) => n !== 0),
+        ran.sql,
+      ).toEqual([]);
+      expect(ran.error !== undefined, ran.sql).toBe(!isOld);
+      // 注意は、SQL と JSON の両方で、同じ変更のところに書いてある
+      const notes = ran.sql.split("\n").filter((l) => l.startsWith("-- 注意: ") && b.note.test(l));
+      expect(notes, ran.sql).toHaveLength(1);
+      expect(ran.sql).not.toContain("(0 件ならよい)");
+      const json = alterationJson(ran.plan, ran.sql, "x") as { included: { id: string; notes?: string[] }[] };
+      const own = json.included.find((x) => x.id === b.include[0])?.notes ?? [];
+      expect(own.filter((n) => b.note.test(n))).toHaveLength(1);
     });
   });
 });
@@ -365,6 +547,9 @@ describe.each(HOSTS)("使っているものがあるときの、消すものと�
           select conname from pg_constraint where conname = 'dep' union all select relname from pg_class where relname = 'dep'
           union all select stxname from pg_statistic_ext where stxname = 'dep' union all select polname from pg_policy
           union all select tgname from pg_trigger where tgname = 'dep') x`);
+        // 使っているものが新しい型で使えるかは、件数では分からない
+        if (change === "column:t.a:type" && /使っているかもしれないもの: .*\bdep\b/.test(ran.sql))
+          expect(ran.sql).toMatch(/^-- 注意: .*\bdep\b.*件数では確かめられません/m);
         const isGone = dependent.includes("dep") && left.rows[0].n === 0;
         // テーブルと一緒に消える、テーブル自身のキーとカラムは、名前を並べない
         const isOwn = change === "table:t" && /unique|generated/.test(dependent);

@@ -27,13 +27,13 @@ import {
   type Unique,
 } from "../model.ts";
 import { Checker, type Checks } from "./checks.ts";
-import { castPath, convert } from "./convert.ts";
+import { castPath, convert, isText } from "./convert.ts";
 import { describeAction, type Held, listUses, namesIn } from "./judge.ts";
-import { dropsKey } from "./needs.ts";
+import { dropsKey, keysOf } from "./needs.ts";
 import type { Alteration } from "./plan.ts";
 import { constraintSlot, inOrder, type Move, relationSlot } from "./renames.ts";
 import { sequenceName } from "./sequences.ts";
-import { widening } from "./values.ts";
+import { isConstant, isKnownCall, isSorted, widening } from "./values.ts";
 
 export interface Step {
   /** もとの違い。付け直す外部キーなら undefined */
@@ -136,6 +136,8 @@ class Steps {
         return a.judge.typeText(type) ?? type;
       },
       collated: (table, column) => a.judge.hasNote("collation", table, column),
+      loose: (table, column) => a.facts.looseCollations.get(table)?.has(column) === true,
+      generated: (table, column) => a.judge.hasNote("generated", table, column),
     });
   }
 
@@ -487,9 +489,64 @@ class Steps {
           : also === ""
             ? {}
             : { time: `外部キーを確かめ直すことがあります${also}`, slow: true },
-      () => this.checker.type(table, c.name, numbered),
+      () => this.typeChecks(table, c, to, numbered),
     );
     this.add(Phase.Column, rank, step);
+  }
+
+  /** 値の数のほかに、そのカラムを使っているものが、新しい型で成り立つかは、件数では分からない */
+  private typeChecks(table: string, c: Column, to: string, sequence: string | undefined): Checks {
+    const { facts, goal, now, judge } = this.a;
+    // 先に消すか、作り直すもの
+    const dropped = new Set(
+      this.a.included.filter((d) => d.table === table && dropsKey(d)).map((d) => d.name),
+    );
+    const [before, after] = [now, goal].map((m) => m.tables.find((t) => t.name === table) as Table) as [
+      Table,
+      Table,
+    ];
+    const has = (columns: readonly string[]) => columns.includes(c.name);
+    const known = new Set(keysOf(before).map((k) => k.name));
+    const keys = keysOf(after).filter((k) => has(k.columns) && known.has(k.name) && !dropped.has(k.name));
+    const checks = this.checker.type(
+      table,
+      c.name,
+      sequence,
+      keys.map((k) => k.columns),
+    );
+
+    const users: { kind: string; name: string }[] = judge
+      .usesOf(table, c.name)
+      .filter((u) => !(u.kind === "インデックス" && dropped.has(u.name)));
+    if (!isText(to))
+      for (const i of facts.collatedIndexes)
+        if (i.table === table && i.column === c.name && !dropped.has(i.name))
+          users.push({ kind: "インデックス", name: i.name });
+    if (!isSorted(to)) {
+      const LABELS = { primaryKey: "主キー", unique: "ユニーク制約", index: "インデックス" };
+      for (const k of keys) users.push({ kind: LABELS[k.object], name: k.name });
+      for (const i of before.indexes ?? [])
+        if (!i.unique && !dropped.has(i.name) && has(i.columns.map((x) => x.name)))
+          users.push({ kind: "インデックス", name: i.name });
+    }
+    const [triggers, others] = [true, false].map((x) =>
+      users.filter((u) => (u.kind === "トリガー") === x),
+    ) as [typeof users, typeof users];
+    const beyond = [...checks.beyond];
+    if (others.length > 0)
+      beyond.push(
+        `${listUses(others)} が、新しい型で使えるかは、件数では確かめられません。使えなければ失敗します。写しの DB で一度流して確かめてください`,
+      );
+    if (triggers.length > 0)
+      beyond.push(
+        `${listUses(triggers)} の関数が、新しい型で動くかは、件数では確かめられません。動かなければ、流したあとの書き込みが失敗します`,
+      );
+    const kept = after.columns.find((x) => x.name === c.name)?.default;
+    if (kept !== undefined && !isSerial(to) && !isConstant(kept, to) && !isKnownCall(kept, to))
+      beyond.push(
+        "デフォルトが、新しい型に入るかは、件数では確かめられません。入らなければ、流したあとの、値を書かない INSERT が失敗します",
+      );
+    return { ...checks, beyond };
   }
 
   // ---- キーと外部キー ----

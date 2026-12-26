@@ -22,6 +22,7 @@ const NOTHING: Facts = {
   unlogged: new Set(),
   looseCollations: new Map(),
   uses: [],
+  collatedIndexes: [],
   sequences: [],
   fallout: [],
   owners: new Map(),
@@ -440,4 +441,31 @@ describe("自動採番のあるカラムに、デフォルトを付けるとき"
     expect(plan.problems).toEqual([]);
     expect(plan.omitted).toEqual([]);
   });
+});
+
+test("使っているものがある型の変更では、件数で分からないことを、SELECT 文の下と JSON に書く", () => {
+  const mine = model(table("t", { name: "a", type: "integer" }));
+  const now = other(model(table("t", { name: "a", type: "text" })));
+  const uses: Facts["uses"] = [
+    { table: "t", column: "a", kind: "CHECK 制約", name: "a\nDROP TABLE t;" },
+    { table: "t", kind: "トリガー", name: "g" },
+  ];
+  const include = new Set(["column:t.a:type"]);
+  const { plan, sql, summary } = written(mine, now, { uses }, true, { include });
+  const lines = sql.split("\n");
+  const at = lines.findIndex((l) => l.startsWith("--   SELECT count(*)"));
+  expect(lines[at - 1]).toMatch(/^-- 確かめる\(0 件でも、下の注意が残ります\): /);
+  expect(lines[at + 1]).toMatch(/^-- 注意: CHECK 制約 .*が、新しい型で使えるかは、件数では確かめられません/);
+  expect(lines[at + 2]).toMatch(/^-- 注意: トリガー g の関数が、新しい型で動くかは/);
+  expect(lines.filter((l) => l.startsWith("DROP"))).toEqual([]);
+  expect(summary).toContain("件数では確かめられないことも");
+  expect(alterationJson(plan, sql, "x")).toMatchObject({
+    included: [
+      { checks: [{}], notes: [expect.stringContaining("CHECK 制約"), expect.stringContaining("トリガー g")] },
+    ],
+  });
+  // 使っているものがなければ、前と同じ
+  const plain = written(mine, now, {}, true, { include });
+  expect(plain.sql).toContain("-- 確かめる(0 件ならよい): ");
+  expect(plain.sql).not.toContain("注意: CHECK");
 });
