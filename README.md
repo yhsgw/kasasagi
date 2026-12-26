@@ -24,6 +24,7 @@ ER 図を描きながら PostgreSQL、MySQL、MariaDB、SQLite、BigQuery のテ
 | DB からの取り込み | 図にできなかった定義は、一覧で確認できます |
 | 比較 | DB、別のファイル、開いたときや最後に保存したときの内容との[違い](docs/usage.md#比べる)を、一覧と図で確認できます |
 | 選んで取り入れる | DB や別のファイルとの違いから、選んだものだけを[モデルに反映](docs/usage.md#選んで取り入れる)できます。図の配置や論理名は残ります |
+| DB を変える SQL | PostgreSQL の DB をモデルに合わせる SQL を、安全な変更だけ[作れます](docs/commands.md#db-を変える-sql-を作る)。DB には流しません |
 | コマンド | 設計の検査、DDL の出力、DB や別のファイルとの比較を、画面を開かずに[コマンド](docs/commands.md)で行えます。スクリプトからも使えます。[CI](docs/ci.md) でモデルと DB のずれを見つけられます |
 | 別の DB の下書き | たとえば PostgreSQL のモデルから、MySQL のモデルの下書きを作れます。変えたところは一覧で確認できます |
 
@@ -89,8 +90,8 @@ Windows 用の起動スクリプトはありません。動いた、動かなか
 次のことには対応していません。
 
 - 上の表にない DB
-- `ALTER` 文の生成
-- DDL の実行など、DB への書き込み
+- `ALTER` 文の生成。PostgreSQL の安全な変更だけは作れます
+- SQL の実行など、DB への書き込み
 - CHECK 制約、トリガー、関数、パーティション(BigQuery のものを除く)
 - ビューの `SELECT` 文が正しいかどうかの確認と、マテリアライズドビューのデータの更新
 - 1 つのファイルで、複数のスキーマやデータベースを扱うこと
@@ -101,7 +102,8 @@ Windows 用の起動スクリプトはありません。動いた、動かなか
 ## 文書
 
 - [使い方](docs/usage.md): 編集、キーの一覧、DDL、図の書き出し、DB からの取り込み、比較、起動オプション
-- [コマンド](docs/commands.md): 設計の検査、DDL の出力、DB や別のファイルとの比較
+- [コマンド](docs/commands.md): 設計の検査、DDL の出力、DB や別のファイルとの比較、DB をモデルに合わせる SQL
+- [止めずに、安全に変える手順](docs/safe-changes.md): 動いている PostgreSQL の表を変えるときの流れと、落とし穴
 - [CI の手引き](docs/ci.md): プルリクエストのたびに、モデルと移行の SQL のずれを見つける
 - DB ごとの説明: [PostgreSQL](docs/databases/postgresql.md)、[MySQL](docs/databases/mysql.md)、[MariaDB](docs/databases/mariadb.md)、[SQLite と Cloudflare D1](docs/databases/sqlite.md)、[BigQuery](docs/databases/bigquery.md)
 - [保存形式](docs/file-format.md): `.kasasagi.json` の仕様

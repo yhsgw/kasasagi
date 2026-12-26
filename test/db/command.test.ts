@@ -1,4 +1,4 @@
-// compare --db。接続の情報を環境変数から読み、失敗しても出力に残さないことを、本物の DB で確かめる。
+// compare --db と alter --db。接続の情報を環境変数から読み、失敗しても出力に残さないことを、本物の DB で確かめる。
 import { randomBytes } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -22,10 +22,11 @@ afterEach(async () => {
   await rm(dir, { recursive: true });
 });
 
-async function compare(env: Record<string, string>, ...args: string[]) {
-  for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+const compare = (env: Record<string, string>, ...args: string[]) => command("compare", env, ...args);
+async function command(name: string, env: Record<string, string>, ...args: string[]) {
+  for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
   let [out, err] = ["", ""];
-  const code = await run(["compare", path, "--db", ...args], {
+  const code = await run([name, path, "--db", ...args], {
     stdout: (t) => {
       out += t;
     },
@@ -72,6 +73,56 @@ test("PostgreSQL: 例のファイルを流した DB と比べる", async () => {
     expect((await compare(env, "--schema", "nothing")).code).toBe(2);
     for (const text of [clean, changed]) {
       expect(text.out + text.err).not.toMatch(new RegExp(`${env.PGHOST}|postgres\\b`));
+    }
+  });
+});
+
+test("alter: 読み取りだけの利用者で SQL を作り、流すと違いがなくなる", async () => {
+  const wanted: Model = {
+    ...emptyModel("x"),
+    tables: [
+      {
+        name: "t",
+        columns: [
+          { name: "a", type: "bigint" },
+          { name: "b", type: "text" },
+        ],
+      },
+    ],
+  };
+  await writeFile(path, serializeModel(wanted));
+  const output = join(dir, "change.sql");
+  await withDatabase(HOSTS[0] as string, async (db, name) => {
+    const user = `alter_${process.pid}`;
+    await db.query(
+      `create schema s; create table s.t (a integer); insert into s.t values (1); create role ${user} login`,
+    );
+    try {
+      const env = { PGHOST: HOSTS[0] as string, PGUSER: user, PGDATABASE: name };
+      // 空のスキーマに、全部を足す SQL は作らない
+      expect(await command("alter", env, "--output", output)).toMatchObject({ code: 2, out: "" });
+      const args = ["--schema", "s"];
+      const made = await command("alter", env, ...args);
+      expect(made.code).toBe(0);
+      expect(made.err).toContain("[時間] 表の全部の行を書き直します");
+      const file = await command("alter", env, ...args, "--no-transaction", "--output", output);
+      expect(file).toMatchObject({ code: 0, out: "" });
+      expect(file.err).toContain("change.sql に書きました。DB には流していません");
+      expect(await readFile(output, "utf8")).toBe(made.out.replace(/\n(BEGIN|COMMIT);\n/g, ""));
+      // まだ、何も変わっていない
+      expect((await compare(env, ...args)).code).toBe(1);
+      await db.query(made.out);
+      expect((await compare(env, ...args)).code).toBe(0);
+      expect(await command("alter", env, ...args)).toMatchObject({ code: 0 });
+
+      await db.query("alter table s.t add column gone text");
+      const left = await command("alter", env, ...args);
+      expect(left.code).toBe(3);
+      expect(left.err).toContain("t.gone: カラムを消す");
+      for (const text of [made.out, made.err, file.err, left.out, left.err])
+        for (const word of [env.PGHOST, user, name]) expect(text).not.toContain(word);
+    } finally {
+      await db.query(`drop role ${user}`);
     }
   });
 });

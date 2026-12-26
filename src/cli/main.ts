@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// check、ddl、compare の入り口。Node.js は、思わぬ失敗のときに 1 で終わる。
+// check、ddl、compare、alter の入り口。Node.js は、思わぬ失敗のときに 1 で終わる。
 // 1 は「違いがある」の意味なので、どこで失敗しても 2 になるようにする。
 process.on("uncaughtException", (e) => {
   // 失敗の中身には、接続先などが含まれることがある

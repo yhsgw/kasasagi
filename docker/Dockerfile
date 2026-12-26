@@ -45,7 +45,7 @@ COPY src/core ./src/core
 COPY src/server ./src/server
 USER node
 
-# check、ddl、compare のコマンド用。画面をビルドしないので、すぐに作れる
+# check、ddl、compare、alter のコマンド用。画面をビルドしないので、すぐに作れる
 FROM runtime AS cli
 COPY src/cli ./src/cli
 ENTRYPOINT ["node", "/app/src/cli/main.ts"]

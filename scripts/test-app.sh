@@ -108,7 +108,7 @@ for kind in mysql mariadb; do
 done
 echo "OK: DB の種類ごとの環境変数"
 
-# ここから、check、ddl、compare のコマンド
+# ここから、check、ddl、compare、alter のコマンド
 expect_code() { # 引数: 終了コード 引数…。出力は $work/out と $work/err に残す
   local expected=$1 actual=0
   shift
@@ -168,6 +168,17 @@ case "$out" in *"--network none"* | *--publish* | *--tty*) fail "DB と比べる
 out=$(passed compare "$work/m.kasasagi.json" --db --schema x)
 case "$out" in *"--env MYSQL_HOST --env MYSQL_PWD"*) ;; *) fail "MySQL の環境変数を渡していない" ;; esac
 case "$out" in *PGHOST* | *himitsu*) fail "MySQL のモデルに、余計なものを渡している" ;; esac
+out=$(passed alter "$work/a.kasasagi.json" --db --no-transaction)
+case "$out" in *"--env PGHOST --env PGPASSWORD"*) ;; *) fail "alter に、PostgreSQL の環境変数を渡していない" ;; esac
+case "$out" in *himitsu* | *--publish* | *"--network none"*) fail "alter の起動のしかたが違う" ;; esac
+case "$out" in *"alter /model/a.kasasagi.json --db --no-transaction"*) ;; *) fail "alter の指定を渡していない" ;; esac
+[ "$(echo "$out" | grep -o 'type=bind' | wc -l)" -eq "$(echo "$out" | grep -o ',readonly' | wc -l)" ] || fail "alter に、書き込める場所を渡している"
+# そのコマンドにない指定は、起動する前に断る
+for command in "alter $work/a.kasasagi.json --db --accept x" "alter $work/a.kasasagi.json --with $work/a.kasasagi.json" \
+  "check $work/a.kasasagi.json --db" "ddl $work/a.kasasagi.json --db" "compare $work/a.kasasagi.json --db --output $work/x"; do
+  # shellcheck disable=SC2086
+  expect_code 2 $command
+done
 echo "OK: コマンドで docker に渡すもの"
 
 # 本物のコンテナで動かす。パスには、空白や , を含める
@@ -201,6 +212,11 @@ expect_code 2 compare "$work/lite.kasasagi.json" --with "$work/ない.sql"
 # つながらない DB。接続先と認証情報を、出力に出さない
 PGHOST=127.0.0.1 PGPORT=9 PGUSER=dare PGPASSWORD=himitsu expect_code 2 compare "$model" --db
 [ ! -s "$work/out" ] || fail "失敗したのに、標準出力に何かが出る"
+PGHOST=127.0.0.1 PGPORT=9 PGUSER=dare PGPASSWORD=himitsu expect_code 2 alter "$model" --db --output "$work/設計, 1/change.sql"
+[ ! -e "$work/設計, 1/change.sql" ] || fail "失敗したのに、SQL を書いている"
+expect_code 2 alter "$work/lite.kasasagi.json" --db
+grep -q 'PostgreSQL のモデルだけ' "$work/err" || fail "対象でない理由が出ない"
+PGHOST=127.0.0.1 PGPORT=9 PGUSER=dare PGPASSWORD=himitsu expect_code 2 compare "$model" --db
 grep -Eq 'himitsu|dare|127\.0\.0\.1' "$work/err" && fail "失敗の理由に、接続先か認証情報が出る"
 grep -q '接続を断られました' "$work/err" || fail "つながらない理由が出ない"
 echo "OK: コマンドの実行"
