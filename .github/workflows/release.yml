@@ -1,0 +1,65 @@
+# 版のタグから配布用のパッケージを作り、npm に仮置きする。公開されるのは、人が npm で承認したあと。
+# 手順は docs/development.md の「版を公開する」。ジョブの分け方は test/unit/release.test.ts で固定している。
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+# 1 つずつ動かす。途中で止めない
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  # 検査して作る。npm への証明は持たない
+  build:
+    # fork では動かさない
+    if: ${{ !github.event.repository.fork }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # タグのコミットが main に入っているかを確かめるため
+          fetch-depth: 0
+      - run: scripts/check-release.sh "$GITHUB_REF_NAME"
+      - run: ./dev setup
+      - run: ./dev check
+      - run: ./dev package
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package
+          path: out/*.tgz
+          if-no-files-found: error
+          retention-days: 1
+
+  # 受け取ったファイルを仮置きするだけ。npm への証明を使えるので、ソースも依存も取り込まない
+  stage:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: npm
+    permissions:
+      # npm に、このリポジトリのこのワークフローだと示す
+      id-token: write
+    # docker/Dockerfile と同じイメージ。仮置きのできる npm が入っている
+    container: node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          path: package
+      # 出どころの証明を付けられないときは、付けずに進めるのではなく失敗させる
+      - run: |
+          set -- package/*.tgz
+          [ $# = 1 ]
+          npm stage publish "./$1" --provenance --access public
