@@ -93,6 +93,7 @@ fast() {
   parallel \
     "lint=in_dev npm run -s lint" \
     "typecheck=in_dev npm run -s typecheck" \
+    "release=scripts/test-release.sh" \
     "unit=in_dev sh -c 'npm run -s test:unit && npm run -s test:server'"
 }
 
@@ -105,6 +106,7 @@ check() {
   parallel \
     "lint=in_dev npm run -s lint" \
     "typecheck=in_dev npm run -s typecheck" \
+    "release=scripts/test-release.sh" \
     "unit=in_dev sh -c 'npm run -s test:unit && npm run -s test:server'" \
     "build=in_dev npm run -s build" \
     "db-start=db_up" || failed=1
