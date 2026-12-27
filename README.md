@@ -96,9 +96,9 @@ cd kasasagi
 
 | | 確認済み | 未確認 |
 |---|---|---|
-| OS(npm のパッケージ) | Linux(x86-64) | Linux(arm64)、macOS、Windows |
+| OS(npm のパッケージ) | Linux(x86-64)、macOS(Apple Silicon) | Linux(arm64)、macOS(Intel)、Windows |
 | OS(コンテナ) | Linux(x86-64)、macOS(Apple Silicon) | Linux(arm64)、macOS(Intel) |
-| Node.js(npm のパッケージ) | 24.15 以上の 24 系、26 系 | – |
+| Node.js(npm のパッケージ) | 24.15 以上の 24 系(Linux)、26 系(Linux、macOS) | 24 系(macOS) |
 | ブラウザ | Chromium、Chrome | Safari、Firefox |
 | [PostgreSQL](docs/databases/postgresql.md) | 19、18、15 | その他の版、Cloud SQL、Aurora |
 | [MySQL](docs/databases/mysql.md) | 9.7、8.4 | その他の新しい版、Cloud SQL、Aurora |
@@ -106,7 +106,14 @@ cd kasasagi
 | [SQLite](docs/databases/sqlite.md) | 3.54、3.51(Node.js に含まれるもの) | その他の版、Cloudflare D1 |
 | [BigQuery](docs/databases/bigquery.md)(試験的) | – | 本物の BigQuery |
 
-自動テストは Linux と Chromium で動かしています。macOS では、コンテナでの起動、図の編集、保存を Chrome で確認しました。macOS での DB からの取り込みは、まだ確認できていません。Windows では、npm のパッケージも確認できていません。コンテナの起動スクリプトは、Windows に対応していません。動いた、動かなかったという報告を [Issue](https://github.com/yhsgw/kasasagi/issues/new/choose) で歓迎します。
+自動テストは Linux と Chromium で動かしています。macOS では、次の範囲を Chrome で、手作業で確認しました。
+
+- **npm のパッケージ**(Node.js 26 系): 起動と終了、図の編集、保存、別名で保存、最近使ったファイル、SQLite のファイルの取り込み、`check` コマンド
+- **コンテナ**: 起動、図の編集、保存
+
+macOS では、24 系の Node.js と、PostgreSQL、MySQL、MariaDB への接続は、まだ確認できていません。コンテナでは、SQLite のファイルの取り込みも未確認です。
+
+Windows では、npm のパッケージも確認できていません。コンテナの起動スクリプトは、Windows に対応していません。動いた、動かなかったという報告を [Issue](https://github.com/yhsgw/kasasagi/issues/new/choose) で歓迎します。
 
 **macOS では、ほかの利用者が書き込めるフォルダ(共有フォルダや `/tmp` など)に、モデルを置かないでください。** 自分だけが書き込めるフォルダで使ってください。
 
