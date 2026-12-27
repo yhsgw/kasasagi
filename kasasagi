@@ -316,11 +316,20 @@ free_port() { # 引数: 試し始める番号。空いている番号を返す
 
 # docker は、番号を確保してから待ち受けを始めるので、取られた直後は、まだ空いているように見えることがある
 taken() { # 引数: 番号。使われていれば成功。少し待って確かめる
+  # docker は番号を確保してから待ち受けを始めるので、つないだだけでは分からないことがある。理由の文も見る
   local count=0
-  until in_use "$1"; do
+  until in_use "$1" || grep -qE "already allocated|address already in use|ポート $1 は使われています" "$errors"; do
     count=$((count + 1))
     [ "$count" -lt 10 ] || return 1
     sleep 0.2
+  done
+}
+relay_errors() { # 標準エラーに流しながら、写しを取る
+  trap '' INT TERM HUP
+  local line
+  while IFS= read -r line || [ -n "$line" ]; do
+    printf '%s\n' "$line" >>"$errors"
+    printf '%s\n' "$line" >&2
   done
 }
 
@@ -393,9 +402,9 @@ run_app() { # 引数: ポート。終わるまで待ち、docker の終了コー
   [ -z "$database" ] || options+=(--database "$database")
   command+=(kasasagi:local "/data/$(basename "$file")" "${options[@]}")
   if [ -n "$opener" ]; then
-    "${command[@]}" > >(relay "$1") &
+    "${command[@]}" > >(relay "$1") 2> >(relay_errors) &
   else
-    "${command[@]}" &
+    "${command[@]}" 2> >(relay_errors) &
   fi
   child=$!
   [ "$stopped" = 0 ] || stop
@@ -436,8 +445,11 @@ if [ -n "$opener" ]; then
 fi
 
 status=0
+errors=$(mktemp)
+trap 'rm -f "$errors"' EXIT
 trap stop INT TERM HUP
 while :; do
+  : >"$errors"
   run_app "$candidate"
   # 空いていることを確かめてから使うまでの間に、ほかに取られたときだけ、次の番号でやり直す。
   # ほかの理由の失敗では、番号が空いたままなので、docker かサーバーが出した理由を残して終わる。

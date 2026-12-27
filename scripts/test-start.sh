@@ -13,7 +13,8 @@ cleanup() {
   # shellcheck disable=SC2086
   [ -z "$pids" ] || kill $pids 2>/dev/null || true
   # 途中で失敗したときに残る、この検査が起動したコンテナ
-  docker ps --quiet --filter "volume=$work" | xargs docker stop --time 1 >/dev/null 2>&1 || true
+  docker ps --quiet --filter "volume=$work" --filter "volume=$work/本物" |
+    xargs docker stop --time 1 >/dev/null 2>&1 || true
   [ -z "$holder" ] || docker rm --force "$holder" >/dev/null 2>&1 || true
   rm -rf "$work"
 }
@@ -22,6 +23,16 @@ fail() {
   echo "失敗: $1" >&2
   cat "$work"/out* "$work"/err* "$work"/opened* >&2 2>/dev/null || true
   exit 1
+}
+# 引数のプロセスが終わるのを待ち、その終了コードを返す。30 秒で終わらなければ、待ち続けずに失敗にする
+ended() {
+  local count=0
+  while kill -0 "$1" 2>/dev/null; do
+    count=$((count + 1))
+    [ "$count" -lt 300 ] || fail "30 秒たっても終わらない"
+    sleep 0.1
+  done
+  wait "$1"
 }
 has() { case "$1" in *"$2"*) ;; *) fail "$3" ;; esac }
 lacks() { case "$1" in *"$2"*) fail "$3" ;; esac }
@@ -162,7 +173,7 @@ start() { # 引数: 名前 環境変数の指定… -- 引数…。端末につ�
 }
 interrupt() { # Ctrl+C を打って、終わるまで待つ
   printf '\003' >&5
-  wait "$pid" || fail "Ctrl+C で終わったときの終了コードが 0 でない"
+  ended "$pid" || fail "Ctrl+C で終わったときの終了コードが 0 でない"
   exec 5>&-
 }
 opened() { # ブラウザの代わりが呼ばれるまで待つ
@@ -256,7 +267,7 @@ for signal in TERM HUP; do
   done
   base=$(sed -n 's/.*\(http:[^ ]*\)\/#token=.*/\1/p' "$work/out-$signal")
   kill "-$signal" "$pid"
-  wait "$pid" || fail "$signal で終わったときの終了コードが 0 でない"
+  ended "$pid" || fail "$signal で終わったときの終了コードが 0 でない"
   [ "$(api /)" = 000 ] || fail "$signal のあとも動いている"
 done
 echo "OK: 終了の合図"
@@ -273,22 +284,29 @@ PATH="$work/fake:$work/path:$PATH" FAKE_CODE=1 SSH_CONNECTION='' DISPLAY=:99 \
 # --- ポート。ホストの番号を使うコンテナで場所をふさぐので、Linux だけ ---
 [ "$(uname -s)" = Linux ] || exit 0
 holder=kasasagi-test-ports-$$
-# 引数の範囲のうち、空いている番号をすべて使う。ほかのプログラムが使っている番号には触らない
+# 引数の範囲のうち、空いている番号をすべて使う。ほかのプログラムが使っている番号には触らない。
+# 検査が途中で止まっても残らないよう、1 分で終わる
 cat >"$work/hold" <<'HOLD'
 #!/bin/sh
 "$REAL_DOCKER" run --detach --rm --init --name "$1" --network host --entrypoint node kasasagi:local -e '
   const [from, to] = process.argv.slice(1).map(Number);
   let left = to - from + 1;
+  setTimeout(() => process.exit(), 60_000);
   const done = () => --left || console.log("ready");
   for (let port = from; port <= to; port++)
     require("node:net").createServer().on("error", done).listen(port, "127.0.0.1", done);
 ' "$2" "$3" >/dev/null
-until "$REAL_DOCKER" logs "$1" | grep -q ready; do sleep 0.1; done
 HOLD
 chmod +x "$work/hold"
 REAL_DOCKER=$(command -v docker)
 export REAL_DOCKER
 "$work/hold" "$holder" 5178 5197
+for _ in $(seq 100); do
+  ready=$(docker logs "$holder" 2>&1)
+  [ -z "$ready" ] || break
+  sleep 0.1
+done
+[ "$ready" = ready ] || fail "ポートをふさげない: $ready"
 run 2 ./kasasagi "$work/a.kasasagi.json"
 has "$err" "5178 から 5197 まで、すべて使われています" "空いている番号がない理由が出ない"
 [ ! -s "$FAKE_LOG" ] || fail "番号がないのに、docker を動かしている"
@@ -318,4 +336,20 @@ for case in "125" "2 --local-db"; do
   docker rm --force "$holder" >/dev/null
 done
 holder=
+
+# 取られた番号に、まだつながらない(または、もう空いた)ときも、docker の理由を見てやり直す
+cat >"$work/fake/docker" <<'FAKE'
+#!/bin/sh
+[ "$1" = run ] || exit 0
+while [ "$1" != --port ]; do shift; done
+echo "$2" >>"$FAKE_LOG"
+[ "$(wc -l <"$FAKE_LOG")" -eq 1 ] || { echo "port=$2"; exit 0; }
+echo "docker: Bind for 127.0.0.1:$2 failed: port is already allocated." >&2
+exit 125
+FAKE
+run 0 ./kasasagi "$work/a.kasasagi.json"
+taken=$(head -n 1 "$FAKE_LOG")
+has "$err" "port is already allocated" "docker の理由を出さない"
+has "$err" "ポート $taken はほかで使われたので" "docker の理由を見て、やり直さない"
+lacks "$out" "port=$taken" "取られた番号を、もう一度使っている"
 echo "OK: ポートの選び方"
