@@ -15,7 +15,7 @@ export class ConflictError extends Error {
 
 const revisionOf = (content: string): string => createHash("sha256").update(content).digest("hex");
 
-const codeOf = (e: unknown) => (e as NodeJS.ErrnoException).code;
+export const codeOf = (e: unknown) => (e as NodeJS.ErrnoException).code;
 
 /**
  * シンボリックリンクなら、指している先を返す。
@@ -47,35 +47,53 @@ export class ModelStore {
     return basename(this.path);
   }
 
-  async read(): Promise<{ text: string; revision: string } | null> {
+  /** ファイルのある場所を work に渡す。画面から使うものでは、場所を確かめてから渡す(folder.ts) */
+  protected hold<T>(work: (path: string) => Promise<T>): Promise<T> {
+    return work(this.path);
+  }
+
+  /** ファイルがなければ undefined */
+  protected async load(path: string): Promise<string | undefined> {
     try {
-      const text = await readFile(this.path, "utf8");
-      return { text, revision: revisionOf(text) };
+      return await readFile(path, "utf8");
     } catch (e) {
       if (codeOf(e) !== "ENOENT" && codeOf(e) !== "ELOOP") throw e;
-      await followLinks(this.path);
-      if (codeOf(e) === "ENOENT") return null;
+      await followLinks(path);
+      if (codeOf(e) === "ENOENT") return undefined;
       throw e;
     }
   }
 
+  /** 置き換えるファイル。シンボリックリンクなら、リンクではなく指している先 */
+  protected target(path: string): Promise<string> {
+    return realpath(path);
+  }
+
+  read(): Promise<{ text: string; revision: string } | null> {
+    return this.hold((path) => this.current(path));
+  }
+
+  private async current(path: string): Promise<{ text: string; revision: string } | null> {
+    const text = await this.load(path);
+    return text === undefined ? null : { text, revision: revisionOf(text) };
+  }
+
   /** base は、編集を始めたときの版。今のファイルと違えば ConflictError を投げる */
   write(text: string, base: Revision): Promise<string> {
-    const run = this.queue.then(() => this.replace(text, base));
+    const run = this.queue.then(() => this.hold((path) => this.replace(path, text, base)));
     this.queue = run.catch(() => undefined);
     return run;
   }
 
-  private async replace(text: string, base: Revision): Promise<string> {
-    const current = await this.read();
+  private async replace(path: string, text: string, base: Revision): Promise<string> {
+    const current = await this.current(path);
     if ((current?.revision ?? null) !== base) {
       throw new ConflictError("ファイルが、開いたあとに変更されています");
     }
     const revision = revisionOf(text);
     if (current?.revision === revision) return revision;
 
-    // シンボリックリンクなら、リンクではなく指している先を置き換える
-    const target = current ? await realpath(this.path) : this.path;
+    const target = current ? await this.target(path) : path;
     const mode = current ? (await stat(target)).mode & 0o777 : 0o644;
     const temporary = join(dirname(target), `.${basename(target)}.${randomBytes(6).toString("hex")}.tmp`);
     const handle = await open(temporary, "wx", mode);

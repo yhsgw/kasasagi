@@ -2,8 +2,8 @@ import { chmod, lstat, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { createApp } from "../../src/server/app.ts";
-import { ModelStore } from "../../src/server/store.ts";
+import type { createApp } from "../../src/server/app.ts";
+import { openApp } from "./opened.ts";
 
 const example = await readFile(new URL("../../examples/shop.kasasagi.json", import.meta.url), "utf8");
 const TOKEN = "test-token";
@@ -12,16 +12,25 @@ const HOST = "127.0.0.1:5178";
 let dir: string;
 let path: string;
 let app: ReturnType<typeof createApp>;
+let id: string;
+const open = async (file: string, database?: "mysql") => {
+  ({ app, id } = await openApp(file, { token: TOKEN, publicPort: 5178, ...(database ? { database } : {}) }));
+};
 
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "kasasagi-"));
   path = join(dir, "shop.kasasagi.json");
   await writeFile(path, example);
-  app = createApp({ store: new ModelStore(path), token: TOKEN, publicPort: 5178 });
+  await open(path);
 });
 afterEach(() => rm(dir, { recursive: true }));
 
-const call = (method: string, headers: Record<string, string> = {}, body?: unknown, url = "/api/model") =>
+const call = (
+  method: string,
+  headers: Record<string, string> = {},
+  body?: unknown,
+  url = `/api/models/${id}/model`,
+) =>
   app.request(`http://${HOST}${url}`, {
     method,
     headers: {
@@ -47,6 +56,7 @@ describe("読み込みと保存", () => {
 
   test("ファイルがなければ空のモデルを返し、保存で作る", async () => {
     await rm(path);
+    await open(path);
     const { model, revision, fileName, undecided } = await load();
     expect(undecided).toBe(true);
     expect({ revision, fileName, name: model.name, tables: model.tables }).toEqual({
@@ -63,7 +73,7 @@ describe("読み込みと保存", () => {
 
   test("新しいモデルの DB の種類は、起動するときにも決められる", async () => {
     await rm(path);
-    app = createApp({ store: new ModelStore(path), token: TOKEN, publicPort: 5178, database: "mysql" });
+    await open(path, "mysql");
     expect(await load()).toMatchObject({ undecided: false, model: { database: "mysql", formatVersion: 2 } });
   });
 
@@ -90,7 +100,7 @@ describe("読み込みと保存", () => {
     await chmod(path, 0o600);
     const link = join(dir, "link.kasasagi.json");
     await symlink(path, link);
-    app = createApp({ store: new ModelStore(link), token: TOKEN, publicPort: 5178 });
+    await open(link);
     const { model, revision } = await load();
     model.layout.orders.x = 1;
     expect((await call("PUT", {}, { model, baseRevision: revision })).status).toBe(200);
@@ -102,15 +112,10 @@ describe("読み込みと保存", () => {
   test.each([
     ["先のない", "none.kasasagi.json", /リンクの先のファイルがありません/],
     ["循環する", "link.kasasagi.json", /リンクが循環しています/],
-  ])("%s リンクを、「ファイルがない」と扱わず、置き換えない", async (_title, target, reason) => {
+  ])("%s リンクは、「ファイルがない」と扱わずに断る", async (_title, target, reason) => {
     const link = join(dir, "link.kasasagi.json");
-    const { model } = await load();
     await symlink(target, link);
-    app = createApp({ store: new ModelStore(link), token: TOKEN, publicPort: 5178 });
-    for (const res of [await call("GET"), await call("PUT", {}, { model, baseRevision: null })]) {
-      expect(res.status).toBe(422);
-      expect(await res.text()).toMatch(reason);
-    }
+    await expect(open(link)).rejects.toThrow(reason);
     expect((await lstat(link)).isSymbolicLink()).toBe(true);
     expect((await readdir(dir)).sort()).toEqual(["link.kasasagi.json", "shop.kasasagi.json"]);
   });
@@ -162,7 +167,7 @@ describe("他からの利用を防ぐ", () => {
   });
 
   test("書き込みは Origin がなければ 403", async () => {
-    const res = await app.request(`http://${HOST}/api/model`, {
+    const res = await app.request(`http://${HOST}/api/models/${id}/model`, {
       method: "PUT",
       headers: { host: HOST, "x-kasasagi-token": TOKEN },
       body: "{}",

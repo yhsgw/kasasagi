@@ -490,7 +490,7 @@ test("上書きできなかっただけのときは、ほかで変更された�
   await page.keyboard.press("Control+s");
   const dialog = page.getByRole("dialog", { name: "ファイルが他で変更されています" });
   await expect(dialog.getByRole("option")).toHaveCount(2);
-  await page.route("**/api/model", (route) =>
+  await page.route("**/api/models/*/model", (route) =>
     route.request().method() === "PUT"
       ? route.fulfill({ status: 400, json: { error: "書けない場所です" } })
       : route.fallback(),

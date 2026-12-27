@@ -90,6 +90,32 @@ button.danger {
   align-items: center;
   gap: 6px;
 }
+.toolbar .file-name {
+  display: flex;
+  flex-direction: column;
+  max-width: 220px;
+  padding-block: 0;
+  line-height: 1.25;
+  text-align: left;
+}
+.toolbar .file-name > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.toolbar .file-name small {
+  color: var(--muted);
+  font-size: 10.5px;
+}
+.toolbar .file-name strong::after {
+  margin-left: 4px;
+  color: var(--muted);
+  content: "▾" / "";
+}
+.toolbar .elsewhere {
+  flex-basis: 100%;
+  color: var(--warn);
+}
 .toolbar .database {
   padding: 1px 6px;
   color: var(--muted);
@@ -108,6 +134,10 @@ button.danger {
   }
   .toolbar button {
     padding-inline: 5px;
+  }
+  .toolbar .file-name {
+    max-width: 170px;
+    padding-inline: 3px;
   }
 }
 .canvas {
@@ -1047,6 +1077,62 @@ textarea.sql {
 }
 .search-hits span small {
   margin-left: 10px;
+}
+/* ---- モデルを開く ---- */
+.picker {
+  display: grid;
+  gap: 12px;
+  min-height: 0;
+}
+.dialog .picker {
+  overflow: auto;
+}
+.picker .place {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.picker .place button {
+  flex: none;
+}
+.picker h3,
+.picker code,
+.picker li > * {
+  overflow-wrap: anywhere;
+}
+.picker ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.picker li > * {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+  width: 100%;
+  padding: 5px 10px;
+  border: 0;
+  background: none;
+  border-radius: 4px;
+  color: var(--ink);
+  text-align: left;
+  text-decoration: none;
+}
+.picker li > a {
+  justify-content: space-between;
+  font-weight: 600;
+}
+.picker li > :hover {
+  background: var(--ground);
+}
+.picker li > :focus-visible {
+  background: var(--accent-soft);
+  outline-offset: -2px;
+}
+.picker li small {
+  color: var(--muted);
+  font-weight: normal;
 }
 .keys {
   margin: 6px 0 14px;

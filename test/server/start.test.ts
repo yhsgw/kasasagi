@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createApp } from "../../src/server/app.ts";
 import { browserCommand, openBrowser } from "../../src/server/browser.ts";
-import { ModelStore } from "../../src/server/store.ts";
+import { Places } from "../../src/server/places.ts";
 import { Ticket } from "../../src/server/ticket.ts";
 
 const example = readFileSync(new URL("../../examples/shop.kasasagi.json", import.meta.url), "utf8");
@@ -38,7 +38,7 @@ describe("一度だけ使える合言葉", () => {
     now = 1000;
     const ticket = new Ticket(CODE, () => now);
     app = createApp({
-      store: new ModelStore(at("shop.kasasagi.json")),
+      places: new Places(),
       token: TOKEN,
       ticket,
       publicPort: 5178,
@@ -96,7 +96,7 @@ describe("一度だけ使える合言葉", () => {
     log.mockRestore();
   });
   test("合言葉を作らなかった起動では、何を送っても断る", async () => {
-    app = createApp({ store: new ModelStore(at("shop.kasasagi.json")), token: TOKEN, publicPort: 5178 });
+    app = createApp({ places: new Places(), token: TOKEN, publicPort: 5178 });
     for (const code of ["", "undefined", CODE]) expect((await enter({ code })).status).toBe(403);
   });
 });
@@ -172,8 +172,12 @@ describe("サーバーの起動", () => {
     origin: url.origin,
     "x-kasasagi-token": url.hash.replace("#token=", ""),
   });
+  const modelOf = async (url: URL) => {
+    const start = await (await fetch(`${url.origin}/api/start`, { headers: headers(url) })).json();
+    return `${url.origin}/api/models/${(start as { open: string }).open}`;
+  };
   const load = async (url: URL) =>
-    (await fetch(`${url.origin}/api/model`, { headers: headers(url) })).json() as Promise<{
+    (await fetch(`${await modelOf(url)}/model`, { headers: headers(url) })).json() as Promise<{
       fileName: string;
       revision: string;
       model: { tables: unknown[]; layout: Record<string, { x: number }> };
@@ -192,7 +196,7 @@ describe("サーバーの起動", () => {
     expect(model.tables.length).toBeGreaterThan(0);
     (model.layout.orders as { x: number }).x = 1;
     const body = JSON.stringify({ model, baseRevision: revision });
-    const saved = await fetch(`${opened.origin}/api/model`, {
+    const saved = await fetch(`${await modelOf(opened)}/model`, {
       method: "PUT",
       headers: headers(opened),
       body,
@@ -207,7 +211,11 @@ describe("サーバーの起動", () => {
       id: "table:x",
       fingerprint: `sha256:${"a".repeat(64)}`,
     });
-    await fetch(`${opened.origin}/api/reviewed`, { method: "PUT", headers: headers(opened), body: review });
+    await fetch(`${await modelOf(opened)}/reviewed`, {
+      method: "PUT",
+      headers: headers(opened),
+      body: review,
+    });
     expect(readdirSync(at("b")).sort()).toEqual(["real.kasasagi-reviewed.json", "real.kasasagi.json"]);
     expect(readdirSync(at("a"))).toEqual(["link.kasasagi.json"]);
   });
@@ -223,6 +231,58 @@ describe("サーバーの起動", () => {
     expect(await ended).toBe(2);
     expect(output()).toMatch(reason);
     expect(output()).not.toContain("http:");
+  });
+
+  const startOf = async (url: URL) =>
+    (await fetch(`${url.origin}/api/start`, { headers: headers(url) })).json() as Promise<{
+      open?: string;
+      given: { label: string; isNew?: boolean }[];
+    }>;
+  test("ファイルとフォルダを、いくつでも渡せる。まだないファイルには印が付く", async () => {
+    mkdirSync(at("home/a/b"), { recursive: true });
+    const { url } = run(
+      [
+        at("home/a"),
+        at("home/new.kasasagi.json"),
+        at("home/a/../a"),
+        at("shop.kasasagi.json"),
+        "--port",
+        "6395",
+      ],
+      { HOME: at("home") },
+    );
+    const { open, given } = await startOf(await url);
+    expect(open).toBeUndefined();
+    expect(given.map((g) => [g.label, g.isNew])).toEqual([
+      ["~/a", undefined],
+      ["~/new.kasasagi.json", true],
+      [at("shop.kasasagi.json"), false],
+    ]);
+  });
+  test("端末がなければ、省いたままでは起動せず、使い方を出す", async () => {
+    const { ended, output } = run([]);
+    expect(await ended).toBe(2);
+    expect(output()).toContain("使い方: kasasagi");
+    expect(output()).not.toContain("http:");
+  });
+  test("正しくないものが 1 つでもあれば起動せず、理由をすべて出す", async () => {
+    writeFileSync(at("other.txt"), "");
+    mkdirSync(at("folder"));
+    symlinkSync("../none.kasasagi.json", at("folder/x.kasasagi.json"));
+    const wrong = ["none", "none/x.kasasagi.json", "other.txt", "folder/x.kasasagi.json"].map(at);
+    const { ended, output } = run([at("shop.kasasagi.json"), ...wrong, "--port", "6396"]);
+    expect(await ended).toBe(2);
+    expect(output().trim().split("\n")).toEqual([
+      expect.stringContaining(`フォルダがありません: ${at("none")}(`),
+      `フォルダがありません: ${at("none")}`,
+      `モデルのファイルの名前は .kasasagi.json で終わるようにしてください: ${at("other.txt")}`,
+      "リンクの先のファイルがありません: x.kasasagi.json",
+    ]);
+    // コンテナの中では、付け足した部分を出さない
+    const inside = run([...wrong, "--prefix", dir, "--port", "6396"]);
+    expect(await inside.ended).toBe(2);
+    expect(inside.output()).toContain("フォルダがありません: /none");
+    expect(inside.output()).not.toContain(dir);
   });
 
   const hold = async (from: number, to: number) => {

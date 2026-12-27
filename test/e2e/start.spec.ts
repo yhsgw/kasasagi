@@ -10,15 +10,17 @@ test("合言葉で開くと、URL から消え、読み直しても使える。2
   page,
   workspace,
   context,
+  browser,
 }) => {
   await workspace.open(exampleText, { KASASAGI_CODE: CODE });
+  const own = /\/\?model=[\w-]{22}$/;
   const token = workspace.output.match(/#token=(\S+)/)?.[1] as string;
   const origin = originOf(page);
   const auto = await context.newPage();
   await auto.goto(`${origin}/#code=${CODE}`);
   const table = auto.locator('.react-flow__node[data-id="orders"]');
   await expect(table).toBeVisible();
-  expect(auto.url()).toBe(`${origin}/`);
+  expect(auto.url()).toMatch(own);
   await auto.reload();
   await expect(table).toBeVisible();
   // タブを閉じても残る場所には置かない
@@ -27,7 +29,8 @@ test("合言葉で開くと、URL から消え、読み直しても使える。2
   );
   expect(await auto.evaluate(() => JSON.stringify({ ...sessionStorage }))).not.toContain(CODE);
 
-  const again = await context.newPage();
+  // ほかのブラウザ。同じブラウザなら、開いているタブから token をもらえる
+  const again = await (await browser.newContext()).newPage();
   await again.goto(`${origin}/#code=${CODE}`);
   await expect(heading(again)).toBeVisible();
   await expect(again.getByRole("alert")).toContainText("起動した端末に出ている、#token= の付いた URL");
@@ -37,9 +40,9 @@ test("合言葉で開くと、URL から消え、読み直しても使える。2
   // 案内のとおり、同じタブに端末の URL を貼ると開ける
   await again.goto(`${origin}/#token=${token}`);
   await expect(again.locator('.react-flow__node[data-id="orders"]')).toBeVisible();
-  expect(again.url()).toBe(`${origin}/`);
+  expect(again.url()).toMatch(own);
   // 開けているタブに、使えない URL を貼っても、そのまま使える
-  await again.goto(`${origin}/#code=${CODE}`);
+  await again.goto(`${again.url()}#code=${CODE}`);
   await again.reload();
   await expect(again.locator('.react-flow__node[data-id="orders"]')).toBeVisible();
 });
@@ -47,18 +50,24 @@ test("合言葉で開くと、URL から消え、読み直しても使える。2
 test("token の付いた URL で開いても、URL から消える", async ({ page, workspace }) => {
   await workspace.open(exampleText);
   await expect(workspace.table("orders")).toBeVisible();
-  expect(page.url()).toBe(`${originOf(page)}/`);
+  expect(page.url()).toMatch(/\/\?model=[\w-]{22}$/);
 });
 
-test("起動し直したあとに新しい URL を貼ると、残っていた編集を保存できる", async ({ page, workspace }) => {
+test("起動し直したあとに新しい URL を別のタブで開くと、残っていた編集を保存できる", async ({
+  page,
+  workspace,
+  context,
+}) => {
   await workspace.open(exampleText);
   await workspace.drag("orders", 60, 40);
   await expect(page.getByTestId("status")).toHaveText("未保存の変更あり");
 
   const url = await workspace.restart();
   await page.keyboard.press("Control+s");
-  await expect(page.getByText("保存できませんでした")).toContainText("#token= の付いた URL を、このタブで");
-  await page.goto(url);
+  await expect(page.getByText("保存できませんでした")).toContainText("#token= の付いた URL を別のタブで");
+  const other = await context.newPage();
+  await other.goto(url);
+  await expect(other.locator('.react-flow__node[data-id="orders"]')).toBeVisible();
   await expect(page.getByTestId("status")).toHaveText("未保存の変更あり");
   await workspace.save();
   expect(await workspace.read()).not.toBe(exampleText);

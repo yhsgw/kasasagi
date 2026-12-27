@@ -15,6 +15,8 @@ export class Workspace {
   readonly page: Page;
   private readonly port: number;
   private server: ChildProcess | undefined;
+  /** 起動のときに渡すもの */
+  targets: string[];
   /** サーバーの出力。秘密の値が漏れていないかの確認にも使う */
   output = "";
 
@@ -22,6 +24,7 @@ export class Workspace {
     this.page = page;
     this.path = path;
     this.port = port;
+    this.targets = [path];
   }
 
   read = () => readFile(this.path, "utf8");
@@ -37,18 +40,22 @@ export class Workspace {
   }
 
   /** 同じポートで起動し直し、新しい URL を返す。画面はそのまま */
-  async restart(): Promise<string> {
+  async restart(env: Record<string, string> = {}, args: string[] = []): Promise<string> {
     const { server } = this;
     this.close();
     if (server) await once(server, "exit");
     this.output = "";
-    return this.start({}, []);
+    return this.start(env, args);
   }
 
-  private start(env: Record<string, string>, args: string[]): Promise<string> {
-    const server = spawn("node", ["src/server/cli.ts", this.path, "--port", String(this.port), ...args], {
-      env: { ...process.env, ...env },
-    });
+  start(env: Record<string, string>, args: string[]): Promise<string> {
+    const server = spawn(
+      "node",
+      ["src/server/cli.ts", ...this.targets, "--port", String(this.port), ...args],
+      {
+        env: { ...process.env, ...env },
+      },
+    );
     this.server = server;
     return new Promise<string>((resolve, reject) => {
       const onData = (chunk: Buffer) => {

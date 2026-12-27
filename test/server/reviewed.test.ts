@@ -3,9 +3,9 @@ import { chmod, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { createApp } from "../../src/server/app.ts";
+import type { createApp } from "../../src/server/app.ts";
 import { withoutConnection } from "../../src/server/import/connection.ts";
-import { ModelStore } from "../../src/server/store.ts";
+import { openApp } from "./opened.ts";
 
 const example = await readFile(new URL("../../examples/shop.kasasagi.json", import.meta.url), "utf8");
 const [TOKEN, HOST] = ["test-token", "127.0.0.1:5178"];
@@ -15,18 +15,24 @@ let dir: string;
 let path: string;
 let app: ReturnType<typeof createApp>;
 const at = (name: string) => join(dir, name);
-const open = (model: string) => {
-  app = createApp({ store: new ModelStore(model), token: TOKEN, publicPort: 5178 });
+let id: string;
+const open = async (model: string) => {
+  ({ app, id } = await openApp(model, { token: TOKEN, publicPort: 5178 }));
 };
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "kasasagi-reviewed-"));
   await writeFile(at("shop.kasasagi.json"), example);
   path = at("shop.kasasagi-reviewed.json");
-  open(at("shop.kasasagi.json"));
+  await open(at("shop.kasasagi.json"));
 });
 afterEach(() => rm(dir, { recursive: true }));
 
-const call = (method: string, body?: unknown, headers: Record<string, string> = {}, url = "/api/reviewed") =>
+const call = (
+  method: string,
+  body?: unknown,
+  headers: Record<string, string> = {},
+  url = `/api/models/${id}/reviewed`,
+) =>
   app.request(`http://${HOST}${url}`, {
     method,
     headers: { host: HOST, "x-kasasagi-token": TOKEN, origin: `http://${HOST}`, ...headers },
@@ -133,11 +139,11 @@ test("書く場所は、開いているモデルの隣だけ。要求からは�
   for (const id of ["../../x", "/etc/x", "x.json"]) expect((await put(id, A)).status).toBe(200);
   expect((await readdir(dir)).sort()).toEqual(["shop.kasasagi-reviewed.json", "shop.kasasagi.json"]);
 
-  open(at("別 の図.kasasagi.json"));
+  await open(at("別 の図.kasasagi.json"));
   await put("a", A);
   expect(await readdir(dir)).toContain("別 の図.kasasagi-reviewed.json");
   // 名前の決まりが違っても、モデルのファイルそのものには書かない
-  open(at("odd"));
+  await open(at("odd"));
   await put("a", A);
   expect(await readdir(dir)).toContain("odd-reviewed.json");
 });
@@ -165,8 +171,8 @@ describe("他からの利用を防ぐ", () => {
     ["別の Host", { host: "evil.example:5178" }],
   ])("%s は 403", async (_title, headers) => {
     for (const [method, url] of [
-      ["GET", "/api/reviewed"],
-      ["PUT", "/api/reviewed"],
+      ["GET", `/api/models/${id}/reviewed`],
+      ["PUT", `/api/models/${id}/reviewed`],
       ["POST", "/api/compare/files"],
     ] as const) {
       const body = method === "GET" ? undefined : { id: "a", fingerprint: A, baseRevision: null };
@@ -176,7 +182,7 @@ describe("他からの利用を防ぐ", () => {
   });
 
   test("書き込みは Origin がなければ 403", async () => {
-    const res = await app.request(`http://${HOST}/api/reviewed`, {
+    const res = await app.request(`http://${HOST}/api/models/${id}/reviewed`, {
       method: "PUT",
       headers: { host: HOST, "x-kasasagi-token": TOKEN },
       body: "{}",

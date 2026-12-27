@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type Change, countItems } from "../core/changes.ts";
 import type { Mark } from "../core/compare/listing.ts";
+import { visible } from "../core/compare/safe-text.ts";
 import { dialectOf } from "../core/dialects/index.ts";
 import {
   addTable,
@@ -14,7 +15,6 @@ import {
 import type { Detail, NameMode } from "../core/geometry.ts";
 import { align, arrange, fillLayout, placeNew } from "../core/layout.ts";
 import { type Item, itemsOf, own, type Position, relationKey } from "../core/model.ts";
-import type { ApiError } from "./api.ts";
 import { CompareDialog } from "./compare/CompareDialog.tsx";
 import { ComparePanel } from "./compare/ComparePanel.tsx";
 import { ConflictDialog } from "./compare/ConflictDialog.tsx";
@@ -28,6 +28,8 @@ import { EditorDock } from "./panels/EditorDock.tsx";
 import { ExportDialog } from "./panels/ExportDialog.tsx";
 import { ImportDialog } from "./panels/ImportDialog.tsx";
 import { KeysDialog } from "./panels/KeysDialog.tsx";
+import { OpenDialog } from "./panels/OpenDialog.tsx";
+import { OpenFailure } from "./panels/OpenFailure.tsx";
 import { RelationDialog } from "./panels/RelationDialog.tsx";
 import { RelationEditor } from "./panels/RelationEditor.tsx";
 import { SearchDialog } from "./panels/SearchDialog.tsx";
@@ -36,10 +38,12 @@ import { Sidebar } from "./panels/Sidebar.tsx";
 import { TableEditor } from "./panels/TableEditor.tsx";
 import { ViewEditor } from "./panels/ViewEditor.tsx";
 import { NOTHING, type Selection } from "./selection.ts";
+import { useAnnounce, useOpenModels } from "./tabs.ts";
 import { isTyping, useDocument } from "./useDocument.ts";
 import { useViewSettings } from "./viewSettings.ts";
 
 type Popup =
+  | { type: "open" }
   | { type: "database" }
   | { type: "settings" }
   | { type: "convert" }
@@ -57,10 +61,10 @@ const ALIGN = [
   ["even", "等間隔に並べる"],
 ] as const;
 
-const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform);
+export const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 
-export function App() {
-  const document = useDocument();
+export function App({ id }: { id: string }) {
+  const document = useDocument(id);
   const { doc, apply, attempt, remove, save, dirty, saving, notice } = document;
   const [settings, change] = useViewSettings();
   const { mode, detail } = settings;
@@ -80,6 +84,9 @@ export function App() {
   const [comparing, setComparing] = useState<{ id: number; source: Source }>();
   /** 比べて違いのあったテーブルとビューに付ける印 */
   const [marks, setMarks] = useState<ReadonlyMap<string, Mark>>();
+
+  useAnnounce(doc?.id);
+  const elsewhere = useOpenModels().has(doc?.id ?? "");
 
   const model = doc?.history.present;
   /** 図に出すもの。ビューを隠していても、モデルには残っている */
@@ -272,6 +279,10 @@ export function App() {
       if (command && key === "s") {
         e.preventDefault();
         void save();
+      } else if (command && key === "o" && !e.shiftKey) {
+        // ブラウザに任せると、選んだファイルをこのタブで開いてしまう
+        e.preventDefault();
+        if (doc && !popup && !document.conflict && !within(".compare dialog")) setPopup({ type: "open" });
       } else if (within(".compare dialog")) {
         return;
       } else if (command && (key === "z" || key === "y") && !e.isComposing) {
@@ -348,6 +359,7 @@ export function App() {
     selection,
     shown,
     popup,
+    doc,
     document.conflict,
   ]);
 
@@ -380,7 +392,16 @@ export function App() {
   return (
     <div className="app">
       <header className="toolbar">
-        <strong className="file-name">{doc.fileName}</strong>
+        <button
+          type="button"
+          className="file-name"
+          aria-haspopup="dialog"
+          title={`${visible(doc.place)}\n別のモデルを開く(${IS_MAC ? "Cmd" : "Ctrl"}+O)`}
+          onClick={() => setPopup({ type: "open" })}
+        >
+          <small>{visible(doc.folder.split("/").slice(-2).join("/"))}</small>
+          <strong>{visible(doc.fileName)}</strong>
+        </button>
         <span className="database">{dialectOf(model).label}</span>
         <span className="status" data-testid="status">
           {saving ? "保存中…" : dirty ? "未保存の変更あり" : "保存済み"}
@@ -459,6 +480,11 @@ export function App() {
         >
           図を書き出す
         </button>
+        {elsewhere && (
+          <span className="elsewhere" role="status">
+            このモデルは、別のタブでも開いています。両方で編集すると、あとから保存した方で、違いを確かめることになります
+          </span>
+        )}
       </header>
 
       <Sidebar
@@ -626,6 +652,7 @@ export function App() {
         </EditorDock>
       )}
 
+      {popup?.type === "open" && <OpenDialog current={doc} onClose={() => setPopup(undefined)} />}
       {popup?.type === "database" && (
         <DatabaseDialog
           initial={model.database}
@@ -809,30 +836,4 @@ function useVisits() {
     canGo: (by: -1 | 1) => at + by >= 0 && at + by < list.length,
     recent: () => [...new Set(list.toReversed())],
   };
-}
-
-function OpenFailure({ error, onRetry }: { error: ApiError; onRetry: () => void }) {
-  // 開き直すには、新しい URL が要る
-  const denied = error.status === 403;
-  return (
-    <main className="message" role="alert">
-      <h1>{denied ? "この URL からは開けません" : "ファイルを開けませんでした"}</h1>
-      <p>{error.message}</p>
-      {error.issues.length > 0 && (
-        <ul>
-          {error.issues.slice(0, 50).map((i) => (
-            <li key={`${i.path}:${i.message}`}>
-              <code>{i.path}</code>: {i.message}
-            </li>
-          ))}
-          {error.issues.length > 50 && <li>ほか {error.issues.length - 50} 件</li>}
-        </ul>
-      )}
-      {!denied && (
-        <button type="button" onClick={onRetry}>
-          もう一度開く
-        </button>
-      )}
-    </main>
-  );
 }

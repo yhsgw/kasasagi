@@ -16,7 +16,7 @@ import { renamesBetween } from "../../core/compare/lineage.ts";
 import { candidateKey } from "../../core/compare/listing.ts";
 import { type Pairing, pairingsOf, renamesFrom } from "../../core/compare/renames.ts";
 import type { Model } from "../../core/model.ts";
-import { ApiError, loadReviews, putReview, type Reviews } from "../api.ts";
+import { ApiError, loadReviews, putReview, type Reviews, type Target } from "../api.ts";
 import { fingerprint } from "./fingerprint.ts";
 
 /** 続けて編集している間は、比べ直さない */
@@ -65,10 +65,12 @@ export interface ComparisonState {
 export function useComparison(
   mine: Model,
   other: Other | undefined,
-  fileName: string,
+  file: Target & { fileName: string },
   ignore: readonly Ignored[],
   baseline?: Model,
 ): ComparisonState {
+  const { id, place, fileName } = file;
+  const target = useMemo(() => ({ id, place }), [id, place]);
   const [pairings, setPairings] = useState<readonly Pairing[]>([]);
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set());
   const [reviews, setReviews] = useState<Reviews>();
@@ -79,7 +81,7 @@ export function useComparison(
   const recording = kind === "database" || kind === "file" || kind === "model";
 
   const reloadReviews = useCallback(() => {
-    loadReviews().then(
+    loadReviews(target).then(
       (found) => {
         setReviews(found);
         setReviewProblem(undefined);
@@ -89,7 +91,7 @@ export function useComparison(
         setReviewProblem(`${e.message}。確認済みのものも、除かずに出しています`);
       },
     );
-  }, []);
+  }, [target]);
   useEffect(() => {
     if (recording) reloadReviews();
   }, [recording, reloadReviews]);
@@ -175,12 +177,12 @@ export function useComparison(
     async (id: string, print: string | null): Promise<boolean> => {
       if (!reviews) return false;
       try {
-        setReviews(await putReview(id, print, reviews.revision));
+        setReviews(await putReview(target, id, print, reviews.revision));
         setReviewProblem(undefined);
         return true;
       } catch (e) {
         if (e instanceof ApiError && e.status === 409) {
-          setReviews(await loadReviews().catch(() => reviews));
+          setReviews(await loadReviews(target).catch(() => reviews));
           setReviewProblem(
             "確認済みの記録が、ほかで変更されていました。読み直したので、確かめてから、もう一度押してください",
           );
@@ -188,7 +190,7 @@ export function useComparison(
         return false;
       }
     },
-    [reviews],
+    [target, reviews],
   );
 
   return {

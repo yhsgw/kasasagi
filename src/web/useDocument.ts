@@ -2,13 +2,20 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { type Change, describeChange, describeImpact, lostByRemoval } from "../core/changes.ts";
 import { follow, startLineage } from "../core/compare/lineage.ts";
+import { visible } from "../core/compare/safe-text.ts";
 import { chooseDatabase, EditError } from "../core/edit.ts";
 import { type History, record, redo, startHistory, undo } from "../core/history.ts";
 import { fillLayout } from "../core/layout.ts";
 import type { Database, Model } from "../core/model.ts";
-import { ApiError, onEnter, openModel, saveModel } from "./api.ts";
+import { ApiError, onEnter, openModel, recallPlace, rememberPlace, saveModel } from "./api.ts";
+import { nameTab, urlOf } from "./tabs.ts";
 
 export interface Doc {
+  /** サーバーがファイルの場所から決めた番号。開いてから閉じるまで変わらない */
+  id: string;
+  place: string;
+  /** フォルダの場所の、~ を使った短い書き方 */
+  folder: string;
   fileName: string;
   revision: string | null;
   /** 開いたときの内容 */
@@ -83,7 +90,19 @@ export type Saved = "saved" | "changed" | "failed";
 /** 1 回の編集でまとめて取り入れたあとのモデルと、その名前。元に戻したときとやり直したときに出す */
 const names = new WeakMap<Model, string>();
 
-export function useDocument() {
+/** 保存できなかった理由に、次にすることを添える。編集はタブに残っている */
+function explain(e: Error): string {
+  const code = e instanceof ApiError ? e.code : undefined;
+  if (code === "token") {
+    return "kasasagi が起動し直されています。起動した端末に出ている、#token= の付いた URL を別のタブで開いてから、このタブで、もう一度保存してください。編集は、このタブに残っています";
+  }
+  if (code === "place") {
+    return `今動いている kasasagi では、このモデルの場所を開けません。編集は、このタブに残っています。動いている kasasagi を止め、このモデルかそのフォルダを指定し、--port ${location.port} を付けて起動してから、もう一度保存してください`;
+  }
+  return e.message;
+}
+
+export function useDocument(id: string) {
   const [doc, dispatchRaw] = useReducer(reduce, undefined);
   const [openError, setOpenError] = useState<ApiError>();
   const [notice, setNotice] = useState<Notice>();
@@ -101,12 +120,20 @@ export function useDocument() {
     setConflict(false);
     setNotice(undefined);
     try {
-      const file = await openModel();
+      const file = await openModel({ id, place: recallPlace(id) }, false);
+      if (file.gone) throw new ApiError(404, `ファイルがなくなっています: ${file.fileName}`);
+      // 同じファイルの番号は 1 つ。違う番号で開いたら、URL も合わせる
+      history.replaceState(null, "", urlOf(file.id));
+      nameTab(file.id);
+      rememberPlace(file);
       const model = startLineage(fillLayout(file.model));
       setOpenError(undefined);
       dispatch({
         type: "open",
         doc: {
+          id: file.id,
+          place: file.place,
+          folder: file.folder,
           fileName: file.fileName,
           revision: file.revision,
           opened: model,
@@ -119,7 +146,7 @@ export function useDocument() {
       dispatch({ type: "open", doc: undefined });
       setOpenError(e as ApiError);
     }
-  }, [dispatch]);
+  }, [dispatch, id]);
 
   useEffect(() => {
     void open();
@@ -252,9 +279,9 @@ export function useDocument() {
           ? current.revision
           : over.seen !== undefined
             ? over.seen
-            : (await openModel()).revision;
+            : (await openModel(current)).revision;
         const model = current.history.present;
-        const { revision } = await saveModel(model, base);
+        const { revision } = await saveModel(current, model, base);
         dispatch({ type: "saved", model, revision });
         setConflict(false);
         setNotice({ text: "保存しました", error: false });
@@ -264,7 +291,7 @@ export function useDocument() {
           setConflict(true);
           return "changed";
         }
-        setNotice({ text: `保存できませんでした: ${(e as Error).message}`, error: true });
+        setNotice({ text: `保存できませんでした: ${explain(e as Error)}`, error: true });
         return "failed";
       } finally {
         busy.current = false;
@@ -283,7 +310,7 @@ export function useDocument() {
   const dirty = doc !== undefined && doc.history.present !== doc.saved;
 
   useEffect(() => {
-    document.title = doc ? `${dirty ? "● " : ""}${doc.fileName} - kasasagi` : "kasasagi";
+    document.title = doc ? `${dirty ? "● " : ""}${visible(doc.fileName)} - kasasagi` : "kasasagi";
     if (!dirty) return;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
     window.addEventListener("beforeunload", warn);
