@@ -13,8 +13,12 @@ cleanup() {
   # shellcheck disable=SC2086
   [ -z "$pids" ] || kill $pids 2>/dev/null || true
   # 途中で失敗したときに残る、この検査が起動したコンテナ
-  docker ps --quiet --filter "volume=$work" --filter "volume=$work/本物" |
-    xargs docker stop --time 1 >/dev/null 2>&1 || true
+  local id
+  # この検査のフォルダを渡されたコンテナだけを止める
+  for id in $(docker ps --quiet --filter ancestor=kasasagi:local); do
+    ! docker inspect --format '{{range .Mounts}}{{println .Source}}{{end}}' "$id" 2>/dev/null | grep -F "$work/" >/dev/null ||
+      docker stop -t 1 "$id" >/dev/null 2>&1 || true
+  done
   [ -z "$holder" ] || docker rm --force "$holder" >/dev/null 2>&1 || true
   rm -rf "$work"
 }
@@ -80,8 +84,10 @@ cp examples/shop.kasasagi.json "$work/本物/shop.kasasagi.json"
 link=$work/リンク/x.kasasagi.json
 ln -s ../本物/shop.kasasagi.json "$link"
 run 0 ./kasasagi "$link"
-has "$out" "source=$work/本物,target=/data" "リンクの先のフォルダを渡していない"
-has "$out" "/data/shop.kasasagi.json" "リンクの先のファイルを開いていない"
+has "$out" "\"source=$work/本物\",\"target=/data$work/本物\"" "リンクの先のフォルダを渡していない"
+has "$out" "\"source=$work/リンク\",\"target=/data$work/リンク\"" "リンクのあるフォルダを渡していない"
+expected=$(printf '%s\n' "/data$work/本物/shop.kasasagi.json" --only "/data$work/本物/shop.kasasagi.json" --range "/data$work/リンク")
+has "$out" "$expected" "リンクの先のファイルだけを開けるようにしていない"
 run 0 ./kasasagi check "$link"
 has "$out" "\"source=$work/本物/shop.kasasagi.json\",\"target=/model/x.kasasagi.json\",readonly" "check に、リンクの先を渡していない"
 run 0 ./kasasagi compare "$link" --with "$link" --accept x
@@ -109,6 +115,61 @@ run 2 ./kasasagi compare "$link" --with "$link"
 has "$err" "ファイルがありません" "先のない記録のリンクを、「記録がない」と扱っている"
 rm "$work/本物/shop.kasasagi-reviewed.json"
 echo "OK: リンクになっているモデル"
+
+# --- 複数のファイルとフォルダ ---
+mounted() { printf '%s\n' "$out" | grep -A 1 -x -- --mount | grep '/data/' || true; }
+bind() { printf 'type=bind,"source=%s","target=/data%s"\n' "$1" "$1"; }
+odd="$work/設計, 1 \"A\" 'b' \$x"
+mkdir -p "$odd/中/奥" "$work/入れ子/下" "$work/home/proj" "$work/check"
+cp examples/shop.kasasagi.json "$odd/shop.kasasagi.json"
+cp examples/shop.kasasagi.json "$work/入れ子/下/shop.kasasagi.json"
+ln -s 入れ子 "$work/別名"
+run 0 ./kasasagi "$odd" "$work/入れ子/下/shop.kasasagi.json" "$work/new.kasasagi.json"
+# 上のフォルダを渡していれば、その中のものは、分けて渡さない
+[ "$(mounted)" = "$(bind "$work")" ] || fail "入れ子のフォルダを、分けて渡している"
+quoted=$(printf '%s' "$odd" | sed 's/"/""/g')
+run 0 ./kasasagi "$odd" "$odd/中" "$work/別名/下" "$work/入れ子/下/shop.kasasagi.json" "$odd/../入れ子"
+[ "$(mounted)" = "$(bind "$quoted")
+$(bind "$work/入れ子")" ] || fail "フォルダの渡し方が違う: $(mounted)"
+has "$out" "$(printf '%s\n' "/data$odd" "/data$odd/中" "/data$work/入れ子/下" "/data$work/入れ子/下/shop.kasasagi.json" "/data$work/入れ子")" "開くものの順番か、場所が違う"
+# 省くと、今いるフォルダ。端末がなければ断る
+run 2 ./kasasagi
+[ ! -s "$FAKE_LOG" ] || fail "端末がないのに、省いたままで起動している"
+run 0 ./kasasagi "$work/check"
+# 正しくないものが 1 つでもあれば起動せず、理由をすべて出す
+run 2 ./kasasagi "$odd" "$work/ない" "$work/ない/x.kasasagi.json" "$work/本物/ほか.txt" "$work/リンク/loop.kasasagi.json" /
+for reason in "フォルダがありません: $work/ない(" "フォルダがありません: $work/ない
+" "終わるようにしてください: $work/本物/ほか.txt" "リンクが循環しています" "/ は、コンテナに渡せません"; do
+  has "$err" "$reason" "断る理由が出ない: $reason"
+done
+[ ! -s "$FAKE_LOG" ] || fail "断る前に docker を動かしている"
+# DB の接続情報は、渡したモデルの種類の分だけ。フォルダを渡したら、どの種類か分からないので、すべて
+sed 's/"postgresql"/"mysql"/' examples/shop.kasasagi.json >"$work/my.kasasagi.json"
+export PGHOST=a MYSQL_HOST=b
+run 0 ./kasasagi "$work/my.kasasagi.json"
+lacks "$out" PGHOST "MySQL のモデルだけなのに、PostgreSQL の接続先を渡している"
+for given in "$work/a.kasasagi.json" "$odd"; do
+  run 0 ./kasasagi "$work/my.kasasagi.json" "$given"
+  has "$out" PGHOST "PostgreSQL の接続先を渡していない"
+  has "$out" MYSQL_HOST "MySQL の接続先を渡していない"
+done
+unset PGHOST MYSQL_HOST
+# 名前の終わりの改行が落ちて、似た名前の別のフォルダを渡さない
+ended="$work/末尾
+"
+mkdir "$ended" "$work/末尾"
+cp examples/shop.kasasagi.json "$ended/shop.kasasagi.json"
+run 2 ./kasasagi "$ended"
+run 2 ./kasasagi "$ended/shop.kasasagi.json"
+[ ! -s "$FAKE_LOG" ] || fail "別のフォルダを渡している"
+rm -r "$ended"
+# ホームの全体を渡すときは、知らせる。その中のフォルダなら、何も言わない
+HOME=$work/home run 0 ./kasasagi "$work/home"
+has "$err" "ホームのフォルダ全体を、コンテナに渡します" "ホームの全体を渡すことを知らせない"
+has "$out" "$(printf '%s\n' --home "$work/home")" "ホームの場所を渡していない"
+HOME=$work/home run 0 ./kasasagi "$work/home/proj"
+lacks "$err" "ホームのフォルダ全体" "ホームの中のフォルダだけなのに、全体を渡すと言っている"
+echo "OK: 複数のファイルとフォルダ"
 
 # --- 端末につながっていないとき ---
 for option in "" --no-open; do
@@ -158,7 +219,7 @@ start() { # 引数: 名前 環境変数の指定… -- 引数…。端末につ�
   log=$work/out-$name
   mkfifo "$work/in-$name"
   env "PATH=$work/path:$PATH" SSH_CONNECTION= DISPLAY=:99 PGPASSWORD=himitsu "${settings[@]}" bash -c \
-    "$(declare -f on_terminal); on_terminal \"\$@\"" - ./kasasagi "$@" <"$work/in-$name" >"$log" 2>&1 &
+    "$(declare -f on_terminal); on_terminal \"\$@\"" - "${repository_command:-./kasasagi}" "$@" <"$work/in-$name" >"$log" 2>&1 &
   pid=$!
   pids="$pids $pid"
   exec 5>"$work/in-$name"
@@ -189,6 +250,9 @@ api() { # 引数: 場所 curl の引数…。応答を $work/body に、番号�
   shift
   curl -s -o "$work/body" -w '%{http_code}' -H "Origin: $base" "$@" "$base$path" || true
 }
+look() { # 引数: 場所。フォルダの中を見て、番号を出す
+  api /api/browse -H "x-kasasagi-token: $token" --data "{\"place\":\"$1\"}"
+}
 
 rm -f "$work"/opened*
 start 自動 -- "$link"
@@ -211,8 +275,13 @@ grep -F "ブラウザの出力" "$log" && fail "ブラウザの出力が端末�
 [ "$(cat "$work/body")" = "{\"token\":\"$token\"}" ] || fail "合言葉で受け取る token が違う"
 [ "$(api /api/enter --data "{\"code\":\"$code\"}")" = 403 ] || fail "合言葉を 2 回使える"
 # リンクのモデルが、空の新しいモデルになっていないこと
-[ "$(api /api/model -H "x-kasasagi-token: $token")" = 200 ] || fail "受け取った token で読めない"
+[ "$(api /api/start -H "x-kasasagi-token: $token")" = 200 ] || fail "受け取った token で読めない"
+model=$(sed -n 's/.*"open":"\([^"]*\)".*/\1/p' "$work/body")
+[ "$(api "/api/models/$model/model" -H "x-kasasagi-token: $token")" = 200 ] || fail "開くモデルを読めない"
 grep -q '"fileName":"shop.kasasagi.json","revision":"[0-9a-f]' "$work/body" || fail "リンクの先のモデルを開いていない"
+grep -q "\"place\":\"$work/本物/shop.kasasagi.json\"" "$work/body" || fail "ホストの場所で答えていない"
+[ "$(look "$work/本物")" = 422 ] || fail "リンクの先のフォルダの中を見せている"
+[ "$(look "$work/リンク")" = 200 ] || fail "リンクのあるフォルダを見せない"
 
 # もう 1 つ起動すると、次の空いている番号になる。--no-open では開かず、合言葉も受け付けない
 first_port=${base##*:}
@@ -230,6 +299,48 @@ exec 5>&6 6>&-
 pid=$first_pid
 interrupt
 echo "OK: 自動で開く、合言葉、2 つめの起動"
+
+# 複数のフォルダを、本物のコンテナに渡す。記号と改行を含む場所でも、中が見えて、保存できる
+line="$work/改
+行"
+mkdir "$line"
+cp examples/shop.kasasagi.json "$line/shop.kasasagi.json"
+mkdir -p "$work/外"
+cp examples/shop.kasasagi.json "$work/外/x.kasasagi.json"
+start 複数 -- "$odd" "$line" "$work/入れ子/下/shop.kasasagi.json" "$work/入れ子" --no-open
+base=${url%/#*}
+token=${url#*token=}
+[ "$(api /api/start -H "x-kasasagi-token: $token")" = 200 ] || fail "渡したものを読めない"
+[ "$(grep -o '"kind"' "$work/body" | wc -l | tr -d ' ')" = 4 ] || fail "渡したものの数が違う"
+model=$(sed -n 's/.*"id":"\([^"]*\)".*/\1/p' "$work/body")
+grep -q /data "$work/body" && fail "コンテナの中の場所が出ている"
+json=$(printf '%s' "$odd" | sed 's/"/\\"/g')
+[ "$(look "$json")" = 200 ] || fail "記号を含むフォルダの中が見えない"
+grep -q '"name":"中"' "$work/body" || fail "フォルダの中身が違う"
+grep -q '"parent":null' "$work/body" || fail "渡したフォルダより上へ移れる"
+[ "$(look "$work/改\\n行")" = 200 ] || fail "改行を含むフォルダの中が見えない"
+grep -q '"name":"shop.kasasagi.json"' "$work/body" || fail "改行を含むフォルダのモデルが見えない"
+# 入れ子の両方から届いても、同じ番号
+[ "$(look "$work/入れ子/下")" = 200 ] || fail "入れ子のフォルダの中が見えない"
+grep -q "\"id\":\"$model\"" "$work/body" || fail "同じファイルに、別の番号が付いている"
+for outside in "$work" "$work/外" / /app /data "/data$work/入れ子" /etc /proc /tmp "$work/入れ子/../外"; do
+  [ "$(look "$outside")" = 422 ] || fail "範囲の外が見える: $outside"
+  grep -q /data "$work/body" && fail "コンテナの中の場所が出ている: $outside"
+done
+[ "$(api /api/open -H "x-kasasagi-token: $token" --data "{\"place\":\"$work/外/x.kasasagi.json\"}")" = 422 ] || fail "範囲の外のモデルを開ける"
+interrupt
+# 省くと、今いるフォルダ。モデルが 1 つなら、それが開く
+repository_command=$repository/kasasagi
+cd "$work/入れ子/下"
+start 省略 --
+cd "$repository"
+base=${url%/#*}
+token=${url#*token=}
+[ "$(api /api/start -H "x-kasasagi-token: $token")" = 200 ] || fail "省いて起動したのに、読めない"
+grep -q "\"open\":\"$model\"" "$work/body" || fail "省いて起動したとき、1 つだけのモデルが開かない(番号が変わっている)"
+interrupt
+unset repository_command
+echo "OK: 複数のフォルダを、本物のコンテナで開く"
 
 rm -f "$work"/opened*
 # Ctrl+C で止めても、開いたブラウザは終わらない
