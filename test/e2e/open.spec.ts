@@ -362,6 +362,8 @@ test("キーボードだけで選び、閉じると元の場所に戻る。狭�
   const button = page.locator(".file-name");
   await button.focus();
   await page.keyboard.press("Enter");
+  await expect(page.getByRole("menuitem", { name: /^開く/ })).toBeFocused();
+  await page.keyboard.press("Enter");
   const dialog = picker(page);
   await expect(dialog.getByRole("link", { name: /shop/ })).toBeFocused();
   await expect(dialog.getByRole("link", { name: /shop/ })).toHaveAttribute("aria-current", "page");

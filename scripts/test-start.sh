@@ -330,6 +330,21 @@ for outside in "$work" "$work/外" / /app /data "/data$work/入れ子" /etc /pro
   grep -q /data "$work/body" && fail "コンテナの中の場所が出ている: $outside"
 done
 [ "$(api /api/open -H "x-kasasagi-token: $token" --data "{\"place\":\"$work/外/x.kasasagi.json\"}")" = 422 ] || fail "範囲の外のモデルを開ける"
+# 新しく作る。渡したフォルダの中だけで、保存するまでファイルはできない。最近使ったファイルは、残さず、出さない
+create() { # 引数: フォルダの場所 名前
+  api /api/create -H "x-kasasagi-token: $token" --data "{\"folder\":\"$1\",\"name\":\"$2\"}"
+}
+[ "$(create "$work/外" new)" = 422 ] || fail "範囲の外に作れる"
+[ "$(create "$work/入れ子" ../外/new)" = 422 ] || fail "名前で、範囲の外に作れる"
+[ "$(create "$work/入れ子/下" SHOP)" = 422 ] || fail "同じ名前を断らない"
+[ "$(create "$json" 新しい)" = 200 ] || fail "記号を含むフォルダに作れない"
+[ ! -e "$odd/新しい.kasasagi.json" ] || fail "保存する前に、ファイルができている"
+new=$(sed -n 's/.*"id":"\([^"]*\)".*/\1/p' "$work/body")
+printf '{"baseRevision":null,"model":%s}' "$(cat examples/shop.kasasagi.json)" >"$work/request"
+[ "$(api "/api/models/$new/model" -X PUT -H "x-kasasagi-token: $token" --data-binary "@$work/request")" = 200 ] || fail "新しいモデルを保存できない"
+cmp -s "$odd/新しい.kasasagi.json" examples/shop.kasasagi.json || fail "新しいモデルの中身が違う"
+[ "$(api /api/recent -H "x-kasasagi-token: $token")" = 200 ] || fail "最近使ったファイルをたずねられない"
+[ "$(cat "$work/body")" = '{"recent":[],"any":false}' ] || fail "コンテナで、最近使ったファイルが出る"
 interrupt
 # 省くと、今いるフォルダ。モデルが 1 つなら、それが開く
 repository_command=$repository/kasasagi

@@ -14,24 +14,27 @@ import {
 } from "../core/edit.ts";
 import type { Detail, NameMode } from "../core/geometry.ts";
 import { align, arrange, fillLayout, placeNew } from "../core/layout.ts";
-import { type Item, itemsOf, own, type Position, relationKey } from "../core/model.ts";
+import { type Item, itemsOf, type Model, own, type Position, relationKey } from "../core/model.ts";
 import { CompareDialog } from "./compare/CompareDialog.tsx";
 import { ComparePanel } from "./compare/ComparePanel.tsx";
 import { ConflictDialog } from "./compare/ConflictDialog.tsx";
 import type { Source } from "./compare/source.ts";
 import { Diagram, type DiagramHandle } from "./diagram/Diagram.tsx";
+import { baseName } from "./image.ts";
 import { guardNativeUndo, isUnfinished } from "./nativeUndo.ts";
 import { ConvertDialog } from "./panels/ConvertDialog.tsx";
 import { DatabaseDialog } from "./panels/DatabaseDialog.tsx";
 import { DdlDialog } from "./panels/DdlDialog.tsx";
 import { EditorDock } from "./panels/EditorDock.tsx";
 import { ExportDialog } from "./panels/ExportDialog.tsx";
+import { FileMenu } from "./panels/FileMenu.tsx";
 import { ImportDialog } from "./panels/ImportDialog.tsx";
 import { KeysDialog } from "./panels/KeysDialog.tsx";
 import { OpenDialog } from "./panels/OpenDialog.tsx";
 import { OpenFailure } from "./panels/OpenFailure.tsx";
 import { RelationDialog } from "./panels/RelationDialog.tsx";
 import { RelationEditor } from "./panels/RelationEditor.tsx";
+import { SaveAsDialog } from "./panels/SaveAsDialog.tsx";
 import { SearchDialog } from "./panels/SearchDialog.tsx";
 import { SettingsDialog } from "./panels/SettingsDialog.tsx";
 import { Sidebar } from "./panels/Sidebar.tsx";
@@ -43,7 +46,9 @@ import { isTyping, useDocument } from "./useDocument.ts";
 import { useViewSettings } from "./viewSettings.ts";
 
 type Popup =
-  | { type: "open" }
+  | { type: "menu" }
+  | { type: "open"; blocked?: string | undefined }
+  | { type: "saveAs"; draft?: { model: Model; name: string } }
   | { type: "database" }
   | { type: "settings" }
   | { type: "convert" }
@@ -75,6 +80,8 @@ export function App({ id }: { id: string }) {
   /** 編集欄の最初の欄へ、フォーカスを移すところか */
   const [entering, setEntering] = useState(false);
   const diagram = useRef<DiagramHandle>(null);
+  const fileButton = useRef<HTMLButtonElement>(null);
+  const menuWasOpen = useRef(false);
   const editors = useEditorKeys();
   const visits = useVisits();
   /** 探して選んだカラム。図で強調し、Enter でその行の入力に移る */
@@ -282,7 +289,12 @@ export function App({ id }: { id: string }) {
       } else if (command && key === "o" && !e.shiftKey) {
         // ブラウザに任せると、選んだファイルをこのタブで開いてしまう
         e.preventDefault();
-        if (doc && !popup && !document.conflict && !within(".compare dialog")) setPopup({ type: "open" });
+        const free = !popup || popup.type === "menu";
+        if (doc && free && !document.conflict && !within(".compare dialog")) {
+          // メニューが消える前に、戻る先を決めておく
+          if (popup) fileButton.current?.focus();
+          setPopup({ type: "open" });
+        }
       } else if (within(".compare dialog")) {
         return;
       } else if (command && (key === "z" || key === "y") && !e.isComposing) {
@@ -395,18 +407,38 @@ export function App({ id }: { id: string }) {
         <button
           type="button"
           className="file-name"
-          aria-haspopup="dialog"
-          title={`${visible(doc.place)}\n別のモデルを開く(${IS_MAC ? "Cmd" : "Ctrl"}+O)`}
-          onClick={() => setPopup({ type: "open" })}
+          ref={fileButton}
+          aria-haspopup="menu"
+          aria-expanded={popup?.type === "menu"}
+          title={`${visible(doc.place)}\n開く、別名で保存`}
+          // 開いているときに押すと、ブラウザが先に閉じる。そのまま開き直さないようにする
+          onPointerDown={() => {
+            menuWasOpen.current = popup?.type === "menu";
+          }}
+          onClick={(e) => {
+            if (e.detail > 0 && menuWasOpen.current) setPopup(undefined);
+            else setPopup({ type: "menu" });
+          }}
         >
           <small>{visible(doc.folder.split("/").slice(-2).join("/"))}</small>
           <strong>{visible(doc.fileName)}</strong>
         </button>
         <span className="database">{dialectOf(model).label}</span>
         <span className="status" data-testid="status">
-          {saving ? "保存中…" : dirty ? "未保存の変更あり" : "保存済み"}
+          {saving
+            ? "保存中…"
+            : dirty
+              ? "未保存の変更あり"
+              : doc.revision === null
+                ? "新規(未保存)"
+                : "保存済み"}
         </span>
-        <button type="button" className="primary" disabled={!dirty || saving} onClick={() => void save()}>
+        <button
+          type="button"
+          className="primary"
+          disabled={(!dirty && doc.revision !== null) || saving}
+          onClick={() => void save()}
+        >
           保存
         </button>
         <button type="button" disabled={doc.history.past.length === 0} onClick={() => travel(undo())}>
@@ -652,7 +684,49 @@ export function App({ id }: { id: string }) {
         </EditorDock>
       )}
 
-      {popup?.type === "open" && <OpenDialog current={doc} onClose={() => setPopup(undefined)} />}
+      {popup?.type === "menu" && (
+        <FileMenu
+          current={doc.id}
+          openKey={`${IS_MAC ? "Cmd" : "Ctrl"}+O`}
+          onOpen={(blocked) => {
+            // 画面を閉じたときに、ファイル名のボタンに戻れるようにする
+            fileButton.current?.focus();
+            setPopup({ type: "open", blocked });
+          }}
+          onSaveAs={() => {
+            fileButton.current?.focus();
+            setPopup({ type: "saveAs" });
+          }}
+          onClose={(back) => {
+            if (back) fileButton.current?.focus();
+            setPopup((p) => (p?.type === "menu" ? undefined : p));
+          }}
+        />
+      )}
+      {popup?.type === "open" && (
+        <OpenDialog current={doc} blocked={popup.blocked} onClose={() => setPopup(undefined)} />
+      )}
+      {popup?.type === "saveAs" && (
+        <SaveAsDialog
+          title={popup.draft ? "下書きを保存して開く" : "別名で保存"}
+          hint={
+            popup.draft
+              ? "下書きを新しいファイルに保存し、別のタブで開きます。このタブのモデルは変わりません。"
+              : `今の画面の内容を、保存していない編集も含めて新しいファイルに保存し、別のタブで開きます。このタブは、${visible(doc.fileName)} のまま残ります。確認済みの記録は写しません。`
+          }
+          model={popup.draft?.model ?? model}
+          initial={popup.draft?.name ?? `${baseName(doc.fileName)}-2`}
+          current={doc}
+          onSaved={(name) => {
+            const rest = dirty && !popup.draft ? "。編集は、まだこのファイルに保存していません" : "";
+            document.setNotice({
+              text: `${visible(name)} に保存し、別のタブで開きました。このタブは ${visible(doc.fileName)} のままです${rest}`,
+              error: false,
+            });
+          }}
+          onClose={() => setPopup(undefined)}
+        />
+      )}
       {popup?.type === "database" && (
         <DatabaseDialog
           initial={model.database}
@@ -697,7 +771,12 @@ export function App({ id }: { id: string }) {
         />
       )}
       {popup?.type === "convert" && (
-        <ConvertDialog model={model} fileName={doc.fileName} onClose={() => setPopup(undefined)} />
+        <ConvertDialog
+          model={model}
+          fileName={doc.fileName}
+          onSaveAs={(draft, name) => setPopup({ type: "saveAs", draft: { model: draft, name } })}
+          onClose={() => setPopup(undefined)}
+        />
       )}
       {popup?.type === "import" && (
         <ImportDialog
@@ -753,6 +832,10 @@ export function App({ id }: { id: string }) {
           saving={saving}
           onReopen={() => void document.open()}
           onOverwrite={(seen) => save({ seen })}
+          onSaveAs={() => {
+            document.keepEditing();
+            setPopup({ type: "saveAs" });
+          }}
           onClose={document.keepEditing}
         />
       )}

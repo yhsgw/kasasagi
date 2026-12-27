@@ -11,7 +11,9 @@ import { ModelFileError } from "../core/file.ts";
 import { DATABASES, isDatabase } from "../core/model.ts";
 import { createApp } from "./app.ts";
 import { browserCommand, openBrowser } from "./browser.ts";
-import { Places, SUFFIX } from "./places.ts";
+import { SUFFIX } from "./new-name.ts";
+import { Places } from "./places.ts";
+import { Recent, recentPath } from "./recent.ts";
 import { followLinks } from "./store.ts";
 import { Ticket } from "./ticket.ts";
 
@@ -81,6 +83,9 @@ if (positionals.length === 0 && !onTerminal) exit(USAGE);
 async function readPlaces(names: readonly string[]): Promise<Places> {
   const { prefix, home } = values;
   const places = prefix === undefined ? await Places.withHome(homedir()) : new Places({ prefix, home });
+  // コンテナの中には、残す場所がなく、渡したフォルダのほかは開けない
+  const kept = prefix === undefined ? recentPath(process.platform, process.env, homedir()) : undefined;
+  if (kept !== undefined) places.recent = new Recent(kept);
   const problems: string[] = [];
   for (const name of names) {
     const path = resolve(name);

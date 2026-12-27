@@ -9,7 +9,8 @@ import { DATABASES, emptyModel } from "../core/model.ts";
 import { ImportError, withoutConnection } from "./import/connection.ts";
 import { importFiles, importModel } from "./import/index.ts";
 import { readOther } from "./import/other.ts";
-import { type OpenedModel, PlaceError, type Places, SUFFIX } from "./places.ts";
+import { NameError, SUFFIX } from "./new-name.ts";
+import { type OpenedModel, PlaceError, type Places } from "./places.ts";
 import {
   NOTHING_REVIEWED,
   parseReviewed,
@@ -51,6 +52,7 @@ const ImportRequest = z.strictObject({
 
 const BrowseRequest = z.strictObject({ place: z.string() });
 const OpenRequest = z.strictObject({ place: z.string(), missing: z.boolean().default(false) });
+const CreateRequest = z.strictObject({ folder: z.string(), name: z.string() });
 const EnterRequest = z.strictObject({ code: z.string() });
 
 const MAX_BODY = 64 * 1024 * 1024;
@@ -58,6 +60,16 @@ const MAX_BODY = 64 * 1024 * 1024;
 const MAX_FILES = 256 * 1024 * 1024;
 /** DB から書き出したファイルを受け取るところ */
 const FILE_PATHS = ["/api/import/files", "/api/compare/files"];
+
+/** ファイルを扱えなかった理由のうち、利用者が直せるもの */
+const REASONS: Record<string, string> = {
+  EACCES: "ファイルかフォルダを使う権限がありません",
+  EPERM: "ファイルかフォルダを使う権限がありません",
+  EROFS: "読み取り専用のディスクなので、書き込めません",
+  ENOSPC: "ディスクの空きが足りません",
+  EDQUOT: "使えるディスクの量を超えています",
+  ENAMETOOLONG: "名前が長すぎます",
+};
 
 const CSP = [
   "default-src 'self'",
@@ -85,9 +97,12 @@ export function createApp(options: AppOptions): Hono {
     if (error instanceof ConflictError) return fail(c, 409, error.message);
     if (error instanceof ModelFileError) return fail(c, 422, error.message, { issues: error.issues });
     if (error instanceof PlaceError) return fail(c, 422, error.message, { code: "place" });
+    if (error instanceof NameError) return fail(c, 422, error.message, { code: "name" });
     if (error instanceof ImportError) return fail(c, 502, error.message);
-    // 詳しい内容は返さず、種類だけを記録する(要求の中身を記録に残さないため)
     const code = (error as NodeJS.ErrnoException).code;
+    const reason = code === undefined ? undefined : REASONS[code];
+    if (reason !== undefined) return fail(c, 422, `${reason}(${code})`);
+    // 詳しい内容は返さず、種類だけを記録する(要求の中身を記録に残さないため)
     console.error(`エラー: ${error.name}${code ? ` (${code})` : ""}`);
     return fail(c, 500, `処理に失敗しました${code ? `(${code})` : ""}`);
   });
@@ -177,6 +192,20 @@ export function createApp(options: AppOptions): Hono {
     return c.json({ id: (await places.open(body.place, body.missing)).id });
   });
 
+  // 新しいモデルの番号を決める。ファイルは、最初の保存で作る。「別名で保存」も、これに続けて保存する
+  app.post("/api/create", async (c) => {
+    const body = CreateRequest.safeParse(await readJson(c)).data;
+    if (!body) return fail(c, 400, "要求の形が正しくありません");
+    const { id, store } = await places.create(body.folder, body.name);
+    return c.json({ id, fileName: store.fileName });
+  });
+
+  app.get("/api/recent", async (c) => c.json(await places.listRecent()));
+  app.delete("/api/recent", async (c) => {
+    await places.clearRecent();
+    return c.json(await places.listRecent());
+  });
+
   /** 番号の示すモデルに対する処理。場所は、開くときに確かめたものから変わらない */
   const forModel =
     (work: (c: Context, opened: OpenedModel) => Promise<Response>) =>
@@ -194,13 +223,15 @@ export function createApp(options: AppOptions): Hono {
       if (file) opened.existed = true;
       const name = store.fileName.slice(0, -SUFFIX.length) || "model";
       const folder = dirname(opened.path);
+      const model = file ? parseModel(file.text) : emptyModel(name, opened.database);
+      if (file) places.used(opened);
       return c.json({
         id: opened.id,
         place: places.placeOf(opened.path),
         folder: places.labelOf(folder),
         fileName: store.fileName,
         revision: file?.revision ?? null,
-        model: file ? parseModel(file.text) : emptyModel(name, opened.database),
+        model,
         undecided: !file && opened.database === undefined,
         gone: !file && opened.existed,
       });
@@ -216,6 +247,7 @@ export function createApp(options: AppOptions): Hono {
       const text = serializeModel(validateModel(body?.model));
       const revision = await opened.store.write(text, base);
       opened.existed = true;
+      places.used(opened);
       return c.json({ revision });
     }),
   );

@@ -31,13 +31,13 @@ test("別の DB の下書きを、変えたものの一覧と一緒に作る。�
   await expect(page.getByRole("region", { name: "落としたもの" })).toContainText("order.order_uk");
 
   const waiting = page.waitForEvent("download");
-  await button(page, "BigQuery の下書きを保存").click();
+  await button(page, "BigQuery の下書きをダウンロード").click();
   const file = await waiting;
   expect(file.suggestedFilename()).toMatch(/\.bigquery\.kasasagi\.json$/);
   const draft = parseModel(await readFile(await file.path(), "utf8"));
   expect(draft.database).toBe("bigquery");
   expect(draft.tables).toHaveLength(trickyModel().tables.length);
-  await expect(page.getByRole("status").filter({ hasText: "保存しました" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "ダウンロードしました" })).toBeVisible();
 
   await button(page, "閉じる").click();
   await expect(page.locator(".toolbar .database")).toHaveText("PostgreSQL");

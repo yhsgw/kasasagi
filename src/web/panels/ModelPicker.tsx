@@ -1,5 +1,6 @@
-// 「モデルを開く」の中身。フォルダを 1 段ずつ見せ、モデルを選んでもらう。起動の直後の画面と、「開く」の両方で使う。
-import { type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
+// 「モデルを開く」の中身。フォルダを 1 段ずつ見せ、モデルを選ぶか、名前を付けて作ってもらう。
+// 起動の直後の画面、「開く」、「別名で保存」で使う。
+import { type MouseEvent, type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 import { visible } from "../../core/compare/safe-text.ts";
 import { ApiError, browse, type Listed, type Start } from "../api.ts";
 import { refreshTabs, urlOf, useOpenModels } from "../tabs.ts";
@@ -12,8 +13,12 @@ export function ModelPicker(props: {
   current?: string;
   /** 選んだときの処理。なければ、リンクのとおり、このタブで開く */
   onPick?(id: string): void;
+  /** 名前を付けて作る。別名で保存するときは、選ぶためのものは出さず、今ある名前として見せる */
+  naming: Naming & { saving?: boolean };
+  /** 最近使ったファイルなど、一覧の前に出すもの */
+  children?: ReactNode;
 }) {
-  const { start, from, current } = props;
+  const { start, from, current, naming } = props;
   const [listed, setListed] = useState<Listed>();
   const [problem, setProblem] = useState<string>();
   /** 次に一覧を出したときに、フォーカスを置くもの */
@@ -41,13 +46,24 @@ export function ModelPicker(props: {
     refreshTabs();
     if (from !== null)
       void load(from, { focus: current ?? "", instead: from === start.folder ? null : start.folder });
-    else list.current?.querySelector<HTMLElement>("[data-item]")?.focus();
+    else list.current?.querySelector<HTMLElement>("[data-item], .naming input")?.focus();
   }, [from, current, start.folder, load]);
 
+  const first = useRef(true);
   // 選んでいたもの、最初のもの、上のフォルダ、見出しの順に、あるものへフォーカスを置く。キーの操作を続けられるように、外には出さない
   useEffect(() => {
     if (!listed || target.current === undefined) return;
     const area = list.current;
+    const initial = first.current;
+    first.current = false;
+    // 名前を付けるために開いたか、選ぶものがなければ、名前の欄から始める
+    const name = area?.querySelector<HTMLInputElement>(".naming input");
+    if (initial && name && (naming.saving || !area?.querySelector("[data-item]"))) {
+      name.focus();
+      name.select();
+      target.current = undefined;
+      return;
+    }
     const wanted = target.current === "" ? null : `[data-item="${CSS.escape(target.current)}"]`;
     const found =
       (wanted && area?.querySelector<HTMLElement>(`.places ${wanted}`)) ||
@@ -56,7 +72,7 @@ export function ModelPicker(props: {
       area?.querySelector<HTMLElement>(".place h3");
     found?.focus();
     target.current = undefined;
-  }, [listed]);
+  }, [listed, naming.saving]);
 
   const up = () => {
     if (listed?.parent) void load(listed.parent, { focus: listed.place });
@@ -75,6 +91,12 @@ export function ModelPicker(props: {
       isNew && "新規",
       id === current ? "このタブ" : openModels.has(id) && "別のタブで開いています",
     ].filter(Boolean);
+    if (naming.saving)
+      return (
+        <span className="taken">
+          <bdi>{visible(name)}</bdi>
+        </span>
+      );
     return (
       <a
         href={urlOf(id)}
@@ -100,6 +122,7 @@ export function ModelPicker(props: {
       ref={list}
       onKeyDown={(e) => {
         if (e.ctrlKey || e.metaKey || e.altKey || e.nativeEvent.isComposing) return;
+        if (e.target instanceof HTMLInputElement) return;
         const all = items();
         const at = all.indexOf(e.target as HTMLElement);
         const to = {
@@ -114,7 +137,8 @@ export function ModelPicker(props: {
         e.preventDefault();
       }}
     >
-      {start.given.length > 0 && (
+      {props.children}
+      {start.given.length > 0 && !naming.saving && (
         <section aria-label="渡したもの">
           <h3>渡したもの</h3>
           <ul>
@@ -155,12 +179,11 @@ export function ModelPicker(props: {
               <li key={m.name}>{model(m.id, m.name)}</li>
             ))}
           </ul>
-          {listed.models.length === 0 && (
-            <p className="hint">
-              このフォルダに、モデルはありません。新しく作るには、端末で次のように起動します。
-              <br />
-              <code>kasasagi {quote(`${listed.place === "/" ? "" : listed.place}/myapp.kasasagi.json`)}</code>
-            </p>
+          {listed.models.length === 0 && <p className="hint">このフォルダに、モデルはありません。</p>}
+          {listed.writable ? (
+            <NameForm {...naming} folder={listed.place} />
+          ) : (
+            <p className="hint">このフォルダには書き込めないので、ここにモデルを作ることはできません。</p>
           )}
         </section>
       )}
@@ -173,8 +196,67 @@ export function ModelPicker(props: {
   );
 }
 
-/** 端末に貼って使える形。見えない文字を含む場所は、貼っても同じ場所にならないので、見える形で示すだけにする */
-const quote = (path: string): string => {
-  const shown = visible(path);
-  return /^[\w./\p{L}-]+$/u.test(shown) ? shown : `'${shown.replaceAll("'", "'\\''")}'`;
-};
+export interface Naming {
+  label: string;
+  button: string;
+  initial?: string;
+  /** 使えない名前などで断られたら、理由を投げる */
+  onName(folder: string, name: string): Promise<void>;
+}
+
+/** フォルダを移っても、打った名前は残る */
+function NameForm(props: Naming & { folder: string }) {
+  const [name, setName] = useState(props.initial ?? "");
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string>();
+  const id = useId();
+  const field = useRef<HTMLInputElement>(null);
+  // 断られた理由は、そのフォルダと名前だけのもの
+  // biome-ignore lint/correctness/useExhaustiveDependencies: フォルダが変わったときに消す
+  useEffect(() => setProblem(undefined), [props.folder]);
+  return (
+    <form
+      className="naming"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (busy) return;
+        setBusy(true);
+        setProblem(undefined);
+        props
+          .onName(props.folder, name)
+          .catch((e: Error) => {
+            setProblem(visible(e.message));
+            field.current?.focus();
+          })
+          .finally(() => setBusy(false));
+      }}
+    >
+      <label htmlFor={`${id}-name`}>{props.label}</label>
+      <div>
+        <input
+          id={`${id}-name`}
+          ref={field}
+          type="text"
+          spellCheck={false}
+          autoComplete="off"
+          value={name}
+          aria-invalid={problem !== undefined}
+          aria-describedby={problem === undefined ? undefined : `${id}-problem`}
+          onChange={(e) => {
+            setName(e.target.value);
+            setProblem(undefined);
+          }}
+        />
+        <span>.kasasagi.json</span>
+        <button type="submit" disabled={busy}>
+          {props.button}
+        </button>
+      </div>
+      {problem !== undefined && (
+        <p className="problem" role="alert" id={`${id}-problem`}>
+          {problem}
+        </p>
+      )}
+    </form>
+  );
+}
