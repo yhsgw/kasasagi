@@ -19,6 +19,8 @@ check() { # 引数: 名前 ポート オプション…
   shift 2
   mkdir "$work/$name"
   cp examples/shop.kasasagi.json "$work/$name/モデル 1.kasasagi.json"
+  # 後ろのコマンドがログを作る前に読んでも、失敗しないようにする
+  : >"$work/log-$name"
   ./kasasagi "$work/$name/モデル 1.kasasagi.json" --port "$port" "$@" >"$work/log-$name" 2>&1 &
   pid=$!
   url=

@@ -217,6 +217,8 @@ start() { # 引数: 名前 環境変数の指定… -- 引数…。端末につ�
   while [ "$1" != -- ]; do settings+=("$1"); shift; done
   shift
   log=$work/out-$name
+  # 後ろのコマンドがログを作る前に読んでも、失敗しないようにする
+  : >"$log"
   mkfifo "$work/in-$name"
   env "PATH=$work/path:$PATH" SSH_CONNECTION= DISPLAY=:99 PGPASSWORD=himitsu "${settings[@]}" bash -c \
     "$(declare -f on_terminal); on_terminal \"\$@\"" - "${repository_command:-./kasasagi}" "$@" <"$work/in-$name" >"$log" 2>&1 &
