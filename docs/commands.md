@@ -3,16 +3,16 @@
 画面を開かずに、設計の検査、DDL の出力、DB や別のファイルとの比較、DB をモデルに合わせる SQL の作成ができます。結果は終了コードでも分かるので、スクリプトから使えます。
 
 ```sh
-./kasasagi check   myapp.kasasagi.json                 # 設計の誤りを調べる
-./kasasagi ddl     myapp.kasasagi.json                 # DDL を出す
-./kasasagi compare myapp.kasasagi.json --db            # DB と比べる
-./kasasagi compare myapp.kasasagi.json --with old.kasasagi.json   # 別のファイルと比べる
-./kasasagi alter   myapp.kasasagi.json --db            # DB をモデルに合わせる SQL を作る
+kasasagi check   myapp.kasasagi.json                 # 設計の誤りを調べる
+kasasagi ddl     myapp.kasasagi.json                 # DDL を出す
+kasasagi compare myapp.kasasagi.json --db            # DB と比べる
+kasasagi compare myapp.kasasagi.json --with old.kasasagi.json   # 別のファイルと比べる
+kasasagi alter   myapp.kasasagi.json --db            # DB をモデルに合わせる SQL を作る
 ```
 
 モデルのファイルは書き換えません。DB からは、読み取り専用で定義だけを読みます。**どのコマンドも、DB には何も書きません。** 結果は標準出力に、知らせと失敗の理由は標準エラーに出します。
 
-最初の 1 回は、コマンド用のイメージを作るので時間がかかります。
+このページのコマンドは、`npm install -g kasasagi` で[入れた](usage.md#入れる更新する削除する)ときの書き方です。入れずに使うときは `kasasagi` を `npx kasasagi` に、[コンテナで動かす](container.md)ときは `./kasasagi` に読み替えてください。スクリプトの中では、`npx --yes kasasagi@0.1.0` のように版を決めて使うと、入れてよいかを聞かれず、結果も変わりません。
 
 ## 終了コード
 
@@ -20,7 +20,7 @@
 |---|---|
 | 0 | 違いがない |
 | 1 | 違いがある。`check`、`ddl`、`alter` では、設計にエラーがある |
-| 2 | 実行できなかった。指定の誤り、ファイルを開けない、DB に接続できない、イメージを作れないなど |
+| 2 | 実行できなかった。指定の誤り、ファイルを開けない、DB に接続できない、対応していない Node.js など |
 | 3 | 確かな違いはないが、人が確かめるものがある |
 
 `alter` の 0 と 3 は、少し意味が違います。[alter の終了コード](#alter-の終了コード)を見てください。
@@ -45,13 +45,13 @@ PostgreSQL、MySQL、MariaDB では `--db` を付けます。接続先は環境�
 
 ```sh
 export PGHOST=db.example.com PGUSER=reader PGDATABASE=myapp
-./kasasagi compare myapp.kasasagi.json --db
+kasasagi compare myapp.kasasagi.json --db
 ```
 
 - **パスワードは、引数では受け取りません。** 環境変数(`PGPASSWORD`、`MYSQL_PWD`)か、PostgreSQL では `~/.pgpass` で渡してください。`postgres://…` の形の指定も受け取りません。
 - PostgreSQL で比べるスキーマは、モデルに書いたスキーマ(なければ `public`)です。`--schema <名前>` で変えられます。
 - PostgreSQL の通信の暗号化は `PGSSLMODE` で決まります。MySQL と MariaDB では、使えるときは暗号化します。サーバーの証明書は、`MYSQL_SSL_CA` を指定したときだけ確かめます。
-- 同じ PC の DB と比べるときは、Linux では `--local-db` を付けて、ホストに `localhost` を指定します。macOS では `--local-db` を付けずに、ホストに `host.docker.internal` を指定します。
+- 同じ PC の DB と比べるときは、ホストに `localhost` を指定します。コンテナで動かしているときは、[別の指定](container.md#localhost-の-db)が要ります。
 - 相手に見えるテーブルが 1 つもないときは、比べずに 2 で終わります。
 
 ### ファイルと比べる
@@ -106,7 +106,7 @@ MySQL と MariaDB では、権限のないテーブルは、エラーになら�
 名前が変わったものは、片方だけにある 2 つのものとして出ます。改名かもしれない組があれば、根拠と一緒に示します。改名なら、示された指定を付けてください。
 
 ```sh
-./kasasagi compare myapp.kasasagi.json --db --rename customers.tel=customers.phone
+kasasagi compare myapp.kasasagi.json --db --rename customers.tel=customers.phone
 ```
 
 テーブルとビューは `名前=名前`、カラムは `表.カラム=表.カラム` と書きます。前がモデルの名前、後ろが相手の名前です。どちらが新しい名前かは、比べても分からないので、結果には「名前が違います: モデル `tel`、DB `phone`」のように両方を並べます。`.` や `=` などを含む名前は、結果に出たとおりに `"…"` で囲みます。
@@ -120,7 +120,7 @@ MySQL と MariaDB では、権限のないテーブルは、エラーになら�
 確かめて問題がなかったものは、id を指定して記録できます。違いと分かっていて残しておくものにも使えます。
 
 ```sh
-./kasasagi compare myapp.kasasagi.json --db --accept view:monthly_sales:sql
+kasasagi compare myapp.kasasagi.json --db --accept view:monthly_sales:sql
 ```
 
 - 記録は、モデルの隣の `myapp.kasasagi-reviewed.json` に書きます。モデルをリンクで指定したときは、リンクの先のファイルの隣です。`--reviewed <ファイル>` で変えられます。git で管理すると、記録もレビューできます。
@@ -156,7 +156,7 @@ JSON の主な項目は次のとおりです。項目は増えることがあり
 `alter` は、DB を読んでモデルと比べ、**DB をモデルに合わせる SQL** を作ります。使えるのは PostgreSQL だけです。接続先は、[`compare`](#db-と比べる)と同じように指定します。
 
 ```sh
-./kasasagi alter myapp.kasasagi.json --db --output change.sql
+kasasagi alter myapp.kasasagi.json --db --output change.sql
 ```
 
 SQL は `--output` のファイルに、要約は標準エラーに出ます。`--output` がなければ、SQL を標準出力に出します。**流すのは人です。** 流すまでの手順は、[止めずに、安全に変える手順](safe-changes.md)にあります。
@@ -223,7 +223,7 @@ DB を、モデル myapp に合わせる SQL を change.sql に書きました�
 ```
 
 ```sh
-./kasasagi alter myapp.kasasagi.json --db --output change.sql \
+kasasagi alter myapp.kasasagi.json --db --output change.sql \
   --rename customers.tel=customers.phone \
   --include unique:customers.customers_code_key
 ```
@@ -269,7 +269,7 @@ ALTER TABLE public.customers ADD CONSTRAINT customers_code_key UNIQUE (code);
 | 指定 | 内容 |
 |---|---|
 | `--db` | 必ず付けます。ファイルとの違いからは作れません |
-| `--schema <名前>`、`--local-db` | `compare` と同じです |
+| `--schema <名前>` | `compare` と同じです |
 | `--rename <モデルの名前>=<DB の名前>` | 改名の SQL にします。カラムは `表.カラム=表.カラム` です。繰り返せます |
 | `--include <id>` | 危険な変更を 1 つ、SQL に含めます。繰り返せます |
 | `--output <ファイル>` | SQL をファイルに書きます。同じ名前のファイルがあれば置き換えます |
@@ -307,4 +307,4 @@ ALTER TABLE public.customers ADD CONSTRAINT customers_code_key UNIQUE (code);
 - **結果には、DB の定義が入ります。** 公開の CI の記録などに出してよいかを確かめてください。デフォルト値やコメントに、パスワードなどを書かないでください。
 - 接続先のホスト、利用者の名前、パスワードは、結果にも失敗の理由にも出しません。
 - 名前やコメントの中の制御文字と改行は、見える形に直して出します。それでも、中の文は DB に書ける人なら誰でも決められるので、指示として扱わないでください。
-- `--db` を付けないコマンドは、通信できないコンテナで動きます。
+- 通信するのは、`--db` を付けたときだけです。コンテナで動かすと、`--db` を付けないコマンドは、通信そのものができなくなります。

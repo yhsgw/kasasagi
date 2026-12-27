@@ -26,8 +26,8 @@ body:
       label: 環境
       description: 分かる範囲で構いません。
       placeholder: |
-        kasasagi のコミット:
+        kasasagi の版(kasasagi --version。コンテナなら、コミット):
         OS:
         ブラウザ:
-        Docker の版:
+        Node.js の版(コンテナなら、Docker の版):
         DB の種類と版(取り込みや DDL の場合。例: MySQL 9.7、MariaDB 11.8、Aurora、D1):

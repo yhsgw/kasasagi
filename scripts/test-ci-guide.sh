@@ -2,6 +2,7 @@
 # docs/ci.md の例から、DB の設定とコマンドを取り出して、書いてあるとおりに動かす。
 # docs/safe-changes.md の「基本の流れ」も、同じ DB で動かす。ほかの SQL は test/db/safe-changes.test.ts で動かす。
 # CI のランナーの代わりに、使い捨ての DB を 127.0.0.1 の空いているポートで起動する。
+# npm のパッケージは、npm から取らずに、このソースから作ったものに置き換える。
 # macOS 標準の bash 3.2 でも動く書き方にしている。
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -57,6 +58,7 @@ save_block "GitHub Actions の例" 1 postgresql.yml
 save_block "MySQL、MariaDB" 1 mysql.yml
 save_block "MySQL、MariaDB" 2 mariadb.yml
 save_block "SQLite" 1 sqlite.yml
+save_block "コンテナで動かす" 1 container.yml
 save_block "結果の扱い" 1 allow-review.sh
 save_block "要確認が出たとき" 1 accept-view.sh
 save_block "移行のツールが作るテーブル" 1 accept-table.sh
@@ -69,14 +71,19 @@ example=$work/postgresql.yml
 uses=$(grep -c 'uses:' "$example")
 [ "$uses" -gt 0 ] || fail "アクションがない"
 [ "$(grep -Ec 'uses: [a-z/-]+@[0-9a-f]{40} # v[0-9.]+$' "$example")" = "$uses" ] || fail "ハッシュで固定していないアクションがある"
-[ "$(grep -c '^ *persist-credentials: false$' "$example")" = "$uses" ] || fail "persist-credentials: false のない checkout がある"
+[ "$(grep -c '^ *persist-credentials: false$' "$example")" = "$(grep -c 'uses: actions/checkout@' "$example")" ] || fail "persist-credentials: false のない checkout がある"
 [ "$(under "$example" 'permissions:')" = "contents: read" ] || fail "permissions が contents: read だけでない"
-grep -q '^ *KASASAGI_COMMIT: <固定するコミット>$' "$example" || fail "kasasagi のコミットを固定する行がない"
+container=$work/container.yml
+grep -q '^ *KASASAGI_COMMIT: <固定するコミット>$' "$container" || fail "kasasagi のコミットを固定する行がない"
+version=$(sed -n 's/^  "version": "\([^"]*\)",$/\1/p' package.json)
+# 今の版に固定した呼び方だけを使っていること。ワークフローの中では、入れてよいかを聞かせない
+grep -h 'npx' "$work"/*.yml | grep -vF "npx --yes kasasagi@$version " && fail "例に、版を固定していない npx がある"
+grep -ho 'kasasagi@[^ `]*' "$guide" | grep -vxF -e "kasasagi@$version" -e kasasagi@latest && fail "手引きに、今の版と違う番号がある"
 grep -Eq 'pull_request_target|secrets\.|continue-on-error|--accept' "$work"/*.yml && fail "例に、使ってはいけないものがある"
 echo "OK: 手引きの例の設定"
 
 if [ "$(uname -s)" != Linux ]; then
-  echo "手引きの手順は --local-db を使うので、Linux だけで動かす"
+  echo "DB につなぐために、コンテナにホストのネットワークを使わせるので、Linux だけで動かす"
   exit 0
 fi
 
@@ -128,6 +135,24 @@ exec docker run --rm --interactive --network none --user "$(id -u):$(id -g)" \
 TEXT
   chmod +x "$work/bin/sqlite3"
 fi
+
+# npx の代わり。名前と版を確かめてから、作ったパッケージを、手引きと同じように npx で動かす
+mkdir "$work/package"
+docker run --rm --init --pull never --network none --user "$(id -u):$(id -g)" --cpus 1 --memory 2g \
+  --volume "$root:/work/app:ro" --volume "$work/package:/out" \
+  kasasagi-dev:local node scripts/build-package.ts /out >"$work/out" 2>&1 || fail "パッケージを作れない"
+cat >"$work/bin/npx" <<TEXT
+#!/bin/sh
+[ "\$1" = --yes ] && shift
+[ "\$1" = kasasagi@$version ] || { echo "npx に渡したものが違う: \$1" >&2; exit 9; }
+shift
+exec docker run --rm --init --pull never --network host --user "\$(id -u):\$(id -g)" --env NO_COLOR=1 \\
+  --env PGHOST --env PGPORT --env PGDATABASE --env PGUSER --env MYSQL_HOST --env MYSQL_TCP_PORT --env MYSQL_DATABASE --env MYSQL_USER \\
+  --mount "type=bind,source=$work,target=$work" --workdir "\$PWD" \\
+  kasasagi-dev:local npx --yes --offline --package="$work/package/kasasagi-$version.tgz" -- kasasagi "\$@"
+TEXT
+printf '#!/bin/sh\nexec npx --yes kasasagi@%s "$@"\n' "$version" >"$work/bin/kasasagi"
+chmod +x "$work/bin/npx" "$work/bin/kasasagi"
 export PATH="$work/bin:$PATH"
 
 start_db() { # 引数: 例のファイル ポート データの場所。コンテナの ID を出す
@@ -155,8 +180,6 @@ repo() { # 引数: 名前
   log=$work/log-$1
   mkdir -p "$log" "$work/$1/db/migrations"
   ln -s "$root" "$work/$1/.kasasagi"
-  printf '#!/bin/sh\nexec "%s/kasasagi" "$@"\n' "$root" >"$work/$1/kasasagi"
-  chmod +x "$work/$1/kasasagi"
   cd "$work/$1"
 }
 expect_script() { # 引数: 終了コード(「0 以外」は failed) スクリプトのファイル
@@ -188,16 +211,16 @@ export KASASAGI_COMMIT
   cd "$work/fetch"
   export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.file://$work/origin.insteadOf"
   export GIT_CONFIG_VALUE_0=https://github.com/yhsgw/kasasagi.git
-  expect_step 0 "$example" "kasasagi を取り出す"
+  expect_step 0 "$container" "kasasagi を取り出す"
 )
 [ "$(cat "$work/fetch/.kasasagi/version")" = 1 ] || fail "指定したコミットを取り出さない"
 
 # 要確認だけを通す例。1 と 2 は失敗のままにする。終了コードだけを返す、代わりのコマンドで確かめる
-mkdir -p "$work/codes/.kasasagi"
-printf '#!/bin/sh\nexit "$CODE"\n' >"$work/codes/.kasasagi/kasasagi"
-chmod +x "$work/codes/.kasasagi/kasasagi"
+mkdir "$work/codes"
+printf '#!/bin/sh\nexit "$CODE"\n' >"$work/codes/npx"
+chmod +x "$work/codes/npx"
 for pair in 0:0 1:1 2:2 3:0; do
-  (cd "$work/codes" && CODE=${pair%:*} expect_script "${pair#*:}" "$work/allow-review.sh")
+  (PATH=$work/codes:$PATH CODE=${pair%:*} expect_script "${pair#*:}" "$work/allow-review.sh")
 done
 
 # 3 つの DB を同時に起動しておく
@@ -220,10 +243,13 @@ test_postgresql() {
   PGPORT=$(port_of "$pg" 5432)
   export PGPORT
   cp "$root/examples/shop.kasasagi.json" db/myapp.kasasagi.json
-  ./kasasagi ddl db/myapp.kasasagi.json --output db/migrations/0001_first.sql 2>/dev/null
+  kasasagi ddl db/myapp.kasasagi.json --output db/migrations/0001_first.sql 2>/dev/null
   expect_step 0 "$example" "$check_step"
   expect_step 0 "$example" "$migrate_step"
   expect_step 0 "$example" "$compare_step"
+  # コンテナで動かす手順でも、同じ結果になる
+  expect_step 0 "$container" "$check_step"
+  expect_step 0 "$container" "$compare_step"
 
   # 移行だけを変えると、ずれを見つける
   echo 'ALTER TABLE orders ADD COLUMN cancelled_at timestamptz;' >db/migrations/0002_cancel.sql
@@ -231,6 +257,9 @@ test_postgresql() {
   expect_step 0 "$example" "$migrate_step"
   expect_step 1 "$example" "$compare_step"
   grep -q 'id=column:orders.cancelled_at' "$log/out" || fail "ずれが結果に出ない"
+  cp "$log/out" "$log/package"
+  expect_step 1 "$container" "$compare_step"
+  cmp "$log/package" "$log/out" || fail "npm のパッケージとコンテナで、結果が違う"
 
   # 途中の移行が失敗したら、続きが通っても失敗にする
   echo 'ALTER TABLE nothing ADD COLUMN x integer;' >db/migrations/0002_cancel.sql
@@ -245,8 +274,8 @@ test_postgresql() {
   expect_step 0 "$example" "$migrate_step"
   expect_step 1 "$example" "$compare_step"
   cp db/myapp.kasasagi.json myapp.kasasagi.json
-  # 同じ PC の DB なので --local-db を足す。手で 1 行ずつ流すときと同じように、3 で終わる alter の後も続ける
-  sed 's/^\(\.\/kasasagi .*--db\)/\1 --local-db/; s/^\.\/kasasagi alter .*/& || [ $? = 3 ]/' "$work/basic.sh" >"$log/run.sh"
+  # 手で 1 行ずつ流すときと同じように、3 で終わる alter の後も続ける
+  sed 's/^kasasagi alter .*/& || [ $? = 3 ]/' "$work/basic.sh" >"$log/run.sh"
   expect_script 1 "$log/run.sh"
   [ -s before.dump ] || fail "写しがない"
   grep -q '^CREATE INDEX orders_customer_id_idx ON public.orders' change.sql || fail "足す SQL がない"
@@ -284,11 +313,11 @@ INSERT INTO customers VALUES (1, '090');
 TEXT
   empty_db
   expect_step 0 "$example" "$migrate_step"
-  echo './kasasagi alter db/myapp.kasasagi.json --db --local-db' >"$log/run.sh"
+  echo 'kasasagi alter db/myapp.kasasagi.json --db' >"$log/run.sh"
   expect_script 3 "$log/run.sh"
   options=$(sed -n -e 's/^ *改名なら //p' -e 's/^ *含めるには //p' "$log/err" | tr '\n' ' ')
   [ "$(echo "$options" | grep -o -e '--[a-z]*' | tr '\n' ' ')" = "--include --include --rename " ] || fail "案内が違う: $options"
-  printf './kasasagi alter db/myapp.kasasagi.json --db --local-db --output change.sql %s\n' "$options" >"$log/run.sh"
+  printf 'kasasagi alter db/myapp.kasasagi.json --db --output change.sql %s\n' "$options" >"$log/run.sh"
   expect_script 0 "$log/run.sh"
   psql --no-psqlrc --quiet --set ON_ERROR_STOP=1 --file=change.sql >"$log/out" 2>&1 || fail "案内した変更の SQL が失敗する"
   expect_step 0 "$example" "$compare_step"
@@ -296,7 +325,7 @@ TEXT
 
   # 確認済みにする。ツールのテーブルと、DB が書き直したビュー
   cp "$root/examples/library-views.kasasagi.json" db/myapp.kasasagi.json
-  ./kasasagi ddl db/myapp.kasasagi.json --output db/migrations/0001_first.sql 2>/dev/null
+  kasasagi ddl db/myapp.kasasagi.json --output db/migrations/0001_first.sql 2>/dev/null
   echo 'CREATE TABLE schema_migrations (version text PRIMARY KEY);' >db/migrations/0002_tool.sql
   empty_db
   expect_step 0 "$example" "$migrate_step"

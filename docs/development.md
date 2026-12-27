@@ -62,7 +62,7 @@ HOST_UID=$(id -u) HOST_GID=$(id -g) docker compose up -d --wait db-new db-18 db-
 
 ## 配布用のパッケージ
 
-コンテナを使わずに Node.js で直接動かすための、npm 形式のパッケージを作れます。まだ公開していません。
+コンテナを使わずに Node.js で直接動かすための、npm のパッケージを作れます。公開の手順は、[版を公開する](#版を公開する)にあります。
 
 ```sh
 ./dev package        # out/kasasagi-<版>.tgz を作る。公開はしない
@@ -111,7 +111,10 @@ HOST_UID=$(id -u) HOST_GID=$(id -g) docker compose up -d --wait db-new db-18 db-
 
    ```sh
    ./dev run npm version 0.1.1 --no-git-tag-version   # package.json と package-lock.json の版を変える
+   grep -rn 'kasasagi@0' README.md docs               # 使い方の文書に書いた版を、新しい版に書き換える
    ```
+
+   書き換えていない文書があると、単体テストが失敗します。この章の番号は例なので、そのままで構いません。
 
 2. PR を `main` に入れ、そのコミットにタグを付けて送ります。タグは 1 つずつ送ります。
 

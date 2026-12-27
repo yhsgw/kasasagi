@@ -31,13 +31,13 @@ kasasagi は DB に何も書きません。[`alter`](commands.md#db-を変える
 
 ```sh
 pg_dump --format=custom --file=before.dump
-./kasasagi alter myapp.kasasagi.json --db --output change.sql
+kasasagi alter myapp.kasasagi.json --db --output change.sql
 # 練習し、change.sql を読んでから流す
 PGOPTIONS='-c lock_timeout=5s' psql --no-psqlrc --set ON_ERROR_STOP=1 --file=change.sql
-./kasasagi compare myapp.kasasagi.json --db
+kasasagi compare myapp.kasasagi.json --db
 ```
 
-接続先は、どのコマンドも環境変数で指定します。`alter` と `compare` で同じ PC の DB につなぐときは、[指定が要ります](commands.md#db-と比べる)。`alter` と `compare` には読み取りだけの利用者で足りますが、流すには表の所有者の権限が要ります。
+接続先は、どのコマンドも環境変数で指定します。コンテナで動かしていて、同じ PC の DB につなぐときは、[指定が要ります](container.md#localhost-の-db)。`alter` と `compare` には読み取りだけの利用者で足りますが、流すには表の所有者の権限が要ります。
 
 ### 失敗したとき
 
@@ -124,7 +124,7 @@ COMMIT;
 短く止めて改名するだけなら、モデルの名前を先に変え、`--rename` を付けて SQL を作れます。`=` の前がモデルの名前です。
 
 ```sh
-./kasasagi alter myapp.kasasagi.json --db --output change.sql --rename clients=customers
+kasasagi alter myapp.kasasagi.json --db --output change.sql --rename clients=customers
 ```
 
 この SQL は、古い名前のビューを作りません。両方の名前で動かすときは、上の文を使ってください。
@@ -147,7 +147,7 @@ ALTER TABLE payments DROP COLUMN note;
 消す文は、モデルから列を消した後に、`alter` でも作れます。消える値の数を調べる SELECT 文と、一緒に消えるもの、使っていて失敗するものの名前が出ます。
 
 ```sh
-./kasasagi alter myapp.kasasagi.json --db --output change.sql --include column:payments.note
+kasasagi alter myapp.kasasagi.json --db --output change.sql --include column:payments.note
 ```
 
 消すのはすぐ終わりますが、戻せません。**`CASCADE` は付けないでください。** 使っているビューなども一緒に消えます。付けなければ、使っているものがあるときは失敗し、名前が分かります。
@@ -341,7 +341,7 @@ COMMIT;
 列を消す文は、`alter` でも作れます。**先に、上のトリガーと関数を消す文を流してください。** 残したまま列を消すと、その表への書き込みがすべて失敗します。`alter` は、トリガーの関数の中を調べません。
 
 ```sh
-./kasasagi alter myapp.kasasagi.json --db --output change.sql \
+kasasagi alter myapp.kasasagi.json --db --output change.sql \
   --include column:payments.amount_old --include index:payments.payments_amount_old_idx
 ```
 

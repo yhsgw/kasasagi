@@ -49,7 +49,7 @@ GRANT SELECT, SHOW VIEW ON データベース.ビュー TO 'kasasagi'@'%';
 通信は、選ばなければ暗号化されますが、接続先が本物かどうかは確かめません。ネットワーク越しの DB には、「暗号化し、サーバーの証明書も確かめる」を選んでください。DB が専用の認証局の証明書を使っているときは、CA 証明書(PEM 形式)を指定して起動します。
 
 ```sh
-MYSQL_SSL_CA=~/certs/ca.pem ./kasasagi ~/myapp.kasasagi.json
+MYSQL_SSL_CA=~/certs/ca.pem kasasagi ~/myapp.kasasagi.json
 ```
 
 - MariaDB 11.4 以降は、証明書を設定していなくても、自動で作った証明書で暗号化します。この証明書は確かめられないので、「証明書も確かめる」を選ぶと接続できません。

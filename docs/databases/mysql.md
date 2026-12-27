@@ -42,7 +42,7 @@ GRANT SELECT, SHOW VIEW ON データベース.ビュー TO 'kasasagi'@'%';
 通信は、選ばなければ暗号化されますが、接続先が本物かどうかは確かめません。ネットワーク越しの DB には、「暗号化し、サーバーの証明書も確かめる」を選んでください。DB が専用の認証局の証明書を使っているときは、CA 証明書(PEM 形式)を指定して起動します。
 
 ```sh
-MYSQL_SSL_CA=~/certs/ca.pem ./kasasagi ~/myapp.kasasagi.json
+MYSQL_SSL_CA=~/certs/ca.pem kasasagi ~/myapp.kasasagi.json
 ```
 
 ## ファイルから取り込む

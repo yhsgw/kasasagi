@@ -27,10 +27,8 @@ PostgreSQL の設計、DDL の生成、DB からの取り込みができます�
 クラウドや社内の DB は、専用の認証局の証明書を使っていることがあります。そのときは、認証局の CA 証明書(PEM 形式)を環境変数で指定して起動します。
 
 ```sh
-PGSSLROOTCERT=~/certs/ca.pem ./kasasagi ~/myapp.kasasagi.json
+PGSSLROOTCERT=~/certs/ca.pem kasasagi ~/myapp.kasasagi.json
 ```
-
-ファイルは読み取り専用でコンテナに渡されます。
 
 ## Aurora PostgreSQL
 
