@@ -67,7 +67,7 @@ DATABASES=(db-new db-18 db-old mysql-97 mysql-84 mariadb-123 mariadb-118 mariadb
 db_up() { compose up -d --wait "${DATABASES[@]}"; }
 db_down() { compose rm -sf "${DATABASES[@]}" >/dev/null 2>&1 || true; }
 
-test_app() { scripts/test-app.sh && scripts/test-ci-guide.sh; }
+test_app() { scripts/test-app.sh && scripts/test-start.sh && scripts/test-ci-guide.sh; }
 
 # 手引きの検査は DB を 3 つ起動する。画面テスト、DB のテストと 3 つ重ねると、画面テストが時間切れに
 # なるほど遅くなるので、DB のテストのあとに動かす。それでも、重なる間は画面テストが遅くなり、全体が 1 分ほど延びる
@@ -99,7 +99,7 @@ check() {
   parallel \
     "db-and-guide=db_then_guide" \
     "e2e=compose run --rm -T --no-deps e2e npm run -s test:e2e" \
-    "app=scripts/test-app.sh" || failed=1
+    "app=scripts/test-app.sh && scripts/test-start.sh" || failed=1
   return "$failed"
 }
 

@@ -1,7 +1,7 @@
 // check、ddl、compare、alter。結果は標準出力、知らせと失敗の理由は標準エラーに出す。
 // 終了コード: 0 は違いなし、1 は確かな違い(check、ddl、alter では設計のエラー)、2 は実行できなかった、
 // 3 は要確認だけ(alter では、SQL に含めていない違いが残る)。
-import { readFile, stat, writeFile } from "node:fs/promises";
+import { readFile, realpath, stat, writeFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { type ParseArgsOptionsConfig, parseArgs } from "node:util";
 import { includeOption, normalId } from "../core/alter/options.ts";
@@ -34,7 +34,7 @@ import {
   serializeReviewed,
   withReviewed,
 } from "../server/reviewed.ts";
-import { ConflictError, ModelStore } from "../server/store.ts";
+import { ConflictError, followLinks, ModelStore } from "../server/store.ts";
 
 export interface Output {
   stdout(text: string): void;
@@ -230,7 +230,10 @@ async function writeSql(text: string, path: string | undefined, output: Output):
     output.stdout(text);
     return;
   }
-  if (path.endsWith(".kasasagi.json")) fail("--output に、モデルのファイルは指定できません");
+  // モデルを指すリンクにも書かない
+  const target = await realpath(path).catch(() => path);
+  if ([path, target].some((p) => p.endsWith(".kasasagi.json")))
+    fail("--output に、モデルのファイルは指定できません");
   await writeFile(path, text).catch((e: NodeJS.ErrnoException) =>
     fail(`--output のファイルに書けません(${e.code})`),
   );
@@ -312,7 +315,8 @@ async function compareCommand(args: string[], output: Output): Promise<ExitCode>
   if (values.schema !== undefined && !values.db) fail("--schema は --db と一緒に使ってください");
 
   const mine = await readModel(file);
-  const reviewedPath = values.reviewed ?? reviewedPathOf(file);
+  // 同じモデルなら、どのリンクから開いても同じ記録を使う
+  const reviewedPath = values.reviewed ?? reviewedPathOf(await followLinks(file));
   const store = new ModelStore(reviewedPath);
   // 読めない記録を「ない」ことにすると、書き足したときに消してしまう。DB につなぐ前に確かめる
   const recorded = await readReviewed(store, values.reviewed !== undefined && values.accept.length === 0);
@@ -369,7 +373,9 @@ async function readReviewed(
 ): Promise<{ value: Reviewed; revision: string | null }> {
   const found = await store
     .read()
-    .catch((e: NodeJS.ErrnoException) => fail(`確認済みの記録を開けません(${e.code})`));
+    .catch((e: NodeJS.ErrnoException) =>
+      e instanceof ModelFileError ? fail(visible(e.message)) : fail(`確認済みの記録を開けません(${e.code})`),
+    );
   if (found === null) {
     if (required) fail(`確認済みの記録がありません: ${visible(store.fileName)}`);
     return { value: NOTHING_REVIEWED, revision: null };

@@ -2,9 +2,36 @@
 # kasasagi をコンテナで動かす。ホストに必要なのは Docker だけ。
 # macOS 標準の bash 3.2 でも動く書き方にしている。
 set -euo pipefail
+unset CDPATH
 
-root=$(cd "$(dirname "$0")" && pwd)
-port=5178
+die() { echo "$1" >&2; exit 2; }
+
+# リンクなら、指している先をたどって返す。macOS には readlink -f がない版があるので、1 つずつたどる。
+# 先のファイルがあるかは、呼ぶ側で確かめる
+follow() {
+  local path=$1 target count=0
+  while [ -L "$path" ]; do
+    count=$((count + 1))
+    [ "$count" -le 40 ] || die "リンクが循環しています: $1"
+    target=$(readlink "$path")
+    case "$target" in
+      /*) path=$target ;;
+      *) path=$(dirname "$path")/$target ;;
+    esac
+  done
+  printf '%s\n' "$path"
+}
+# リンクのフォルダの .. を、ファイルを開くときと同じに扱うため、-P を付ける
+folder_of() { (cd -P "$(dirname "$1")" && pwd); }
+
+# PATH に置いたリンクから呼ばれても、ソースのある場所を見つける
+root=$(follow "$0")
+root=$(folder_of "$root")
+# --port を省いたときに、順に試す番号。ブラウザは表示の設定をポートごとに覚えるので、同じ番号から始める
+first_port=5178
+last_port=5197
+port=
+no_open=0
 local_db=0
 file=
 database=
@@ -16,7 +43,8 @@ usage() {
   ファイルがなければ、空のモデルから始める(保存したときに作る)
 
   --database <種類>  新しいモデルの DB(postgresql、mysql、mariadb、sqlite、bigquery)。省くと画面で選ぶ
-  --port <番号>      使うポート(既定 5178)
+  --port <番号>      使うポート。省くと、5178 から順に、空いている番号を使う
+  --no-open          ブラウザを自動で開かない
   --local-db         localhost の DB から取り込めるようにする(Linux だけ)
   -h, --help         この説明
 
@@ -63,8 +91,6 @@ alter(PostgreSQL だけ)
   alter では、0 は違いのすべてを SQL にした、3 は SQL に含めていない違いが残る
 TEXT
 }
-
-die() { echo "$1" >&2; exit 2; }
 
 # ソースが変わっていなければ、キャッシュが効いてすぐ終わる
 build() { # 引数: Dockerfile の段 イメージの名前
@@ -157,18 +183,19 @@ mount() { # 引数: ホストのパス コンテナの中のパス [readonly]
   local quote='"'
   args+=(--mount "type=bind,\"source=${1//$quote/$quote$quote}\",\"target=${2//$quote/$quote$quote}\"${3:+,$3}")
 }
-absolute() { echo "$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"; }
-mount_file() { # 引数: ファイル 置くフォルダ。読み取り専用で渡す
-  [ -f "$1" ] || die "ファイルがありません: $1"
-  mount "$(absolute "$1")" "$2/$(basename "$1")" readonly
+mount_file() { # 引数: ファイル 置くフォルダ。リンクの先を、元の名前のまま、読み取り専用で渡す
+  local path
+  path=$(follow "$1")
+  [ -f "$path" ] || die "ファイルがありません: $1"
+  mount "$(folder_of "$path")/$(basename "$path")" "$2/$(basename "$1")" readonly
 }
 mount_folder_of() { # 引数: ファイル 置くフォルダ。そのファイルを書けるように、フォルダごと渡す
   [ -d "$(dirname "$1")" ] || die "フォルダがありません: $(dirname "$1")"
-  mount "$(cd "$(dirname "$1")" && pwd)" "$2"
+  mount "$(folder_of "$1")" "$2"
 }
 
 run_command() { # 引数: check、ddl、compare、alter と、その引数
-  local command=$1 with='' reviewed='' output='' use_db=0 accept=0 include=0 status=0 options
+  local command=$1 with='' real reviewed='' output='' use_db=0 accept=0 include=0 status=0 options
   shift
   options=()
   while [ $# -gt 0 ]; do
@@ -209,12 +236,18 @@ run_command() { # 引数: check、ddl、compare、alter と、その引数
     options+=("--with=/with/$(basename "$with")")
   fi
   if [ -n "$output" ]; then
+    # 書くときはフォルダを渡すので、リンクのままだと、先のファイルがコンテナの中から見えない
+    output=$(follow "$output")
     mount_folder_of "$output" /output
     options+=("--output=/output/$(basename "$output")")
   fi
   if [ "$command" = compare ]; then
-    [ -n "$reviewed" ] || { [ "$accept" = 0 ] && [ ! -e "${file%.json}-reviewed.json" ]; } || reviewed=${file%.json}-reviewed.json
+    # 同じモデルなら、どのリンクから開いても同じ記録を使う
+    real=$(follow "$file")
+    real=${real%.json}-reviewed.json
+    [ -n "$reviewed" ] || { [ "$accept" = 0 ] && [ ! -e "$real" ] && [ ! -L "$real" ]; } || reviewed=$real
     if [ "$accept" = 1 ]; then
+      reviewed=$(follow "$reviewed")
       mount_folder_of "$reviewed" /reviewed
     elif [ -n "$reviewed" ]; then
       mount_file "$reviewed" /reviewed
@@ -248,6 +281,7 @@ case "${1:-}" in check | ddl | compare | alter) run_command "$@" ;; esac
 while [ $# -gt 0 ]; do
   case "$1" in
     --port) [ -n "${2:-}" ] || die "--port にはポート番号が必要です"; port=$2; shift 2 ;;
+    --no-open) no_open=1; shift ;;
     --database) [ -n "${2:-}" ] || die "--database には DB の種類が必要です"; database=$2; shift 2 ;;
     --local-db) local_db=1; shift ;;
     -h | --help) usage; exit 0 ;;
@@ -258,25 +292,172 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "$file" ] || { usage >&2; exit 2; }
-case "$port" in *[!0-9]* | "") echo "ポート番号が正しくありません: $port" >&2; exit 2 ;; esac
+case "$port" in *[!0-9]*) echo "ポート番号が正しくありません: $port" >&2; exit 2 ;; esac
 [ -d "$(dirname "$file")" ] || { echo "フォルダがありません: $(dirname "$file")" >&2; exit 2; }
-folder=$(cd "$(dirname "$file")" && pwd)
-
-build app kasasagi:local
-args+=(--mount "type=bind,source=$folder,target=/data")
-[ -t 0 ] && [ -t 1 ] && args+=(--interactive --tty)
-pass_connection
-
-if [ "$local_db" = 1 ]; then
-  # 待ち受けは 127.0.0.1 だけ
-  use_host_network "取り込み画面のホストに host.docker.internal と入力してください"
-  listen=127.0.0.1
-else
-  # コンテナの中では広く待ち受け、ホストでは 127.0.0.1 だけに公開する
-  args+=(--publish "127.0.0.1:$port:$port" --add-host host.docker.internal:host-gateway)
-  listen=0.0.0.0
+if [ -L "$file" ]; then
+  # コンテナに渡すのは、モデルのフォルダだけ。リンクのまま渡すと先が見えず、空のモデルになってしまう
+  link=$file
+  file=$(follow "$link")
+  [ -e "$file" ] || die "リンクの先のファイルがありません: $link"
+  case "$file" in *.kasasagi.json) ;; *) die "リンクの先のファイルの名前も .kasasagi.json で終わるようにしてください: $link" ;; esac
+  file=$(folder_of "$file")/$(basename "$file")
+  echo "リンクの先のファイルを開きます: $file"
 fi
 
-options=(--port "$port" --host "$listen")
-[ -n "$database" ] && options+=(--database "$database")
-exec docker "${args[@]}" kasasagi:local "/data/$(basename "$file")" "${options[@]}"
+in_use() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
+free_port() { # 引数: 試し始める番号。空いている番号を返す
+  local candidate=$1
+  while [ "$candidate" -le "$last_port" ]; do
+    in_use "$candidate" || { echo "$candidate"; return 0; }
+    candidate=$((candidate + 1))
+  done
+  die "ポート $first_port から $last_port まで、すべて使われています。--port で、空いている番号を指定してください"
+}
+
+# docker は、番号を確保してから待ち受けを始めるので、取られた直後は、まだ空いているように見えることがある
+taken() { # 引数: 番号。使われていれば成功。少し待って確かめる
+  # docker は番号を確保してから待ち受けを始めるので、つないだだけでは分からないことがある。理由の文も見る
+  local count=0
+  until in_use "$1" || grep -qE "already allocated|address already in use|ポート $1 は使われています" "$errors"; do
+    count=$((count + 1))
+    [ "$count" -lt 10 ] || return 1
+    sleep 0.2
+  done
+}
+relay_errors() { # 標準エラーに流しながら、写しを取る
+  trap '' INT TERM HUP
+  local line
+  while IFS= read -r line || [ -n "$line" ]; do
+    printf '%s\n' "$line" >>"$errors"
+    printf '%s\n' "$line" >&2
+  done
+}
+
+# ブラウザを開くコマンドを決める。開かない環境では空のまま
+opener=
+over_ssh=0
+if [ "$no_open" = 0 ] && [ -t 0 ] && [ -t 1 ]; then
+  if [ -n "${SSH_CONNECTION:-}" ]; then
+    over_ssh=1
+  elif [ "$(uname -s)" = Darwin ]; then
+    opener=open
+  elif [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && command -v xdg-open >/dev/null; then
+    # 画面がないと、xdg-open は端末の中で動く文字のブラウザを探してしまう
+    opener=xdg-open
+  fi
+fi
+
+responds() { # 引数: ポート。画面を返せるようになっていれば成功
+  (
+    exec 3<>"/dev/tcp/127.0.0.1/$1"
+    printf 'GET / HTTP/1.1\r\nHost: 127.0.0.1:%s\r\nConnection: close\r\n\r\n' "$1" >&3
+    IFS= read -r -t 2 line <&3
+    case "$line" in "HTTP/1.1 200"*) ;; *) exit 1 ;; esac
+  ) 2>/dev/null
+}
+open_browser() { # 引数: ポート。サーバーは待ち受けを始めているが、ホストから届くまでに間があることがある
+  local count=0 url="http://127.0.0.1:$1/#code=$KASASAGI_CODE"
+  until responds "$1"; do
+    count=$((count + 1))
+    { [ "$count" -lt 50 ] && kill -0 "$$" 2>/dev/null; } || return 0
+    sleep 0.2
+  done
+  # set -m で別の組にすると、Ctrl+C がブラウザに届かない。setsid は macOS にない
+  (
+    set -m
+    unset KASASAGI_CODE PGPASSWORD MYSQL_PWD
+    "$opener" "$url" </dev/null >/dev/null 2>&1 &
+  )
+}
+# コンテナの出力をそのまま流し、サーバーが URL を出したらブラウザを開く。起動に失敗すれば、出力が終わるので何も開かない
+relay() { # 引数: ポート
+  local line
+  while IFS= read -r line; do
+    printf '%s\n' "$line"
+    case "$line" in *"/#token="*) open_browser "$1" & ;; esac
+  done
+}
+
+child=
+stopped=0
+# docker を後ろで動かして待つ。前で動かすと、終了の合図が届いても docker が終わるまで受け取れない
+stop() {
+  stopped=1
+  [ -z "$child" ] || kill -TERM "$child" 2>/dev/null || true
+}
+run_app() { # 引数: ポート。終わるまで待ち、docker の終了コードを status に入れる
+  local listen=0.0.0.0 options command
+  command=(docker "${args[@]}")
+  if [ "$local_db" = 1 ]; then
+    # 待ち受けは 127.0.0.1 だけ
+    listen=127.0.0.1
+  else
+    # コンテナの中では広く待ち受け、ホストでは 127.0.0.1 だけに公開する
+    command+=(--publish "127.0.0.1:$1:$1")
+  fi
+  if [ "$over_ssh" = 1 ]; then
+    echo "SSH でつないでいるときは、接続元の PC で先に ssh -L $1:127.0.0.1:$1 <接続先> を実行します"
+  fi
+  options=(--port "$1" --host "$listen")
+  [ -z "$database" ] || options+=(--database "$database")
+  command+=(kasasagi:local "/data/$(basename "$file")" "${options[@]}")
+  if [ -n "$opener" ]; then
+    "${command[@]}" > >(relay "$1") 2> >(relay_errors) &
+  else
+    "${command[@]}" 2> >(relay_errors) &
+  fi
+  child=$!
+  [ "$stopped" = 0 ] || stop
+  while :; do
+    status=0
+    wait "$child" || status=$?
+    # 合図を受けると、docker が終わる前に wait が戻る
+    kill -0 "$child" 2>/dev/null || break
+  done
+  # 戻ったすぐあとに docker が終わっていたら、本当の終了コードを取り直す
+  if [ "$stopped" = 1 ]; then
+    status=0
+    wait "$child" 2>/dev/null || status=$?
+  fi
+  child=
+}
+
+candidate=$port
+if [ -z "$port" ]; then
+  candidate=$(free_port "$first_port")
+elif in_use "$port"; then
+  die "ポート $port は使われています。--port で変えてください"
+fi
+
+build app kasasagi:local
+args+=(--mount "type=bind,source=$(folder_of "$file"),target=/data")
+pass_connection
+if [ "$local_db" = 1 ]; then
+  use_host_network "取り込み画面のホストに host.docker.internal と入力してください"
+else
+  args+=(--add-host host.docker.internal:host-gateway)
+fi
+if [ -n "$opener" ]; then
+  # 一度だけ使える合言葉。値はコマンドラインに出さず、名前だけを指定して渡す
+  KASASAGI_CODE=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
+  export KASASAGI_CODE
+  args+=(--env KASASAGI_CODE)
+fi
+
+status=0
+errors=$(mktemp)
+trap 'rm -f "$errors"' EXIT
+trap stop INT TERM HUP
+while :; do
+  : >"$errors"
+  run_app "$candidate"
+  # 空いていることを確かめてから使うまでの間に、ほかに取られたときだけ、次の番号でやり直す。
+  # ほかの理由の失敗では、番号が空いたままなので、docker かサーバーが出した理由を残して終わる。
+  # 番号が取れなかったことを、普通は docker が 125 で、--local-db ではサーバーが 2 で知らせる
+  { [ -z "$port" ] && [ "$stopped" = 0 ]; } || break
+  { [ "$status" = $((local_db ? 2 : 125)) ] && taken "$candidate"; } || break
+  previous=$candidate
+  candidate=$(free_port $((previous + 1)))
+  echo "ポート $previous はほかで使われたので、$candidate でやり直します" >&2
+done
+exit "$status"

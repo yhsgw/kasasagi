@@ -812,9 +812,11 @@ function useVisits() {
 }
 
 function OpenFailure({ error, onRetry }: { error: ApiError; onRetry: () => void }) {
+  // 開き直すには、新しい URL が要る
+  const denied = error.status === 403;
   return (
     <main className="message" role="alert">
-      <h1>ファイルを開けませんでした</h1>
+      <h1>{denied ? "この URL からは開けません" : "ファイルを開けませんでした"}</h1>
       <p>{error.message}</p>
       {error.issues.length > 0 && (
         <ul>
@@ -826,9 +828,11 @@ function OpenFailure({ error, onRetry }: { error: ApiError; onRetry: () => void 
           {error.issues.length > 50 && <li>ほか {error.issues.length - 50} 件</li>}
         </ul>
       )}
-      <button type="button" onClick={onRetry}>
-        もう一度開く
-      </button>
+      {!denied && (
+        <button type="button" onClick={onRetry}>
+          もう一度開く
+        </button>
+      )}
     </main>
   );
 }

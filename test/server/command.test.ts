@@ -1,6 +1,15 @@
 // check、ddl、compare のコマンド。本物の DB との接続は test/db/command.test.ts で確かめる。
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -448,4 +457,35 @@ test("SQLite は、DB のファイルとも比べられる", async () => {
   db.exec(generateDdl(mine));
   db.close();
   expect((await command("compare", save("a.kasasagi.json", mine), "--with", at("x.db"))).code).toBe(0);
+});
+
+describe("リンク", () => {
+  test("モデルがリンクなら、確認済みの記録は、本当のファイルの隣のものを使う", async () => {
+    mkdirSync(at("real"));
+    const real = save("real/shop.kasasagi.json", shop);
+    symlinkSync(real, at("link.kasasagi.json"));
+    const other = save(
+      "b.kasasagi.json",
+      edited((m) => m.tables.push({ name: "added", columns: [] })),
+    );
+    const args = ["compare", at("link.kasasagi.json"), "--with", other];
+    expect(await command(...args, "--accept", "table:added")).toMatchObject({ code: 0 });
+    expect(readdirSync(at("real")).sort()).toEqual(["shop.kasasagi-reviewed.json", "shop.kasasagi.json"]);
+    expect((await command("compare", real, "--with", other)).code).toBe(0);
+  });
+  test("先のないリンクの記録を、「記録がない」と扱わず、置き換えない", async () => {
+    const a = save("a.kasasagi.json", shop);
+    symlinkSync("none.json", at("a.kasasagi-reviewed.json"));
+    const found = await command("compare", a, "--with", a);
+    expect(found).toMatchObject({ code: 2, out: "" });
+    expect(found.err).toContain("リンクの先のファイルがありません");
+    expect(lstatSync(at("a.kasasagi-reviewed.json")).isSymbolicLink()).toBe(true);
+  });
+  test("--output が、モデルを指すリンクなら書かない", async () => {
+    const a = save("a.kasasagi.json", shop);
+    symlinkSync(a, at("out.sql"));
+    const before = readFileSync(a, "utf8");
+    expect(await command("ddl", a, "--output", at("out.sql"))).toMatchObject({ code: 2 });
+    expect(readFileSync(a, "utf8")).toBe(before);
+  });
 });

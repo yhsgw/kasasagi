@@ -1,4 +1,4 @@
-import { chmod, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
@@ -96,6 +96,22 @@ describe("読み込みと保存", () => {
     expect((await call("PUT", {}, { model, baseRevision: revision })).status).toBe(200);
     expect((await stat(path)).mode & 0o777).toBe(0o600);
     expect(await readFile(path, "utf8")).toContain('"orders": { "x": 1,');
+    expect((await readdir(dir)).sort()).toEqual(["link.kasasagi.json", "shop.kasasagi.json"]);
+  });
+
+  test.each([
+    ["先のない", "none.kasasagi.json", /リンクの先のファイルがありません/],
+    ["循環する", "link.kasasagi.json", /リンクが循環しています/],
+  ])("%s リンクを、「ファイルがない」と扱わず、置き換えない", async (_title, target, reason) => {
+    const link = join(dir, "link.kasasagi.json");
+    const { model } = await load();
+    await symlink(target, link);
+    app = createApp({ store: new ModelStore(link), token: TOKEN, publicPort: 5178 });
+    for (const res of [await call("GET"), await call("PUT", {}, { model, baseRevision: null })]) {
+      expect(res.status).toBe(422);
+      expect(await res.text()).toMatch(reason);
+    }
+    expect((await lstat(link)).isSymbolicLink()).toBe(true);
     expect((await readdir(dir)).sort()).toEqual(["link.kasasagi.json", "shop.kasasagi.json"]);
   });
 

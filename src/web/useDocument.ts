@@ -6,7 +6,7 @@ import { chooseDatabase, EditError } from "../core/edit.ts";
 import { type History, record, redo, startHistory, undo } from "../core/history.ts";
 import { fillLayout } from "../core/layout.ts";
 import type { Database, Model } from "../core/model.ts";
-import { ApiError, openModel, saveModel } from "./api.ts";
+import { ApiError, onEnter, openModel, saveModel } from "./api.ts";
 
 export interface Doc {
   fileName: string;
@@ -123,6 +123,10 @@ export function useDocument() {
 
   useEffect(() => {
     void open();
+    // 新しい URL を貼られたとき、開けていなければ開く。開いていれば、編集をそのまま残す
+    return onEnter(() => {
+      if (!latest.current) void open();
+    });
   }, [open]);
 
   /** 新しいファイルの DB の種類を決める。編集ではないので、元に戻す対象にしない */

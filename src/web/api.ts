@@ -15,10 +15,62 @@ export class ApiError extends Error {
   }
 }
 
-/** 起動時の URL の # 以降にある合言葉。# 以降はサーバーにも他サイトにも送られない */
-const token = new URLSearchParams(location.hash.slice(1)).get("token") ?? "";
+/** 読み直しても使えるよう、token をタブの一時的な保存領域に置く。タブを閉じると消える */
+const KEY = "kasasagi.token";
+let token = "";
+try {
+  token = sessionStorage.getItem(KEY) ?? "";
+} catch {
+  // 保存を禁じているブラウザでは、読み直したら URL から開き直してもらう
+}
+
+function keep(value: string): void {
+  token = value;
+  try {
+    sessionStorage.setItem(KEY, value);
+  } catch {
+    // 開いている間は使える
+  }
+}
+
+/**
+ * URL の # 以降にある token か、一度だけ使える合言葉(code)を受け取り、URL から消す。
+ * # 以降は、サーバーにもほかのサイトにも送られない
+ */
+async function enter(): Promise<void> {
+  const given = new URLSearchParams(location.hash.slice(1));
+  const [pasted, code] = [given.get("token"), given.get("code")];
+  if (pasted === null && code === null) return;
+  history.replaceState(null, "", location.pathname + location.search);
+  if (pasted !== null) return keep(pasted);
+  try {
+    keep((await send<{ token: string }>("POST", "api/enter", { code })).token);
+  } catch (e) {
+    // 使えているタブに古い URL を貼っただけなら、そのまま使い続ける
+    if (token === "") throw e;
+  }
+}
+let entered = enter();
+// 失敗は、次の要求のときに知らせる
+entered.catch(() => undefined);
+
+/** 開いているタブに新しい URL を貼ると、# 以降だけが変わり、画面は読み直されない。token だけを入れ替え、編集を残す */
+export function onEnter(done: () => void): () => void {
+  const listen = () => {
+    if (location.hash.length < 2) return;
+    entered = enter();
+    entered.then(done, done);
+  };
+  window.addEventListener("hashchange", listen);
+  return () => window.removeEventListener("hashchange", listen);
+}
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  await entered;
+  return send(method, path, body);
+}
+
+async function send<T>(method: string, path: string, body?: unknown): Promise<T> {
   let res: Response;
   try {
     res = await fetch(path, {

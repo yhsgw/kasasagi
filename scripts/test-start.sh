@@ -1,0 +1,355 @@
+#!/usr/bin/env bash
+# 起動スクリプト ./kasasagi の、リンク、ポート、ブラウザの自動起動を確かめる。
+# ブラウザの代わりに、渡された URL を記録するだけのコマンドを PATH に置く。本物のブラウザは開かない。
+# macOS 標準の bash 3.2 でも動く書き方にしている。
+set -euo pipefail
+cd "$(dirname "$0")/.."
+repository=$(pwd -P)
+
+work=$(cd "$(mktemp -d)" && pwd -P)
+holder=
+pids=
+cleanup() {
+  # shellcheck disable=SC2086
+  [ -z "$pids" ] || kill $pids 2>/dev/null || true
+  # 途中で失敗したときに残る、この検査が起動したコンテナ
+  docker ps --quiet --filter "volume=$work" --filter "volume=$work/本物" |
+    xargs docker stop --time 1 >/dev/null 2>&1 || true
+  [ -z "$holder" ] || docker rm --force "$holder" >/dev/null 2>&1 || true
+  rm -rf "$work"
+}
+trap cleanup EXIT
+fail() {
+  echo "失敗: $1" >&2
+  cat "$work"/out* "$work"/err* "$work"/opened* >&2 2>/dev/null || true
+  exit 1
+}
+# 引数のプロセスが終わるのを待ち、その終了コードを返す。30 秒で終わらなければ、待ち続けずに失敗にする
+ended() {
+  local count=0
+  while kill -0 "$1" 2>/dev/null; do
+    count=$((count + 1))
+    [ "$count" -lt 300 ] || fail "30 秒たっても終わらない"
+    sleep 0.1
+  done
+  wait "$1"
+}
+has() { case "$1" in *"$2"*) ;; *) fail "$3" ;; esac }
+lacks() { case "$1" in *"$2"*) fail "$3" ;; esac }
+
+# docker の代わり。渡された引数を 1 行ずつ出すだけ。FAKE_CODE があれば、理由を出してその番号で終わる
+mkdir -p "$work/fake" "$work/path"
+cat >"$work/fake/docker" <<'FAKE'
+#!/bin/sh
+[ "$1" = version ] || echo "$1" >>"$FAKE_LOG"
+[ "$1" = build ] && { shift; printf '%s\n' "$@" >"$FAKE_LOG.build"; exit 0; }
+[ -z "${FAKE_CODE:-}" ] || { echo "docker の理由" >&2; exit "$FAKE_CODE"; }
+[ "$1" = run ] && printf '%s\n' "$@"
+exit 0
+FAKE
+chmod +x "$work/fake/docker"
+export FAKE_LOG="$work/fake/log"
+run() { # 引数: 期待する終了コード コマンド…。docker の代わりを使い、出力を $out に、標準エラーを $err に入れる
+  local expected=$1 actual=0
+  shift
+  : >"$FAKE_LOG"
+  PATH="$work/fake:$PATH" "$@" >"$work/out" 2>"$work/err" </dev/null || actual=$?
+  out=$(cat "$work/out")
+  err=$(cat "$work/err")
+  [ "$actual" = "$expected" ] || fail "終了コードが $expected でなく $actual: $*"
+}
+
+# --- PATH に置いたリンク ---
+mkdir -p "$work/置き 場"
+cp examples/shop.kasasagi.json "$work/a.kasasagi.json"
+ln -s "$repository/kasasagi" "$work/path/kasasagi"
+ln -s ../path/kasasagi "$work/置き 場/二重"
+ln -s "$repository" "$work/置き 場/リポジトリ"
+ln -s リポジトリ/kasasagi "$work/置き 場/途中"
+for link in "$work/path/kasasagi" "$work/置き 場/二重" "$work/置き 場/途中"; do
+  run 0 "$link" check "$work/a.kasasagi.json"
+  [ "$(tail -n 1 "$FAKE_LOG.build")" = "$repository" ] || fail "リンクから呼ぶと、ソースの場所を取り違える: $link"
+done
+(cd "$work" && PATH="$work/path:$PATH" run 0 kasasagi a.kasasagi.json)
+[ "$(tail -n 1 "$FAKE_LOG.build")" = "$repository" ] || fail "PATH から呼ぶと、ソースの場所を取り違える"
+echo "OK: PATH に置いたリンクからの起動"
+
+# --- リンクになっているモデル ---
+mkdir -p "$work/本物" "$work/リンク"
+cp examples/shop.kasasagi.json "$work/本物/shop.kasasagi.json"
+link=$work/リンク/x.kasasagi.json
+ln -s ../本物/shop.kasasagi.json "$link"
+run 0 ./kasasagi "$link"
+has "$out" "source=$work/本物,target=/data" "リンクの先のフォルダを渡していない"
+has "$out" "/data/shop.kasasagi.json" "リンクの先のファイルを開いていない"
+run 0 ./kasasagi check "$link"
+has "$out" "\"source=$work/本物/shop.kasasagi.json\",\"target=/model/x.kasasagi.json\",readonly" "check に、リンクの先を渡していない"
+run 0 ./kasasagi compare "$link" --with "$link" --accept x
+has "$out" "\"source=$work/本物/shop.kasasagi.json\",\"target=/with/x.kasasagi.json\",readonly" "比べる相手に、リンクの先を渡していない"
+has "$out" "\"source=$work/本物\",\"target=/reviewed\"" "記録を、本当のファイルの隣に置いていない"
+has "$out" "--reviewed=/reviewed/shop.kasasagi-reviewed.json" "記録の名前が違う"
+ln -s ../本物/new.sql "$work/リンク/out.sql"
+run 0 ./kasasagi ddl "$link" --output "$work/リンク/out.sql"
+has "$out" "\"source=$work/本物\",\"target=/output\"" "--output に、リンクの先のフォルダを渡していない"
+has "$out" "--output=/output/new.sql" "--output の名前が違う"
+ln -s ない.kasasagi.json "$work/リンク/none.kasasagi.json"
+ln -s loop.kasasagi.json "$work/リンク/loop.kasasagi.json"
+echo 'himitsu' >"$work/本物/ほか.txt"
+ln -s ../本物/ほか.txt "$work/リンク/text.kasasagi.json"
+for bad in "none リンクの先のファイルがありません" "loop リンクが循環しています" "text リンクの先のファイルの名前も"; do
+  run 2 ./kasasagi "$work/リンク/${bad%% *}.kasasagi.json"
+  has "$err" "${bad#* }" "断る理由が出ない: $bad"
+  [ ! -s "$FAKE_LOG" ] || fail "断る前に docker を動かしている: $bad"
+done
+run 2 ./kasasagi check "$work/リンク/none.kasasagi.json"
+run 2 ./kasasagi check "$work/リンク/loop.kasasagi.json"
+has "$err" "リンクが循環しています" "check で、断る理由が出ない"
+ln -s ない.json "$work/本物/shop.kasasagi-reviewed.json"
+run 2 ./kasasagi compare "$link" --with "$link"
+has "$err" "ファイルがありません" "先のない記録のリンクを、「記録がない」と扱っている"
+rm "$work/本物/shop.kasasagi-reviewed.json"
+echo "OK: リンクになっているモデル"
+
+# --- 端末につながっていないとき ---
+for option in "" --no-open; do
+  # shellcheck disable=SC2086
+  DISPLAY=:0 run 0 ./kasasagi "$work/a.kasasagi.json" $option
+  lacks "$out" KASASAGI_CODE "端末がないのに、合言葉を作っている"
+done
+
+# --- 起動できないとき ---
+# ポートのほかの理由では、やり直さず、理由と終了コードをそのまま伝える
+for code in 125 126 2 1; do
+  FAKE_CODE=$code run "$code" ./kasasagi "$work/a.kasasagi.json"
+  has "$err" "docker の理由" "docker の理由が出ない"
+  lacks "$err" "やり直します" "ポートのほかの理由なのに、やり直している"
+  [ "$(grep -c run "$FAKE_LOG")" = 1 ] || fail "docker を何度も動かしている: $code"
+done
+echo "OK: 起動できないとき"
+
+# --- 本物のコンテナで、端末につないで動かす ---
+docker build --quiet --target app --tag kasasagi:local --file docker/Dockerfile . >/dev/null
+cat >"$work/path/xdg-open" <<OPEN
+#!/bin/sh
+echo "\$1" >>"$work/opened"
+ps -o pgid= -p \$\$ | tr -d ' ' >"$work/opened-group"
+env | grep -c 'KASASAGI_CODE\|himitsu' >"$work/opened-env"
+echo "ブラウザの出力"
+echo "ブラウザの出力" >&2
+sleep 60 &
+echo \$! >"$work/opened-pid"
+wait
+OPEN
+chmod +x "$work/path/xdg-open"
+ln -s xdg-open "$work/path/open"
+on_terminal() { # 引数: コマンド…。端末につないだ形で動かす。標準入力に書いたものは、端末で打ったのと同じになる
+  if [ "$(uname -s)" = Linux ]; then
+    script -qec "$(printf '%q ' "$@")" /dev/null
+  else
+    script -q /dev/null "$@"
+  fi
+}
+start() { # 引数: 名前 環境変数の指定… -- 引数…。端末につないで起動し、URL が出るまで待つ。$url と $log に入れる
+  local name=$1 settings count=0
+  shift
+  settings=()
+  while [ "$1" != -- ]; do settings+=("$1"); shift; done
+  shift
+  log=$work/out-$name
+  mkfifo "$work/in-$name"
+  env "PATH=$work/path:$PATH" SSH_CONNECTION= DISPLAY=:99 PGPASSWORD=himitsu "${settings[@]}" bash -c \
+    "$(declare -f on_terminal); on_terminal \"\$@\"" - ./kasasagi "$@" <"$work/in-$name" >"$log" 2>&1 &
+  pid=$!
+  pids="$pids $pid"
+  exec 5>"$work/in-$name"
+  url=
+  while [ -z "$url" ]; do
+    url=$(sed -n 's/.*\(http:[^ ]*#token=[A-Za-z0-9_-]*\).*/\1/p' "$log")
+    count=$((count + 1))
+    [ "$count" -lt 600 ] || fail "$name: URL が出ない"
+    kill -0 "$pid" 2>/dev/null || [ -n "$url" ] || fail "$name: 起動しない"
+    sleep 0.1
+  done
+}
+interrupt() { # Ctrl+C を打って、終わるまで待つ
+  printf '\003' >&5
+  ended "$pid" || fail "Ctrl+C で終わったときの終了コードが 0 でない"
+  exec 5>&-
+}
+opened() { # ブラウザの代わりが呼ばれるまで待つ
+  local count=0
+  until [ -s "$work/opened-pid" ]; do
+    count=$((count + 1))
+    [ "$count" -lt 100 ] || fail "ブラウザを開かない"
+    sleep 0.1
+  done
+}
+api() { # 引数: 場所 curl の引数…。応答を $work/body に、番号を標準出力に出す
+  local path=$1
+  shift
+  curl -s -o "$work/body" -w '%{http_code}' -H "Origin: $base" "$@" "$base$path" || true
+}
+
+rm -f "$work"/opened*
+start 自動 -- "$link"
+base=${url%/#*}
+token=${url#*token=}
+opened
+pids="$pids $(cat "$work/opened-pid")"
+[ "$(wc -l <"$work/opened" | tr -d ' ')" = 1 ] || fail "ブラウザを何度も開いている"
+code=$(sed -n "s|^$base/#code=\([0-9a-f]*\)\$|\1|p" "$work/opened")
+[ "${#code}" = 48 ] || fail "ブラウザに渡す URL が違う"
+[ "$(cat "$work/opened-env")" = 0 ] || fail "ブラウザに、合言葉か DB のパスワードを引き継いでいる"
+# 開くコマンドのほかに、合言葉も token も見えない
+ps -A -o args= >"$work/processes"
+grep -F "$token" "$work/processes" && fail "token がプロセスの一覧に出る"
+grep -F "$code" "$work/processes" | grep -v "xdg-open\|/open" && fail "合言葉が、開くコマンドのほかに出る"
+grep -F "$code" "$log" && fail "合言葉が端末に出る"
+grep -F "ブラウザの出力" "$log" && fail "ブラウザの出力が端末に混ざる"
+[ "$(api /api/enter --data "{\"code\":\"ちがう\"}")" = 403 ] || fail "まちがった合言葉を受け付ける"
+[ "$(api /api/enter --data "{\"code\":\"$code\"}")" = 200 ] || fail "合言葉を受け付けない"
+[ "$(cat "$work/body")" = "{\"token\":\"$token\"}" ] || fail "合言葉で受け取る token が違う"
+[ "$(api /api/enter --data "{\"code\":\"$code\"}")" = 403 ] || fail "合言葉を 2 回使える"
+# リンクのモデルが、空の新しいモデルになっていないこと
+[ "$(api /api/model -H "x-kasasagi-token: $token")" = 200 ] || fail "受け取った token で読めない"
+grep -q '"fileName":"shop.kasasagi.json","revision":"[0-9a-f]' "$work/body" || fail "リンクの先のモデルを開いていない"
+
+# もう 1 つ起動すると、次の空いている番号になる。--no-open では開かず、合言葉も受け付けない
+first_port=${base##*:}
+first_pid=$pid
+exec 6>&5
+rm -f "$work"/opened*
+start 二つめ -- "$work/a.kasasagi.json" --no-open
+base=${url%/#*}
+[ "${base##*:}" -gt "$first_port" ] && [ "${base##*:}" -le 5197 ] || fail "次の空いている番号にならない: $base"
+[ "$(api /api/enter --data '{"code":""}')" = 403 ] || fail "--no-open なのに、合言葉を受け付ける"
+[ ! -e "$work/opened" ] || fail "--no-open なのに、ブラウザを開いている"
+interrupt
+[ "$(api /)" = 000 ] || fail "Ctrl+C のあとも動いている"
+exec 5>&6 6>&-
+pid=$first_pid
+interrupt
+echo "OK: 自動で開く、合言葉、2 つめの起動"
+
+rm -f "$work"/opened*
+# Ctrl+C で止めても、開いたブラウザは終わらない
+start 終わらない -- "$work/a.kasasagi.json"
+opened
+browser=$(cat "$work/opened-pid")
+pids="$pids $browser"
+interrupt
+kill -0 "$browser" 2>/dev/null || fail "Ctrl+C で、ブラウザまで終わっている"
+[ "$(cat "$work/opened-group")" != "$(ps -o pgid= -p $$ | tr -d ' ')" ] || fail "ブラウザが同じ組にいる"
+kill "$browser"
+# 開かない環境
+rm -f "$work"/opened*
+start SSH SSH_CONNECTION=x -- "$work/a.kasasagi.json"
+port=${url%/#*}
+grep -q "ssh -L ${port##*:}:127.0.0.1:${port##*:}" "$log" || fail "SSH のときの案内が出ない"
+interrupt
+if [ "$(uname -s)" = Linux ]; then
+  start 画面なし DISPLAY= WAYLAND_DISPLAY= -- "$work/a.kasasagi.json"
+  interrupt
+fi
+[ ! -e "$work/opened" ] || fail "開かない環境で、ブラウザを開いている"
+echo "OK: ブラウザを開かない環境"
+
+# 終了の合図でも止まる。待つ間に届いた合図を、docker に伝える
+for signal in TERM HUP; do
+  ./kasasagi "$work/a.kasasagi.json" >"$work/out-$signal" 2>&1 &
+  pid=$!
+  pids="$pids $pid"
+  count=0
+  until grep -q '#token=' "$work/out-$signal"; do
+    count=$((count + 1))
+    [ "$count" -lt 600 ] || fail "$signal: 起動しない"
+    sleep 0.1
+  done
+  base=$(sed -n 's/.*\(http:[^ ]*\)\/#token=.*/\1/p' "$work/out-$signal")
+  kill "-$signal" "$pid"
+  ended "$pid" || fail "$signal で終わったときの終了コードが 0 でない"
+  [ "$(api /)" = 000 ] || fail "$signal のあとも動いている"
+done
+echo "OK: 終了の合図"
+
+# 起動に失敗したら、応答を待たずにすぐ終わり、ブラウザを開かない
+began=$(date +%s)
+actual=0
+PATH="$work/fake:$work/path:$PATH" FAKE_CODE=1 SSH_CONNECTION='' DISPLAY=:99 \
+  on_terminal ./kasasagi "$work/a.kasasagi.json" >"$work/out" 2>&1 </dev/null || actual=$?
+[ "$actual" = 1 ] || fail "起動の失敗が終了コードに出ない: $actual"
+[ $(($(date +%s) - began)) -lt 5 ] || fail "起動に失敗したのに、待ち続けている"
+[ ! -e "$work/opened" ] || fail "起動に失敗したのに、ブラウザを開いている"
+
+# --- ポート。ホストの番号を使うコンテナで場所をふさぐので、Linux だけ ---
+[ "$(uname -s)" = Linux ] || exit 0
+holder=kasasagi-test-ports-$$
+# 引数の範囲のうち、空いている番号をすべて使う。ほかのプログラムが使っている番号には触らない。
+# 検査が途中で止まっても残らないよう、1 分で終わる
+cat >"$work/hold" <<'HOLD'
+#!/bin/sh
+"$REAL_DOCKER" run --detach --rm --init --name "$1" --network host --entrypoint node kasasagi:local -e '
+  const [from, to] = process.argv.slice(1).map(Number);
+  let left = to - from + 1;
+  setTimeout(() => process.exit(), 60_000);
+  const done = () => --left || console.log("ready");
+  for (let port = from; port <= to; port++)
+    require("node:net").createServer().on("error", done).listen(port, "127.0.0.1", done);
+' "$2" "$3" >/dev/null
+HOLD
+chmod +x "$work/hold"
+REAL_DOCKER=$(command -v docker)
+export REAL_DOCKER
+"$work/hold" "$holder" 5178 5197
+for _ in $(seq 100); do
+  ready=$(docker logs "$holder" 2>&1)
+  [ -z "$ready" ] || break
+  sleep 0.1
+done
+[ "$ready" = ready ] || fail "ポートをふさげない: $ready"
+run 2 ./kasasagi "$work/a.kasasagi.json"
+has "$err" "5178 から 5197 まで、すべて使われています" "空いている番号がない理由が出ない"
+[ ! -s "$FAKE_LOG" ] || fail "番号がないのに、docker を動かしている"
+run 2 ./kasasagi "$work/a.kasasagi.json" --port 5190
+has "$err" "ポート 5190 は使われています" "指定した番号が使われている理由が出ない"
+docker rm --force "$holder" >/dev/null
+
+# 空いていることを確かめたあとに取られたら、次の番号でやり直す
+cat >"$work/fake/docker" <<'FAKE'
+#!/bin/sh
+[ "$1" = run ] || exit 0
+while [ "$1" != --port ]; do shift; done
+echo "$2" >>"$FAKE_LOG"
+[ "$(wc -l <"$FAKE_LOG")" -eq 1 ] || { echo "port=$2"; exit 0; }
+# docker と同じように、断ったあとで待ち受けが始まる
+"$HOLD" "$HOLDER" "$2" "$2" >/dev/null 2>&1 &
+exit "$TAKEN_CODE"
+FAKE
+for case in "125" "2 --local-db"; do
+  # shellcheck disable=SC2086
+  set -- $case
+  HOLD="$work/hold" HOLDER=$holder TAKEN_CODE=$1 run 0 ./kasasagi "$work/a.kasasagi.json" ${2:+"$2"}
+  taken=$(head -n 1 "$FAKE_LOG")
+  has "$err" "ポート $taken はほかで使われたので" "取られた番号でやり直すことを知らせない"
+  lacks "$out" "port=$taken" "取られた番号を、もう一度使っている"
+  has "$out" port= "次の番号で起動しない"
+  docker rm --force "$holder" >/dev/null
+done
+holder=
+
+# 取られた番号に、まだつながらない(または、もう空いた)ときも、docker の理由を見てやり直す
+cat >"$work/fake/docker" <<'FAKE'
+#!/bin/sh
+[ "$1" = run ] || exit 0
+while [ "$1" != --port ]; do shift; done
+echo "$2" >>"$FAKE_LOG"
+[ "$(wc -l <"$FAKE_LOG")" -eq 1 ] || { echo "port=$2"; exit 0; }
+echo "docker: Bind for 127.0.0.1:$2 failed: port is already allocated." >&2
+exit 125
+FAKE
+run 0 ./kasasagi "$work/a.kasasagi.json"
+taken=$(head -n 1 "$FAKE_LOG")
+has "$err" "port is already allocated" "docker の理由を出さない"
+has "$err" "ポート $taken はほかで使われたので" "docker の理由を見て、やり直さない"
+lacks "$out" "port=$taken" "取られた番号を、もう一度使っている"
+echo "OK: ポートの選び方"
