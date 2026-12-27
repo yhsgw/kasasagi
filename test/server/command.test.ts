@@ -190,6 +190,47 @@ describe("終了コード", () => {
   });
 });
 
+describe("コンテナを使わないときの引数", () => {
+  test("--local-db は、受け取って何もしない。--db がなければ断る", async () => {
+    const lite = save("lite.kasasagi.json", { ...emptyModel("x", "sqlite") });
+    // 接続する前に、DB の種類で断られる。標準出力には、何も混ざらない
+    const { code, out, err } = await command("compare", lite, "--db", "--local-db");
+    expect({ code, out }).toEqual({ code: 2, out: "" });
+    expect(err).toContain("--local-db は不要です");
+    expect(err).toContain("SQLite");
+    for (const args of [
+      ["compare", lite, "--with", lite, "--local-db"],
+      ["alter", lite, "--local-db"],
+    ]) {
+      expect((await command(...args)).err).toBe("--local-db は --db と一緒に使ってください\n");
+    }
+    expect((await command("check", lite, "--local-db")).err).toContain("指定が正しくありません: --local-db");
+  });
+  test("コマンドのあとの --help は、使い方を出して 0 で終わる", async () => {
+    for (const args of [
+      ["compare", "--help"],
+      ["check", "x", "-h"],
+    ]) {
+      const { code, out, err } = await command(...args);
+      expect({ code, err }).toEqual({ code: 0, err: "" });
+      expect(out).toContain("kasasagi compare <モデル> --db");
+    }
+    expect((await command("check", "--", "--help")).code).toBe(2);
+  });
+  test("案内のコマンドは、そのまま打てる形にする。コンテナでは ./kasasagi", () => {
+    const help = (env: Record<string, string>) =>
+      spawnSync(process.execPath, [join(import.meta.dirname, "../../src/cli/main.ts"), "help"], {
+        encoding: "utf8",
+        env: { ...process.env, ...env },
+      }).stdout;
+    expect(help({})).toMatch(/^ {2}kasasagi check/m);
+    // --local-db を付けて起動すると、空の値になる
+    const inside = help({ KASASAGI_IN_CONTAINER: "" });
+    expect(inside).toMatch(/^ {2}\.\/kasasagi check/m);
+    expect(inside).not.toMatch(/(?<!\.\/)kasasagi (check|ddl|compare|alter) /);
+  });
+});
+
 describe("認証情報", () => {
   test("パスワードと接続先の URL は受け取らない。断る文にも、値を出さない", async () => {
     const a = save("a.kasasagi.json", shop);

@@ -4,15 +4,16 @@ import { randomBytes } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { createAdaptorServer } from "@hono/node-server";
 import { ModelFileError } from "../core/file.ts";
 import { DATABASES, isDatabase } from "../core/model.ts";
 import { createApp } from "./app.ts";
+import { hasSecret, LOCAL_DB_IGNORED, SECRET_REFUSED, wrongOption } from "./arguments.ts";
 import { browserCommand, openBrowser } from "./browser.ts";
 import { SUFFIX } from "./new-name.ts";
 import { Places } from "./places.ts";
+import { COMMAND, PACKAGED, WEB_ROOT } from "./program.ts";
 import { Recent, recentPath } from "./recent.ts";
 import { followLinks } from "./store.ts";
 import { Ticket } from "./ticket.ts";
@@ -21,14 +22,25 @@ import { Ticket } from "./ticket.ts";
 const FIRST_PORT = 5178;
 const LAST_PORT = 5197;
 
-const USAGE = `使い方: kasasagi [<ファイル.kasasagi.json か、フォルダ> …] [--database <種類>] [--port <番号>] [--no-open] [--host 127.0.0.1]
+const USAGE = `使い方: ${COMMAND} [<ファイル.kasasagi.json か、フォルダ> …] [オプション]
 
   いくつでも渡せる。省くと、今いるフォルダを使う
   ファイルがなければ、空のモデルから始める(保存したときに作る)
-  --database は、新しいモデルの DB の種類(${DATABASES.join("、")})。省くと画面で選ぶ
-  --port は、使うポート。省くと、${FIRST_PORT} から順に、空いている番号を使う
-  --no-open は、ブラウザを自動で開かない
-  --host を広げても、受け付けるのは 127.0.0.1 と localhost 宛ての要求だけ`;
+
+  --database <種類>  新しいモデルの DB(${DATABASES.join("、")})。省くと画面で選ぶ
+  --port <番号>      使うポート。省くと、${FIRST_PORT} から順に、空いている番号を使う
+  --no-open          ブラウザを自動で開かない${PACKAGED ? "\n  --version          版を出す" : ""}
+  -h, --help         この説明
+
+画面を開かずに使うコマンド:
+  ${COMMAND} check <ファイル>      設計の誤りを調べる
+  ${COMMAND} ddl <ファイル>        DDL を出す
+  ${COMMAND} compare <ファイル> …  DB や別のファイルと比べる
+  ${COMMAND} alter <ファイル> …    DB をモデルに合わせる SQL を出す(DB には流さない)
+  くわしくは ${COMMAND} compare --help`;
+
+/** 起動スクリプトと開発サーバーだけが使う指定。待ち受ける範囲を広げるものもあるので、パッケージでは受け取らない */
+const INTERNAL = ["public-port", "prefix", "home", "range", "only", "host", "api-only"] as const;
 
 function exit(message: string): never {
   console.error(message);
@@ -36,13 +48,17 @@ function exit(message: string): never {
 }
 
 function readArgs() {
+  if (hasSecret(process.argv.slice(2))) exit(SECRET_REFUSED);
   try {
-    return parseArgs({
+    const given = parseArgs({
+      tokens: true,
       allowPositionals: true,
       options: {
         database: { type: "string" },
         port: { type: "string" },
         "no-open": { type: "boolean", default: false },
+        // コンテナ用の指定。同じ書き方のスクリプトがそのまま動くよう、受け取って何もしない
+        "local-db": { type: "boolean", default: false },
         "public-port": { type: "string" },
         // 起動スクリプトが、コンテナの中で動かすときに使う。ホストの場所の前に付く部分と、~ と短く書く場所、
         // 一覧に出さない範囲、フォルダの中を見せないファイル
@@ -55,8 +71,15 @@ function readArgs() {
         help: { type: "boolean", short: "h", default: false },
       },
     });
+    const internal = given.tokens.find(
+      (t) => t.kind === "option" && (INTERNAL as readonly string[]).includes(t.name),
+    );
+    if (PACKAGED && internal?.kind === "option") {
+      return exit(`指定が正しくありません: ${internal.rawName}\n\n${USAGE}`);
+    }
+    return given;
   } catch (e) {
-    return exit(`${(e as Error).message}\n\n${USAGE}`);
+    return exit(`${wrongOption(e)}\n\n${USAGE}`);
   }
 }
 
@@ -118,8 +141,13 @@ async function readPlaces(names: readonly string[]): Promise<Places> {
 }
 const places = await readPlaces(positionals.length > 0 ? positionals : ["."]);
 
-const webRoot = fileURLToPath(new URL("../../dist", import.meta.url));
-if (!values["api-only"] && !existsSync(webRoot)) exit("画面がビルドされていません。先にビルドしてください");
+if (!values["api-only"] && !existsSync(WEB_ROOT)) exit("画面がビルドされていません。先にビルドしてください");
+if (values["local-db"]) console.error(LOCAL_DB_IGNORED);
+if (PACKAGED && process.getuid?.() === 0) {
+  console.error(
+    "root で動いています。ほかの利用者のファイルも読み書きできるので、普段の利用者で起動することを勧めます",
+  );
+}
 
 // コンテナで動かすときは、起動スクリプトがブラウザを開き、合言葉も作る。値は、ほかの利用者から見えない環境変数で受け取る
 const given = process.env.KASASAGI_CODE;
@@ -136,7 +164,7 @@ async function listen(port: number, publicPort: number) {
     token,
     ticket: code ? new Ticket(code) : undefined,
     publicPort,
-    ...(values["api-only"] ? {} : { webRoot }),
+    ...(values["api-only"] ? {} : { webRoot: WEB_ROOT }),
   });
   const server = createAdaptorServer({ fetch: app.fetch });
   const problem = await new Promise<NodeJS.ErrnoException | undefined>((done) => {

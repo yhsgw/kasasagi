@@ -72,6 +72,8 @@ const sizes: [string, Model, (workspace: Workspace, page: Page) => Promise<void>
 ];
 for (const [title, model, check] of sizes) {
   test(`配置のないファイルを開くと、${title}が、いつも同じ位置で見える`, async ({ workspace, page }) => {
+    // 5 回開き直すので、遅い環境では時間がかかる
+    test.slow();
     await workspace.open(serializeModel(model));
     const first = await settled(page);
     await check(workspace, page);

@@ -25,6 +25,8 @@ usage() {
   test-db          テスト用の DB を使うテストを実行する
   test-e2e         画面テストを実行する
   test-app         実行用イメージ、起動スクリプト ./kasasagi、CI の手引きの例を確認する
+  package          配布用のパッケージを out/ に作る(公開はしない)
+  test-package     配布用のパッケージを作り、通信できないコンテナに入れて確かめる
   bench            保存形式の性能を測る
   bench-screen     画面の性能を測る
   format           コードを整形する
@@ -43,16 +45,22 @@ in_dev() { compose run --rm -T --no-deps dev "$@"; }
 parallel() {
   local logs pids names failed i name
   logs=$(mktemp -d)
+  SECONDS=0
   pids=() names=() failed=0
   for i in "$@"; do
     name=${i%%=*}
     names+=("$name")
-    (eval "${i#*=}") >"$logs/$name" 2>&1 &
+    (
+      eval "${i#*=}"
+      code=$?
+      echo "$SECONDS" >"$logs/$name.time"
+      exit "$code"
+    ) >"$logs/$name" 2>&1 &
     pids+=("$!")
   done
   for i in "${!pids[@]}"; do
     if wait "${pids[$i]}"; then
-      echo "== OK   ${names[$i]}"
+      echo "== OK   ${names[$i]}($(cat "$logs/${names[$i]}.time") 秒)"
     else
       echo "== 失敗 ${names[$i]}"
       failed=1
@@ -78,6 +86,9 @@ db_then_guide() {
   return "$failed"
 }
 
+# 配布用のパッケージが動く、いちばん古い Node.js で動かす
+server_on_24() { in_dev sh -c 'PATH=/opt/node24/bin:$PATH && node --version && npm run -s test:server'; }
+
 fast() {
   parallel \
     "lint=in_dev npm run -s lint" \
@@ -85,7 +96,8 @@ fast() {
     "unit=in_dev sh -c 'npm run -s test:unit && npm run -s test:server'"
 }
 
-# 1 段目で互いに依存しないものを、2 段目でビルド結果と DB が要るものを、それぞれ並行して動かす。
+# 1 段目で互いに依存しないものを、2 段目でビルド結果と DB が要るものを、3 段目で配布用のパッケージを使うものを、
+# それぞれ並行して動かす。パッケージの検査は、画面テストを遅くしないよう、2 段目と重ねない。
 # コンテナごとに CPU とメモリの上限を付けているので、並べても過負荷にはならない。
 check() {
   local failed=0
@@ -100,6 +112,10 @@ check() {
     "db-and-guide=db_then_guide" \
     "e2e=compose run --rm -T --no-deps e2e npm run -s test:e2e" \
     "app=scripts/test-app.sh && scripts/test-start.sh" || failed=1
+  db_down
+  parallel \
+    "package=scripts/test-package.sh" \
+    "package-e2e=server_on_24 && scripts/test-package.sh e2e" || failed=1
   return "$failed"
 }
 
@@ -117,6 +133,8 @@ case "$command" in
     compose run --rm -T --no-deps e2e npm run -s test:e2e -- "$@"
     ;;
   test-app) test_app ;;
+  package) in_dev node scripts/build-package.ts out ;;
+  test-package) scripts/test-package.sh && scripts/test-package.sh e2e ;;
   bench) in_dev npm run -s bench ;;
   bench-screen)
     in_dev npm run -s build

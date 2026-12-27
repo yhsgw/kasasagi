@@ -189,7 +189,7 @@ export function ModelPicker(props: {
       )}
       {start.container && (
         <p className="hint">
-          ここにないフォルダを開くには、端末で <code>kasasagi &lt;フォルダ&gt;</code> を実行してください。
+          ここにないフォルダを開くには、端末で <code>./kasasagi &lt;フォルダ&gt;</code> を実行してください。
         </p>
       )}
     </div>

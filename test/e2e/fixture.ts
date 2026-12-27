@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test as base, expect, type Locator, type Page } from "@playwright/test";
+import { SERVER } from "../program.ts";
 
 export { expect };
 
@@ -49,14 +50,11 @@ export class Workspace {
   }
 
   start(env: Record<string, string>, args: string[]): Promise<string> {
-    const server = spawn(
-      "node",
-      ["src/server/cli.ts", ...this.targets, "--port", String(this.port), ...args],
-      {
-        // 最近使ったファイルの記録を、ほかのテストと分ける
-        env: { ...process.env, XDG_STATE_HOME: join(dirname(this.path), "../state"), ...env },
-      },
-    );
+    const [command, ...first] = SERVER;
+    const server = spawn(command, [...first, ...this.targets, "--port", String(this.port), ...args], {
+      // 最近使ったファイルの記録を、ほかのテストと分ける
+      env: { ...process.env, XDG_STATE_HOME: join(dirname(this.path), "../state"), ...env },
+    });
     this.server = server;
     return new Promise<string>((resolve, reject) => {
       const onData = (chunk: Buffer) => {
@@ -99,7 +97,8 @@ export const test = base.extend<{ workspace: Workspace }>({
     const problems: string[] = [];
     page.on("pageerror", (e) => problems.push(e.message));
     page.on("console", (m) => {
-      if (m.type() === "error" && !/status of (4|502)/.test(m.text())) problems.push(m.text());
+      if (m.type() === "error" && !/status of (4|502)|ERR_CONNECTION_REFUSED/.test(m.text()))
+        problems.push(m.text());
     });
     // 自分のサーバー以外への通信があれば、失敗にする
     page.on("request", (r) => {

@@ -53,6 +53,47 @@ test("token の付いた URL で開いても、URL から消える", async ({ pa
   expect(page.url()).toMatch(/\/\?model=[\w-]{22}$/);
 });
 
+test("止まっているときの保存は、起動し直す案内を出し、そのとおりにすると保存できる", async ({
+  page,
+  workspace,
+  context,
+}) => {
+  await workspace.open(exampleText);
+  await workspace.drag("orders", 60, 40);
+  workspace.close();
+  await expect
+    .poll(() =>
+      fetch(page.url()).then(
+        () => true,
+        () => false,
+      ),
+    )
+    .toBe(false);
+  await page.keyboard.press("Control+s");
+  const problem = page.getByText("保存できませんでした");
+  await expect(problem).toContainText("kasasagi につながりません");
+  await expect(problem).toContainText(`--port ${new URL(page.url()).port}`);
+  // 別名で保存も、同じ理由で失敗するので、勧めない
+  await expect(problem).not.toContainText("別名で保存");
+  // 文が長くても、ボタンの文字は折り返さない
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const close = page.getByRole("button", { name: "閉じる", exact: true });
+  const lines = await close.evaluate((button) => {
+    const text = document.createRange();
+    text.selectNodeContents(button);
+    return new Set([...text.getClientRects()].map((r) => r.top)).size;
+  });
+  expect(lines).toBe(1);
+  await expect(page.getByTestId("status")).toHaveText("未保存の変更あり");
+
+  const other = await context.newPage();
+  workspace.output = "";
+  await other.goto(await workspace.start({}, []));
+  await expect(other.locator('.react-flow__node[data-id="orders"]')).toBeVisible();
+  await workspace.save();
+  expect(await workspace.read()).not.toBe(exampleText);
+});
+
 test("起動し直したあとに新しい URL を別のタブで開くと、残っていた編集を保存できる", async ({
   page,
   workspace,

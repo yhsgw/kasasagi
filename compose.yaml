@@ -45,6 +45,11 @@ services:
       TEST_MYSQL: "mysql-97,mysql-84"
       TEST_MARIADB: "mariadb-123,mariadb-118,mariadb-114"
 
+  # 配布用のパッケージを確かめるときの、24 系の新しい版。scripts/test-package.sh が、イメージの名前だけを使う
+  node-24:
+    image: docker.io/library/node:24.24.0-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6
+    profiles: [package]
+
   # テスト用の PostgreSQL。サポート中の最新と最古、クラウドのサービスで使える最新の 18 で確認する。
   # データはメモリ上だけに置く。外に公開しない内部ネットワークなので、
   # パスワードなしで受け付け、認証情報をリポジトリに書かずに済ませる。
