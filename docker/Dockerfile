@@ -3,6 +3,11 @@ FROM node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae
 ENV HOME=/tmp/home npm_config_cache=/tmp/npm-cache npm_config_update_notifier=false
 RUN mkdir -m 1777 /tmp/home
 
+# 配布用のパッケージが動く、いちばん古い Node.js。これより新しい機能を使ってしまったら、気づけるようにする。
+# scripts/build-package.ts の engines と packaging/bin/kasasagi.js の下限と、一緒に変える
+FROM node:24.15.0-trixie-slim@sha256:291be77873bc04731968cacf82f0fcef17cee8cf200c6b6951e2bcab41560eb7 AS node24
+ENV HOME=/tmp/home npm_config_cache=/tmp/npm-cache npm_config_update_notifier=false
+
 # 依存は、ソースの 1 つ上の階層 /work/node_modules に置く。
 # Node.js は親の階層も探すので、ソースを /work/app にマウントしても、
 # ホスト側に node_modules は現れない。
@@ -13,6 +18,7 @@ RUN npm ci --ignore-scripts && rm -rf /tmp/npm-cache
 
 # 開発用: ビルド、lint、型検査、単体テスト、開発サーバー
 FROM deps AS dev
+COPY --from=node24 /usr/local/bin/node /opt/node24/bin/node
 ENV PATH=/work/node_modules/.bin:$PATH
 WORKDIR /work/app
 
@@ -32,6 +38,7 @@ RUN npx --yes "playwright@$(cat /playwright-version)" install --with-deps --only
 
 FROM browsers AS e2e
 COPY --from=deps /work /work
+COPY --from=node24 /usr/local/bin/node /opt/node24/bin/node
 ENV PATH=/work/node_modules/.bin:$PATH
 WORKDIR /work/app
 

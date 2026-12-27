@@ -34,8 +34,10 @@ updates:
         update-types: [minor, patch]
     ignore:
       # Node.js は LTS を選んで手で上げる
+      # 24 系は、パッケージが動く下限の版で確かめるために、わざと古いままにする
       - dependency-name: node
         update-types: ["version-update:semver-major"]
+        versions: [">= 24, < 25"]
 
   - package-ecosystem: docker-compose
     directory: /
@@ -46,6 +48,9 @@ updates:
       docker-compose:
         update-types: [minor, patch]
     ignore:
+      # Node.js は、パッケージが対応する 24 系の中だけで上げる
+      - dependency-name: "*node"
+        update-types: ["version-update:semver-major"]
       # サポート中の最新と最古の版を選んで手で上げる
       - dependency-name: "*postgres"
         update-types: ["version-update:semver-major"]

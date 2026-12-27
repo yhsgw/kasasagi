@@ -1,0 +1,18 @@
+{
+  "format": "kasasagi",
+  "formatVersion": 2,
+  "name": "package",
+  "database": "mysql",
+  "tables": [
+    {
+      "name": "customers",
+      "logicalName": "顧客",
+      "columns": [
+        { "name": "id", "type": "bigint", "notNull": true },
+        { "name": "name", "type": "varchar(100)", "notNull": true }
+      ],
+      "primaryKey": { "columns": ["id"] }
+    }
+  ],
+  "relations": []
+}
