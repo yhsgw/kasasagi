@@ -2,6 +2,7 @@
 import { chmod, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Page } from "@playwright/test";
+import { PACKAGED } from "../program.ts";
 import { exampleText, expect, test, type Workspace } from "./fixture.ts";
 
 async function home(workspace: Workspace): Promise<(name: string) => string> {
@@ -338,6 +339,7 @@ test("最近使ったファイルから、起動し直したあとも開ける�
 });
 
 test("コンテナ版と同じ形では、最近使ったファイルを残さず、出さない", async ({ page, workspace }) => {
+  test.skip(PACKAGED, "コンテナ用の指定は、パッケージでは受け取らない");
   const at = await home(workspace);
   workspace.targets = [at("a/shop.kasasagi.json")];
   await page.goto(await workspace.start({}, ["--prefix", dirname(workspace.path)]));
@@ -384,6 +386,7 @@ test("別のフォルダで起動し直され、元の場所に保存できな�
   workspace,
   context,
 }) => {
+  test.skip(PACKAGED, "コンテナ用の指定は、パッケージでは受け取らない");
   const at = await home(workspace);
   const only = ["--prefix", dirname(workspace.path)];
   workspace.targets = [at("a/shop.kasasagi.json")];

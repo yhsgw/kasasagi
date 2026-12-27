@@ -20,6 +20,7 @@ import { createApp } from "../../src/server/app.ts";
 import { browserCommand, openBrowser } from "../../src/server/browser.ts";
 import { Places } from "../../src/server/places.ts";
 import { Ticket } from "../../src/server/ticket.ts";
+import { CLI, PACKAGED, SERVER } from "../program.ts";
 
 const example = readFileSync(new URL("../../examples/shop.kasasagi.json", import.meta.url), "utf8");
 const [TOKEN, CODE, HOST] = ["test-token", "test-code", "127.0.0.1:5178"];
@@ -148,7 +149,9 @@ describe("サーバーの起動", () => {
     [children, holding] = [[], []];
   });
   function run(args: string[], env: Record<string, string> = {}) {
-    const child = spawn("node", ["src/server/cli.ts", "--api-only", ...args], {
+    const [command, ...first] = SERVER;
+    // 画面のファイルがなくても動かせる指定。パッケージには画面が入っていて、この指定は受け取らない
+    const child = spawn(command, [...first, ...(PACKAGED ? [] : ["--api-only"]), ...args], {
       env: { ...process.env, TMPDIR: dir, XDG_STATE_HOME: at(".state"), ...env },
     });
     children.push(child);
@@ -266,7 +269,8 @@ describe("サーバーの起動", () => {
     const file = at("shop.kasasagi.json");
     const cases: [string[], Record<string, string>, boolean][] = [
       [[file], { KASASAGI_NO_RECENT: "1" }, false],
-      [[file, "--prefix", dir], {}, false],
+      // コンテナ用の指定は、パッケージでは受け取らない
+      ...(PACKAGED ? [] : [[[file, "--prefix", dir], {}, false] satisfies (typeof cases)[number]]),
       [[file], {}, true],
     ];
     for (const [i, [args, env, kept]] of cases.entries()) {
@@ -279,6 +283,22 @@ describe("サーバーの起動", () => {
       formatVersion: 1,
       recent: [realpathSync(file)],
     });
+  });
+
+  test("--local-db は、受け取って知らせるだけ。パスワードと知らない指定は断り、値を出さない", async () => {
+    const file = at("shop.kasasagi.json");
+    const { url, output } = run([file, "--local-db", "--port", "6404"]);
+    await load(await url);
+    expect(output()).toContain("--local-db は不要です");
+    for (const [given, reason] of [
+      ["--password=himitsu", "引数では受け取りません"],
+      ["--unknown=himitsu", "指定が正しくありません: --unknown"],
+    ] as const) {
+      const refused = run([file, given]);
+      expect(await refused.ended, given).toBe(2);
+      expect(refused.output(), given).toContain(reason);
+      expect(refused.output(), given).not.toContain("himitsu");
+    }
   });
 
   test("端末がなければ、省いたままでは起動せず、使い方を出す", async () => {
@@ -300,6 +320,7 @@ describe("サーバーの起動", () => {
       `モデルのファイルの名前は .kasasagi.json で終わるようにしてください: ${at("other.txt")}`,
       "リンクの先のファイルがありません: x.kasasagi.json",
     ]);
+    if (PACKAGED) return;
     // コンテナの中では、付け足した部分を出さない
     const inside = run([...wrong, "--prefix", dir, "--port", "6396"]);
     expect(await inside.ended).toBe(2);
@@ -377,7 +398,8 @@ describe("サーバーの起動", () => {
       '{"format":"kasasagi","formatVersion":2,"name":"x","database":"sqlite","tables":[],"relations":[]}',
     );
     writeFileSync(at("x.sql"), slowSql());
-    const child = spawn("node", ["src/cli/main.ts", "compare", lite, "--with", at("x.sql")], {
+    const [command, ...first] = CLI;
+    const child = spawn(command, [...first, "compare", lite, "--with", at("x.sql")], {
       env: { ...process.env, TMPDIR: dir },
       stdio: "ignore",
     });

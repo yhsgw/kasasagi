@@ -5,15 +5,13 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import type { SqliteDefinition } from "../../core/dialects/sqlite/catalog.ts";
 import { onExit } from "../cleanup.ts";
+import { SQLITE_READER, SQLITE_READER_FILES } from "../program.ts";
 import { ImportError } from "./connection.ts";
 
 const TIMEOUT = 20_000;
 const MAX_OUTPUT = 64 * 1024 * 1024;
-const READER = fileURLToPath(new URL("./sqlite-reader.ts", import.meta.url));
-const CORE = fileURLToPath(new URL("../../core/", import.meta.url));
 
 const startsWith = (data: Buffer, magic: Buffer) => data.subarray(0, magic.length).equals(magic);
 const isDatabase = (data: Buffer) => startsWith(data, Buffer.from("SQLite format 3\0"));
@@ -60,14 +58,13 @@ function read(kind: "db" | "sql", dir: string): Promise<SqliteDefinition> {
   const child = spawn(
     process.execPath,
     [
-      // 渡したファイル以外の読み書き、別のプログラムの起動、通信ができないようにする
+      // 渡したファイル以外の読み書きと、別のプログラムの起動をできないようにする。Node.js 26 では、通信もできない
       "--permission",
-      `--allow-fs-read=${READER}`,
-      `--allow-fs-read=${CORE}*`,
+      ...SQLITE_READER_FILES.map((path) => `--allow-fs-read=${path}`),
       `--allow-fs-read=${dir}/*`,
       `--allow-fs-write=${dir}/*`,
       "--max-old-space-size=512",
-      READER,
+      SQLITE_READER,
       kind,
       join(dir, kind),
     ],

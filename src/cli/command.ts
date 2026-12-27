@@ -22,9 +22,11 @@ import { hasCommands, safeJson, safeLine, safeLines, visible } from "../core/com
 import { checkDesign, dialectOf, generateDdl } from "../core/dialects/index.ts";
 import { ModelFileError, parseModel } from "../core/file.ts";
 import { itemsOf, type Model } from "../core/model.ts";
+import { hasSecret, LOCAL_DB_IGNORED, SECRET_REFUSED, wrongOption } from "../server/arguments.ts";
 import { ImportError, withoutConnection } from "../server/import/connection.ts";
 import { importForAlter, importModel } from "../server/import/index.ts";
 import { readOther } from "../server/import/other.ts";
+import { COMMAND } from "../server/program.ts";
 import {
   fingerprint,
   NOTHING_REVIEWED,
@@ -44,17 +46,17 @@ export interface Output {
 type ExitCode = 0 | 1 | 2 | 3;
 
 const USAGE = `使い方:
-  kasasagi check   <モデル> [--strict] [--format text|json]
-  kasasagi ddl     <モデル> [--output <ファイル>]
-  kasasagi compare <モデル> --db [--schema <名前>]
-  kasasagi compare <モデル> --with <別の .kasasagi.json か、DB から書き出したファイル>
+  ${COMMAND} check   <モデル> [--strict] [--format text|json]
+  ${COMMAND} ddl     <モデル> [--output <ファイル>]
+  ${COMMAND} compare <モデル> --db [--schema <名前>]
+  ${COMMAND} compare <モデル> --with <別の .kasasagi.json か、DB から書き出したファイル>
     compare に付けられる指定:
       --rename <名前>=<名前>   モデルと相手の名前の組を、改名として扱う(繰り返し可)
       --ignore description|order  論理名とコメント、カラムの順番の違いを見ない(繰り返し可)
       --reviewed <ファイル>     確認済みの記録(既定は、モデルの隣の <名前>.kasasagi-reviewed.json)
       --accept <id>             その違いを、確認済みの記録に足す(繰り返し可)
       --format text|json|markdown
-  kasasagi alter   <モデル> --db [--schema <名前>] [--output <ファイル>] [--no-transaction]
+  ${COMMAND} alter   <モデル> --db [--schema <名前>] [--output <ファイル>] [--no-transaction]
     alter に付けられる指定:
       --rename <名前>=<名前>   モデルと DB の名前の組を、改名の SQL にする(繰り返し可)
       --include <id>           データを失うか、失敗しうる変更を、SQL に含める(繰り返し可)
@@ -74,8 +76,12 @@ const MAX_FILE = 256 * 1024 * 1024;
 
 export async function run(args: string[], output: Output): Promise<ExitCode> {
   try {
-    refuseSecrets(args);
+    if (hasSecret(args)) fail(SECRET_REFUSED);
     const [command, ...rest] = args;
+    if (/^(check|ddl|compare|alter)$/.test(command ?? "") && asksHelp(rest)) {
+      output.stdout(`${USAGE}\n`);
+      return 0;
+    }
     switch (command) {
       case "check":
         return await check(rest, output);
@@ -112,13 +118,17 @@ function explain(e: unknown): string {
   return `思わぬ失敗で終わりました(${code ?? name})`;
 }
 
-/** 端末の履歴とプロセスの一覧に残るので、パスワードは引数で受け取らない */
-function refuseSecrets(args: string[]): void {
-  if (args.some((a) => /^--?p(ass(word|wd)?|wd)?(=|$)/i.test(a) || /^-p./i.test(a) || a.includes("://"))) {
-    fail(
-      "パスワードと接続先の URL は、引数では受け取りません。環境変数(PGPASSWORD、MYSQL_PWD など)か ~/.pgpass で渡してください",
-    );
-  }
+/** -- の後ろは、ファイルの名前 */
+function asksHelp(args: string[]): boolean {
+  const end = args.indexOf("--");
+  return (end < 0 ? args : args.slice(0, end)).some((a) => a === "--help" || a === "-h");
+}
+
+/** コンテナ用の指定。同じ書き方のスクリプトがそのまま動くよう、受け取って何もしない */
+function ignoreLocalDb(values: { db: boolean; "local-db": boolean }, output: Output): void {
+  if (!values["local-db"]) return;
+  if (!values.db) fail("--local-db は --db と一緒に使ってください");
+  output.stderr(`${LOCAL_DB_IGNORED}\n`);
 }
 
 function read<T extends ParseArgsOptionsConfig>(args: string[], options: T) {
@@ -130,9 +140,7 @@ function read<T extends ParseArgsOptionsConfig>(args: string[], options: T) {
     return { values, file };
   } catch (e) {
     if (e instanceof CommandError) throw e;
-    // 知らない指定の名前だけを示す。= の後ろの値は出さない
-    const name = (e as Error).message.match(/'(--?[\w-]+)/)?.[1];
-    return fail(`指定が正しくありません${name ? `: ${name}` : ""}\n\n${USAGE}`);
+    return fail(`${wrongOption(e)}\n\n${USAGE}`);
   }
 }
 
@@ -243,6 +251,7 @@ async function writeSql(text: string, path: string | undefined, output: Output):
 async function alter(args: string[], output: Output): Promise<ExitCode> {
   const { values, file } = read(args, {
     db: { type: "boolean", default: false },
+    "local-db": { type: "boolean", default: false },
     schema: { type: "string" },
     output: { type: "string" },
     "no-transaction": { type: "boolean", default: false },
@@ -250,6 +259,7 @@ async function alter(args: string[], output: Output): Promise<ExitCode> {
     include: { type: "string", multiple: true, default: [] },
     format: { type: "string", default: "text" },
   });
+  ignoreLocalDb(values, output);
   const format = choice("--format", values.format, ["text", "json"]);
   const mine = await readModel(file);
   if (mine.database !== "postgresql") {
@@ -301,6 +311,7 @@ function refuseProblems({ problems }: Alteration): void {
 async function compareCommand(args: string[], output: Output): Promise<ExitCode> {
   const { values, file } = read(args, {
     db: { type: "boolean", default: false },
+    "local-db": { type: "boolean", default: false },
     with: { type: "string" },
     schema: { type: "string" },
     rename: { type: "string", multiple: true, default: [] },
@@ -309,6 +320,7 @@ async function compareCommand(args: string[], output: Output): Promise<ExitCode>
     accept: { type: "string", multiple: true, default: [] },
     format: { type: "string", default: "text" },
   });
+  ignoreLocalDb(values, output);
   const format: Format = choice("--format", values.format, ["text", "json", "markdown"]);
   const ignore = values.ignore.map((i) => choice<Ignored>("--ignore", i, ["description", "order"]));
   if (values.db === (values.with !== undefined)) fail("--db か --with のどちらか 1 つを指定してください");

@@ -2,6 +2,7 @@
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { BrowserContext, Page } from "@playwright/test";
+import { PACKAGED } from "../program.ts";
 import { exampleText, expect, test, type Workspace } from "./fixture.ts";
 
 /** 試験用のホーム。フォルダが 2 つと、モデルが 4 つ */
@@ -319,6 +320,7 @@ test("同じポートで別の範囲の kasasagi が動いていたら、編集�
   workspace,
   context,
 }) => {
+  test.skip(PACKAGED, "コンテナ用の指定は、パッケージでは受け取らない");
   const at = await home(workspace);
   // コンテナ版と同じ、渡したフォルダの中だけを開ける形
   const only = ["--prefix", dirname(workspace.path)];
