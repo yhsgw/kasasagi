@@ -26,6 +26,22 @@ fail() {
   exit 1
 }
 
+# 自分で作らないイメージを、検査の前に用意する。検査の途中で取りに行くと、その表示が検査する出力に混ざる
+prepare() { # 引数: イメージ…
+  local image
+  for image in "$@"; do
+    docker image inspect "$image" >/dev/null 2>&1 && continue
+    docker pull --quiet "$image" >/dev/null 2>"$work/pull" || {
+      echo "検査を始められません。イメージを取れませんでした: $image" >&2
+      cat "$work/pull" >&2
+      exit 1
+    }
+  done
+}
+
+# 用意したイメージだけを使う。用意に漏れがあれば、取りに行かずに失敗する
+run() { docker run --pull never "$@"; }
+
 # 外と通信できないコンテナで動かす。リポジトリは読み取り専用で見せる。使った後には何も残らない
 offline() { # 引数: docker run に足す指定 … -- イメージ コマンド…
   local options
@@ -35,7 +51,7 @@ offline() { # 引数: docker run に足す指定 … -- イメージ コマン�
     shift
   done
   shift
-  docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges \
+  run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges \
     --user "$owner" --cpus 1 --memory 1g --env NO_COLOR=1 \
     --volume "$root:/work/app:ro" --workdir /work/app \
     --volume "$work/first:/package:ro" --env "KASASAGI_TGZ=/package/$name" ${options[@]+"${options[@]}"} "$@"
@@ -50,7 +66,7 @@ latest24=$(docker compose --profile package config --images node-24)
 if [ "${1:-}" = e2e ]; then
   # 古いほうの Node.js で動かす。テストの道具は 26 のまま
   mkdir "$work/first"
-  docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --user "$owner" \
+  run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --user "$owner" \
     --cpus 2 --memory 2g --volume "$root:/work/app:ro" --volume "$work/first:/out" \
     "$newest" node scripts/build-package.ts /out >"$work/out" 2>&1 || fail "作れない"
   name=$(cd "$work/first" && echo *.tgz)
@@ -64,6 +80,12 @@ if [ "${1:-}" = e2e ]; then
   exit
 fi
 
+image_of() { docker compose config --images "$1"; }
+postgres_image=$(image_of db-new)
+mysql_image=$(image_of mysql-97)
+# shellcheck disable=SC2086
+prepare $OLD_NODES "$latest24" "$postgres_image" "$mysql_image"
+
 # --- 作る。置き場所、利用者、日時、ホストの名前を変えて 2 回作り、同じ中身になること ---
 
 mkdir "$work/first" "$work/second"
@@ -71,7 +93,7 @@ chmod 777 "$work/second"
 make() { # 引数: 出力先 ソースを見せる場所 docker run に足す指定…
   local out=$1 at=$2
   shift 2
-  docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --cpus 2 --memory 2g \
+  run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges --cpus 2 --memory 2g \
     --volume "$root:$at:ro" --workdir "$at" --volume "$work/$out:/out" "$@" \
     "$newest" node scripts/build-package.ts /out >"$work/$out.log" 2>&1
 }
@@ -135,17 +157,16 @@ echo "OK Node.js 24.15.0、24 系の新しい版、26 で、入れて動かす"
 
 # --- 本物の DB。DB のコンテナのネットワークに入るので、外とは通信できず、127.0.0.1 の DB だけにつながる ---
 
-image_of() { docker compose config --images "$1"; }
-postgres=$(docker run --detach --network none --memory 512m --tmpfs /var/lib/postgresql \
-  --security-opt no-new-privileges --env POSTGRES_HOST_AUTH_METHOD=trust "$(image_of db-new)" \
+postgres=$(run --detach --network none --memory 512m --tmpfs /var/lib/postgresql \
+  --security-opt no-new-privileges --env POSTGRES_HOST_AUTH_METHOD=trust "$postgres_image" \
   postgres -c fsync=off -c full_page_writes=off)
 containers=$postgres
-mysql=$(docker run --detach --network "container:$postgres" --memory 768m --tmpfs /var/lib/mysql \
-  --security-opt no-new-privileges --env MYSQL_ALLOW_EMPTY_PASSWORD=1 "$(image_of mysql-97)" \
+mysql=$(run --detach --network "container:$postgres" --memory 768m --tmpfs /var/lib/mysql \
+  --security-opt no-new-privileges --env MYSQL_ALLOW_EMPTY_PASSWORD=1 "$mysql_image" \
   --skip-log-bin --skip-performance-schema --skip-mysqlx --innodb-buffer-pool-size=64M \
   --innodb-flush-log-at-trx-commit=0 --innodb-doublewrite=OFF)
 containers="$containers $mysql"
-runner=$(docker run --detach --init --network "container:$postgres" --cap-drop ALL --security-opt no-new-privileges \
+runner=$(run --detach --init --network "container:$postgres" --cap-drop ALL --security-opt no-new-privileges \
   --user "$owner" --cpus 1 --memory 1g --volume "$root:/repo:ro" --volume "$work/first:/package:ro" \
   --env HOME=/tmp/home --env PGHOST=127.0.0.1 --env PGUSER=postgres --env PGDATABASE=postgres \
   --env MYSQL_HOST=127.0.0.1 --env MYSQL_USER=root --env MYSQL_DATABASE=app "$oldest" sleep 600)
