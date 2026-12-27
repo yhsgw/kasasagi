@@ -388,7 +388,6 @@ describe("サーバーの起動", () => {
       expect(mine()).toEqual([]);
       expect(existsSync(at("kasasagi-sqlite-other"))).toBe(true);
     },
-    15_000,
   );
 
   test("コマンドも、途中で止められたら一時ファイルを消し、合図で終わったと分かる終わり方をする", async () => {
@@ -410,7 +409,7 @@ describe("サーバーの起動", () => {
     child.kill("SIGINT");
     expect(await ended).toBe("SIGINT");
     expect(mine()).toEqual([]);
-  }, 15_000);
+  });
 });
 
 /** 読み終えるまでに何秒もかかる .sql */

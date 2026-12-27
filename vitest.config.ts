@@ -16,7 +16,9 @@ export default defineConfig({
     update: "none",
     projects: [
       project("unit"),
-      project("server"),
+      // SQLite の読み取りは 20 秒で打ち切る。それより先にテストが時間切れになると、読み取りの途中で
+      // 後片付けが始まり、本当の理由が分からなくなる。混んだ CI で少し遅れただけの失敗も防ぐ
+      project("server", { testTimeout: 30_000 }),
       project("db", { testTimeout: 60_000, hookTimeout: 60_000 }),
     ],
   },
