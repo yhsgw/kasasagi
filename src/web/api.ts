@@ -3,34 +3,69 @@ import type { Other } from "../core/compare/evaluate.ts";
 import type { ConnectionForm, Skipped } from "../core/dialects/dialect.ts";
 import type { FileIssue } from "../core/file.ts";
 import type { Database, Model } from "../core/model.ts";
+import { askToken, offerToken } from "./tabs.ts";
 
 export class ApiError extends Error {
   readonly status: number;
   readonly issues: FileIssue[];
-  constructor(status: number, message: string, issues: FileIssue[] = []) {
+  /** 断られた理由の種類。token(使えない token)、unknown(開かれていない番号)、place(開けない場所) */
+  readonly code: string | undefined;
+  constructor(status: number, message: string, issues: FileIssue[] = [], code?: string) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.issues = issues;
+    this.code = code;
   }
 }
 
-/** 読み直しても使えるよう、token をタブの一時的な保存領域に置く。タブを閉じると消える */
-const KEY = "kasasagi.token";
-let token = "";
-try {
-  token = sessionStorage.getItem(KEY) ?? "";
-} catch {
-  // 保存を禁じているブラウザでは、読み直したら URL から開き直してもらう
-}
-
-function keep(value: string): void {
-  token = value;
+/** 読み直しても使えるよう、token と、開いているモデルの場所を、タブの一時的な保存領域に置く。タブを閉じると消える */
+const [TOKEN, PLACE] = ["kasasagi.token", "kasasagi.place"];
+function load(key: string): string | null {
   try {
-    sessionStorage.setItem(KEY, value);
+    return sessionStorage.getItem(key);
+  } catch {
+    // 保存を禁じているブラウザでは、読み直したら URL から開き直してもらう
+    return null;
+  }
+}
+function store(key: string, value: string): void {
+  try {
+    sessionStorage.setItem(key, value);
   } catch {
     // 開いている間は使える
   }
+}
+
+let token = load(TOKEN) ?? "";
+/** 今のサーバーが受け付けた token か。起動し直すと、次に断られるまでは分からない */
+let accepted = false;
+function keep(value: string): void {
+  token = value;
+  accepted = false;
+  store(TOKEN, value);
+}
+offerToken(() => (accepted ? token : undefined));
+
+const isRefused = (e: unknown) => e instanceof ApiError && e.code === "token";
+
+/** ほかのタブが持っている token のうち、今のサーバーが受け付けるものに替える */
+let asking: Promise<boolean> | undefined;
+function borrow(): Promise<boolean> {
+  asking ??= askToken(async (given) => {
+    if (given === token) return false;
+    try {
+      await send("GET", "api/start", undefined, given);
+    } catch {
+      return false;
+    }
+    keep(given);
+    accepted = true;
+    return true;
+  }).finally(() => {
+    asking = undefined;
+  });
+  return asking;
 }
 
 /**
@@ -47,14 +82,14 @@ async function enter(): Promise<void> {
     keep((await send<{ token: string }>("POST", "api/enter", { code })).token);
   } catch (e) {
     // 使えているタブに古い URL を貼っただけなら、そのまま使い続ける
-    if (token === "") throw e;
+    if (token === "" && !(await borrow())) throw e;
   }
 }
 let entered = enter();
 // 失敗は、次の要求のときに知らせる
 entered.catch(() => undefined);
 
-/** 開いているタブに新しい URL を貼ると、# 以降だけが変わり、画面は読み直されない。token だけを入れ替え、編集を残す */
+/** 開いているタブの URL に # 以降だけを足すと、画面は読み直されない。token だけを入れ替え、編集を残す */
 export function onEnter(done: () => void): () => void {
   const listen = () => {
     if (location.hash.length < 2) return;
@@ -67,16 +102,23 @@ export function onEnter(done: () => void): () => void {
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   await entered;
-  return send(method, path, body);
+  if (token === "") await borrow();
+  try {
+    return await send(method, path, body);
+  } catch (e) {
+    // 起動し直されて token が変わったら、新しい方を持っているタブからもらう
+    if (!isRefused(e) || !(await borrow())) throw e;
+    return send(method, path, body);
+  }
 }
 
-async function send<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function send<T>(method: string, path: string, body?: unknown, key = token): Promise<T> {
   let res: Response;
   try {
     res = await fetch(path, {
       method,
       headers: {
-        "x-kasasagi-token": token,
+        "x-kasasagi-token": key,
         // ファイルを送るときの形式は、ブラウザが決める
         ...(body instanceof FormData ? {} : { "content-type": "application/json" }),
       },
@@ -85,23 +127,95 @@ async function send<T>(method: string, path: string, body?: unknown): Promise<T>
   } catch {
     throw new ApiError(0, "サーバーにつながりません。kasasagi が起動しているか確認してください");
   }
-  const data = (await res.json().catch(() => ({}))) as { error?: string; issues?: FileIssue[] };
-  if (!res.ok) throw new ApiError(res.status, data.error ?? `エラー(${res.status})`, data.issues);
+  const data = (await res.json().catch(() => ({}))) as {
+    error?: string;
+    issues?: FileIssue[];
+    code?: string;
+  };
+  if (!res.ok) {
+    if (data.code === "token" && key === token) accepted = false;
+    throw new ApiError(res.status, data.error ?? `エラー(${res.status})`, data.issues, data.code);
+  }
+  if (key === token && path !== "api/enter") accepted = true;
   return data as T;
 }
 
+/** 起動のときに渡されたもの */
+export interface Start {
+  /** 渡したフォルダのほかは開けない */
+  container: boolean;
+  /** 初めに中を見せるフォルダ */
+  folder: string | null;
+  /** 2 つ以上渡されたときの一覧 */
+  given: (
+    | { kind: "folder"; place: string; label: string }
+    | { kind: "file"; place: string; label: string; id: string; isNew: boolean }
+  )[];
+  /** 1 つのモデルに決まるとき、その番号 */
+  open?: string;
+}
+export const loadStart = () => call<Start>("GET", "api/start");
+
+export interface Listed {
+  place: string;
+  label: string;
+  parent: string | null;
+  folders: { name: string; place: string }[];
+  models: { name: string; id: string }[];
+  more: boolean;
+}
+export const browse = (place: string) => call<Listed>("POST", "api/browse", { place });
+
+/** 開いているモデル。場所は、サーバーを起動し直したあとに、もう一度開いてもらうために使う */
+export interface Target {
+  id: string;
+  place?: string | undefined;
+}
+
+export function rememberPlace(target: Target): void {
+  store(PLACE, JSON.stringify({ id: target.id, place: target.place }));
+}
+/** 読み直したタブが覚えている場所。新しいタブや複製には元のタブのものが写るので、番号が同じときだけ使う */
+export function recallPlace(id: string): string | undefined {
+  try {
+    const saved = JSON.parse(load(PLACE) ?? "null");
+    return saved?.id === id && typeof saved.place === "string" ? saved.place : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** missing は、編集が残っているタブから使うとき。ファイルがなくなっていても、開き直してもらう */
+async function ofModel<T>(target: Target, method: string, path: string, missing: boolean, body?: unknown) {
+  const send = (id: string) => call<T>(method, `api/models/${encodeURIComponent(id)}/${path}`, body);
+  try {
+    return await send(target.id);
+  } catch (e) {
+    if (!(e instanceof ApiError && e.code === "unknown") || target.place === undefined) throw e;
+    const { id } = await call<{ id: string }>("POST", "api/open", { place: target.place, missing });
+    return send(id);
+  }
+}
+
 export interface OpenedFile {
+  id: string;
+  place: string;
+  /** フォルダの場所の、~ を使った短い書き方 */
+  folder: string;
   fileName: string;
   revision: string | null;
   model: Model;
   /** 新しいファイルで、DB の種類を選んでいない */
   undecided: boolean;
+  /** 一度はあったファイルが、なくなっている */
+  gone: boolean;
 }
 
-export const openModel = () => call<OpenedFile>("GET", "api/model");
+export const openModel = (target: Target, missing = true) =>
+  ofModel<OpenedFile>(target, "GET", "model", missing);
 
-export const saveModel = (model: Model, baseRevision: string | null) =>
-  call<{ revision: string }>("PUT", "api/model", { model, baseRevision });
+export const saveModel = (target: Target, model: Model, baseRevision: string | null) =>
+  ofModel<{ revision: string }>(target, "PUT", "model", true, { model, baseRevision });
 
 export interface Imported {
   model: Model;
@@ -135,8 +249,12 @@ export interface Reviews {
   reviewed: { id: string; fingerprint: string; memo: string }[];
 }
 
-export const loadReviews = () => call<Reviews>("GET", "api/reviewed");
+export const loadReviews = (target: Target) => ofModel<Reviews>(target, "GET", "reviewed", true);
 
 /** 1 件を確認済みにする。fingerprint が null なら、記録から外す */
-export const putReview = (id: string, fingerprint: string | null, baseRevision: string | null) =>
-  call<Reviews>("PUT", "api/reviewed", { id, fingerprint, baseRevision });
+export const putReview = (
+  target: Target,
+  id: string,
+  fingerprint: string | null,
+  baseRevision: string | null,
+) => ofModel<Reviews>(target, "PUT", "reviewed", true, { id, fingerprint, baseRevision });

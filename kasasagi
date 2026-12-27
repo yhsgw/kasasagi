@@ -38,8 +38,9 @@ database=
 
 usage() {
   cat <<'TEXT'
-使い方: ./kasasagi <ファイル.kasasagi.json> [オプション]
+使い方: ./kasasagi [<ファイル.kasasagi.json か、フォルダ> …] [オプション]
 
+  いくつでも渡せる。省くと、今いるフォルダを使う。開けるのは、渡したフォルダの中のモデルだけ
   ファイルがなければ、空のモデルから始める(保存したときに作る)
 
   --database <種類>  新しいモデルの DB(postgresql、mysql、mariadb、sqlite、bigquery)。省くと画面で選ぶ
@@ -129,11 +130,17 @@ pass_certificate() { # 引数: 環境変数の名前
   args+=(--mount "type=bind,source=$path,target=/run/$1.pem,readonly" --env "$1=/run/$1.pem")
 }
 
-# 渡すのは、モデルの DB の種類で使うものだけにする。新しいモデルで種類が決まっていなければ、すべて渡す
-pass_connection() {
-  local kind=$database pgpass
-  [ -f "$file" ] && kind=$(sed -n 's/^ *"database": *"\([a-z0-9]*\)".*/\1/p' "$file" | head -n 1)
-  case "$kind" in "" | postgresql)
+# 渡すのは、モデルの DB の種類で使うものだけにする。新しいモデルで種類が決まっていないときと、
+# フォルダを渡されて、どのモデルを開くか分からないときは、すべて渡す
+pass_connection() { # 引数: モデルのファイルか、フォルダ…
+  local kinds=' ' kind path pgpass
+  for path in "$@"; do
+    kind=$database
+    [ -d "$path" ] && kind=
+    [ -f "$path" ] && kind=$(sed -n 's/^ *"database": *"\([a-z0-9]*\)".*/\1/p' "$path" | head -n 1)
+    kinds="$kinds${kind:-any} "
+  done
+  case "$kinds" in *" any "* | *" postgresql "*)
     pass PGHOST PGPORT PGDATABASE PGUSER PGPASSWORD PGSSLMODE
     pass_certificate PGSSLROOTCERT
     pgpass=${PGPASSFILE:-$HOME/.pgpass}
@@ -142,7 +149,7 @@ pass_connection() {
     fi
     ;;
   esac
-  case "$kind" in "" | mysql | mariadb)
+  case "$kinds" in *" any "* | *" mysql "* | *" mariadb "*)
     pass MYSQL_HOST MYSQL_TCP_PORT MYSQL_DATABASE MYSQL_USER MYSQL_PWD
     pass_certificate MYSQL_SSL_CA
     ;;
@@ -258,7 +265,7 @@ run_command() { # 引数: check、ddl、compare、alter と、その引数
   if [ "$use_db" = 0 ]; then
     args+=(--network none)
   else
-    pass_connection
+    pass_connection "$file"
     if [ "$local_db" = 1 ]; then
       use_host_network "接続先のホスト(PGHOST か MYSQL_HOST)に host.docker.internal を指定してください"
     else
@@ -276,6 +283,7 @@ run_command() { # 引数: check、ddl、compare、alter と、その引数
 }
 
 refuse_secrets "$@"
+names=()
 case "${1:-}" in check | ddl | compare | alter) run_command "$@" ;; esac
 
 while [ $# -gt 0 ]; do
@@ -286,23 +294,114 @@ while [ $# -gt 0 ]; do
     --local-db) local_db=1; shift ;;
     -h | --help) usage; exit 0 ;;
     -*) echo "知らないオプションです: $(option_name "$1")" >&2; usage >&2; exit 2 ;;
-    *)
-      [ -z "$file" ] || { echo "ファイルは 1 つだけ指定してください" >&2; exit 2; }
-      file=$1; shift ;;
+    *) names+=("$1"); shift ;;
   esac
 done
-[ -n "$file" ] || { usage >&2; exit 2; }
-case "$port" in *[!0-9]*) echo "ポート番号が正しくありません: $port" >&2; exit 2 ;; esac
-[ -d "$(dirname "$file")" ] || { echo "フォルダがありません: $(dirname "$file")" >&2; exit 2; }
-if [ -L "$file" ]; then
-  # コンテナに渡すのは、モデルのフォルダだけ。リンクのまま渡すと先が見えず、空のモデルになってしまう
-  link=$file
-  file=$(follow "$link")
-  [ -e "$file" ] || die "リンクの先のファイルがありません: $link"
-  case "$file" in *.kasasagi.json) ;; *) die "リンクの先のファイルの名前も .kasasagi.json で終わるようにしてください: $link" ;; esac
-  file=$(folder_of "$file")/$(basename "$file")
-  echo "リンクの先のファイルを開きます: $file"
+if [ ${#names[@]} = 0 ]; then
+  # 端末がなければ、止める人がいないので、省いたままでは起動しない
+  { [ -t 0 ] && [ -t 1 ]; } || { usage >&2; exit 2; }
+  names=(.)
 fi
+case "$port" in *[!0-9]*) echo "ポート番号が正しくありません: $port" >&2; exit 2 ;; esac
+# 渡されたものを、本当の場所にする。正しくないものがあれば、何も起動せずに、理由をすべて出す
+paths=()      # 開くもの。モデルのファイルか、フォルダ
+folders=()    # コンテナに渡すフォルダ。まとめる前のもの
+ranges=()     # 渡したリンクのあるフォルダ。中を見せる
+linked=()     # 渡したリンクの先のファイル。フォルダは渡すが、中を見せない
+problems=0
+problem() { echo "$1" >&2; problems=1; }
+# 名前の終わりが改行だと、$( ) で落ちて、別のフォルダを指すことがある。求めた場所が、渡されたものと同じかを確かめる
+same_place() { # 引数: 求めた場所 渡されたもの 理由に出す名前
+  [ "$1" -ef "$2" ] || { problem "名前の終わりに改行のあるフォルダは使えません: $3"; return 1; }
+}
+for name in "${names[@]}"; do
+  if [ -d "$name" ]; then
+    path=$(cd -P "$name" 2>/dev/null && pwd) || { problem "フォルダを開けません: $name"; continue; }
+    same_place "$path" "$name" "$name" || continue
+    paths+=("$path")
+    folders+=("$path")
+    continue
+  fi
+  case "$name" in
+    *.kasasagi.json) ;;
+    *)
+      if [ -e "$name" ]; then
+        problem "モデルのファイルの名前は .kasasagi.json で終わるようにしてください: $name"
+      else
+        problem "フォルダがありません: $name(モデルのファイルなら、名前を .kasasagi.json で終わるようにしてください)"
+      fi
+      continue
+      ;;
+  esac
+  [ -d "$(dirname "$name")" ] || { problem "フォルダがありません: $(dirname "$name")"; continue; }
+  case "$name" in */*) up=${name%/*}/ ;; *) up=./ ;; esac
+  same_place "$(folder_of "$name")" "$up" "$name" || continue
+  if [ -L "$name" ]; then
+    # コンテナの中では、リンクの先が見えるとは限らない。リンクのまま渡すと、空のモデルになってしまう
+    path=$(follow "$name") || { problems=1; continue; }
+    [ -e "$path" ] || { problem "リンクの先のファイルがありません: $name"; continue; }
+    case "$path" in
+      *.kasasagi.json) ;;
+      *) problem "リンクの先のファイルの名前も .kasasagi.json で終わるようにしてください: $name"; continue ;;
+    esac
+    path=$(folder_of "$path")/$(basename "$path")
+    same_place "$path" "$name" "$name" || continue
+    echo "リンクの先のファイルを開きます: $path"
+    ranges+=("$(folder_of "$name")")
+    linked+=("$path")
+    folders+=("$(folder_of "$name")" "$(dirname "$path")")
+  else
+    path=$(folder_of "$name")
+    folders+=("$path")
+    path=${path%/}/$(basename "$name")
+  fi
+  paths+=("$path")
+done
+for path in ${folders[@]+"${folders[@]}"}; do
+  # コンテナの中から PC のすべてが見えると、分ける意味がない
+  [ "$path" != / ] || { problem "/ は、コンテナに渡せません。使うフォルダを指定してください"; break; }
+done
+[ "$problems" = 0 ] || exit 2
+for path in "${paths[@]}"; do
+  if [ -d "$path" ] && [ "$path" -ef "${HOME:-/}" ]; then
+    echo "ホームのフォルダ全体を、コンテナに渡します。範囲を絞るには、使うフォルダを指定してください" >&2
+  fi
+done
+
+# 入れ子になったフォルダと、つづりだけが違う同じフォルダ(大文字と小文字を区別しないディスク)は、1 つにまとめる。
+# 2 つに分けて渡すと、同じファイルが 2 つの場所に見える
+gathered() { # 引数: 本当の場所のフォルダ。コンテナに渡すフォルダからたどった場所を outer と inner に入れる
+  local at=$1 rest='' folder
+  outer=$1 inner=''
+  while [ "$at" != / ]; do
+    for folder in "${folders[@]}"; do
+      if [ "$folder" -ef "$at" ]; then outer=$folder inner=$rest; break; fi
+    done
+    rest=/$(basename "$at")$rest
+    at=$(dirname "$at")
+  done
+}
+mounts=()
+for path in "${folders[@]}"; do
+  gathered "$path"
+  known=0
+  for folder in ${mounts[@]+"${mounts[@]}"}; do [ "$folder" != "$outer" ] || known=1; done
+  [ "$known" = 1 ] || mounts+=("$outer")
+done
+# コンテナの中では、ホストの場所の前に /data を付ける。同じファイルの URL が、起動し直しても変わらない
+places=(--prefix /data --home "$(cd -P "${HOME:-/}" 2>/dev/null && pwd || echo /)")
+inside() { # 引数: ファイルかフォルダ。コンテナの中の場所を返す
+  if [ -d "$1" ]; then
+    gathered "$1"
+    echo "/data$outer$inner"
+  else
+    gathered "$(dirname "$1")"
+    echo "/data$outer$inner/$(basename "$1")"
+  fi
+}
+for path in "${paths[@]}"; do places+=("$(inside "$path")"); done
+for path in ${linked[@]+"${linked[@]}"}; do places+=(--only "$(inside "$path")"); done
+for path in ${ranges[@]+"${ranges[@]}"}; do places+=(--range "$(inside "$path")"); done
 
 in_use() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
 free_port() { # 引数: 試し始める番号。空いている番号を返す
@@ -314,7 +413,6 @@ free_port() { # 引数: 試し始める番号。空いている番号を返す
   die "ポート $first_port から $last_port まで、すべて使われています。--port で、空いている番号を指定してください"
 }
 
-# docker は、番号を確保してから待ち受けを始めるので、取られた直後は、まだ空いているように見えることがある
 taken() { # 引数: 番号。使われていれば成功。少し待って確かめる
   # docker は番号を確保してから待ち受けを始めるので、つないだだけでは分からないことがある。理由の文も見る
   local count=0
@@ -400,7 +498,7 @@ run_app() { # 引数: ポート。終わるまで待ち、docker の終了コー
   fi
   options=(--port "$1" --host "$listen")
   [ -z "$database" ] || options+=(--database "$database")
-  command+=(kasasagi:local "/data/$(basename "$file")" "${options[@]}")
+  command+=(kasasagi:local "${places[@]}" "${options[@]}")
   if [ -n "$opener" ]; then
     "${command[@]}" > >(relay "$1") 2> >(relay_errors) &
   else
@@ -430,8 +528,8 @@ elif in_use "$port"; then
 fi
 
 build app kasasagi:local
-args+=(--mount "type=bind,source=$(folder_of "$file"),target=/data")
-pass_connection
+for path in "${mounts[@]}"; do mount "$path" "/data$path"; done
+pass_connection "${paths[@]}"
 if [ "$local_db" = 1 ]; then
   use_host_network "取り込み画面のホストに host.docker.internal と入力してください"
 else

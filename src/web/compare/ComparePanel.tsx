@@ -38,7 +38,7 @@ export function ComparePanel(props: {
     return { model, skipped: [], theirs: { kind: source.kind, database: model.database } };
   }, [source, past]);
   const [ignore, setIgnore] = useState(FIRST);
-  const state = useComparison(mine, other, doc.fileName, ignore);
+  const state = useComparison(mine, other, doc, ignore);
   const { report } = state;
   const adoption = useAdoption(state.plan, report);
   const [busy, setBusy] = useState(false);

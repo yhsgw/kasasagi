@@ -15,7 +15,7 @@ fail() { echo "失敗: $1" >&2; cat "$work"/log* >&2 2>/dev/null || true; exit 1
 status() { curl -s -o "$work/body" -w '%{http_code}' "$@" || true; }
 
 check() { # 引数: 名前 ポート オプション…
-  local name=$1 port=$2 base url token revision owner bound i
+  local name=$1 port=$2 model base url token revision owner bound i
   shift 2
   mkdir "$work/$name"
   cp examples/shop.kasasagi.json "$work/$name/モデル 1.kasasagi.json"
@@ -34,15 +34,18 @@ check() { # 引数: 名前 ポート オプション…
 
   [ "$(status "$base/")" = 200 ] || fail "$name: 画面が開けない"
   grep -q '<div id="root">' "$work/body" || fail "$name: 画面の内容が違う"
-  [ "$(status "$base/api/model")" = 403 ] || fail "$name: トークンなしで読めてしまう"
-  [ "$(status -H "x-kasasagi-token: $token" -H 'Host: evil.example' "$base/api/model")" = 403 ] || fail "$name: 別の Host で読めてしまう"
-  [ "$(status -H "x-kasasagi-token: $token" "$base/api/model")" = 200 ] || fail "$name: モデルを読めない"
+  [ "$(status "$base/api/start")" = 403 ] || fail "$name: トークンなしで読めてしまう"
+  [ "$(status -H "x-kasasagi-token: $token" -H 'Host: evil.example' "$base/api/start")" = 403 ] || fail "$name: 別の Host で読めてしまう"
+  [ "$(status -H "x-kasasagi-token: $token" "$base/api/start")" = 200 ] || fail "$name: 開くモデルが分からない"
+  model=$base/api/models/$(sed -n 's/.*"open":"\([^"]*\)".*/\1/p' "$work/body")/model
+  [ "$(status "$model")" = 403 ] || fail "$name: トークンなしで読めてしまう"
+  [ "$(status -H "x-kasasagi-token: $token" "$model")" = 200 ] || fail "$name: モデルを読めない"
 
   # 図の位置だけを変えて保存し、ファイルに反映されることと、所有者を確かめる
   revision=$(sed -n 's/.*"revision":"\([0-9a-f]*\)".*/\1/p' "$work/body")
   sed -n 's/.*"model":\(.*\)}$/\1/p' "$work/body" | sed 's/"x":420/"x":421/' >"$work/model"
   printf '{"baseRevision":"%s","model":%s}' "$revision" "$(cat "$work/model")" >"$work/request"
-  [ "$(status -X PUT -H "x-kasasagi-token: $token" -H "Origin: $base" --data-binary "@$work/request" "$base/api/model")" = 200 ] || fail "$name: 保存できない"
+  [ "$(status -X PUT -H "x-kasasagi-token: $token" -H "Origin: $base" --data-binary "@$work/request" "$model")" = 200 ] || fail "$name: 保存できない"
   [ "$(diff examples/shop.kasasagi.json "$work/$name/モデル 1.kasasagi.json" | grep -c '^>')" = 1 ] || fail "$name: 変わった行が 1 行でない"
   [ -O "$work/$name/モデル 1.kasasagi.json" ] || fail "$name: ファイルの所有者が実行した人でない"
   [ "$(ls -A "$work/$name" | wc -l | tr -d ' ')" = 1 ] || fail "$name: 余計なファイルが残っている"

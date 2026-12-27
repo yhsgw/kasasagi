@@ -1,36 +1,36 @@
 // ローカルサーバー。画面の配信と、モデルファイルの読み書きだけを受け持つ。
+import { dirname } from "node:path";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import * as z from "zod";
 import { ModelFileError, parseModel, serializeModel, validateModel } from "../core/file.ts";
-import { DATABASES, type Database, emptyModel } from "../core/model.ts";
+import { DATABASES, emptyModel } from "../core/model.ts";
 import { ImportError, withoutConnection } from "./import/connection.ts";
 import { importFiles, importModel } from "./import/index.ts";
 import { readOther } from "./import/other.ts";
+import { type OpenedModel, PlaceError, type Places, SUFFIX } from "./places.ts";
 import {
   NOTHING_REVIEWED,
   parseReviewed,
   type Reviewed,
   ReviewRequest,
-  reviewedPathOf,
   serializeReviewed,
   withoutReviewed,
   withReviewed,
 } from "./reviewed.ts";
-import { ConflictError, ModelStore } from "./store.ts";
+import { ConflictError } from "./store.ts";
 import { same, type Ticket } from "./ticket.ts";
 
 export interface AppOptions {
-  store: ModelStore;
+  /** 開いてよい範囲と、開いたモデル */
+  places: Places;
   /** 起動ごとに作る合言葉。URL の # 以降で画面に渡す */
   token: string;
   /** token に替えられる、一度だけ使える合言葉。ブラウザを自動で開くときだけある */
   ticket?: Ticket | undefined;
   /** ブラウザから見たポート番号 */
   publicPort: number;
-  /** 新しいモデルの DB の種類。なければ、画面で選んでもらう */
-  database?: Database | undefined;
   /** ビルド済みの画面の場所。開発時は Vite が配信するので省略する */
   webRoot?: string;
 }
@@ -49,6 +49,8 @@ const ImportRequest = z.strictObject({
   }),
 });
 
+const BrowseRequest = z.strictObject({ place: z.string() });
+const OpenRequest = z.strictObject({ place: z.string(), missing: z.boolean().default(false) });
 const EnterRequest = z.strictObject({ code: z.string() });
 
 const MAX_BODY = 64 * 1024 * 1024;
@@ -67,14 +69,14 @@ const CSP = [
   "frame-ancestors 'none'",
 ].join("; ");
 
-const fail = (c: Context, status: 400 | 403 | 409 | 413 | 422 | 500 | 502, error: string, more = {}) =>
+const fail = (c: Context, status: 400 | 403 | 404 | 409 | 413 | 422 | 500 | 502, error: string, more = {}) =>
   c.json({ error, ...more }, status);
 
 const limitTo = (maxSize: number, message: string) =>
   bodyLimit({ maxSize, onError: (c) => fail(c, 413, message) });
 
 export function createApp(options: AppOptions): Hono {
-  const { store, token, publicPort, webRoot } = options;
+  const { places, token, publicPort, webRoot } = options;
   const hosts = new Set([`127.0.0.1:${publicPort}`, `localhost:${publicPort}`, `[::1]:${publicPort}`]);
   const origins = new Set([...hosts].map((h) => `http://${h}`));
   const app = new Hono();
@@ -82,6 +84,7 @@ export function createApp(options: AppOptions): Hono {
   app.onError((error, c) => {
     if (error instanceof ConflictError) return fail(c, 409, error.message);
     if (error instanceof ModelFileError) return fail(c, 422, error.message, { issues: error.issues });
+    if (error instanceof PlaceError) return fail(c, 422, error.message, { code: "place" });
     if (error instanceof ImportError) return fail(c, 502, error.message);
     // 詳しい内容は返さず、種類だけを記録する(要求の中身を記録に残さないため)
     const code = (error as NodeJS.ErrnoException).code;
@@ -109,7 +112,8 @@ export function createApp(options: AppOptions): Hono {
       return fail(
         c,
         403,
-        "ブラウザを自動で開いたときの URL は、1 回だけ、起動してから 60 秒の間だけ使えます。kasasagi を起動した端末に出ている、#token= の付いた URL を、このタブで開いてください",
+        "ブラウザを自動で開いたときの URL は、1 回だけ、起動してから 60 秒の間だけ使えます。kasasagi を起動した端末に出ている、#token= の付いた URL を開いてください",
+        { code: "token" },
       );
     }
     return c.json({ token });
@@ -125,7 +129,8 @@ export function createApp(options: AppOptions): Hono {
       return fail(
         c,
         403,
-        "kasasagi を起動した端末に出ている、#token= の付いた URL を、このタブで開いてください。起動し直すと、前の URL は使えなくなります",
+        "kasasagi を起動した端末に出ている、#token= の付いた URL を開いてください。起動し直すと、前の URL は使えなくなります",
+        { code: "token" },
       );
     }
     await next();
@@ -136,24 +141,84 @@ export function createApp(options: AppOptions): Hono {
   const others = limitTo(MAX_BODY, "データが大きすぎます");
   app.use("/api/*", (c, next) => (FILE_PATHS.includes(c.req.path) ? files : others)(c, next));
 
-  app.get("/api/model", async (c) => {
-    const file = await store.read();
-    const name = store.fileName.replace(/\.kasasagi\.json$/, "") || "model";
-    return c.json({
-      fileName: store.fileName,
-      revision: file?.revision ?? null,
-      model: file ? parseModel(file.text) : emptyModel(name, options.database),
-      undecided: !file && options.database === undefined,
-    });
+  // 起動のときに渡したもの。1 つのモデルに決まれば、open にその番号を入れる。folder は、初めに中を見せるフォルダ
+  app.get("/api/start", async (c) => {
+    const folder = places.base === undefined ? null : places.placeOf(places.base);
+    const answer = { container: places.isContainer, folder };
+    const [only, ...rest] = places.given;
+    if (rest.length > 0) {
+      const given = await Promise.all(
+        places.given.map(async (g) => ({
+          kind: g.kind,
+          place: places.placeOf(g.path),
+          label: places.labelOf(g.path),
+          ...(g.kind === "file" ? { id: g.id, isNew: !(await places.exists(g.path)) } : {}),
+        })),
+      );
+      return c.json({ ...answer, given });
+    }
+    if (only?.kind === "file") return c.json({ ...answer, given: [], open: only.id });
+    // 読めないフォルダの理由は、一覧を出すときに伝える
+    const listed = folder === null ? undefined : await places.list(folder).catch(() => undefined);
+    const ids = new Set(listed?.models.map((m) => m.id));
+    return c.json({ ...answer, given: [], ...(ids.size === 1 ? { open: [...ids][0] } : {}) });
   });
 
-  app.put("/api/model", async (c) => {
-    const body = await readJson(c);
-    const base = body?.baseRevision;
-    if (base !== null && typeof base !== "string") return fail(c, 400, "要求の形が正しくありません");
-    const text = serializeModel(validateModel(body?.model));
-    return c.json({ revision: await store.write(text, base) });
+  app.post("/api/browse", async (c) => {
+    const body = BrowseRequest.safeParse(await readJson(c)).data;
+    if (!body) return fail(c, 400, "要求の形が正しくありません");
+    return c.json(await places.list(body.place));
   });
+
+  // 起動し直したあとに残っていたタブが、覚えている場所から番号をもらう
+  app.post("/api/open", async (c) => {
+    const body = OpenRequest.safeParse(await readJson(c)).data;
+    if (!body) return fail(c, 400, "要求の形が正しくありません");
+    return c.json({ id: (await places.open(body.place, body.missing)).id });
+  });
+
+  /** 番号の示すモデルに対する処理。場所は、開くときに確かめたものから変わらない */
+  const forModel =
+    (work: (c: Context, opened: OpenedModel) => Promise<Response>) =>
+    async (c: Context): Promise<Response> => {
+      const opened = await places.find(c.req.param("id") ?? "");
+      if (opened) return work(c, opened);
+      return fail(c, 404, "このモデルは、今の kasasagi ではまだ開かれていません", { code: "unknown" });
+    };
+
+  app.get(
+    "/api/models/:id/model",
+    forModel(async (c, opened) => {
+      const { store } = opened;
+      const file = await store.read();
+      if (file) opened.existed = true;
+      const name = store.fileName.slice(0, -SUFFIX.length) || "model";
+      const folder = dirname(opened.path);
+      return c.json({
+        id: opened.id,
+        place: places.placeOf(opened.path),
+        folder: places.labelOf(folder),
+        fileName: store.fileName,
+        revision: file?.revision ?? null,
+        model: file ? parseModel(file.text) : emptyModel(name, opened.database),
+        undecided: !file && opened.database === undefined,
+        gone: !file && opened.existed,
+      });
+    }),
+  );
+
+  app.put(
+    "/api/models/:id/model",
+    forModel(async (c, opened) => {
+      const body = await readJson(c);
+      const base = body?.baseRevision;
+      if (base !== null && typeof base !== "string") return fail(c, 400, "要求の形が正しくありません");
+      const text = serializeModel(validateModel(body?.model));
+      const revision = await opened.store.write(text, base);
+      opened.existed = true;
+      return c.json({ revision });
+    }),
+  );
 
   app.post("/api/import", async (c) => {
     const body = ImportRequest.safeParse(await readJson(c));
@@ -182,36 +247,41 @@ export function createApp(options: AppOptions): Hono {
   });
 
   // 確認済みの記録。場所は開いているモデルの隣に決まっていて、画面からは選べない
-  const reviews = new ModelStore(reviewedPathOf(store.path));
   /** 読めない記録を「ない」ことにすると、書き足したときに消してしまう */
-  const readReviews = async (): Promise<{ value: Reviewed; revision: string | null }> => {
-    const found = await reviews.read();
-    if (!found) return { value: NOTHING_REVIEWED, revision: null };
-    const value = parseReviewed(found.text);
-    if (!value) throw new ModelFileError(`確認済みの記録を読めません: ${reviews.fileName}`);
-    return { value, revision: found.revision };
+  const readReviews = async (opened: OpenedModel) => {
+    const store = await opened.reviews();
+    const found = await store.read();
+    const value = found ? parseReviewed(found.text) : NOTHING_REVIEWED;
+    if (!value) throw new ModelFileError(`確認済みの記録を読めません: ${store.fileName}`);
+    return { store, value, revision: found?.revision ?? null };
   };
-  const sendReviews = (c: Context, value: Reviewed, revision: string | null) =>
-    c.json({ fileName: reviews.fileName, revision, reviewed: value.reviewed });
+  const sendReviews = (c: Context, fileName: string, value: Reviewed, revision: string | null) =>
+    c.json({ fileName, revision, reviewed: value.reviewed });
 
-  app.get("/api/reviewed", async (c) => {
-    const { value, revision } = await readReviews();
-    return sendReviews(c, value, revision);
-  });
+  app.get(
+    "/api/models/:id/reviewed",
+    forModel(async (c, opened) => {
+      const { store, value, revision } = await readReviews(opened);
+      return sendReviews(c, store.fileName, value, revision);
+    }),
+  );
 
   // 見ないまま全部を確認済みにできないよう、1 件ずつ受け取る
-  app.put("/api/reviewed", async (c) => {
-    const body = ReviewRequest.safeParse(await readJson(c)).data;
-    if (!body) return fail(c, 400, "要求の形が正しくありません");
-    const { baseRevision, id, fingerprint } = body;
-    const { value, revision } = await readReviews();
-    if (revision !== baseRevision) throw new ConflictError("確認済みの記録が、ほかで変更されています");
-    const next =
-      fingerprint === null ? withoutReviewed(value, id) : withReviewed(value, [{ id, fingerprint }]);
-    if (fingerprint === null && next.reviewed.length === value.reviewed.length)
-      return sendReviews(c, value, revision);
-    return sendReviews(c, next, await reviews.write(serializeReviewed(next), revision));
-  });
+  app.put(
+    "/api/models/:id/reviewed",
+    forModel(async (c, opened) => {
+      const body = ReviewRequest.safeParse(await readJson(c)).data;
+      if (!body) return fail(c, 400, "要求の形が正しくありません");
+      const { baseRevision, id, fingerprint } = body;
+      const { store, value, revision } = await readReviews(opened);
+      if (revision !== baseRevision) throw new ConflictError("確認済みの記録が、ほかで変更されています");
+      const next =
+        fingerprint === null ? withoutReviewed(value, id) : withReviewed(value, [{ id, fingerprint }]);
+      if (fingerprint === null && next.reviewed.length === value.reviewed.length)
+        return sendReviews(c, store.fileName, value, revision);
+      return sendReviews(c, store.fileName, next, await store.write(serializeReviewed(next), revision));
+    }),
+  );
 
   app.all("/api/*", (c) => c.json({ error: "その機能はありません" }, 404));
   if (webRoot !== undefined) app.use("*", serveStatic({ root: webRoot }));

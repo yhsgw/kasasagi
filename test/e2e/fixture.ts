@@ -1,7 +1,7 @@
 // テストごとに、一時フォルダのファイルで本物のサーバーを起動する。
 import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test as base, expect, type Locator, type Page } from "@playwright/test";
@@ -15,6 +15,8 @@ export class Workspace {
   readonly page: Page;
   private readonly port: number;
   private server: ChildProcess | undefined;
+  /** 起動のときに渡すもの */
+  targets: string[];
   /** サーバーの出力。秘密の値が漏れていないかの確認にも使う */
   output = "";
 
@@ -22,6 +24,7 @@ export class Workspace {
     this.page = page;
     this.path = path;
     this.port = port;
+    this.targets = [path];
   }
 
   read = () => readFile(this.path, "utf8");
@@ -37,18 +40,22 @@ export class Workspace {
   }
 
   /** 同じポートで起動し直し、新しい URL を返す。画面はそのまま */
-  async restart(): Promise<string> {
+  async restart(env: Record<string, string> = {}, args: string[] = []): Promise<string> {
     const { server } = this;
     this.close();
     if (server) await once(server, "exit");
     this.output = "";
-    return this.start({}, []);
+    return this.start(env, args);
   }
 
-  private start(env: Record<string, string>, args: string[]): Promise<string> {
-    const server = spawn("node", ["src/server/cli.ts", this.path, "--port", String(this.port), ...args], {
-      env: { ...process.env, ...env },
-    });
+  start(env: Record<string, string>, args: string[]): Promise<string> {
+    const server = spawn(
+      "node",
+      ["src/server/cli.ts", ...this.targets, "--port", String(this.port), ...args],
+      {
+        env: { ...process.env, ...env },
+      },
+    );
     this.server = server;
     return new Promise<string>((resolve, reject) => {
       const onData = (chunk: Buffer) => {
@@ -98,7 +105,10 @@ export const test = base.extend<{ workspace: Workspace }>({
       if (!/^(http:\/\/127\.0\.0\.1:|data:|blob:)/.test(r.url())) problems.push(`外部への通信: ${r.url()}`);
     });
     const dir = await mkdtemp(join(tmpdir(), "kasasagi-e2e-"));
-    const workspace = new Workspace(page, join(dir, "shop.kasasagi.json"), 6200 + info.parallelIndex);
+    // 画面にはフォルダの名前の末尾 2 段が出る。毎回変わる名前が、表示の幅や、文字での検索に影響しないようにする
+    const folder = join(dir, "work", "db");
+    await mkdir(folder, { recursive: true });
+    const workspace = new Workspace(page, join(folder, "shop.kasasagi.json"), 6200 + info.parallelIndex);
     await use(workspace);
     workspace.close();
     await rm(dir, { recursive: true });

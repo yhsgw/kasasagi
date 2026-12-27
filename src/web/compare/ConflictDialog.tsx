@@ -19,12 +19,13 @@ export function ConflictDialog(props: {
 }) {
   const { doc } = props;
   const mine = doc.history.present;
+  const { id, place } = doc;
   const [file, setFile] = useState<OpenedFile>();
   const [problem, setProblem] = useState<string>();
   const [changed, setChanged] = useState(false);
   const [ignore, setIgnore] = useState(NOTHING_IGNORED);
   const load = useCallback(() => {
-    openModel().then(
+    openModel({ id, place }).then(
       (found) => {
         setFile(found);
         setProblem(found.revision === null ? "ファイルがなくなっています" : undefined);
@@ -37,7 +38,7 @@ export function ConflictDialog(props: {
         );
       },
     );
-  }, []);
+  }, [id, place]);
   useEffect(load, [load]);
 
   const other = useMemo(
@@ -47,7 +48,7 @@ export function ConflictDialog(props: {
         : undefined,
     [file],
   );
-  const state = useComparison(mine, other, doc.fileName, ignore, doc.saved);
+  const state = useComparison(mine, other, doc, ignore, doc.saved);
   const problems = [problem, state.problem].filter((x) => x !== undefined);
   return (
     <Dialog title="ファイルが他で変更されています" onClose={props.onClose} wide>

@@ -90,6 +90,41 @@ button.danger {
   align-items: center;
   gap: 6px;
 }
+/* 名前の長さで、上の並びの段が増えないようにする。並べるときは狭い幅で数え、余った分だけ、名前の長さまで広げる */
+.toolbar .file-name {
+  position: relative;
+  display: flex;
+  flex: 1 1 96px;
+  flex-direction: column;
+  min-width: 0;
+  max-width: max-content;
+  padding-block: 0;
+  padding-right: 16px;
+  line-height: 1.25;
+  text-align: left;
+}
+.toolbar .file-name > * {
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.toolbar .file-name small {
+  color: var(--muted);
+  font-size: 10.5px;
+}
+/* 名前を縮めても隠れないように、名前の外に置く */
+.toolbar .file-name::after {
+  position: absolute;
+  right: 4px;
+  bottom: 1px;
+  color: var(--muted);
+  content: "▾" / "";
+}
+.toolbar .elsewhere {
+  flex-basis: 100%;
+  color: var(--warn);
+}
 .toolbar .database {
   padding: 1px 6px;
   color: var(--muted);
@@ -101,13 +136,17 @@ button.danger {
   min-width: 8em;
   color: var(--muted);
 }
-/* 幅 1280 の画面でも、1 段に収める */
-@media (max-width: 1400px) {
+/* 幅 1280 の画面でも、1 段に収める。1520 は、詰めなくても収まる幅 */
+@media (max-width: 1520px) {
   .toolbar {
     gap: 4px;
   }
   .toolbar button {
     padding-inline: 5px;
+  }
+  .toolbar .file-name {
+    padding-right: 14px;
+    padding-left: 3px;
   }
 }
 .canvas {
@@ -1047,6 +1086,62 @@ textarea.sql {
 }
 .search-hits span small {
   margin-left: 10px;
+}
+/* ---- モデルを開く ---- */
+.picker {
+  display: grid;
+  gap: 12px;
+  min-height: 0;
+}
+.dialog .picker {
+  overflow: auto;
+}
+.picker .place {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.picker .place button {
+  flex: none;
+}
+.picker h3,
+.picker code,
+.picker li > * {
+  overflow-wrap: anywhere;
+}
+.picker ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.picker li > * {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+  width: 100%;
+  padding: 5px 10px;
+  border: 0;
+  background: none;
+  border-radius: 4px;
+  color: var(--ink);
+  text-align: left;
+  text-decoration: none;
+}
+.picker li > a {
+  justify-content: space-between;
+  font-weight: 600;
+}
+.picker li > :hover {
+  background: var(--ground);
+}
+.picker li > :focus-visible {
+  background: var(--accent-soft);
+  outline-offset: -2px;
+}
+.picker li small {
+  color: var(--muted);
+  font-weight: normal;
 }
 .keys {
   margin: 6px 0 14px;
