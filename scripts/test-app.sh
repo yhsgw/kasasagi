@@ -19,6 +19,9 @@ check() { # 引数: 名前 ポート オプション…
   shift 2
   mkdir "$work/$name"
   cp examples/shop.kasasagi.json "$work/$name/モデル 1.kasasagi.json"
+  chmod 664 "$work/$name/モデル 1.kasasagi.json"
+  # 後ろのコマンドがログを作る前に読んでも、失敗しないようにする
+  : >"$work/log-$name"
   ./kasasagi "$work/$name/モデル 1.kasasagi.json" --port "$port" "$@" >"$work/log-$name" 2>&1 &
   pid=$!
   url=
@@ -48,6 +51,7 @@ check() { # 引数: 名前 ポート オプション…
   [ "$(status -X PUT -H "x-kasasagi-token: $token" -H "Origin: $base" --data-binary "@$work/request" "$model")" = 200 ] || fail "$name: 保存できない"
   [ "$(diff examples/shop.kasasagi.json "$work/$name/モデル 1.kasasagi.json" | grep -c '^>')" = 1 ] || fail "$name: 変わった行が 1 行でない"
   [ -O "$work/$name/モデル 1.kasasagi.json" ] || fail "$name: ファイルの所有者が実行した人でない"
+  [ "$(ls -l "$work/$name/モデル 1.kasasagi.json" | cut -c1-10)" = -rw-rw-r-- ] || fail "$name: 保存すると、ファイルの権限が変わる"
   [ "$(ls -A "$work/$name" | wc -l | tr -d ' ')" = 1 ] || fail "$name: 余計なファイルが残っている"
 
   # CA 証明書のファイルが、コンテナの中から読めること。読めないと、つなぐ前に別のエラーになる

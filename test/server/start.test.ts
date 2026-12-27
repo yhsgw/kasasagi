@@ -7,6 +7,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -148,7 +149,7 @@ describe("サーバーの起動", () => {
   });
   function run(args: string[], env: Record<string, string> = {}) {
     const child = spawn("node", ["src/server/cli.ts", "--api-only", ...args], {
-      env: { ...process.env, TMPDIR: dir, ...env },
+      env: { ...process.env, TMPDIR: dir, XDG_STATE_HOME: at(".state"), ...env },
     });
     children.push(child);
     let output = "";
@@ -259,6 +260,27 @@ describe("サーバーの起動", () => {
       [at("shop.kasasagi.json"), false],
     ]);
   });
+  test("最近使ったファイルは、場所だけを残す。残さない指定と、コンテナの中では、何も作らない", async () => {
+    const list = async (url: URL) =>
+      (await (await fetch(`${url.origin}/api/recent`, { headers: headers(url) })).json()) as { any: boolean };
+    const file = at("shop.kasasagi.json");
+    const cases: [string[], Record<string, string>, boolean][] = [
+      [[file], { KASASAGI_NO_RECENT: "1" }, false],
+      [[file, "--prefix", dir], {}, false],
+      [[file], {}, true],
+    ];
+    for (const [i, [args, env, kept]] of cases.entries()) {
+      const { url } = run([...args, "--port", `${6401 + i}`], env);
+      await load(await url);
+      expect((await list(await url)).any).toBe(kept);
+      expect(existsSync(at(".state"))).toBe(kept);
+    }
+    expect(JSON.parse(readFileSync(at(".state/kasasagi/recent.json"), "utf8"))).toEqual({
+      formatVersion: 1,
+      recent: [realpathSync(file)],
+    });
+  });
+
   test("端末がなければ、省いたままでは起動せず、使い方を出す", async () => {
     const { ended, output } = run([]);
     expect(await ended).toBe(2);

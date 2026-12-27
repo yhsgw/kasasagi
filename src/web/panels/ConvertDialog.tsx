@@ -18,17 +18,23 @@ const GROUPS: [ConversionNote["status"], string, string][] = [
 ];
 
 /** 今のモデルから、別の DB の下書きを作って、別のファイルとして保存する。今のモデルは変えない */
-export function ConvertDialog(props: { model: Model; fileName: string; onClose(): void }) {
+export function ConvertDialog(props: {
+  model: Model;
+  fileName: string;
+  /** フォルダを選んで保存し、別のタブで開く */
+  onSaveAs(draft: Model, name: string): void;
+  onClose(): void;
+}) {
   const { model } = props;
   const choices = DATABASES.filter((d) => d !== model.database);
   const [to, setTo] = useState<Database>(choices[0] as Database);
   const [saved, setSaved] = useState("");
   const { model: draft, notes } = useMemo(() => convertModel(model, to), [model, to]);
   const { label } = dialectOf(draft);
+  const name = `${baseName(props.fileName)}.${to}`;
   const save = () => {
-    const name = `${baseName(props.fileName)}.${to}.kasasagi.json`;
-    download(new Blob([serializeModel(draft)], { type: "application/json" }), name);
-    setSaved(`${name} に保存しました。このファイルを指定して kasasagi を起動すると開けます`);
+    download(new Blob([serializeModel(draft)], { type: "application/json" }), `${name}.kasasagi.json`);
+    setSaved(`${name}.kasasagi.json をダウンロードしました`);
   };
   return (
     <Dialog title="別の DB の下書きを作る" onClose={props.onClose} wide>
@@ -66,8 +72,11 @@ export function ConvertDialog(props: { model: Model; fileName: string; onClose()
       </div>
       <div className="actions">
         <span role="status">{saved}</span>
-        <button type="button" className="primary" onClick={save}>
-          {label} の下書きを保存
+        <button type="button" onClick={save}>
+          {label} の下書きをダウンロード
+        </button>
+        <button type="button" className="primary" onClick={() => props.onSaveAs(draft, name)}>
+          {label} の下書きを保存して開く…
         </button>
       </div>
     </Dialog>

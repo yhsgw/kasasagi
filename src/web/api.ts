@@ -8,7 +8,7 @@ import { askToken, offerToken } from "./tabs.ts";
 export class ApiError extends Error {
   readonly status: number;
   readonly issues: FileIssue[];
-  /** 断られた理由の種類。token(使えない token)、unknown(開かれていない番号)、place(開けない場所) */
+  /** 断られた理由の種類。token(使えない token)、unknown(開かれていない番号)、place(開けない場所)、name(使えない名前) */
   readonly code: string | undefined;
   constructor(status: number, message: string, issues: FileIssue[] = [], code?: string) {
     super(message);
@@ -163,8 +163,22 @@ export interface Listed {
   folders: { name: string; place: string }[];
   models: { name: string; id: string }[];
   more: boolean;
+  /** 新しいモデルを作れるか */
+  writable: boolean;
 }
 export const browse = (place: string) => call<Listed>("POST", "api/browse", { place });
+
+/** 新しいモデルの番号を決める。ファイルは、最初に保存したときにできる */
+export const createModel = (folder: string, name: string) =>
+  call<{ id: string; fileName: string }>("POST", "api/create", { folder, name });
+
+export interface Recent {
+  recent: { name: string; folder: string; id: string }[];
+  /** 今は開けないものも含めて、記録があるか */
+  any: boolean;
+}
+export const loadRecent = () => call<Recent>("GET", "api/recent");
+export const clearRecent = () => call<Recent>("DELETE", "api/recent");
 
 /** 開いているモデル。場所は、サーバーを起動し直したあとに、もう一度開いてもらうために使う */
 export interface Target {
@@ -216,6 +230,18 @@ export const openModel = (target: Target, missing = true) =>
 
 export const saveModel = (target: Target, model: Model, baseRevision: string | null) =>
   ofModel<{ revision: string }>(target, "PUT", "model", true, { model, baseRevision });
+
+/** 新しいファイルに保存する。同じ名前のファイルがあれば、上書きせずに断る */
+export async function saveNew(folder: string, name: string, model: Model) {
+  const made = await createModel(folder, name);
+  try {
+    await saveModel({ id: made.id }, model, null);
+  } catch (e) {
+    if (!(e instanceof ApiError && e.status === 409)) throw e;
+    throw new ApiError(409, `同じ名前のファイルが、先に作られています: ${made.fileName}`);
+  }
+  return made;
+}
 
 export interface Imported {
   model: Model;

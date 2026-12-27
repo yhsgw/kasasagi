@@ -129,6 +129,26 @@ export function nameTab(id: string | undefined): void {
   window.name = id === undefined ? "" : PREFIX + id;
 }
 
+/**
+ * 時間のかかる処理のあとに、モデルのタブを開く。終わってから開くと、ブラウザに止められることがあるので、
+ * 押した直後に空のタブを開いておき、失敗したら閉じる。止められたら blocked が true になる
+ */
+export async function openTabAfter(work: () => Promise<string>): Promise<{ id: string; blocked: boolean }> {
+  const tab = window.open("", "_blank");
+  tab?.document.write("<title>kasasagi</title><p>準備しています…</p>");
+  try {
+    const id = await work();
+    if (!tab || tab.closed) return { id, blocked: !openTab(id) };
+    // すでに開いているタブがあれば、そちらへ移る
+    if (new Set(others.values()).has(id) && openTab(id)) tab.close();
+    else tab.location.replace(urlOf(id));
+    return { id, blocked: false };
+  } catch (e) {
+    tab?.close();
+    throw e;
+  }
+}
+
 /** モデルのタブを開く。あれば、読み直さずに切り替える。ブラウザに止められたら false */
 export function openTab(id: string): boolean {
   const found = window.open("", PREFIX + id);

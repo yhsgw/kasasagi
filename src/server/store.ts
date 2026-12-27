@@ -1,7 +1,7 @@
 // モデルファイルの読み書き。書きかけで壊さず、他での変更も上書きしない。
 import { createHash, randomBytes } from "node:crypto";
-import { rmSync } from "node:fs";
-import { lstat, open, readFile, realpath, rename, rm, stat } from "node:fs/promises";
+import { rmSync, type Stats } from "node:fs";
+import { type FileHandle, link, lstat, open, readFile, realpath, rename, rm, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { ModelFileError } from "../core/file.ts";
 import { onExit } from "./cleanup.ts";
@@ -33,6 +33,50 @@ export async function followLinks(path: string): Promise<string> {
     if (codeOf(e) === "ELOOP") throw new ModelFileError(`リンクが循環しています: ${basename(path)}`);
     throw e;
   });
+}
+
+/** 保存の途中に、同じフォルダに置く一時ファイルの名前 */
+export const temporaryNameOf = (name: string): string => `.${name}.${randomBytes(6).toString("hex")}.tmp`;
+
+/** 置き換える前のファイルと、同じ権限とグループにする。作るときの権限からは、umask の分が引かれている */
+async function keepPermissions(handle: FileHandle, before: Stats): Promise<void> {
+  let mode = before.mode & 0o777;
+  const { uid, gid } = await handle.stat();
+  if (gid !== before.gid) {
+    const kept = await handle.chown(uid, before.gid).then(
+      () => true,
+      () => false,
+    );
+    // 引き継げなければ、関係のないグループに、ほかの人より広い権限を渡さない
+    if (!kept) mode &= 0o707 | ((mode & 0o007) << 3);
+  }
+  await handle.chmod(mode).catch((e) => {
+    // 権限を持たないディスク
+    if (!["EPERM", "ENOTSUP", "ENOSYS"].includes(codeOf(e) ?? "")) throw e;
+  });
+}
+
+/** まだないファイルを置く。確かめたあとに、ほかで同じ名前のファイルができていたら、上書きしない */
+async function placeNew(temporary: string, target: string): Promise<void> {
+  const exists = (e: unknown): never => {
+    if (codeOf(e) === "EEXIST") throw new ConflictError("同じ名前のファイルが、先に作られています");
+    throw e;
+  };
+  try {
+    await link(temporary, target);
+  } catch (e) {
+    if (!["EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS"].includes(codeOf(e) ?? "")) exists(e);
+    // ハードリンクを使えないディスク。空のファイルで名前を取ってから、置き換える
+    await (await open(target, "wx", 0o644).catch(exists)).close();
+    try {
+      await rename(temporary, target);
+    } catch (problem) {
+      await rm(target, { force: true });
+      throw problem;
+    }
+    return;
+  }
+  await rm(temporary);
 }
 
 export class ModelStore {
@@ -94,18 +138,20 @@ export class ModelStore {
     if (current?.revision === revision) return revision;
 
     const target = current ? await this.target(path) : path;
-    const mode = current ? (await stat(target)).mode & 0o777 : 0o644;
-    const temporary = join(dirname(target), `.${basename(target)}.${randomBytes(6).toString("hex")}.tmp`);
-    const handle = await open(temporary, "wx", mode);
+    const before = current ? await stat(target) : undefined;
+    const temporary = join(dirname(target), temporaryNameOf(basename(target)));
+    const handle = await open(temporary, "wx", before ? 0o600 : 0o644);
     const cleaned = onExit(() => rmSync(temporary, { force: true }));
     try {
       try {
         await handle.writeFile(text, "utf8");
+        if (before) await keepPermissions(handle, before);
         await handle.sync();
       } finally {
         await handle.close();
       }
-      await rename(temporary, target);
+      if (before) await rename(temporary, target);
+      else await placeNew(temporary, target);
     } catch (e) {
       await rm(temporary, { force: true });
       throw e;

@@ -15,6 +15,8 @@ export function ConflictDialog(props: {
   onReopen(): void;
   /** seen は、一覧に出したファイルの版。読めなかったときは undefined */
   onOverwrite(seen: string | null | undefined): Promise<Saved>;
+  /** どちらも失わずに、こちらの内容を別のファイルに残す */
+  onSaveAs(): void;
   onClose(): void;
 }) {
   const { doc } = props;
@@ -77,6 +79,9 @@ export function ConflictDialog(props: {
       <div className="actions">
         <button type="button" onClick={props.onReopen}>
           こちらの編集を捨てて、読み込み直す
+        </button>
+        <button type="button" disabled={props.saving} onClick={props.onSaveAs}>
+          こちらの内容を別名で保存する…
         </button>
         <button
           type="button"

@@ -97,9 +97,11 @@ function explain(e: Error): string {
     return "kasasagi が起動し直されています。起動した端末に出ている、#token= の付いた URL を別のタブで開いてから、このタブで、もう一度保存してください。編集は、このタブに残っています";
   }
   if (code === "place") {
-    return `今動いている kasasagi では、このモデルの場所を開けません。編集は、このタブに残っています。動いている kasasagi を止め、このモデルかそのフォルダを指定し、--port ${location.port} を付けて起動してから、もう一度保存してください`;
+    return `今動いている kasasagi では、このモデルの場所を開けません。編集は、このタブに残っています。動いている kasasagi を止め、このモデルかそのフォルダを指定し、--port ${location.port} を付けて起動してから、もう一度保存してください。今開ける場所に「別名で保存」することもできます`;
   }
-  return e.message;
+  const other =
+    "編集は、このタブに残っています。左上のファイル名を押し、「別名で保存」で別の場所に残すこともできます";
+  return `${e.message}。${other}`;
 }
 
 export function useDocument(id: string) {

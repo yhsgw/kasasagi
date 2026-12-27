@@ -457,11 +457,14 @@ describe("道が 1 つであること", () => {
     const app = createApp({ places, token: TOKEN, publicPort: 5178 });
     const routes = app.routes.filter((r) => r.method !== "ALL").map((r) => `${r.method} ${r.path}`);
     expect([...new Set(routes)].sort()).toEqual([
+      "DELETE /api/recent",
       "GET /api/models/:id/model",
       "GET /api/models/:id/reviewed",
+      "GET /api/recent",
       "GET /api/start",
       "POST /api/browse",
       "POST /api/compare/files",
+      "POST /api/create",
       "POST /api/enter",
       "POST /api/import",
       "POST /api/import/files",
@@ -478,6 +481,9 @@ describe("道が 1 つであること", () => {
     ["GET", "/api/start"],
     ["POST", "/api/browse"],
     ["POST", "/api/open"],
+    ["POST", "/api/create"],
+    ["GET", "/api/recent"],
+    ["DELETE", "/api/recent"],
     ["GET", "/api/models/x/model"],
     ["PUT", "/api/models/x/reviewed"],
   ])("%s %s は、token と Origin がなければ使えない", async (method, url) => {

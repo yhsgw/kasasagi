@@ -3,7 +3,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test as base, expect, type Locator, type Page } from "@playwright/test";
 
 export { expect };
@@ -53,7 +53,8 @@ export class Workspace {
       "node",
       ["src/server/cli.ts", ...this.targets, "--port", String(this.port), ...args],
       {
-        env: { ...process.env, ...env },
+        // 最近使ったファイルの記録を、ほかのテストと分ける
+        env: { ...process.env, XDG_STATE_HOME: join(dirname(this.path), "../state"), ...env },
       },
     );
     this.server = server;

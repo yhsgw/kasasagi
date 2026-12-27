@@ -2,15 +2,16 @@
 // 開けるのは、名前が .kasasagi.json で終わり、ホームの中か、起動のときに渡したフォルダの中にあるものと、
 // 起動のときに渡したファイルだけ。確かめるのは、リンクをたどった先の本当の場所。
 import { createHash } from "node:crypto";
-import type { Stats } from "node:fs";
-import { lstat, opendir, realpath, stat } from "node:fs/promises";
+import { constants, type Stats } from "node:fs";
+import { access, lstat, opendir, realpath, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, sep } from "node:path";
 import type { Database } from "../core/model.ts";
 import { FixedStore, fold, inFolder } from "./folder.ts";
+import { fileNameOf, NameError, SUFFIX } from "./new-name.ts";
+import type { Recent } from "./recent.ts";
 import { reviewedPathOf } from "./reviewed.ts";
 import { codeOf, followLinks, type ModelStore } from "./store.ts";
 
-export const SUFFIX = ".kasasagi.json";
 /** 1 度に返す、フォルダとモデルそれぞれの数 */
 const MAX_LISTED = 500;
 /** 1 つのフォルダで調べる数 */
@@ -44,6 +45,8 @@ export interface Listed {
   models: { name: string; id: string }[];
   /** 多すぎて、全部は入っていない */
   more: boolean;
+  /** 新しいモデルを作れる(書く権限がある)か */
+  writable: boolean;
 }
 
 export type Given = { kind: "folder"; path: string } | { kind: "file"; path: string; id: string };
@@ -68,6 +71,8 @@ export class Places {
   private turn: Promise<unknown> = Promise.resolve();
   private readonly prefix: string;
   private readonly home: string | undefined;
+  /** 最近使ったファイル。コンテナの中と、残さないように言われたときはない */
+  recent: Recent | undefined;
 
   /**
    * prefix は、コンテナの中で、ホストの場所の前に付く部分。画面には出さない。
@@ -265,8 +270,10 @@ export class Places {
     const folders: { name: string; place: string }[] = [];
     const found: { name: string; path: string }[] = [];
     let scanned = 0;
+    let writable = false;
     try {
       await inFolder(folder, async (via) => {
+        writable = await isWritable(via);
         for await (const item of await opendir(via)) {
           if (++scanned > MAX_SCANNED) break;
           if (item.name.startsWith(".")) continue;
@@ -303,7 +310,56 @@ export class Places {
       folders: folders.sort(byName).slice(0, MAX_LISTED),
       models,
       more,
+      writable,
     };
+  }
+
+  /**
+   * フォルダの中の、新しいモデルを開く。ファイルは、最初に保存したときにできる。
+   * 名前を使えないとき、同じ名前があるとき、書けないフォルダのときは、NameError で理由を伝える
+   */
+  async create(place: string, typed: string): Promise<OpenedModel> {
+    const folder = await this.realOf(place);
+    if (!this.includes(folder) || !(await statOf(folder))?.isDirectory()) throw denied();
+    const name = fileNameOf(typed);
+    await inFolder(folder, async (via) => {
+      if (!(await isWritable(via))) throw new NameError("このフォルダには書き込めないので、作れません");
+      // 大文字と小文字や、文字の組み立て方だけが違う名前は、ほかの OS では同じファイルになる
+      for await (const item of await opendir(via)) {
+        if (fold(item.name) === fold(name)) throw new NameError(`同じ名前のファイルがあります: ${item.name}`);
+      }
+    });
+    const path = join(folder, name);
+    if (!this.isOpenable(path)) throw denied();
+    const model = await this.turnFor(() => this.enter(path));
+    // 前に開いたファイルがなくなったあとの、同じ名前。なくなったものとは扱わない
+    model.existed = false;
+    return model;
+  }
+
+  // ---- 最近使ったファイル ----
+
+  /** 開けたか、保存できたモデルを残す。失敗しても、開くことと保存は止めない */
+  used(model: OpenedModel): void {
+    void this.recent?.add(model.path);
+  }
+
+  /** 今開けるものだけを返す。any は、出せないものも含めて、記録があるか */
+  async listRecent(): Promise<{ recent: { name: string; folder: string; id: string }[]; any: boolean }> {
+    const kept = (await this.recent?.list()) ?? [];
+    const recent: { name: string; folder: string; id: string }[] = [];
+    for (const place of kept) {
+      const path = await this.realOf(place).catch(() => undefined);
+      if (path === undefined || !this.isOpenable(path) || !(await statOf(path))?.isFile()) continue;
+      const id = await this.turnFor(() => this.idOf(path));
+      if (recent.some((r) => r.id === id)) continue;
+      recent.push({ name: basename(path), folder: this.labelOf(dirname(path)), id });
+    }
+    return { recent, any: kept.length > 0 };
+  }
+
+  async clearRecent(): Promise<void> {
+    await this.recent?.clear();
   }
 
   /**
@@ -334,6 +390,12 @@ export class Places {
     return path === undefined ? undefined : this.open(this.placeOf(path)).catch(() => undefined);
   }
 }
+
+const isWritable = (folder: string): Promise<boolean> =>
+  access(folder, constants.W_OK | constants.X_OK).then(
+    () => true,
+    () => false,
+  );
 
 /** つづりだけが違う 2 つの場所が、同じファイルか */
 async function isSameFile(a: string, b: string): Promise<boolean> {
