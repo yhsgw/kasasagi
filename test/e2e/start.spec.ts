@@ -75,6 +75,15 @@ test("止まっているときの保存は、起動し直す案内を出し、�
   await expect(problem).toContainText(`--port ${new URL(page.url()).port}`);
   // 別名で保存も、同じ理由で失敗するので、勧めない
   await expect(problem).not.toContainText("別名で保存");
+  // 文が長くても、ボタンの文字は折り返さない
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const close = page.getByRole("button", { name: "閉じる", exact: true });
+  const lines = await close.evaluate((button) => {
+    const text = document.createRange();
+    text.selectNodeContents(button);
+    return new Set([...text.getClientRects()].map((r) => r.top)).size;
+  });
+  expect(lines).toBe(1);
   await expect(page.getByTestId("status")).toHaveText("未保存の変更あり");
 
   const other = await context.newPage();

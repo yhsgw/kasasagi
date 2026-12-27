@@ -1273,7 +1273,9 @@ label.choices {
 .notice.error {
   background: var(--danger);
 }
+/* 文が長いときは、文だけを折り返す */
 .notice > button {
+  flex: none;
   color: var(--ink);
 }
 .dialog {
