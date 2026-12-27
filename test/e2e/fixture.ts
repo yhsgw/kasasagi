@@ -1,7 +1,7 @@
 // テストごとに、一時フォルダのファイルで本物のサーバーを起動する。
 import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test as base, expect, type Locator, type Page } from "@playwright/test";
@@ -105,7 +105,10 @@ export const test = base.extend<{ workspace: Workspace }>({
       if (!/^(http:\/\/127\.0\.0\.1:|data:|blob:)/.test(r.url())) problems.push(`外部への通信: ${r.url()}`);
     });
     const dir = await mkdtemp(join(tmpdir(), "kasasagi-e2e-"));
-    const workspace = new Workspace(page, join(dir, "shop.kasasagi.json"), 6200 + info.parallelIndex);
+    // 画面にはフォルダの名前の末尾 2 段が出る。毎回変わる名前が、表示の幅や、文字での検索に影響しないようにする
+    const folder = join(dir, "work", "db");
+    await mkdir(folder, { recursive: true });
+    const workspace = new Workspace(page, join(folder, "shop.kasasagi.json"), 6200 + info.parallelIndex);
     await use(workspace);
     workspace.close();
     await rm(dir, { recursive: true });
