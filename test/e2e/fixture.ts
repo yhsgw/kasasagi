@@ -99,7 +99,7 @@ export const test = base.extend<{ workspace: Workspace }>({
     const problems: string[] = [];
     page.on("pageerror", (e) => problems.push(e.message));
     page.on("console", (m) => {
-      if (m.type() === "error" && !/status of (4|502)/.test(m.text())) problems.push(m.text());
+      if (m.type() === "error" && !/status of (4|502)|ERR_CONNECTION_REFUSED/.test(m.text())) problems.push(m.text());
     });
     // 自分のサーバー以外への通信があれば、失敗にする
     page.on("request", (r) => {

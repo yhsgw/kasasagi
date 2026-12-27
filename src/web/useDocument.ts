@@ -99,6 +99,10 @@ function explain(e: Error): string {
   if (code === "place") {
     return `今動いている kasasagi では、このモデルの場所を開けません。編集は、このタブに残っています。動いている kasasagi を止め、このモデルかそのフォルダを指定し、--port ${location.port} を付けて起動してから、もう一度保存してください。今開ける場所に「別名で保存」することもできます`;
   }
+  // つながらないと、別名で保存も同じ理由で失敗する
+  if (e instanceof ApiError && e.status === 0) {
+    return `kasasagi につながりません。編集は、このタブに残っています。止まっていたら、このモデルかそのフォルダを指定し、--port ${location.port} を付けて起動し直してください。端末に出た URL を別のタブで開いてから、このタブで、もう一度保存できます`;
+  }
   const other =
     "編集は、このタブに残っています。左上のファイル名を押し、「別名で保存」で別の場所に残すこともできます";
   return `${e.message}。${other}`;
