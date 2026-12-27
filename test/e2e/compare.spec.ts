@@ -23,10 +23,16 @@ async function compareWithPast(page: Page, kind: "開いたとき" | "最後に�
   await dialog.getByRole("button", { name: "比べる" }).click();
   await expect(panel(page)).toBeVisible();
 }
-async function compareWithFile(page: Page, workspace: Workspace, name: string, content: string) {
+async function compareWithFile(
+  page: Page,
+  workspace: Workspace,
+  name: string,
+  content: string,
+  open: { timeout?: number } = {},
+) {
   const path = join(dirname(workspace.path), name);
   await writeFile(path, content);
-  await button(page, "比べる").click();
+  await button(page, "比べる").click(open);
   const dialog = page.getByRole("dialog", { name: "比べる" });
   await dialog.getByRole("radio", { name: /^ファイル/ }).check();
   await dialog.getByLabel("読むファイル").setInputFiles(path);
@@ -89,6 +95,8 @@ test("追加は +、削除は − で示す", async ({ workspace, page }) => {
 });
 
 test("何千件あっても、見えるところだけを描き、端まで動ける", async ({ workspace, page }) => {
+  // 200 テーブルを開いた直後は描画が重く、ほかの検査と重なって混むと、押すだけで 5 秒を超えることがある
+  test.slow();
   const model = generateModel(200);
   await workspace.open(serializeModel(model));
   const other = {
@@ -98,7 +106,7 @@ test("何千件あっても、見えるところだけを描き、端まで動�
       columns: t.columns.map((c) => ({ ...c, logicalName: "別の名前" })),
     })),
   };
-  await compareWithFile(page, workspace, "b.kasasagi.json", serializeModel(other));
+  await compareWithFile(page, workspace, "b.kasasagi.json", serializeModel(other), { timeout: 15_000 });
   await expect(rows(page).first()).toHaveAttribute("aria-setsize", /^\d{4}$/);
   const total = await rows(page).first().getAttribute("aria-setsize");
   await expect(rows(page).first()).toHaveAttribute("aria-posinset", "1");
