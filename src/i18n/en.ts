@@ -258,12 +258,12 @@ export const en: Texts = {
   "view.plain": "Regular view",
   "view.madePlain": "Changed {name} to a regular view",
   "view.madeMaterialized": "Changed {name} to a materialized view",
-  "view.security": "Permissions",
-  "view.viewSecurity": "View permissions",
+  "view.security": "Security",
+  "view.viewSecurity": "View security",
   "view.definer": "Read as the view's owner",
   "view.invoker": "Read as the user running the query",
-  "view.checkOption": "Check on update (WITH CHECK OPTION)",
-  "view.check": "Check on update",
+  "view.checkOption": "Check option (WITH CHECK OPTION)",
+  "view.check": "Check option",
   "view.check.none": "Off",
   "view.check.local": "This view's conditions only (LOCAL)",
   "view.check.cascaded": "Underlying views' conditions too (CASCADED)",
@@ -622,7 +622,7 @@ export const en: Texts = {
   // 取り入れられない理由。Because は、一緒に取り入れるもののほうに理由があるとき
   "refusal.note": "Can't be applied, because the diagram can't show this definition.",
   "refusal.hidden":
-    "Can't be applied. The database user lacks permissions, so this may only be hidden. Applying it could delete something from the model that still exists in the database.",
+    "Can't be applied. The database user lacks privileges, so this may only be hidden. Applying it could delete something from the model that still exists in the database.",
   "refusal.unreadable":
     "Can't be applied, because it couldn't be read from the other side and can't be compared.",
   "refusal.undecided": "Can be applied once you decide whether to treat it as a rename.",
@@ -705,7 +705,7 @@ export const en: Texts = {
   "field.partitionBy": "partitioning",
   "field.clusterBy": "clustering",
   "field.materialized": "materialized view",
-  "field.security": "view permissions",
+  "field.security": "security",
   "field.checkOption": "CHECK OPTION",
   "field.autoRefresh": "automatic refresh",
   "field.refreshMinutes": "refresh interval",
@@ -763,7 +763,7 @@ export const en: Texts = {
   "difference.ofPrimaryKey": "primary key {field}",
   "difference.likelySame": "Looks like only the way it is written differs, but this isn't certain",
   "difference.because": "Reason: {kind} {detail}",
-  "difference.hidden": "The database user lacks permissions, so it may only be hidden",
+  "difference.hidden": "The database user lacks privileges, so it may only be hidden",
   "difference.changedSince": "Changed after it was reviewed",
   "difference.nameOnly": "Only the name is known. Changes to its contents won't be noticed",
   // 改名とみなす根拠
@@ -773,10 +773,10 @@ export const en: Texts = {
   "rename.sameLogicalName": "same logical name",
   "rename.similarName": "similar name",
   // 比べた範囲の説明
-  "scope.model": "Models don't include owners, permissions, data, or definitions the diagram can't show",
-  "scope.database": "Owners, permissions, and data aren't compared",
+  "scope.model": "Models don't include owners, privileges, data, or definitions the diagram can't show",
+  "scope.database": "Owners, privileges, and data aren't compared",
   "scope.mysql":
-    "Triggers, functions, and events aren't listed here either if the database user lacks permissions for them",
+    "Triggers, functions, and events aren't listed here either if the database user lacks privileges for them",
   "partial.unsure":
     "Couldn't confirm that the database user has the SELECT or REFERENCES privilege on the whole database.",
   "partial.hidden": "Some items may be hidden, so nothing is reported as definitely “only in the model”.",
@@ -834,7 +834,7 @@ export const en: Texts = {
   // 比べることと、取り入れることを断る理由
   "compare.differentDatabases": "Can't compare models for different kinds of database",
   "compare.nothingVisible":
-    "No tables are visible on the other side. Check the connection or file you specified, and the database user's permissions (in MySQL and MariaDB, permissions from roles that aren't active don't count)",
+    "No tables are visible on the other side. Check the connection or file you specified, and the database user's privileges (in MySQL and MariaDB, privileges from roles that aren't active don't count)",
   "adopt.notAllowed": "Changes can't be applied from this comparison",
   "adopt.outdated": "Not applied, because the model changed after the comparison. Check the list",
   "adopt.blocked": "Nothing was changed, because a selected difference can't be applied: {id}",

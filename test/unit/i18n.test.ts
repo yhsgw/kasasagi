@@ -79,7 +79,7 @@ test("英語の訳に、日本語が残っていない", () => {
 });
 
 test("英語の訳は、モデリングと SQL の用語を使い、別の言い方を混ぜない", () => {
-  const OTHERS = /display[- ]?names?|type[- ]?alias|auto[- ]?number/i;
+  const OTHERS = /display[- ]?names?|type[- ]?alias|auto[- ]?number|check on update/i;
   expect(written.filter(({ language, text }) => language === "en" && OTHERS.test(text))).toEqual([]);
   // 鍵の名前もそろえる
   expect(KEYS.filter((key) => OTHERS.test(key))).toEqual([]);
