@@ -158,9 +158,16 @@ describe.each(HOSTS)("%s", (host) => {
   test("DB には何も書き込まない", async () => {
     await withDatabase(host, async (db, database) => {
       await db.query(generateDdl(example));
+      // PostgreSQL が裏で動かす掃除(autovacuum)は、ほかのテストが DB を作って消すだけでも、共有の表の統計を
+      // 書き換える。その列だけを除いて比べる
+      const statistics = "{relpages,reltuples,relallvisible,relallfrozen,relfrozenxid,relminmxid}";
       const state = async () =>
-        (await db.query("select md5(string_agg(c::text, '' order by oid)) as hash from pg_class c")).rows[0]
-          .hash;
+        (
+          await db.query(
+            "select md5(string_agg((to_jsonb(c) - $1::text[])::text, '' order by oid)) as hash from pg_class c",
+            [statistics],
+          )
+        ).rows[0].hash;
       const before = await state();
       await importFrom(host, database, "public");
       expect(await state()).toBe(before);
