@@ -416,7 +416,7 @@ free_port() { # 引数: 試し始める番号。空いている番号を返す
 taken() { # 引数: 番号。使われていれば成功。少し待って確かめる
   # docker は番号を確保してから待ち受けを始めるので、つないだだけでは分からないことがある。理由の文も見る
   local count=0
-  until in_use "$1" || grep -qE "already allocated|address already in use|ポート $1 は使われています" "$errors"; do
+  until in_use "$1" || grep -qE "already allocated|address already in use|EADDRINUSE" "$errors"; do
     count=$((count + 1))
     [ "$count" -lt 10 ] || return 1
     sleep 0.2
