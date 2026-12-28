@@ -159,7 +159,7 @@ describe("API の応答", () => {
     const res = await app.request("http://127.0.0.1:5178/api/recent", { headers });
     expect(res.status).toBe(500);
     expect(await res.json()).toEqual({ error: { key: "server.failedCode", params: { code: "EWHAT" } } });
-    expect(logs.map((text) => LANGUAGES.map((l) => translator(l).say(text)))).toEqual([
+    expect(logs.map((text) => (["ja", "en"] as const).map((l) => translator(l).say(text)))).toEqual([
       ["エラー: Error (EWHAT)", "Error: Error (EWHAT)"],
     ]);
   });

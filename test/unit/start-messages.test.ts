@@ -1,4 +1,5 @@
 // 起動スクリプト ./kasasagi の訳を確かめる。シェルが読むファイルなので、文字のほかは書けないようにする。
+import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import { LANGUAGES } from "../../src/i18n/languages.ts";
@@ -33,6 +34,30 @@ test.each(LANGUAGES)("%s: ' ' で囲んだ文字とコメントのほかは、�
   for (const [name, value] of messages[language] ?? []) {
     expect(value.replace(/\{\d\}/g, ""), name).not.toMatch(/[{}]/);
     if (language === "en") expect(value, name).not.toMatch(JAPANESE);
+  }
+});
+
+test("起動スクリプトが、すべての言語を選べる", () => {
+  const { PATH = "", HOME = "" } = process.env;
+  for (const language of LANGUAGES) {
+    const env = { PATH, HOME, KASASAGI_LANG: language === "en" ? "ja" : "en" };
+    const found = spawnSync("bash", ["kasasagi", "--help", "--lang", language], { encoding: "utf8", env });
+    expect(found.stdout.trim(), language).toBe(messages[language]?.get("usage"));
+  }
+});
+
+test("選べる言語を書いた文に、すべての言語がある", () => {
+  for (const language of LANGUAGES) {
+    const texts = messages[language];
+    const lines = ["usage", "command_usage"].map(
+      (name) =>
+        texts
+          ?.get(name)
+          ?.split("\n")
+          .find((l) => l.trim().startsWith("--lang")) ?? "",
+    );
+    for (const text of [texts?.get("bad_language") ?? "", ...lines])
+      for (const l of LANGUAGES) expect(text, `${language}: ${l}`).toMatch(new RegExp(`\\b${l}\\b`));
   }
 });
 

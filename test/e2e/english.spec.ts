@@ -1,14 +1,16 @@
-// 英語の画面。日本語が残らず、日本語の画面よりはみ出すところが増えないこと。
+// 英語の画面。日本語が残らず、日本語の画面よりはみ出すところが増えないこと。言語を足すと、その言語も調べる。
 // SHOTS にフォルダを渡すと、画面を PNG で書き出す。人が見て確かめるときに使う。
 import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
 import { serializeModel } from "../../src/core/file.ts";
+import { LANGUAGES } from "../../src/i18n/languages.ts";
 import { JAPANESE } from "../japanese.ts";
 import { expect, test } from "./fixture.ts";
 import { openScene, prepare, SCENES } from "./scenes.ts";
 
 const example = await readFile("examples/en/library-views.kasasagi.json", "utf8");
 const WIDTHS = [1280, 1024];
+const OTHERS = LANGUAGES.filter((l) => l !== "ja");
 const { SHOTS } = process.env;
 
 /** 枠からはみ出しているか、「…」で省いているもの。部品の種類ごとに数える */
@@ -84,8 +86,8 @@ for (const [name, open, database] of SCENES) {
     await workspace.open(serializeModel(model));
     await expect(workspace.table("books")).toBeVisible();
     const home = page.url();
-    const seen: Record<string, string[]> = {};
-    for (const language of ["ja", "en"] as const) {
+    const japanese: Record<number, string[]> = {};
+    for (const language of ["ja", ...OTHERS] as const) {
       await page.setViewportSize({ width: 1280, height: 800 });
       await openScene({ page, workspace, model }, language, open, home);
       for (const width of WIDTHS) {
@@ -94,17 +96,17 @@ for (const [name, open, database] of SCENES) {
         await page.evaluate(
           () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
         );
-        seen[`${language} ${width}`] = await overflowing(page);
+        const found = await overflowing(page);
         if (SHOTS) await page.screenshot({ path: `${SHOTS}/${language}/${name}-${width}.png` });
+        if (language === "ja") japanese[width] = found;
+        const base = japanese[width] ?? [];
+        const what = `${language} 幅 ${width}: ${found.join("\n")}\n\n日本語:\n${base.join("\n")}`;
+        expect(found.length, what).toBeLessThanOrEqual(base.length);
       }
-    }
-    const language = (l: string) => l !== "Language / 言語" && l !== "日本語";
-    expect((await written(page)).filter((text) => JAPANESE.test(text) && language(text.trim()))).toEqual([]);
-    for (const width of WIDTHS) {
-      const [ja = [], en = []] = [seen[`ja ${width}`], seen[`en ${width}`]];
-      expect(en.length, `幅 ${width}: ${en.join("\n")}\n\n日本語:\n${ja.join("\n")}`).toBeLessThanOrEqual(
-        ja.length,
-      );
+      if (language === "ja") continue;
+      const chooser = (text: string) => text === "Language / 言語" || text === "日本語";
+      const left = (await written(page)).filter((text) => JAPANESE.test(text) && !chooser(text.trim()));
+      expect(left, language).toEqual([]);
     }
   });
 }
