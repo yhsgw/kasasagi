@@ -7,6 +7,3 @@ import type { Texts } from "./message.ts";
 export const TEXTS = { ja, en } satisfies Record<string, Partial<Texts>>;
 export type Language = keyof typeof TEXTS;
 export const LANGUAGES = Object.keys(TEXTS) as Language[];
-
-/** 今、利用者に出している言語。ほかの言語は、テストの中だけで使う */
-export const LANGUAGE: Language = "ja";

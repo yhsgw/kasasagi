@@ -62,7 +62,7 @@ export const COMMON_HINTS: readonly [string, Text][] = Object.entries<Text>({
 export const MYSQL: Product = {
   database: "mysql",
   label: "MySQL",
-  versions: "9.7、8.4",
+  versions: "9.7 and 8.4",
   // MySQL 9.7 の information_schema.KEYWORDS から
   reserved: words(`
     accessible add all alter analyze and as asc asensitive before between bigint binary blob both by

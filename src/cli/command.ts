@@ -22,9 +22,16 @@ import { hasCommands, safeJson, safeLine } from "../core/compare/safe-text.ts";
 import { checkDesign, dialectOf, generateDdl } from "../core/dialects/index.ts";
 import { ModelFileError, parseModel } from "../core/file.ts";
 import { itemsOf, type Model } from "../core/model.ts";
-import { LANGUAGE, type Language } from "../i18n/languages.ts";
+import { LANGUAGES, type Language } from "../i18n/languages.ts";
 import { type Message, message, type Text, type Translator, translator } from "../i18n/message.ts";
-import { hasSecret, LOCAL_DB_IGNORED, SECRET_REFUSED, wrongOption } from "../server/arguments.ts";
+import {
+  hasSecret,
+  LOCAL_DB_IGNORED,
+  SECRET_REFUSED,
+  takeLanguage,
+  WRONG_LANGUAGE,
+  wrongOption,
+} from "../server/arguments.ts";
 import { hideConnection, ImportError } from "../server/import/connection.ts";
 import { importForAlter, importModel } from "../server/import/index.ts";
 import { readOther } from "../server/import/other.ts";
@@ -77,13 +84,16 @@ function misused(reason: Text): never {
 /** 画面で受け取れるファイルと同じ大きさ */
 const MAX_FILE = 256 * 1024 * 1024;
 
-export async function run(args: string[], output: Output, language: Language = LANGUAGE): Promise<ExitCode> {
-  const t = translator(language);
+/** given は、--lang がないときの言語。省くと、環境変数で決める */
+export async function run(args: string[], output: Output, given?: Language): Promise<ExitCode> {
+  const chosen = takeLanguage(args, given);
+  const t = translator(chosen.language);
   const terminal: Terminal = { ...output, t };
-  const usage = t("cli.usage", { command: COMMAND });
+  const usage = t("cli.usage", { command: COMMAND, languages: LANGUAGES });
   try {
     if (hasSecret(args)) fail(SECRET_REFUSED);
-    const [command, ...rest] = args;
+    if (chosen.wrong) fail(WRONG_LANGUAGE);
+    const [command, ...rest] = chosen.rest;
     if (/^(check|ddl|compare|alter)$/.test(command ?? "") && asksHelp(rest)) {
       output.stdout(`${usage}\n`);
       return 0;
@@ -119,7 +129,8 @@ export async function run(args: string[], output: Output, language: Language = L
 
 const unexpectedIn = (code: string): Message => message("cli.unexpected", { code });
 /** run の外で失敗したときの文 */
-export const unexpectedFailure = (name: string): string => translator(LANGUAGE).say(unexpectedIn(name));
+export const unexpectedFailure = (name: string): string =>
+  translator(takeLanguage(process.argv.slice(2)).language).say(unexpectedIn(name));
 
 function explain(e: unknown): readonly Line[] {
   if (e instanceof ModelFileError) {

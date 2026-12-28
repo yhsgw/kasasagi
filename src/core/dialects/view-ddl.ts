@@ -4,13 +4,13 @@ import type { Model, View } from "../model.ts";
 import { orderViews, queryOf } from "../views.ts";
 import { commentText } from "./comment.ts";
 
-/** ビューを作る文を並べる。SELECT 文を安全に書けないビューは、作らないことをコメントで示す */
+/** ビューを作る文を並べる。SELECT 文を安全に書けないビューは、作らないことをコメントで示す。コメントは、いつも英語で書く */
 export function viewStatements(model: Model, write: (view: View) => string): string[] {
   return orderViews(model).ordered.map((v) => {
     const { problem } = queryOf(model.database, v.sql);
     return problem === undefined
       ? write(v)
-      : `-- ビュー ${v.name} を作る文は書いていません。SELECT 文を直してください(${translator("ja").say(problem.text)})`;
+      : `-- The statement for view ${v.name} is not included. Fix the SELECT statement (${translator("en").say(problem.text)})`;
   });
 }
 

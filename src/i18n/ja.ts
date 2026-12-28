@@ -93,6 +93,8 @@ export const ja = {
   "app.export": "図を書き出す",
   "app.elsewhere":
     "このモデルは、別のタブでも開いています。両方で編集すると、あとから保存した方で、違いを確かめることになります",
+  "app.language": "言語",
+  "app.languageName": "日本語",
   "app.names": "名前の表示",
   "app.names.both": "両方",
   "app.detail": "表示の細かさ",
@@ -158,6 +160,7 @@ export const ja = {
   "columns.gripHint": "ドラッグで行を動かす(Alt+↑↓)",
   "columns.add": "カラムを追加",
   "columns.hint": "Enter で次の行、Ctrl+Enter で下に差し込み、Alt+↑↓ で行を移動します。",
+  "columns.primaryKey": "主キー",
   "columns.noDomain": "(なし)",
   "columns.notNumbered": "しない",
   "columns.cancelInsert": "差し込みをやめる",
@@ -1693,6 +1696,8 @@ export const ja = {
       --rename <名前>=<名前>   モデルと DB の名前の組を、改名の SQL にする(繰り返し可)
       --include <id>           データを失うか、失敗しうる変更を、SQL に含める(繰り返し可)
       --format text|json
+  どのコマンドにも付けられる指定:
+      --lang <言語>            出す文の言語({languages})。省くと、環境変数の KASASAGI_LANG、LC_ALL、LC_MESSAGES、LANG で決める
 
 終了コード: 0 違いなし、1 違いがある(check、ddl、alter では設計のエラー)、2 実行できなかった、3 要確認だけ
 alter では、0 は違いのすべてを SQL にした、3 は SQL に含めていない違いが残る`,
@@ -1705,7 +1710,8 @@ alter では、0 は違いのすべてを SQL にした、3 は SQL に含めて
   --port <番号>      使うポート。省くと、{port} から順に、空いている番号を使う
   --no-open          ブラウザを自動で開かない`,
   "start.usageVersion": "  --version          版を出す",
-  "start.usageCommands": `  -h, --help         この説明
+  "start.usageCommands": `  --lang <言語>      端末に出す文の言語({languages})。省くと、環境変数の KASASAGI_LANG、LC_ALL、LC_MESSAGES、LANG で決める
+  -h, --help         この説明
 
 画面を開かずに使うコマンド:
   {command} check <ファイル>      設計の誤りを調べる

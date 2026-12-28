@@ -4,6 +4,8 @@
 # macOS 標準の bash 3.2 でも動く書き方にしている。
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# 期待値は日本語。ほかの言語は、確かめるところで選ぶ
+export KASASAGI_LANG=ja
 repository=$(pwd -P)
 
 work=$(cd "$(mktemp -d)" && pwd -P)
@@ -192,12 +194,11 @@ echo "OK: 起動できないとき"
 # 値は、命令、書式、値の場所として働く文字が入っていても、そのまま出る
 strange='$(touch hacked) `touch hacked` %s%n {1}{2} & \1 '"'"'"'
 for language in ja en; do
-  # 言語は、まだ選べない。写しの中で切り替えて確かめる
+  export KASASAGI_LANG=$language
   copy=$work/写し-$language
   mkdir -p "$copy/docker" "$copy/$strange"
   cp -R docker/messages "$copy/docker/"
-  sed "s/^language=ja\$/language=$language/" kasasagi >"$copy/kasasagi"
-  chmod +x "$copy/kasasagi"
+  cp kasasagi "$copy/kasasagi"
   run 2 "$copy/kasasagi" check "$copy/$strange.kasasagi.json"
   case $language in
     ja) expected="ファイルがありません: $copy/$strange.kasasagi.json" ;;
@@ -208,6 +209,13 @@ for language in ja en; do
   has "$err" "$copy/なし $strange" "$language: 断る理由に、値がそのまま出ない"
   has "$err" "$copy/$strange/x" "$language: 断る理由に、値がそのまま出ない"
   [ -z "$(find "$copy" "$repository" -maxdepth 1 -name 'hacked*')" ] || fail "$language: 値を命令として動かしている"
+  # 端末への命令と改行は、コマンドと同じ見える形で出る
+  for given in "check " ""; do
+    # shellcheck disable=SC2086
+    run 2 "$copy/kasasagi" $given"$copy/x"$'\033[2J\n::error::\302\233\342\200\256\177.kasasagi.json/a.kasasagi.json'
+    has "$err" "$copy/x\\u001b[2J\\n::error::\\u009b\\u202e\\u007f.kasasagi.json" "$language: 制御文字が見える形にならない"
+    [ "$(wc -l <"$work/err" | tr -d ' ')" = 1 ] || fail "$language: 値の改行で行が分かれている"
+  done
   # 認証情報は、環境変数の名前だけを渡し、値はどこにも出さない
   run 2 "$copy/kasasagi" compare "$work/a.kasasagi.json" --db --password=himitsu
   lacks "$out$err" himitsu "$language: 引数のパスワードが出ている"
@@ -226,11 +234,30 @@ for language in ja en; do
     has "$out" "./kasasagi" "$language: 使い方が出ない"
     [ "$language" = ja ] || lacks "$out" "使い方" "英語にならない"
   done
+  # 決めた言語を、コンテナにも伝える。--lang そのものは渡さない
+  for given in "check $work/a.kasasagi.json" "$work/a.kasasagi.json"; do
+    # shellcheck disable=SC2086
+    run 0 "$copy/kasasagi" $given
+    has "$out" "KASASAGI_LANG=$language" "$language: 言語をコンテナに伝えない"
+    for other in ja en; do
+      # shellcheck disable=SC2086
+      run 0 "$copy/kasasagi" $given --lang "$other"
+      has "$out" "KASASAGI_LANG=$other" "$language: --lang の言語をコンテナに伝えない"
+      lacks "$out" "--lang" "$language: --lang をコンテナに渡している"
+    done
+    # shellcheck disable=SC2086
+    run 2 "$copy/kasasagi" $given --lang "../../$strange"
+    lacks "$out$err" touch "$language: 正しくない --lang の値が出ている"
+    [ ! -s "$FAKE_LOG" ] || fail "$language: --lang の値が正しくないのに、docker を動かした"
+  done
+  run 0 env KASASAGI_LANG="../../$strange" LC_ALL="$language" "$copy/kasasagi" check "$work/a.kasasagi.json"
+  has "$out" "KASASAGI_LANG=$language" "$language: 知らない KASASAGI_LANG のときに、次の決まりに進まない"
   # 訳のファイルがなければ、1(違いがある)ではなく 2 で終わる
   rm "$copy/docker/messages/$language.sh"
   run 2 "$copy/kasasagi" check "$work/a.kasasagi.json"
   has "$err" "docker/messages/$language.sh" "$language: 足りないファイルが分からない"
 done
+export KASASAGI_LANG=ja
 echo "OK: 日本語と英語の文"
 
 # --- 本物のコンテナで、端末につないで動かす ---
@@ -483,8 +510,13 @@ done
 run 2 ./kasasagi "$work/a.kasasagi.json"
 has "$err" "5178 から 5197 まで、すべて使われています" "空いている番号がない理由が出ない"
 [ ! -s "$FAKE_LOG" ] || fail "番号がないのに、docker を動かしている"
+run 2 ./kasasagi "$work/a.kasasagi.json" --lang en
+has "$err" "Ports 5178 to 5197 are all in use" "英語で、空いている番号がない理由が出ない"
+[ ! -s "$FAKE_LOG" ] || fail "英語で、番号がないのに、docker を動かしている"
 run 2 ./kasasagi "$work/a.kasasagi.json" --port 5190
 has "$err" "ポート 5190 は使われています" "指定した番号が使われている理由が出ない"
+run 2 ./kasasagi "$work/a.kasasagi.json" --port 5190 --lang en
+has "$err" "Port 5190 is already in use" "英語で、指定した番号が使われている理由が出ない"
 docker rm --force "$holder" >/dev/null
 
 # 空いていることを確かめたあとに取られたら、次の番号でやり直す
@@ -520,9 +552,16 @@ echo "$2" >>"$FAKE_LOG"
 echo "docker: Bind for 127.0.0.1:$2 failed: port is already allocated." >&2
 exit 125
 FAKE
-run 0 ./kasasagi "$work/a.kasasagi.json"
-taken=$(head -n 1 "$FAKE_LOG")
-has "$err" "port is already allocated" "docker の理由を出さない"
-has "$err" "ポート $taken はほかで使われたので" "docker の理由を見て、やり直さない"
-lacks "$out" "port=$taken" "取られた番号を、もう一度使っている"
+for language in ja en; do
+  run 0 ./kasasagi "$work/a.kasasagi.json" --lang "$language"
+  taken=$(head -n 1 "$FAKE_LOG")
+  case $language in
+    ja) expected="ポート $taken はほかで使われたので" ;;
+    en) expected="Port $taken was taken by something else" ;;
+  esac
+  has "$err" "port is already allocated" "$language: docker の理由を出さない"
+  has "$err" "$expected" "$language: docker の理由を見て、やり直さない"
+  has "$out" port= "$language: 次の番号で起動しない"
+  lacks "$out" "port=$taken" "$language: 取られた番号を、もう一度使っている"
+done
 echo "OK: ポートの選び方"

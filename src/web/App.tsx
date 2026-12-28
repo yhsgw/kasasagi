@@ -43,7 +43,7 @@ import { TableEditor } from "./panels/TableEditor.tsx";
 import { ViewEditor } from "./panels/ViewEditor.tsx";
 import { NOTHING, type Selection } from "./selection.ts";
 import { useAnnounce, useOpenModels } from "./tabs.ts";
-import { useText } from "./text.tsx";
+import { LanguageSelect, useText } from "./text.tsx";
 import { isTyping, useDocument } from "./useDocument.ts";
 import { useViewSettings } from "./viewSettings.ts";
 
@@ -562,6 +562,7 @@ export function App({ id }: { id: string }) {
               />
             </label>
           )}
+          <LanguageSelect />
           <button
             type="button"
             aria-label={t("app.keys")}

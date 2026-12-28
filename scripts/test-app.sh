@@ -2,6 +2,8 @@
 # 実行用イメージと ./kasasagi を、利用者と同じようにホストから動かして確かめる。
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# 期待値は日本語。ほかの言語は、確かめるところで選ぶ
+export KASASAGI_LANG=ja
 
 work=$(mktemp -d)
 pid=
@@ -163,7 +165,9 @@ for command in "check $work/a.kasasagi.json" "ddl $work/a.kasasagi.json" "compar
   # shellcheck disable=SC2086
   out=$(passed $command)
   case "$out" in *"--network none"*) ;; *) fail "ネットワークにつながる: $command" ;; esac
-  case "$out" in *--env* | *pgpass* | *himitsu* | *--publish*) fail "余計なものを渡している: $command" ;; esac
+  # 環境変数は、端末に出す言語の 1 つだけ
+  case "$out" in *"--env KASASAGI_LANG=ja "*) ;; *) fail "言語を渡していない: $command" ;; esac
+  case "${out/--env KASASAGI_LANG=ja /}" in *--env* | *pgpass* | *himitsu* | *--publish*) fail "余計なものを渡している: $command" ;; esac
   case "$out" in *"target=/model/a.kasasagi.json\",readonly"*) ;; *) fail "モデルが読み取り専用でない: $command" ;; esac
   # 書き込める場所を渡さない
   [ "$(echo "$out" | grep -o 'type=bind' | wc -l)" -eq "$(echo "$out" | grep -o ',readonly' | wc -l)" ] || fail "書き込める場所を渡している: $command"

@@ -6,12 +6,20 @@ import { homedir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { createAdaptorServer } from "@hono/node-server";
+import { safeLine } from "../core/compare/safe-text.ts";
 import { ModelFileError } from "../core/file.ts";
 import { DATABASES, isDatabase } from "../core/model.ts";
-import { LANGUAGE } from "../i18n/languages.ts";
+import { LANGUAGES } from "../i18n/languages.ts";
 import { message, type Text, translator } from "../i18n/message.ts";
 import { createApp } from "./app.ts";
-import { hasSecret, LOCAL_DB_IGNORED, SECRET_REFUSED, wrongOption } from "./arguments.ts";
+import {
+  hasSecret,
+  LOCAL_DB_IGNORED,
+  SECRET_REFUSED,
+  takeLanguage,
+  WRONG_LANGUAGE,
+  wrongOption,
+} from "./arguments.ts";
 import { browserCommand, openBrowser } from "./browser.ts";
 import { SUFFIX } from "./new-name.ts";
 import { Places } from "./places.ts";
@@ -24,27 +32,32 @@ import { Ticket } from "./ticket.ts";
 const FIRST_PORT = 5178;
 const LAST_PORT = 5197;
 
-const t = translator(LANGUAGE);
+const chosen = takeLanguage(process.argv.slice(2));
+const t = translator(chosen.language);
 const USAGE = [
   t("start.usage", { command: COMMAND, databases: DATABASES, port: FIRST_PORT }),
   ...(PACKAGED ? [t("start.usageVersion")] : []),
-  t("start.usageCommands", { command: COMMAND }),
+  t("start.usageCommands", { command: COMMAND, languages: LANGUAGES }),
 ].join("\n");
 
 /** 起動スクリプトと開発サーバーだけが使う指定。待ち受ける範囲を広げるものもあるので、パッケージでは受け取らない */
 const INTERNAL = ["public-port", "prefix", "home", "range", "only", "host", "api-only"] as const;
 
+/** 1 行で出す。渡された名前の中の改行や端末への命令は、見える形に直す */
+const report = (text: Text) => console.error(safeLine(t.say(text)));
 /** 理由を 1 行ずつ出して終わる */
 function exit(...reasons: Text[]): never {
-  for (const reason of reasons) console.error(t.say(reason));
+  for (const reason of reasons) report(reason);
   process.exit(2);
 }
-const misused = (reason: Text): never => exit(reason, "", USAGE);
+const misused = (reason: Text): never => exit(reason, "", ...USAGE.split("\n"));
 
 function readArgs() {
   if (hasSecret(process.argv.slice(2))) exit(SECRET_REFUSED);
+  if (chosen.wrong) exit(WRONG_LANGUAGE);
   try {
     const given = parseArgs({
+      args: chosen.rest,
       tokens: true,
       allowPositionals: true,
       options: {
@@ -94,7 +107,7 @@ const database =
 
 const onTerminal = process.stdin.isTTY && process.stdout.isTTY;
 // 端末がなければ、止める人がいないので、省いたままでは起動しない
-if (positionals.length === 0 && !onTerminal) exit(USAGE);
+if (positionals.length === 0 && !onTerminal) exit(...USAGE.split("\n"));
 
 /** 正しくないものがあれば、起動せずに、理由をすべて出す */
 async function readPlaces(names: readonly string[]): Promise<Places> {
@@ -135,7 +148,7 @@ async function readPlaces(names: readonly string[]): Promise<Places> {
 const places = await readPlaces(positionals.length > 0 ? positionals : ["."]);
 
 if (!values["api-only"] && !existsSync(WEB_ROOT)) exit(message("start.notBuilt"));
-if (values["local-db"]) console.error(t.say(LOCAL_DB_IGNORED));
+if (values["local-db"]) report(LOCAL_DB_IGNORED);
 if (PACKAGED && process.getuid?.() === 0) {
   console.error(t("start.root"));
 }
@@ -155,7 +168,7 @@ async function listen(port: number, publicPort: number) {
     token,
     ticket: code ? new Ticket(code) : undefined,
     publicPort,
-    log: (text) => console.error(t.say(text)),
+    log: report,
     ...(values["api-only"] ? {} : { webRoot: WEB_ROOT }),
   });
   const server = createAdaptorServer({ fetch: app.fetch });

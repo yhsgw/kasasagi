@@ -14,6 +14,8 @@ const row = (page: Page, name: RegExp) =>
   page.getByRole("listbox", { name: "違いの一覧" }).getByRole("option", { name });
 
 test("取り込みの画面から比べて取り入れ、書き出した DDL を空の DB に流せる", async ({ workspace, page }) => {
+  // DB の用意と、2 つの DB への書き込みがあるので、混んだ環境では時間がかかる
+  test.slow();
   const text = await readFile("examples/library-views.kasasagi.json", "utf8");
   const model = parseModel(text);
   await withDatabase(host, async (db, database) => {

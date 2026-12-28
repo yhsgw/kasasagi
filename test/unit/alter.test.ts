@@ -477,7 +477,11 @@ test("使っているものがある型の変更では、件数で分からな�
   expect(plain.sql).not.toContain("注意: CHECK");
 });
 
-test.each(readdirSync("examples"))("例のモデルでも、日英で同じ SQL になる: %s", (file) => {
+const EXAMPLES = readdirSync("examples", { recursive: true, encoding: "utf8" }).filter((f) =>
+  f.endsWith(".json"),
+);
+
+test.each(EXAMPLES)("例のモデルでも、日英で同じ SQL になる: %s", (file) => {
   const example = parseModel(readFileSync(`examples/${file}`, "utf8"));
   let changes = 0;
   for (let seed = 1; seed <= 4; seed++) {

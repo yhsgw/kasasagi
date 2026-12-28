@@ -95,6 +95,8 @@ export const en: Texts = {
   "app.export": "Export diagram",
   "app.elsewhere":
     "This model is also open in another tab. If you edit it in both, you will have to review the differences in whichever tab saves last",
+  "app.language": "Language",
+  "app.languageName": "English",
   "app.names": "Names",
   "app.names.both": "Both",
   "app.detail": "Detail",
@@ -161,6 +163,7 @@ export const en: Texts = {
   "columns.gripHint": "Drag to move the row (Alt+↑↓)",
   "columns.add": "Add column",
   "columns.hint": "Enter: next row. Ctrl+Enter: insert below. Alt+↑↓: move the row.",
+  "columns.primaryKey": "PK",
   "columns.noDomain": "(none)",
   "columns.notNumbered": "Off",
   "columns.cancelInsert": "Cancel insert",
@@ -1153,7 +1156,7 @@ export const en: Texts = {
   "connection.environment": "the environment variables set when kasasagi was started",
   "connection.environmentPgpass": "the environment variables set when kasasagi was started, or ~/.pgpass",
   "connection.dataset": "Dataset",
-  "tls.pgsslmode": "Follow the PGSSLMODE environment variable (no encryption if it isn't set)",
+  "tls.pgsslmode": "Use PGSSLMODE (no encryption if it isn't set)",
   "tls.verify": "Encrypt and verify the server certificate",
   "tls.encrypt": "Encrypt (without verifying the certificate)",
   "tls.off": "Don't encrypt",
@@ -1685,7 +1688,7 @@ export const en: Texts = {
   "sql.guide": "How to make changes without downtime: {url}",
   "sql.labeled": "[{risk}] {text}",
   "sql.time": "[Locking] {text}",
-  "sql.empty": "There are no changes to make in SQL.",
+  "sql.empty": "No changes were included in the SQL.",
   "sql.hidden": "{table}: this table has definitions that the diagram can't show: {items}",
   "sql.hiddenKind": "{kind} ({count})",
   "sql.check": "Check (0 is OK): {text}",
@@ -1808,6 +1811,8 @@ export const en: Texts = {
       --rename <name>=<name>      Write SQL that renames a name in the database to a name in the model (model=database, repeatable)
       --include <id>              Include a change that loses data or may fail (repeatable)
       --format text|json
+  Options for every command:
+      --lang <language>           Language of the messages ({languages}). Without it, KASASAGI_LANG, LC_ALL, LC_MESSAGES, and LANG decide
 
 Exit codes: 0 no differences, 1 differences found (for check, ddl, and alter: design errors), 2 could not run, 3 only items that need review
 For alter, 0 means the SQL covers every difference, and 3 means some differences are not included in the SQL`,
@@ -1820,7 +1825,8 @@ For alter, 0 means the SQL covers every difference, and 3 means some differences
   --port <number>    Port to use. Without it, the first free port from {port} is used
   --no-open          Don't open the browser automatically`,
   "start.usageVersion": "  --version          Show the version",
-  "start.usageCommands": `  -h, --help         Show this help
+  "start.usageCommands": `  --lang <language>  Language of the messages in the terminal ({languages}). Without it, KASASAGI_LANG, LC_ALL, LC_MESSAGES, and LANG decide
+  -h, --help         Show this help
 
 Commands that don't open the screen:
   {command} check <file>      Check the design for errors

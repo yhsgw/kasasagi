@@ -14,9 +14,20 @@ const { cleanOnSignal } = await import("../server/cleanup.ts");
 cleanOnSignal();
 const { run, unexpectedFailure } = await import("./command.ts");
 unexpected = unexpectedFailure;
-process.exitCode = await run(process.argv.slice(2), {
+let finished = false;
+// 終わらない待ちが残ると、Node.js は、することがなくなったところで黙って終わる。それも失敗として伝える
+process.on("beforeExit", () => {
+  if (finished) return;
+  process.stderr.write(`${unexpected("unfinished")}\n`);
+  process.exit(2);
+});
+// ここで await すると、待ちが残ったときに 13 で終わるので、使わない
+void run(process.argv.slice(2), {
   stdout: (text) => process.stdout.write(text),
   stderr: (text) => process.stderr.write(text),
+}).then((code) => {
+  finished = true;
+  process.exitCode = code;
 });
 
 export {};

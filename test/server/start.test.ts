@@ -308,6 +308,21 @@ describe("サーバーの起動", () => {
     }
   });
 
+  test("名前の中の改行と、端末や CI への命令は、見える形で出す", async () => {
+    const odd = "x\u001b[2J\n::error::\u009b\u202ey";
+    const { ended, output } = run([
+      at(odd),
+      at(`${odd}/a.kasasagi.json`),
+      at(`${odd}.txt`),
+      "--port",
+      "6405",
+    ]);
+    expect(await ended).toBe(2);
+    const lines = output().split("\n").slice(0, -1);
+    expect(lines).toHaveLength(3);
+    for (const line of lines) expect(line).toContain("x\\u001b[2J\\n::error::\\u009b\\u202ey");
+  });
+
   test("端末がなければ、省いたままでは起動せず、使い方を出す", async () => {
     const { ended, output } = run([]);
     expect(await ended).toBe(2);

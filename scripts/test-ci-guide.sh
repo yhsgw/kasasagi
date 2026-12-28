@@ -6,6 +6,8 @@
 # macOS 標準の bash 3.2 でも動く書き方にしている。
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# 期待値は日本語。ほかの言語は、確かめるところで選ぶ
+export KASASAGI_LANG=ja
 root=$PWD
 guide=$root/docs/ci.md
 
@@ -146,7 +148,7 @@ cat >"$work/bin/npx" <<TEXT
 [ "\$1" = --yes ] && shift
 [ "\$1" = kasasagi@$version ] || { echo "npx に渡したものが違う: \$1" >&2; exit 9; }
 shift
-exec docker run --rm --init --pull never --network host --user "\$(id -u):\$(id -g)" --env NO_COLOR=1 \\
+exec docker run --rm --init --pull never --network host --user "\$(id -u):\$(id -g)" --env NO_COLOR=1 --env KASASAGI_LANG \\
   --env PGHOST --env PGPORT --env PGDATABASE --env PGUSER --env MYSQL_HOST --env MYSQL_TCP_PORT --env MYSQL_DATABASE --env MYSQL_USER \\
   --mount "type=bind,source=$work,target=$work" --workdir "\$PWD" \\
   kasasagi-dev:local npx --yes --offline --package="$work/package/kasasagi-$version.tgz" -- kasasagi "\$@"
@@ -317,6 +319,11 @@ TEXT
   expect_script 3 "$log/run.sh"
   options=$(sed -n -e 's/^ *改名なら //p' -e 's/^ *含めるには //p' "$log/err" | tr '\n' ' ')
   [ "$(echo "$options" | grep -o -e '--[a-z]*' | tr '\n' ' ')" = "--include --include --rename " ] || fail "案内が違う: $options"
+  # 英語でも、終了コードと、貼り付ける指定が同じこと
+  echo 'kasasagi alter db/myapp.kasasagi.json --db --lang en' >"$log/run.sh"
+  expect_script 3 "$log/run.sh"
+  english=$(sed -n -e 's/^ *If it is a rename: //p' -e 's/^ *To include it: //p' "$log/err" | tr '\n' ' ')
+  [ "$english" = "$options" ] || fail "英語の案内の指定が違う: $english"
   printf 'kasasagi alter db/myapp.kasasagi.json --db --output change.sql %s\n' "$options" >"$log/run.sh"
   expect_script 0 "$log/run.sh"
   psql --no-psqlrc --quiet --set ON_ERROR_STOP=1 --file=change.sql >"$log/out" 2>&1 || fail "案内した変更の SQL が失敗する"
@@ -346,8 +353,8 @@ TEXT
 
 # --- MySQL、MariaDB、SQLite ---
 
-small_repo() { # 引数: DB の種類
-  repo "$1"
+small_repo() { # 引数: DB の種類 [フォルダの名前]
+  repo "${2:-$1}"
   cat >db/myapp.kasasagi.json <<TEXT
 {
   "format": "kasasagi",
@@ -381,9 +388,20 @@ test_mysql() { # 引数: mysql か mariadb、コンテナ
   echo "OK: $1 の手順"
 }
 test_sqlite() {
-  small_repo sqlite
-  drift "$work/sqlite.yml" "$work/sqlite.yml"
-  echo "OK: sqlite の手順"
+  # 手引きの手順は、言語によらず、同じ終了コードと id になる
+  local language
+  for language in ja en; do
+    export KASASAGI_LANG=$language
+    small_repo sqlite "sqlite-$language"
+    export RUNNER_TEMP=$work/temp-$language # DB のファイルを、言語ごとに空から作る
+    mkdir "$RUNNER_TEMP"
+    drift "$work/sqlite.yml" "$work/sqlite.yml"
+    case $language in
+      ja) grep -q '^違い 1 件' "$log/out" || fail "日本語で出ない" ;;
+      en) grep -q '^Differences: 1$' "$log/out" || fail "英語で出ない" ;;
+    esac
+  done
+  echo "OK: sqlite の手順(日本語と英語)"
 }
 
 # 組ごとに別のシェルで動かす。イメージは先に作っておき、同時に作らせない

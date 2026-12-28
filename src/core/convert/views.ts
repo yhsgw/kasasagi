@@ -45,7 +45,7 @@ export function convertViews(
     else {
       note("check", v.name, message("conversion.plainView"));
     }
-    for (const i of v.indexes ?? []) note("dropped", `${v.name}.${i.name}`, message("term.index"));
+    for (const i of v.indexes ?? []) note("dropped", `${v.name}.${i.name}`, message("term.indexes"));
     for (const field of MATERIALIZED_ONLY) {
       if (field !== "indexes" && v[field] !== undefined) note("dropped", v.name, LABELS[field]);
     }
