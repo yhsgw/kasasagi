@@ -188,6 +188,7 @@ describe("検査", () => {
     const ddl = generateDdl(pg(view("select 1; drop table orders")));
     expect(ddl).toContain("-- ビュー v を作る文は書いていません");
     expect(ddl).not.toContain("drop table");
+    expect(ddl).toContain("直してください(; は書けません。書けるのは、1 つの SELECT 文だけです)");
   });
 
   test("SQLite の DDL が通り、カラムとコメントが残る。エラーにした設計は断られる", () => {

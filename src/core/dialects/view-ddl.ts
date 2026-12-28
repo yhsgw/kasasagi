@@ -9,7 +9,7 @@ export function viewStatements(model: Model, write: (view: View) => string): str
     const { problem } = queryOf(model.database, v.sql);
     return problem === undefined
       ? write(v)
-      : `-- ビュー ${v.name} を作る文は書いていません。SELECT 文を直してください(${problem})`;
+      : `-- ビュー ${v.name} を作る文は書いていません。SELECT 文を直してください(${problem.text})`;
   });
 }
 

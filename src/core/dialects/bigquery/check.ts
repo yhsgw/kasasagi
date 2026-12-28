@@ -1,4 +1,5 @@
 // 設計の誤りを、DDL を流す前に見つける。上限と決まりは、公式の文書による。
+import { type Add, adder, type FoundIssue, within } from "../../issue.ts";
 import {
   type Column,
   compare,
@@ -11,7 +12,6 @@ import {
   type ViewColumn,
 } from "../../model.ts";
 import { commentText } from "../comment.ts";
-import type { DesignIssue } from "../dialect.ts";
 import { relationTables } from "../keys.ts";
 import { checkViews } from "../view-check.ts";
 import { MAX_CLUSTER } from "./limits.ts";
@@ -32,37 +32,31 @@ const COLUMN_NAME = /^[\p{L}\p{M}\p{N}\p{Pc}\p{Pd}\s&%=+:'<>#|]+$/u;
 const COLUMN_PREFIX =
   /^(_TABLE_|_FILE_|_PARTITION|_ROW_TIMESTAMP|__ROOT__|_COLIDENTIFIER|_CHANGE_SEQUENCE_NUMBER|_CHANGE_TYPE|_CHANGE_TIMESTAMP)/i;
 
-type Add = (severity: DesignIssue["severity"], message: string) => void;
-
 const key = (name: string): string => name.toLowerCase();
 const typeOf = (model: Model, t: Table, name: string): string | undefined => {
   const column = t.columns.find((c) => key(c.name) === key(name));
   return column && baseType(resolveType(model, column));
 };
 
-export function checkDesign(model: Model): DesignIssue[] {
-  const issues: DesignIssue[] = [];
+export function checkDesign(model: Model): FoundIssue[] {
+  const issues: FoundIssue[] = [];
   if (model.schema !== undefined && !/^[A-Za-z0-9_]{1,1024}$/.test(model.schema)) {
-    issues.push({
-      severity: "error",
-      message: `データセット「${model.schema}」の名前は使えません。英数字と _ だけで書いてください`,
-    });
+    adder(issues, {})(
+      "error",
+      `データセット「${model.schema}」の名前は使えません。英数字と _ だけで書いてください`,
+    );
   }
   for (const t of [...model.tables].sort((a, b) => compare(a.name, b.name))) {
-    checkTable(model, t, (severity, message) =>
-      issues.push({ severity, table: t.name, message: `${t.name}: ${message}` }),
-    );
+    checkTable(model, t, adder(issues, { table: t.name }, t.name));
   }
   for (const r of model.relations) {
-    checkRelation(model, r, (severity, message) =>
-      issues.push({ severity, relation: relationKey(r), message: `${r.name}: ${message}` }),
-    );
+    checkRelation(model, r, adder(issues, { relation: relationKey(r) }, r.name));
   }
   checkViews(model, issues, (context) => {
     const { view, add } = context;
     checkTableName(view, "ビュー", add);
     for (const c of view.columns) {
-      checkColumnName(c, (severity, message) => add(severity, `${c.name}: ${message}`));
+      checkColumnName(c, within(add, c.name));
     }
     checkBigQueryView(model, context);
   });
@@ -79,7 +73,7 @@ function checkTable(model: Model, t: Table, add: Add): void {
       add("error", `カラム ${c.name} の名前が、大文字と小文字だけの違いで重複しています`);
     }
     names.add(key(c.name));
-    checkColumn(model, t, c, (severity, message) => add(severity, `${c.name}: ${message}`));
+    checkColumn(model, t, c, within(add, c.name));
   }
   checkPrimaryKey(model, t, add);
   checkStorage(model, t, add);
@@ -131,7 +125,7 @@ function checkPrimaryKey(model: Model, t: Table, add: Add): void {
   if (name !== undefined) add("warning", `主キーには名前を付けられないので、${name} は DDL に含めません`);
   for (const c of columns) {
     const base = typeOf(model, t, c);
-    if (base !== undefined && !canBeKey(base)) add("error", `${c}: 型 ${base} は、主キーに使えません`);
+    if (base !== undefined && !canBeKey(base)) within(add, c)("error", `型 ${base} は、主キーに使えません`);
   }
 }
 
@@ -153,7 +147,7 @@ function checkStorage(model: Model, t: Table, add: Add): void {
   for (const c of t.clusterBy ?? []) {
     const base = typeOf(model, t, c);
     if (base !== undefined && !canCluster(base))
-      add("error", `${c}: 型 ${base} は、クラスタリングに使えません`);
+      within(add, c)("error", `型 ${base} は、クラスタリングに使えません`);
   }
 }
 

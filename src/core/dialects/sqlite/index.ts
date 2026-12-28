@@ -40,7 +40,7 @@ export const sqlite: Dialect = {
   views: { syntax: SQLITE_QUERY, names: "insensitive" },
   typeProblem,
   generateDdl,
-  checkDesign,
+  findIssues: checkDesign,
   typeError,
   referenceType: (type) => type,
 };

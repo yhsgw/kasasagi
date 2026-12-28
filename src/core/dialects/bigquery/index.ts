@@ -41,6 +41,7 @@ export const bigquery: Dialect = {
   onUpdate: [],
   schema: {
     label: "データセット(省略できます)",
+    noun: "データセット",
     description: "BigQuery のデータセット名。省略すると、DDL は既定のデータセットに作る",
     required: false,
   },
@@ -72,7 +73,7 @@ export const bigquery: Dialect = {
   },
   typeProblem,
   generateDdl,
-  checkDesign,
+  findIssues: checkDesign,
   typeError,
   referenceType: (type) => type,
 };

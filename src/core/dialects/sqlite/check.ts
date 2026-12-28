@@ -1,4 +1,5 @@
 // 設計の誤りを、DDL を流す前に見つける。
+import { type Add, adder, type FoundIssue, within } from "../../issue.ts";
 import {
   type Column,
   compare,
@@ -8,7 +9,6 @@ import {
   resolveType,
   type Table,
 } from "../../model.ts";
-import type { DesignIssue } from "../dialect.ts";
 import { hasRequired, isReferable, relationTables } from "../keys.ts";
 import { checkViews } from "../view-check.ts";
 import { affinity, canonicalType, typeError, typeSurprise } from "./types.ts";
@@ -17,19 +17,14 @@ const MAX_COLUMNS = 2000;
 /** Cloudflare D1 の上限 */
 const MAX_COLUMNS_D1 = 100;
 
-type Add = (severity: DesignIssue["severity"], message: string) => void;
-
 const key = (name: string): string => name.toLowerCase();
 
-export function checkDesign(model: Model): DesignIssue[] {
-  const issues: DesignIssue[] = [];
+export function checkDesign(model: Model): FoundIssue[] {
+  const issues: FoundIssue[] = [];
   const tables = [...model.tables].sort((a, b) => compare(a.name, b.name));
   // テーブルとインデックスの名前は、DB の中で重複できない。大文字と小文字は区別されない
   const names = new Set<string>();
-  const adder =
-    (t: Table): Add =>
-    (severity, message) =>
-      issues.push({ severity, table: t.name, message: `${t.name}: ${message}` });
+  const adderOf = (t: Table) => adder(issues, { table: t.name }, t.name);
   const claim = (name: string, what: string, add: Add) => {
     if (/^sqlite_/i.test(name))
       add("error", `${what}「${name}」の名前は使えません。sqlite_ で始まる名前は予約されています`);
@@ -37,16 +32,14 @@ export function checkDesign(model: Model): DesignIssue[] {
       add("error", `${what}「${name}」の名前が、ほかのテーブルかインデックスと重複しています`);
     names.add(key(name));
   };
-  for (const t of tables) claim(t.name, "テーブル", adder(t));
+  for (const t of tables) claim(t.name, "テーブル", adderOf(t));
   for (const t of tables) {
-    const add = adder(t);
+    const add = adderOf(t);
     checkTable(model, t, add);
     for (const i of t.indexes ?? []) claim(i.name, "インデックス", add);
   }
   for (const r of model.relations) {
-    checkRelation(model, r, (severity, message) =>
-      issues.push({ severity, relation: relationKey(r), message: `${r.name}: ${message}` }),
-    );
+    checkRelation(model, r, adder(issues, { relation: relationKey(r) }, r.name));
   }
   checkViews(model, issues, ({ view, add }) => {
     claim(view.name, "ビュー", add);
@@ -68,7 +61,7 @@ function checkTable(model: Model, t: Table, add: Add): void {
     if (columns.has(key(c.name)))
       add("error", `カラム ${c.name} の名前が、大文字と小文字だけの違いで重複しています`);
     columns.add(key(c.name));
-    checkColumn(model, t, c, (severity, message) => add(severity, `${c.name}: ${message}`));
+    checkColumn(model, t, c, within(add, c.name));
   }
 }
 

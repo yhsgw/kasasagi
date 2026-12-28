@@ -15,7 +15,7 @@ const SYNTAXES: [string, QuerySyntax][] = [
 ];
 const tablesOf = (sql: string, syntax: QuerySyntax) =>
   [...new Set(readQuery(sql, syntax).sources.map((s) => s.path.at(-1)?.text.toLowerCase() ?? ""))].sort();
-const problem = (sql: string, syntax = POSTGRESQL_QUERY) => readQuery(sql, syntax).problem;
+const problem = (sql: string, syntax = POSTGRESQL_QUERY) => readQuery(sql, syntax).problem?.text;
 const names = (sql: string, syntax = POSTGRESQL_QUERY) =>
   readQuery(sql, syntax).outputs?.map((o) => (o.star ? "*" : o.name));
 
@@ -166,7 +166,7 @@ describe.each(SYNTAXES)("長い入力でも止まらない: %s", (_name, syntax)
     expect(performance.now() - started).toBeLessThan(5_000);
   });
   test("100 万文字を超えるものと、深すぎる括弧は、読まずに断る", () => {
-    expect(readQuery(fill(" ", "select", 1_000_100), syntax).problem).toMatch(/1,000,000 文字/);
-    expect(readQuery(`select ${"(".repeat(300)}1${")".repeat(300)}`, syntax).problem).toMatch(/深すぎ/);
+    expect(readQuery(fill(" ", "select", 1_000_100), syntax).problem?.text).toMatch(/1,000,000 文字/);
+    expect(readQuery(`select ${"(".repeat(300)}1${")".repeat(300)}`, syntax).problem?.text).toMatch(/深すぎ/);
   });
 });

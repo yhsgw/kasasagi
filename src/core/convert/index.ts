@@ -1,6 +1,6 @@
 // モデルを、別の DB のモデルに変換する。元のモデルは変えない。
 // 変換だけで移行が終わることはないので、直したものと直せなかったものを、必ず一緒に返す。
-import { checkDesign, dialectOf } from "../dialects/index.ts";
+import { dialectOf, findIssues } from "../dialects/index.ts";
 import { isPlainDefault } from "../dialects/mysql/ddl.ts";
 import {
   type Column,
@@ -38,16 +38,15 @@ export interface Conversion {
 
 export type Note = (status: ConversionNote["status"], target: string, message: string) => void;
 
+/** カラムを指す鍵。名前に点が入っていても、別のものと重ならない */
+const columnKey = (table: string, column: string): string => JSON.stringify([table, column]);
+
 export function convertModel(source: Model, to: Database): Conversion {
   const notes: ConversionNote[] = [];
   const note: Note = (status, target, message) => notes.push({ status, target, message });
   if (source.schema !== undefined && source.schema !== "public") {
-    const { label } = dialectOf(source).schema ?? { label: "スキーマ" };
-    note(
-      "dropped",
-      source.schema,
-      `${label.replace(/\(.*/, "")}の名前。必要なら「モデルの設定」で決めてください`,
-    );
+    const noun = dialectOf(source).schema?.noun ?? "スキーマ";
+    note("dropped", source.schema, `${noun}の名前。必要なら「モデルの設定」で決めてください`);
   }
   const keyed = keyColumns(source);
   const domains = source.domains.map((d) => {
@@ -58,7 +57,9 @@ export function convertModel(source: Model, to: Database): Conversion {
     return { ...d, type: convertType(d.type, source.database, to, isKey, `型ドメイン ${d.name}`, note) };
   });
   const names = nameKeeper(source, to, note);
-  const tables = source.tables.map((t) => convertTable(source, t, to, keyed, names, note));
+  /** 型を直せなかったカラム */
+  const stuck = new Set<string>();
+  const tables = source.tables.map((t) => convertTable(source, t, to, keyed, names, note, stuck));
   const relations = convertRelations(source, to, note);
   const model: Model = {
     ...emptyModel(source.name, to),
@@ -73,7 +74,7 @@ export function convertModel(source: Model, to: Database): Conversion {
     relations,
     layout: source.layout,
   };
-  addProblems(model, notes);
+  addProblems(model, notes, stuck);
   return { model, notes: notes.sort((a, b) => compare(a.message, b.message) || compare(a.target, b.target)) };
 }
 
@@ -135,6 +136,7 @@ function convertTable(
   keyed: ReadonlySet<string>,
   names: (kind: string, table: string, name: string) => string,
   note: Note,
+  stuck: Set<string>,
 ): Table {
   const { noIndexes, storage } = dialectOf({ database: to });
   const { partitionBy, clusterBy, uniques, indexes, ...rest } = t;
@@ -145,7 +147,7 @@ function convertTable(
   };
   const table: Table = {
     ...rest,
-    columns: t.columns.map((c) => convertColumn(source, t, c, to, keyed.has(place(t, c)), note)),
+    columns: t.columns.map((c) => convertColumn(source, t, c, to, keyed.has(place(t, c)), note, stuck)),
     uniques: drop("ユニーク制約", uniques),
     indexes: drop("インデックス", indexes),
     ...(storage ? { partitionBy, clusterBy } : {}),
@@ -160,13 +162,27 @@ function convertTable(
   return table;
 }
 
-function convertColumn(source: Model, t: Table, c: Column, to: Database, keyed: boolean, note: Note): Column {
+function convertColumn(
+  source: Model,
+  t: Table,
+  c: Column,
+  to: Database,
+  keyed: boolean,
+  note: Note,
+  stuck: Set<string>,
+): Column {
   const from = source.database;
   const target = place(t, c);
   const original = resolveType(source, c);
   const common = readType(original, from);
   const next: Column = { ...c };
-  if (c.type !== undefined) next.type = convertType(c.type, from, to, keyed, target, note);
+  if (c.type !== undefined) {
+    const noteType: Note = (status, ...rest) => {
+      if (status === "stuck") stuck.add(columnKey(t.name, c.name));
+      note(status, ...rest);
+    };
+    next.type = convertType(c.type, from, to, keyed, target, noteType);
+  }
 
   next.identity = convertIdentity(source, t, c, common, to, note);
   if (next.identity !== undefined) next.notNull = true;
@@ -269,14 +285,14 @@ function convertRelations(source: Model, to: Database, note: Note): Relation[] {
 }
 
 /** 変換した先で失敗する設計を、直せないものとして加える */
-function addProblems(model: Model, notes: ConversionNote[]): void {
-  const known = notes.filter((n) => n.status === "stuck" && n.message.startsWith("型 ")).map((n) => n.target);
+function addProblems(model: Model, notes: ConversionNote[], stuck: ReadonlySet<string>): void {
   const relations = new Map(model.relations.map((r) => [relationKey(r), `${r.child.table}.${r.name}`]));
-  for (const issue of checkDesign(model)) {
-    if (issue.severity !== "error") continue;
-    const target = issue.table ?? relations.get(issue.relation ?? "") ?? model.name;
+  for (const { severity, table, relation, path, text } of findIssues(model)) {
+    if (severity !== "error") continue;
+    const [first, ...rest] = path;
     // 型を直せなかったカラムは、もう示している
-    if (known.some((k) => `${issue.message}: `.startsWith(`${k.replace(".", ": ")}: `))) continue;
-    notes.push({ status: "stuck", target, message: issue.message.slice(issue.message.indexOf(": ") + 2) });
+    if (first !== undefined && rest[0] !== undefined && stuck.has(columnKey(first, rest[0]))) continue;
+    const target = table ?? relations.get(relation ?? "") ?? model.name;
+    notes.push({ status: "stuck", target, message: [...rest, text].join(": ") });
   }
 }

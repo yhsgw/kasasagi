@@ -1,4 +1,5 @@
 // BigQuery のビューの決まりのうち、公式の文書で確かで、SELECT 文の字句だけで分かるもの。
+import { within } from "../../issue.ts";
 import type { Model, View } from "../../model.ts";
 import type { Query } from "../../sql/query.ts";
 import { sourcesOf } from "../../views.ts";
@@ -90,7 +91,7 @@ function checkStorage(model: Model, view: View, add: ViewContext["add"]): void {
   for (const c of view.clusterBy ?? []) {
     const base = typeOf(c);
     if (base !== undefined && !canCluster(base))
-      add("error", `${c}: 型 ${base} は、クラスタリングに使えません`);
+      within(add, c)("error", `型 ${base} は、クラスタリングに使えません`);
   }
 }
 

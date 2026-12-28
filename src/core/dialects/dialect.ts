@@ -1,17 +1,8 @@
 // DB の種類ごとに差し替える部品の形。画面とサーバーは、この形だけを通して使う。
+import type { FoundIssue } from "../issue.ts";
 import type { Column, Identity, Model, ReferentialAction, Table } from "../model.ts";
 import type { QuerySyntax } from "../sql/query.ts";
 import type { NoteKind } from "./notes.ts";
-
-export interface DesignIssue {
-  /** error は DDL が失敗するもの、warning は通るが確認したほうがよいもの */
-  severity: "error" | "warning";
-  message: string;
-  /** テーブルかビューの名前 */
-  table?: string;
-  /** relationKey の値 */
-  relation?: string;
-}
 
 /** 取り込めなかったもの、または一部の指定が落ちたもの */
 export interface Skipped {
@@ -104,7 +95,13 @@ export interface Dialect {
   onDelete: readonly ReferentialAction[];
   onUpdate: readonly ReferentialAction[];
   /** モデルの schema が指すもの。スキーマに当たるものがない DB では省く */
-  schema?: { label: string; description: string; required: boolean };
+  schema?: {
+    label: string;
+    /** 補足を除いた呼び方 */
+    noun: string;
+    description: string;
+    required: boolean;
+  };
   /** DDL の画面に、いつも出す注意 */
   ddlNote?: string;
   importing: Importing;
@@ -117,7 +114,7 @@ export interface Dialect {
   views: ViewTraits;
   generateDdl(model: Model): string;
   /** 設計の誤りを、DDL を流す前に見つける */
-  checkDesign(model: Model): DesignIssue[];
+  findIssues(model: Model): FoundIssue[];
   /** 型の書き方として受け付けられないときに理由を返す */
   typeProblem(type: string): string | undefined;
   /** DDL が失敗する型の誤り */

@@ -4,9 +4,10 @@ import { type Plan, planAll } from "../compare/choose.ts";
 import { type Comparison, type Difference, idFor, type Note, type Renames } from "../compare/diff.ts";
 import { compareWith, judge, NO_RENAMES, type Other } from "../compare/evaluate.ts";
 import type { RenameCandidate } from "../compare/renames.ts";
-import { checkDesign } from "../dialects/index.ts";
+import { findIssues } from "../dialects/index.ts";
 import { defaultPrimaryKeyName } from "../dialects/postgresql/check.ts";
 import { isSerial } from "../dialects/postgresql/types.ts";
+import type { FoundIssue } from "../issue.ts";
 import { type Model, type Relation, relationKey, resolveType, type Table } from "../model.ts";
 import type { Facts } from "./facts.ts";
 import { canInclude, type Held, Judge, namesIn, type Verdict } from "./judge.ts";
@@ -458,12 +459,15 @@ function holdDependents(
   }
 }
 
+/** 同じ場所の同じ誤りなら、同じ文字列になる */
+export const identityOf = ({ path, id }: FoundIssue): string => JSON.stringify([path, id]);
+
 /** 変える前にはなかった設計の誤りの、テーブル。どのテーブルか分からなければ undefined */
 function newErrors(before: Model, after: Model): (string | undefined)[] {
-  const errors = (m: Model) => checkDesign(m).filter((i) => i.severity === "error");
-  const known = new Set(errors(before).map((i) => i.message));
+  const errors = (m: Model) => findIssues(m).filter((i) => i.severity === "error");
+  const known = new Set(errors(before).map(identityOf));
   return errors(after)
-    .filter((i) => !known.has(i.message))
+    .filter((i) => !known.has(identityOf(i)))
     .map((i) => i.table ?? after.relations.find((r) => relationKey(r) === i.relation)?.child.table);
 }
 

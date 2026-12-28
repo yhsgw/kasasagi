@@ -1,5 +1,5 @@
 // MySQL と、そこから分かれた MariaDB の違い。型、DDL、検査の部品は、これを受け取って両方で働く。
-import type { DesignIssue } from "../dialect.ts";
+import type { DesignIssue } from "../../issue.ts";
 
 export interface Product {
   database: "mysql" | "mariadb";

@@ -1,4 +1,5 @@
 // PostgreSQL の型の名前。別名をそろえ、比較と検査ができるようにする。
+import type { Problem } from "../../issue.ts";
 
 /** 別名 → このツールで使う短い名前 */
 const ALIASES = new Map(
@@ -134,20 +135,24 @@ function isBalanced(type: string): boolean {
 }
 
 /** 型そのものの誤り。DDL を流す前に分かるものだけを返す */
-export function typeMistake(type: string): string | undefined {
-  if (!isBalanced(type)) return `型 ${type} の括弧が閉じていません`;
+export const typeMistake = (type: string): string | undefined => findTypeMistake(type)?.text;
+export function findTypeMistake(type: string): Problem | undefined {
+  if (!isBalanced(type)) return { id: ["typeOpen", type], text: `型 ${type} の括弧が閉じていません` };
   const { base, modifier } = parseType(type);
   if (!BUILTIN_TYPES.has(base) || modifier === undefined) return undefined;
   const rule = MODIFIERS.get(base);
-  if (!rule) return `型 ${base} に、括弧の指定は付けられません`;
+  if (!rule) return { id: ["typeNoModifier", base], text: `型 ${base} に、括弧の指定は付けられません` };
   const parts = modifier.split(",");
   const numbers = parts.map(Number);
   const first = numbers[0] as number;
   if (parts.length > rule.count || parts.includes("") || !numbers.every(Number.isInteger)) {
-    return `型 ${type} の括弧の指定が正しくありません`;
+    return { id: ["typeModifier", type], text: `型 ${type} の括弧の指定が正しくありません` };
   }
   if (first < rule.min || first > rule.max) {
-    return `型 ${type} の括弧の値は、${rule.min} から ${rule.max} の範囲で指定してください`;
+    return {
+      id: ["typeRange", type],
+      text: `型 ${type} の括弧の値は、${rule.min} から ${rule.max} の範囲で指定してください`,
+    };
   }
   return undefined;
 }
