@@ -52,7 +52,8 @@ export const readForAlter = (
 
 /** 空の項目は、PG* 環境変数、~/.pgpass、PostgreSQL の既定値の順に補う */
 async function reading<T>(input: ConnectionInput, run: (client: pg.Client) => Promise<T>): Promise<T> {
-  const port = portNumber(input.port);
+  // 環境変数の番号も、ここで確かめる。ライブラリに任せると、数でないときに、つながるのを待ち続ける
+  const port = portNumber(input.port || process.env.PGPORT);
   const ssl = await tlsOptions(input.tls);
   const client = new pg.Client({
     ...(input.host ? { host: input.host } : {}),

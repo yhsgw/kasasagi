@@ -138,6 +138,17 @@ describe("API の応答", () => {
     expect(found.logged).toBe("[]");
   });
 
+  test.each([
+    ["postgresql", "PGPORT"],
+    ["mysql", "MYSQL_TCP_PORT"],
+    ["mariadb", "MYSQL_TCP_PORT"],
+  ])("%s: 番号でない環境変数の %s でも、待ち続けずに理由を返す", async (database, variable) => {
+    vi.stubEnv(variable, "himitsu");
+    const found = await send(database, { host: "127.0.0.1", port: "" });
+    vi.unstubAllEnvs();
+    expect(found).toMatchObject({ status: 502, body: { error: { key: "source.badPort" } }, logged: "[]" });
+  });
+
   test("思わぬ失敗の記録には、種類だけを残す", async () => {
     const logs: Text[] = [];
     const places = new Places();

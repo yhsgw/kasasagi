@@ -23,6 +23,8 @@ import { emptyModel, type Model, type Table } from "../../src/core/model.ts";
 
 const shop = parseModel(readFileSync(new URL("../../examples/shop.kasasagi.json", import.meta.url), "utf8"));
 
+const MAIN = join(import.meta.dirname, "../../src/cli/main.ts");
+
 let dir: string;
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "command-"));
@@ -182,11 +184,39 @@ describe("終了コード", () => {
   test("本物のプロセスでも、終了コードと、2 つの出力が分かれる", () => {
     const a = save("a.kasasagi.json", shop);
     const start = (...args: string[]) =>
-      spawnSync(process.execPath, [join(import.meta.dirname, "../../src/cli/main.ts"), ...args], {
+      spawnSync(process.execPath, [MAIN, ...args], {
         encoding: "utf8",
       });
     expect(start("ddl", a)).toMatchObject({ status: 0, stdout: generateDdl(shop), stderr: "" });
     expect(start("check", at("none.kasasagi.json"))).toMatchObject({ status: 2, stdout: "" });
+  });
+
+  test.each([
+    ["postgresql", "PGPORT", ["compare", "alter"]],
+    ["mysql", "MYSQL_TCP_PORT", ["compare"]],
+    ["mariadb", "MYSQL_TCP_PORT", ["compare"]],
+  ] as const)("%s: %s が番号でなければ、待ち続けずに 2 で終わる", (database, variable, commands) => {
+    const a = save("a.kasasagi.json", model(database));
+    for (const name of commands)
+      for (const port of ["himitsu", "0", "65536", "54 32", "5432x"]) {
+        const env = { ...process.env, PGHOST: "127.0.0.1", MYSQL_HOST: "127.0.0.1", [variable]: port };
+        const found = spawnSync(process.execPath, [MAIN, name, a, "--db"], { encoding: "utf8", env });
+        expect({ port, ...found }).toMatchObject({ port, status: 2, stdout: "" });
+        expect(found.stderr).toMatch(/^ポート番号が正しくありません\n$/);
+      }
+  });
+
+  test("終わらない待ちが残っても、2 で終わる", () => {
+    // コマンドの代わりに、終わらないものを読み込ませる
+    const never =
+      'export const run = () => new Promise(() => {}); export const unexpectedFailure = (n) => "x:" + n;';
+    const hook = `import { registerHooks } from "node:module";
+      registerHooks({ resolve: (name, context, next) => name === "./command.ts"
+        ? { url: ${JSON.stringify(`data:text/javascript,${encodeURIComponent(never)}`)}, shortCircuit: true }
+        : next(name, context) });`;
+    const args = ["--import", `data:text/javascript,${encodeURIComponent(hook)}`, MAIN, "check"];
+    const found = spawnSync(process.execPath, args, { encoding: "utf8" });
+    expect(found).toMatchObject({ status: 2, stdout: "", stderr: "x:unfinished\n" });
   });
 });
 
