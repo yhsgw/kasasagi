@@ -5,7 +5,7 @@ import { COMMON_HINTS, COMMON_TYPES, type Product, words } from "../mysql/produc
 export const MARIADB: Product = {
   database: "mariadb",
   label: "MariaDB",
-  versions: "12.3、11.8、11.4",
+  versions: "12.3, 11.8, and 11.4",
   // 3 つの版で 1 語ずつテーブル名にして確かめた、失敗する語のすべて
   reserved: words(`
     accessible add all alter analyze and as asc asensitive before between bigint binary blob both by

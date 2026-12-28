@@ -2,6 +2,9 @@
 import { expect, test } from "vitest";
 import { dialectOf, generateDdl } from "../../src/core/dialects/index.ts";
 import { DATABASES, type Database, emptyModel, type Model } from "../../src/core/model.ts";
+import { expressionProblem } from "../../src/core/sql/query.ts";
+import { translator } from "../../src/i18n/message.ts";
+import { JAPANESE } from "../japanese.ts";
 import { checkDesign } from "../texts.ts";
 
 const model = (database: Database, value: string): Model => ({
@@ -33,8 +36,12 @@ test.each(DATABASES)("%s では、危ないデフォルトを DDL に書かず�
   for (const [what, value, reason] of UNSAFE) {
     const m = model(database, value);
     const ddl = generateDdl(m);
-    expect(ddl, what).toMatch(/^-- t\.a のデフォルトは書いていません/);
-    expect(ddl.split("\n")[0], what).toMatch(reason);
+    expect(ddl, what).toMatch(/^-- The default of t\.a is not included/);
+    // DDL のコメントは、いつも英語
+    const comment = ddl.split("\n")[0];
+    const problem = expressionProblem(value, dialectOf(m).views.syntax);
+    expect(comment, what).toContain(`(${translator("en").say(problem?.text ?? "")})`);
+    expect(comment, what).not.toMatch(JAPANESE);
     // 書かないほかは、デフォルトのないモデルと同じ
     const [table] = m.tables;
     const [a, b] = table?.columns ?? [];
@@ -50,7 +57,7 @@ test.each(DATABASES)("%s では、危ないデフォルトを DDL に書かず�
 
 test.each(["mysql", "mariadb"] as const)("%s では、実行されるコメントも書かない", (database) => {
   for (const value of ["0 /*! + 1 */", ...(database === "mariadb" ? ["0 /*M! + 1 */"] : [])]) {
-    expect(generateDdl(model(database, value))).toContain("実行されるコメント");
+    expect(generateDdl(model(database, value))).toContain("Executable comments");
   }
 });
 

@@ -187,9 +187,11 @@ describe("検査", () => {
 
   test("書けない SELECT 文は、DDL に出さない", () => {
     const ddl = generateDdl(pg(view("select 1; drop table orders")));
-    expect(ddl).toContain("-- ビュー v を作る文は書いていません");
+    expect(ddl).toContain("-- The statement for view v is not included");
     expect(ddl).not.toContain("drop table");
-    expect(ddl).toContain("直してください(; は書けません。書けるのは、1 つの SELECT 文だけです)");
+    expect(ddl).toContain(
+      "Fix the SELECT statement (Semicolons (;) aren't allowed. Only one SELECT statement is allowed)",
+    );
   });
 
   test("SQLite の DDL が通り、カラムとコメントが残る。エラーにした設計は断られる", () => {

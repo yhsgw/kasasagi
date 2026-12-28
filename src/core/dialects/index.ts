@@ -28,7 +28,10 @@ function unsafeDefaults(model: Model): Map<Column, { table: string; problem: Pro
   return found;
 }
 
-/** 安全に書けないデフォルトは、書いていないことをコメントで示す */
+/**
+ * 安全に書けないデフォルトは、書いていないことをコメントで示す。
+ * DDL のコメントは、いつも英語で書く。作る人の言語で、git に入れた SQL に差分が出ないようにする
+ */
 export function generateDdl(model: Model): string {
   const { generateDdl } = dialectOf(model);
   const unsafe = unsafeDefaults(model);
@@ -39,7 +42,7 @@ export function generateDdl(model: Model): string {
   }));
   const notes = [...unsafe].map(
     ([c, { table, problem }]) =>
-      `-- ${table}.${c.name} のデフォルトは書いていません。式を直してください(${translator("ja").say(problem.text)})\n`,
+      `-- The default of ${table}.${c.name} is not included. Fix the expression (${translator("en").say(problem.text)})\n`,
   );
   return `${notes.join("")}${generateDdl({ ...model, tables })}`;
 }
