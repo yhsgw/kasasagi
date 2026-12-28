@@ -285,7 +285,7 @@ ALTER TABLE public.customers ADD CONSTRAINT customers_code_key UNIQUE (code);
 
 The names of the CHECK constraints, indexes, triggers, privileges, and other things that are dropped along with something are written too. kasasagi can't look inside the bodies of trigger functions, so check that they don't use the column you drop. If they do, writes will fail after you run the SQL. If a change is known to fail because a view or something else uses the column, it isn't included in the SQL even if you ask for it. Drop the things named in the reason first. `CASCADE` is never written.
 
-When a key that foreign keys reference is recreated, or the type of columns linked by a foreign key changes, the foreign keys are dropped temporarily and added back if necessary. When identity is added to a column, numbering starts after the current maximum value.
+When a key that foreign keys reference is recreated, or the type of columns linked by a foreign key changes, the foreign keys are, if necessary, dropped temporarily and then added back. When identity is added to a column, numbering starts after the current maximum value.
 
 ### Options
 
