@@ -494,8 +494,8 @@ cat >"$work/fake/docker" <<'FAKE'
 while [ "$1" != --port ]; do shift; done
 echo "$2" >>"$FAKE_LOG"
 [ "$(wc -l <"$FAKE_LOG")" -eq 1 ] || { echo "port=$2"; exit 0; }
-# docker と同じように、断ったあとで待ち受けが始まる
-"$HOLD" "$HOLDER" "$2" "$2" >/dev/null 2>&1 &
+# docker と同じように、断ったあとで待ち受けが始まる。混んでいるとコンテナの起動そのものが遅れるので、動き出すまでは待つ
+"$HOLD" "$HOLDER" "$2" "$2" >/dev/null 2>&1
 exit "$TAKEN_CODE"
 FAKE
 for case in "125" "2 --local-db"; do
