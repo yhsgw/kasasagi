@@ -10,12 +10,10 @@ process.on("uncaughtException", (e) => {
 });
 process.stdout.on("error", () => process.exit(2));
 
-const { LANGUAGE } = await import("../i18n/languages.ts");
-const { translator } = await import("../i18n/message.ts");
-unexpected = (code) => translator(LANGUAGE)("cli.unexpected", { code });
 const { cleanOnSignal } = await import("../server/cleanup.ts");
 cleanOnSignal();
-const { run } = await import("./command.ts");
+const { run, unexpectedFailure } = await import("./command.ts");
+unexpected = unexpectedFailure;
 process.exitCode = await run(process.argv.slice(2), {
   stdout: (text) => process.stdout.write(text),
   stderr: (text) => process.stderr.write(text),

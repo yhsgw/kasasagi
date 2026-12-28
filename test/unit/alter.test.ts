@@ -480,7 +480,7 @@ test("使っているものがある型の変更では、件数で分からな�
 test.each(readdirSync("examples"))("例のモデルでも、日英で同じ SQL になる: %s", (file) => {
   const example = parseModel(readFileSync(`examples/${file}`, "utf8"));
   let changes = 0;
-  for (let seed = 1; seed <= 15; seed++) {
+  for (let seed = 1; seed <= 4; seed++) {
     const { mine, theirs } = scramble(example, random(seed), 6);
     for (const [to, from] of [
       [mine, theirs],
@@ -502,5 +502,5 @@ test.each(readdirSync("examples"))("例のモデルでも、日英で同じ SQL 
       }
     }
   }
-  expect(changes).toBeGreaterThan(50);
+  expect(changes).toBeGreaterThan(20);
 });

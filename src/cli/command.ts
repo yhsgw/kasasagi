@@ -117,6 +117,10 @@ export async function run(args: string[], output: Output, language: Language = L
   }
 }
 
+const unexpectedIn = (code: string): Message => message("cli.unexpected", { code });
+/** run の外で失敗したときの文 */
+export const unexpectedFailure = (name: string): string => translator(LANGUAGE).say(unexpectedIn(name));
+
 function explain(e: unknown): readonly Line[] {
   if (e instanceof ModelFileError) {
     const issues = e.issues.slice(0, 20).map((i) => ({
@@ -133,7 +137,7 @@ function explain(e: unknown): readonly Line[] {
   if (e instanceof CommandError) return e.lines;
   if (e instanceof ImportError || e instanceof ConflictError) return [e.text];
   const { code, name } = e as NodeJS.ErrnoException;
-  return [message("cli.unexpected", { code: code ?? name })];
+  return [unexpectedIn(code ?? name)];
 }
 
 /** -- の後ろは、ファイルの名前 */
