@@ -37,6 +37,8 @@ const at = (...path: string[]) => join(root, ...path);
 const env: Record<string, string | undefined> = {
   PATH: process.env.PATH,
   HOME: at("home"),
+  // 期待値は日本語
+  KASASAGI_LANG: "ja",
   npm_config_cache: at("npm の キャッシュ"),
 };
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -122,6 +124,9 @@ for (const [title, install] of Object.entries(places)) {
       assert.deepEqual(run("--version"), { status: 0, stdout: `${version}\n`, stderr: "" });
       assert.match(run("--help").stdout, /使い方: kasasagi \[/);
       assert.match(run("compare", "--help").stdout, /^ {2}kasasagi compare/m);
+      // 訳のファイルが、どちらの言語も入っている
+      assert.match(run("--help", "--lang", "en").stdout, /^Usage: kasasagi \[/);
+      assert.match(run("compare", "--help", "--lang", "en").stdout, /^ {2}kasasagi compare/m);
       assert.equal(run("check", "shop.kasasagi.json").status, 0);
       assert.match(run("ddl", "shop.kasasagi.json").stdout, /CREATE TABLE/i);
       assert.equal(run("compare", "shop.kasasagi.json", "--with", "shop.kasasagi.json").status, 0);
@@ -293,6 +298,24 @@ describe("引数と起動", () => {
     assert.doesNotMatch(stderr, /\.\/kasasagi/);
   });
 
+  test("言語は、--lang、KASASAGI_LANG、LANG の順に見て、どれもなければ英語", () => {
+    const missing = (more: string[], given: Record<string, string>) => {
+      const { status, stderr } = run(["check", "none.kasasagi.json", ...more], {
+        KASASAGI_LANG: "",
+        ...given,
+      });
+      assert.equal(status, 2);
+      return /[ぁ-ん]/.test(stderr) ? "ja" : "en";
+    };
+    assert.equal(missing([], {}), "en");
+    assert.equal(missing([], { LANG: "ja_JP.UTF-8" }), "ja");
+    assert.equal(missing([], { LANG: "ja_JP.UTF-8", KASASAGI_LANG: "en" }), "en");
+    assert.equal(missing(["--lang", "ja"], { KASASAGI_LANG: "en" }), "ja");
+    const wrong = run(["check", "shop.kasasagi.json", "--lang", "himitsu"]);
+    assert.equal(wrong.status, 2);
+    assert.doesNotMatch(wrong.stderr, /himitsu/);
+  });
+
   test("ファイルが欠けていたら、理由を出して 2 で終わる", () => {
     const lib = at("引数/node_modules/kasasagi/lib/shared.mjs");
     const kept = readFileSync(lib);
@@ -300,7 +323,7 @@ describe("引数と起動", () => {
     const { status, stderr } = run(["check", "shop.kasasagi.json"]);
     writeFileSync(lib, kept);
     assert.equal(status, 2);
-    assert.match(stderr, /入れ直してください/);
+    assert.match(stderr, /入れ直してください\n.*Reinstall it\n$/);
   });
 });
 

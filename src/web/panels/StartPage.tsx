@@ -4,7 +4,7 @@ import { visible } from "../../core/compare/safe-text.ts";
 import { type Message, message } from "../../i18n/message.ts";
 import { clearRecent, createModel, loadRecent, type Recent, type Start } from "../api.ts";
 import { nameTab, urlOf } from "../tabs.ts";
-import { reasonOf, useText } from "../text.tsx";
+import { LanguageSelect, reasonOf, useText } from "../text.tsx";
 import { ModelPicker } from "./ModelPicker.tsx";
 import { Problem } from "./OpenDialog.tsx";
 
@@ -69,6 +69,7 @@ export function StartPage({ start }: { start: Start }) {
           </section>
         )}
       </ModelPicker>
+      <LanguageSelect />
     </main>
   );
 }

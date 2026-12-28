@@ -27,6 +27,8 @@ services:
     environment:
       NO_COLOR: "${NO_COLOR-1}"
       KASASAGI_DEV_PORT: "${KASASAGI_DEV_PORT:-5173}"
+      # テストの期待値は日本語。ほかの言語を確かめるテストは、自分で言語を渡す
+      KASASAGI_LANG: ja
       # テスト用 DB の場所。パスワードはない(下の db を参照)
       TEST_DATABASES: "db-new,db-18,db-old"
       TEST_MYSQL: "mysql-97,mysql-84"
@@ -41,6 +43,7 @@ services:
     shm_size: 1g
     environment:
       NO_COLOR: "${NO_COLOR-1}"
+      KASASAGI_LANG: ja
       TEST_DATABASES: "db-new,db-18,db-old"
       TEST_MYSQL: "mysql-97,mysql-84"
       TEST_MARIADB: "mariadb-123,mariadb-118,mariadb-114"

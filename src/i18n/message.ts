@@ -1,7 +1,7 @@
 // 文を、鍵と値の組で持ち、出すときに初めて、その言語の文字にする。
 // 訳のファイルに書けるのは、文字列と、数で変わる文の組だけ。値の場所は {名前} で示す。
 import type { ja } from "./ja.ts";
-import { LANGUAGE, type Language, TEXTS } from "./languages.ts";
+import { type Language, TEXTS } from "./languages.ts";
 
 export type Key = keyof typeof ja;
 
@@ -53,12 +53,12 @@ export const sentences = (first: Text, ...rest: readonly Text[]): Text =>
 export const paragraph = (first: Text, ...rest: readonly Text[]): Text =>
   rest.reduce((before, after) => message("common.paragraph", { before, after }), first);
 
-/** 画面かコマンドに出す文を持つエラー。Error としての message は、記録のためのもの */
+/** 画面かコマンドに出す文を持つエラー。Error としての message は、開発者が見るためのもので、利用者には出さない */
 export class TextError extends Error {
   override name = "TextError";
   readonly text: Text;
   constructor(text: Text) {
-    super(translator(LANGUAGE).say(text));
+    super(translator("ja").say(text));
     this.text = text;
   }
 }

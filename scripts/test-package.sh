@@ -5,6 +5,8 @@
 # macOS 標準の bash 3.2 でも動く書き方にしている。
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# 期待値は日本語。ほかの言語は、確かめるところで選ぶ
+export KASASAGI_LANG=ja
 root=$(pwd -P)
 owner=$(id -u):$(id -g)
 
@@ -52,7 +54,7 @@ offline() { # 引数: docker run に足す指定 … -- イメージ コマン�
   done
   shift
   run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges \
-    --user "$owner" --cpus 1 --memory 1g --env NO_COLOR=1 \
+    --user "$owner" --cpus 1 --memory 1g --env NO_COLOR=1 --env KASASAGI_LANG \
     --volume "$root:/work/app:ro" --workdir /work/app \
     --volume "$work/first:/package:ro" --env "KASASAGI_TGZ=/package/$name" ${options[@]+"${options[@]}"} "$@"
 }
@@ -120,7 +122,8 @@ while read -r image; do
       >"$work/out" 2>"$work/err" </dev/null || code=$?
     [ "$code" = 2 ] || fail "$image: 終了コードが 2 でなく $code"
     grep -F "Node.js 24.15 以上の 24 系か、26 系が必要です" "$work/err" >/dev/null || fail "$image: 必要な版を出さない"
-    [ "$(wc -l <"$work/err" | tr -d ' ')" = 2 ] || fail "$image: 余計なものが出た"
+    grep -F "requires Node.js 24 (24.15 or later) or 26" "$work/err" >/dev/null || fail "$image: 必要な版を、英語で出さない"
+    [ "$(wc -l <"$work/err" | tr -d ' ')" = 4 ] || fail "$image: 余計なものが出た"
   done
 done <"$work/nodes"
 echo "OK 古い Node.js では、必要な版を出して 2 で終わる"
@@ -168,7 +171,7 @@ mysql=$(run --detach --network "container:$postgres" --memory 768m --tmpfs /var/
 containers="$containers $mysql"
 runner=$(run --detach --init --network "container:$postgres" --cap-drop ALL --security-opt no-new-privileges \
   --user "$owner" --cpus 1 --memory 1g --volume "$root:/repo:ro" --volume "$work/first:/package:ro" \
-  --env HOME=/tmp/home --env PGHOST=127.0.0.1 --env PGUSER=postgres --env PGDATABASE=postgres \
+  --env HOME=/tmp/home --env KASASAGI_LANG --env PGHOST=127.0.0.1 --env PGUSER=postgres --env PGDATABASE=postgres \
   --env MYSQL_HOST=127.0.0.1 --env MYSQL_USER=root --env MYSQL_DATABASE=app "$oldest" sleep 600)
 containers="$containers $runner"
 

@@ -161,7 +161,7 @@ export function ColumnsEditor(
             <th>
               <span className="visually-hidden">{t("columns.grip")}</span>
             </th>
-            <th>{t("term.primaryKey")}</th>
+            <th title={t("term.primaryKey")}>{t("columns.primaryKey")}</th>
             <th>{t("term.physicalName")}</th>
             <th>{t("term.logicalName")}</th>
             <th>{t("term.type")}</th>

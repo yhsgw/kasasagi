@@ -9,10 +9,17 @@ import { createAdaptorServer } from "@hono/node-server";
 import { safeLine } from "../core/compare/safe-text.ts";
 import { ModelFileError } from "../core/file.ts";
 import { DATABASES, isDatabase } from "../core/model.ts";
-import { LANGUAGE } from "../i18n/languages.ts";
+import { LANGUAGES } from "../i18n/languages.ts";
 import { message, type Text, translator } from "../i18n/message.ts";
 import { createApp } from "./app.ts";
-import { hasSecret, LOCAL_DB_IGNORED, SECRET_REFUSED, wrongOption } from "./arguments.ts";
+import {
+  hasSecret,
+  LOCAL_DB_IGNORED,
+  SECRET_REFUSED,
+  takeLanguage,
+  WRONG_LANGUAGE,
+  wrongOption,
+} from "./arguments.ts";
 import { browserCommand, openBrowser } from "./browser.ts";
 import { SUFFIX } from "./new-name.ts";
 import { Places } from "./places.ts";
@@ -25,11 +32,12 @@ import { Ticket } from "./ticket.ts";
 const FIRST_PORT = 5178;
 const LAST_PORT = 5197;
 
-const t = translator(LANGUAGE);
+const chosen = takeLanguage(process.argv.slice(2));
+const t = translator(chosen.language);
 const USAGE = [
   t("start.usage", { command: COMMAND, databases: DATABASES, port: FIRST_PORT }),
   ...(PACKAGED ? [t("start.usageVersion")] : []),
-  t("start.usageCommands", { command: COMMAND }),
+  t("start.usageCommands", { command: COMMAND, languages: LANGUAGES }),
 ].join("\n");
 
 /** 起動スクリプトと開発サーバーだけが使う指定。待ち受ける範囲を広げるものもあるので、パッケージでは受け取らない */
@@ -46,8 +54,10 @@ const misused = (reason: Text): never => exit(reason, "", ...USAGE.split("\n"));
 
 function readArgs() {
   if (hasSecret(process.argv.slice(2))) exit(SECRET_REFUSED);
+  if (chosen.wrong) exit(WRONG_LANGUAGE);
   try {
     const given = parseArgs({
+      args: chosen.rest,
       tokens: true,
       allowPositionals: true,
       options: {

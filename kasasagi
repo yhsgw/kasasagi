@@ -74,8 +74,40 @@ folder_of() { (cd -P "$(dirname "$1")" && pwd); }
 # PATH に置いたリンクから呼ばれても、ソースのある場所を見つける
 root=$(follow "$0")
 root=$(folder_of "$root")
-# 端末に出す文。訳は、このファイルと同じ場所から読む
-language=ja
+# 端末に出す文の言語。値は、知っている言語の一覧と比べるだけで、ファイルの場所や命令には使わない。
+# 決め方は src/i18n/choose.ts と同じ
+language_of() { # 引数: ja、ja-JP、ja_JP.UTF-8 のような値。対応していなければ、何も返さない
+  case "$1" in
+    [jJ][aA] | [jJ][aA][-_.@]*) echo ja ;;
+    [eE][nN] | [eE][nN][-_.@]*) echo en ;;
+  esac
+}
+language=$(language_of "${KASASAGI_LANG:-}")
+[ -n "$language" ] || language=$(language_of "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}")
+language=${language:-en}
+# --lang は、ほかの引数の誤りもその言語で知らせるために、先に読む
+rest=()
+chosen=$language
+wrong_language=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --) break ;;
+    --lang | --lang=*)
+      if [ "$1" = --lang ]; then
+        shift
+        found=$(language_of "${1:-}")
+      else
+        found=$(language_of "${1#--lang=}")
+      fi
+      if [ -n "$found" ]; then chosen=$found; else wrong_language=1; fi
+      ;;
+    *) rest+=("$1") ;;
+  esac
+  [ $# = 0 ] || shift
+done
+set -- ${rest[@]+"${rest[@]}"} "$@"
+[ "$wrong_language" = 1 ] || language=$chosen
+# 訳は、このファイルと同じ場所から読む
 messages=$root/docker/messages/$language.sh
 [ -f "$messages" ] || { echo "kasasagi: $messages" >&2; exit 2; }
 # shellcheck source=docker/messages/ja.sh
@@ -103,6 +135,8 @@ args=(
   --user "$(id -u):$(id -g)"
   --read-only --tmpfs /tmp
   --cap-drop ALL --security-opt no-new-privileges
+  # ホストの LANG などは、コンテナの中に届かない
+  --env "KASASAGI_LANG=$language"
 )
 
 # 接続情報は、値をコマンドラインに出さず、名前だけを指定して渡す
@@ -278,6 +312,7 @@ run_command() { # 引数: check、ddl、compare、alter と、その引数
 }
 
 refuse_secrets "$@"
+[ "$wrong_language" = 0 ] || die bad_language
 names=()
 case "${1:-}" in check | ddl | compare | alter) run_command "$@" ;; esac
 

@@ -7,6 +7,7 @@ text_no_certificate='CA 証明書のファイルがありません({1}): {2}'
 text_local_db_command='--local-db は Linux 専用です。macOS では、接続先のホスト(PGHOST か MYSQL_HOST)に host.docker.internal を指定してください'
 text_local_db_app='--local-db は Linux 専用です。macOS では、取り込み画面のホストに host.docker.internal と入力してください'
 text_secret='パスワードと接続先の URL は、引数では受け取りません。環境変数(PGPASSWORD、MYSQL_PWD など)か ~/.pgpass で渡してください'
+text_bad_language='--lang に使える値は ja、en です'
 text_no_file='ファイルがありません: {1}'
 text_no_folder='フォルダがありません: {1}'
 text_no_folder_or_file='フォルダがありません: {1}(モデルのファイルなら、名前を .kasasagi.json で終わるようにしてください)'
@@ -43,6 +44,7 @@ text_usage='使い方: ./kasasagi [<ファイル.kasasagi.json か、フォル�
   --port <番号>      使うポート。省くと、5178 から順に、空いている番号を使う
   --no-open          ブラウザを自動で開かない
   --local-db         localhost の DB から取り込めるようにする(Linux だけ)
+  --lang <言語>      端末に出す文の言語(ja、en)。省くと、環境変数の KASASAGI_LANG、LC_ALL、LC_MESSAGES、LANG で決める
   -h, --help         この説明
 
 画面を開かずに使うコマンド:
@@ -78,6 +80,8 @@ alter(PostgreSQL だけ)
   --output <ファイル>         SQL をファイルに書く
   --format text|json          json は、SQL と理由を JSON で標準出力に出す
   --no-transaction            BEGIN と COMMIT を書かない(移行のツールが、自分で囲むとき)
+どのコマンドでも
+  --lang <言語>               出す文の言語(ja、en)。省くと、環境変数の KASASAGI_LANG、LC_ALL、LC_MESSAGES、LANG で決める
 
 終了コード
   0 違いなし   1 違いがある(check、ddl、alter では設計のエラー)   2 実行できなかった   3 要確認だけ

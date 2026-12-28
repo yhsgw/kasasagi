@@ -7,6 +7,7 @@ text_no_certificate='CA certificate file not found ({1}): {2}'
 text_local_db_command='--local-db works only on Linux. On macOS, set the host (PGHOST or MYSQL_HOST) to host.docker.internal'
 text_local_db_app='--local-db works only on Linux. On macOS, enter host.docker.internal as the host in the import screen'
 text_secret='Passwords and connection URLs are not accepted as arguments. Use environment variables (such as PGPASSWORD or MYSQL_PWD) or ~/.pgpass'
+text_bad_language='The values for --lang are ja and en'
 text_no_file='File not found: {1}'
 text_no_folder='Folder not found: {1}'
 text_no_folder_or_file='Folder not found: {1} (for a model file, the name must end with .kasasagi.json)'
@@ -43,6 +44,7 @@ text_usage='Usage: ./kasasagi [<file.kasasagi.json or folder> …] [options]
   --port <number>    Port to use. Without it, the first free port from 5178 is used
   --no-open          Do not open the browser automatically
   --local-db         Allow importing from databases on localhost (Linux only)
+  --lang <language>  Language of the messages in the terminal (ja, en). Without it, KASASAGI_LANG, LC_ALL, LC_MESSAGES, and LANG decide
   -h, --help         Show this help
 
 Commands that do not open the screen:
@@ -78,6 +80,8 @@ alter (PostgreSQL only)
   --output <file>             Write the SQL to a file
   --format text|json          json prints the SQL and the reasons to standard output as JSON
   --no-transaction            Do not write BEGIN and COMMIT (for migration tools that add their own)
+Every command
+  --lang <language>           Language of the messages (ja, en). Without it, KASASAGI_LANG, LC_ALL, LC_MESSAGES, and LANG decide
 
 Exit codes
   0 no differences   1 differences found (for check, ddl, and alter: design errors)   2 could not run   3 only items that need review
