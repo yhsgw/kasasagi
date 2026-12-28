@@ -85,19 +85,20 @@ export const TableNode = memo(function TableNode({
   const kind = viewKind(table);
   const key = new Set(view ? undefined : table.primaryKey?.columns);
   const name = displayName(table, detailed || mode !== "both" ? mode : "logical");
+  const [mark, short] = differing ? [t.say(differing.text), t.say(differing.short)] : ["", ""];
   const look = view ? (table.materialized ? " view materialized" : " view") : "";
   return (
     <>
-      {differing && detailed && <span className="differing">{differing.text}</span>}
+      {differing && detailed && <span className="differing">{mark}</span>}
       <div
         className={`table-node${look}${selected ? " selected" : ""}${detailed ? "" : " overview"}${differing === undefined ? "" : " differs"}`}
         title={table.comment}
-        style={differing && !detailed ? overviewFit(name, differing.short, width, height + room) : undefined}
+        style={differing && !detailed ? overviewFit(name, short, width, height + room) : undefined}
       >
         {/* 縮小すると、枠の外には札を置く場所がない。隣と重ならないよう、枠の中に入れる */}
         {differing && !detailed && (
-          <div className="differing overview" title={differing.text}>
-            {differing.short}
+          <div className="differing overview" title={mark}>
+            {short}
           </div>
         )}
         <Handle

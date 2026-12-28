@@ -1,5 +1,6 @@
 // 選んだ違いを手元のモデルに取り入れる。選んだもののほかは、何も変えない。
 
+import { message } from "../../i18n/message.ts";
 import { dialectOf } from "../dialects/index.ts";
 import { atMostOne, uniqueKeys } from "../dialects/keys.ts";
 import { defaultPrimaryKeyName } from "../dialects/postgresql/check.ts";
@@ -48,7 +49,7 @@ export interface Effect {
     | "filled"
     | "impact";
   name: string;
-  detail?: string;
+  detail?: string | readonly string[];
   /** removed のときの、もとの違い */
   difference?: Difference;
 }
@@ -69,19 +70,17 @@ export function adopt(
   chosen: ReadonlySet<string>,
   place: (model: Model) => Model,
 ): Adopted {
-  if (mine !== plan.mine)
-    throw new EditError("比べたあとにモデルが変わったので、取り入れていません。一覧を確かめてください");
+  if (mine !== plan.mine) throw new EditError(message("adopt.outdated"));
   for (const id of chosen) {
     if (!plan.differences.has(id) || plan.blocked.has(id))
-      throw new EditError(`取り入れられない違いが選ばれているので、何も変えていません: ${id}`);
+      throw new EditError(message("adopt.blocked", { id }));
     if (plan.needs.get(id)?.some((n) => !chosen.has(n)))
-      throw new EditError(`一緒に要るものが選ばれていないので、何も変えていません: ${id}`);
+      throw new EditError(message("adopt.incomplete", { id }));
   }
   if (chosen.size === 0) return { model: mine, effects: [] };
   const adopted = new Adopter(plan, chosen).run(place);
   const [issue] = integrityIssues(adopted.model);
-  if (issue)
-    throw new EditError(`モデルが成り立たなくなるので、何も変えていません: ${issue.path}: ${issue.message}`);
+  if (issue) throw new EditError(message("adopt.broken", { path: issue.path, issue: issue.message }));
   return adopted;
 }
 
@@ -158,7 +157,12 @@ class Adopter {
     return { model: this.rename(place(next)), effects: this.effects };
   }
 
-  private tell(kind: Effect["kind"], name: string, detail?: string, difference?: Difference): void {
+  private tell(
+    kind: Effect["kind"],
+    name: string,
+    detail?: string | readonly string[],
+    difference?: Difference,
+  ): void {
     this.effects.push({
       kind,
       name,
@@ -557,7 +561,7 @@ class Adopter {
               .filter((c) => namesColumn(mine, v, source, c, find))
               .map((c) => `${source}.${c}`),
       );
-      if (used.length > 0) this.tell("impact", v.name, used.join("、"));
+      if (used.length > 0) this.tell("impact", v.name, used);
     }
   }
 

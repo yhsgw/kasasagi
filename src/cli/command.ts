@@ -22,6 +22,8 @@ import { hasCommands, safeJson, safeLine, safeLines, visible } from "../core/com
 import { checkDesign, dialectOf, generateDdl } from "../core/dialects/index.ts";
 import { ModelFileError, parseModel } from "../core/file.ts";
 import { itemsOf, type Model } from "../core/model.ts";
+import { LANGUAGE } from "../i18n/languages.ts";
+import { translator } from "../i18n/message.ts";
 import { hasSecret, LOCAL_DB_IGNORED, SECRET_REFUSED, wrongOption } from "../server/arguments.ts";
 import { ImportError, withoutConnection } from "../server/import/connection.ts";
 import { importForAlter, importModel } from "../server/import/index.ts";
@@ -336,7 +338,7 @@ async function compareCommand(args: string[], output: Output): Promise<ExitCode>
   const other =
     values.with === undefined ? await fromDatabase(mine, values.schema) : await fromFile(mine, values.with);
   const refused = refusal(other);
-  if (refused !== undefined) fail(refused);
+  if (refused !== undefined) fail(translator(LANGUAGE).say(refused));
   const renames = readRenames(values.rename, mine, other.model);
   const found = compareWith(mine, other, renames);
   const items = itemsIn(found);
@@ -375,7 +377,7 @@ async function compareCommand(args: string[], output: Output): Promise<ExitCode>
     reviewedFile: basename(reviewedPath),
     ignore,
   });
-  output.stdout(formatReport(report, format));
+  output.stdout(formatReport(report, format, LANGUAGE));
   return { same: 0, different: 1, review: 3 }[report.result] as ExitCode;
 }
 

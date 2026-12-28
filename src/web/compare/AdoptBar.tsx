@@ -83,7 +83,7 @@ export function AdoptBar(props: {
       else run({ plan, chosen });
     } catch (e) {
       if (!(e instanceof EditError)) throw e;
-      setProblem(e.message);
+      setProblem(e.text);
     }
   };
 
@@ -151,7 +151,7 @@ function EffectsDialog(props: Ready & { onRun(): void; onClose(): void }) {
                 <h3>{t("apply.effect", { title: t(EFFECTS[kind]), count: found.length })}</h3>
                 <ul>
                   {found.slice(0, SHOWN).map((e, i) => (
-                    <li key={i}>{describeEffect(e)}</li>
+                    <li key={i}>{describeEffect(e, t)}</li>
                   ))}
                   {found.length > SHOWN && <li>{t("common.more", { count: found.length - SHOWN })}</li>}
                 </ul>

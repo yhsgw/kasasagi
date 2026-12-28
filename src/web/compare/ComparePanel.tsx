@@ -5,8 +5,8 @@ import { type Mark, marksOf } from "../../core/compare/listing.ts";
 import { describeTarget } from "../../core/compare/report.ts";
 import { visible } from "../../core/compare/safe-text.ts";
 import type { Model } from "../../core/model.ts";
-import { type Message, message as say, type Text } from "../../i18n/message.ts";
-import { Rich, reasonOf, TextError, useText } from "../text.tsx";
+import { type Message, message as say, type Text, TextError } from "../../i18n/message.ts";
+import { Rich, reasonOf, useText } from "../text.tsx";
 import type { Doc } from "../useDocument.ts";
 import { AdoptBar } from "./AdoptBar.tsx";
 import { CompareResult, copyReport } from "./CompareResult.tsx";
@@ -75,9 +75,7 @@ export function ComparePanel(props: {
       setBusy(false);
     }
   };
-  const target = describeTarget(other.theirs)
-    .map((p) => (typeof p === "string" ? p : visible(p.code)))
-    .join("");
+  const target = visible(t.say(describeTarget(other.theirs)));
   const reread = "reload" in source ? source.reload : undefined;
   return (
     <aside className="compare" aria-label={t("compare.result")} aria-busy={busy || state.stale}>
@@ -117,7 +115,7 @@ export function ComparePanel(props: {
           disabled={!report || state.stale}
           onClick={() => {
             if (!report) return;
-            copyReport(report).then(
+            copyReport(report, t.language).then(
               () => setMessage({ text: say("common.copied"), error: false }),
               () => setMessage({ text: say("compare.copyFailed"), error: true }),
             );

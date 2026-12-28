@@ -20,7 +20,7 @@
 | `src/cli` | `check`、`ddl`、`compare`、`alter` のコマンド |
 | `src/server` | ローカルサーバー、ファイルの読み書き、DB への接続 |
 | `src/web` | 画面 |
-| `src/i18n` | 画面に出す文と、値を入れて文にする部品。日本語は `ja.ts`、英語は `en.ts` にあります |
+| `src/i18n` | 画面と、比べた結果に出す文と、値を入れて文にする部品。日本語は `ja.ts`、英語は `en.ts` にあります |
 | `schema` | 保存形式の JSON Schema。`src/core/schema.ts` から作ります |
 | `packaging` | 配布用のパッケージの入り口。Node.js の版を確かめて、画面かコマンドを動かします([作り方](development.md#配布用のパッケージ)) |
 

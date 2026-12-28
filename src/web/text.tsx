@@ -1,7 +1,15 @@
 // 画面の言語と、文を出すための部品。
 import { createContext, Fragment, type ReactNode, useContext } from "react";
 import { LANGUAGE } from "../i18n/languages.ts";
-import { type Key, type Message, type NamesOf, pieces, type Text, translator } from "../i18n/message.ts";
+import {
+  type Key,
+  type Message,
+  type NamesOf,
+  pieces,
+  type Text,
+  TextError,
+  translator,
+} from "../i18n/message.ts";
 
 export const LanguageContext = createContext(LANGUAGE);
 
@@ -18,16 +26,6 @@ export function Rich<K extends Key>({ text, ...values }: { text: K } & { [N in N
     const value = given[piece];
     return <Fragment key={i}>{typeof value === "number" ? t.number(value) : value}</Fragment>;
   });
-}
-
-/** 画面に出す文を持つエラー */
-export class TextError extends Error {
-  readonly text: Text;
-  constructor(text: Text) {
-    super(typeof text === "string" ? text : text.key);
-    this.name = "TextError";
-    this.text = text;
-  }
 }
 
 /** 失敗の理由 */

@@ -184,7 +184,7 @@ export function useDocument(id: string) {
         return undefined;
       } catch (e) {
         if (!(e instanceof EditError)) throw e;
-        return e.message;
+        return e.text;
       }
     },
     [dispatch],
@@ -206,7 +206,7 @@ export function useDocument(id: string) {
         return describeChange(present, next, false);
       } catch (e) {
         if (!(e instanceof EditError)) throw e;
-        return { refused: e.message };
+        return { refused: e.text };
       }
     },
     [dispatch],

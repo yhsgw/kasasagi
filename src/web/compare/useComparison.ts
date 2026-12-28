@@ -16,9 +16,9 @@ import { renamesBetween } from "../../core/compare/lineage.ts";
 import { candidateKey } from "../../core/compare/listing.ts";
 import { type Pairing, pairingsOf, renamesFrom } from "../../core/compare/renames.ts";
 import type { Model } from "../../core/model.ts";
-import { message, type Text } from "../../i18n/message.ts";
+import { message, type Text, TextError } from "../../i18n/message.ts";
 import { ApiError, loadReviews, putReview, type Reviews, type Target } from "../api.ts";
-import { reasonOf, TextError } from "../text.tsx";
+import { reasonOf } from "../text.tsx";
 import { fingerprint } from "./fingerprint.ts";
 
 /** 続けて編集している間は、比べ直さない */

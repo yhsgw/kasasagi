@@ -9,11 +9,22 @@ import {
   type Other,
   type Report,
 } from "../../src/core/compare/evaluate.ts";
-import { countsOf, headline, listRows, marksOf } from "../../src/core/compare/listing.ts";
+import { countsOf, headline, listRows, type Mark, marksOf } from "../../src/core/compare/listing.ts";
 import { type Pairing, renamesFrom } from "../../src/core/compare/renames.ts";
 import { describeDifference, formatReport } from "../../src/core/compare/report.ts";
+import { hasCommands } from "../../src/core/compare/safe-text.ts";
 import type { Skipped } from "../../src/core/dialects/dialect.ts";
 import { type Column, emptyModel, type Model, type Table, type View } from "../../src/core/model.ts";
+import { TEXTS } from "../../src/i18n/languages.ts";
+import { translator } from "../../src/i18n/message.ts";
+import { JAPANESE } from "../japanese.ts";
+
+const ja = translator("ja");
+const headlineOf = (found: Report) => {
+  const text = headline(found);
+  return text === undefined ? undefined : ja.say(text);
+};
+const written = ({ text, short }: Mark) => ({ text: ja.say(text), short: ja.say(short) });
 
 const table = (name: string, ...columns: (string | Column)[]): Table => ({
   name,
@@ -56,8 +67,8 @@ const same = model([table("a", "id")]);
 
 describe("違いがないときの文", () => {
   test("何も残っていないときだけ、「違いはありません」と書く", () => {
-    expect(headline(report(same, same))).toBe("違いはありません。");
-    expect(headline(report(same, same, { kind: "opened" }))).toBe("変えたところはありません。");
+    expect(headlineOf(report(same, same))).toBe("違いはありません。");
+    expect(headlineOf(report(same, same, { kind: "opened" }))).toBe("変えたところはありません。");
   });
   const named = model([{ ...table("a", "id"), logicalName: "A" }]);
   test.each<[string, Report, RegExp]>([
@@ -72,11 +83,11 @@ describe("違いがないときの文", () => {
     ],
     ["見えないテーブル", report(same, model([]), { partial: true }), /比べられないものが 1 件/],
   ])("%s があれば、書かない", (_title, found, expected) => {
-    expect(headline(found)).toMatch(expected);
-    expect(headline(found)).not.toMatch(/^違いはありません/);
+    expect(headlineOf(found)).toMatch(expected);
+    expect(headlineOf(found)).not.toMatch(/^違いはありません/);
   });
   test("確かな違いがあれば、文は出さない", () => {
-    expect(headline(report(same, model([])))).toBeUndefined();
+    expect(headlineOf(report(same, model([])))).toBeUndefined();
   });
 });
 
@@ -89,7 +100,7 @@ test("テーブルごとにまとめ、件数を付ける。確認済みは、�
     recorded: ["table:gone"],
   });
   const brief = (withReviewed: boolean) =>
-    listRows(found, withReviewed).map((r) => (r.type === "head" ? `# ${r.title} ${r.count}` : r.key));
+    listRows(found, withReviewed).map((r) => (r.type === "head" ? `# ${ja.say(r.title)} ${r.count}` : r.key));
   const [candidate] = found.renameCandidates;
   expect(candidate).toMatchObject({ table: "a", mine: "tel", theirs: "phone" });
   expect(brief(false)).toEqual([
@@ -109,13 +120,15 @@ test("テーブルごとにまとめ、件数を付ける。確認済みは、�
 test("図の印は文字で示す。見えないだけのものを「モデルだけ」と書かない", () => {
   const mine = model([table("a", "id", "x"), table("only", "id")], [view("v", "select 1")]);
   const theirs = model([table("a", "id"), table("came", "id")], [view("v", "select 1 + f(2)")]);
-  expect([...marksOf(report(mine, theirs), mine)]).toEqual([
+  const marks = (extra: Extra = {}) =>
+    new Map([...marksOf(report(mine, theirs, extra), mine)].map(([name, mark]) => [name, written(mark)]));
+  expect([...marks()]).toEqual([
     ["only", { text: "モデルだけ", short: "片方" }],
     ["a", { text: "違い 1", short: "違い 1" }],
     ["v", { text: "要確認 1", short: "確認 1" }],
   ]);
-  expect(marksOf(report(mine, theirs, { partial: true }), mine).get("only")?.text).toBe("比べられない");
-  expect(marksOf(report(mine, theirs, { kind: "opened" }), mine).get("only")?.text).toBe("追加");
+  expect(marks({ partial: true }).get("only")?.text).toBe("比べられない");
+  expect(marks({ kind: "opened" }).get("only")?.text).toBe("追加");
 });
 
 test("開いている間の変更は、追加、削除、前と今で書く", () => {
@@ -124,7 +137,7 @@ test("開いている間の変更は、追加、削除、前と今で書く", ()
   const found = report(mine, theirs, { kind: "saved" });
   const text = found.differences.map((d) => {
     const { place, what, body } = describeDifference(d, found);
-    return `${place} ${what}: ${body.map((p) => (typeof p === "string" ? p : p.code)).join("")}`;
+    return `${place} ${ja.say(what)}: ${ja.say(body)}`;
   });
   expect(text).toEqual([
     "old テーブル: 削除しました 1 カラム",
@@ -133,7 +146,7 @@ test("開いている間の変更は、追加、削除、前と今で書く", ()
   ]);
   // 改名は記録から分かるので、候補は出さない
   expect(found.renameCandidates).toEqual([]);
-  expect(formatReport(found, "markdown")).toContain("最後に保存したときの内容 を比べました");
+  expect(formatReport(found, "markdown", "ja")).toContain("最後に保存したときの内容 を比べました");
 });
 
 describe("利用者が決めた改名", () => {
@@ -160,18 +173,14 @@ describe("利用者が決めた改名", () => {
     ["disk", "こちら", "ファイル"],
   ])("%s との比較では、両方の名前を並べるだけにする", (kind, side, at) => {
     const found = report(mine, theirs, { pairings, kind });
-    const text = found.differences.map((d) =>
-      describeDifference(d, found)
-        .body.map((p) => (typeof p === "string" ? p : p.code))
-        .join(""),
-    );
+    const text = found.differences.map((d) => ja.say(describeDifference(d, found).body));
     expect(text).toEqual([
       `名前が違います: ${side} a、${at} a2`,
       `名前が違います: ${side} tel、${at} phone`,
       `名前が違います: ${side} v、${at} w`,
     ]);
     for (const format of ["text", "markdown"] as const)
-      expect(formatReport(found, format)).not.toMatch(/から .* に変/);
+      expect(formatReport(found, format, "ja")).not.toMatch(/から .* に変/);
   });
   test("編集や読み直しで合わなくなった組は、使わない", () => {
     const size = (m: Model, t: Model, p = pairings) => {
@@ -211,8 +220,113 @@ test("主キーの名前の違いは、テーブルの名前の違いと読み�
     ],
   });
   const found = report(keyed(), keyed("old_pkey"), { kind: "database" });
-  expect(formatReport(found, "text")).toContain("authors 主キーの名前: モデル なし、DB old_pkey");
-  expect(JSON.parse(formatReport(found, "json")).differences).toMatchObject([
+  expect(formatReport(found, "text", "ja")).toContain("authors 主キーの名前: モデル なし、DB old_pkey");
+  expect(JSON.parse(formatReport(found, "json", "ja")).differences).toMatchObject([
     { id: "primaryKey:authors:name", object: "primaryKey", table: "authors", name: "", field: "name" },
   ]);
+});
+
+describe("日本語と英語の両方で", () => {
+  const LANGUAGES = ["ja", "en"] as const;
+  /** 端末や CI への命令、改行、見えない文字、markdown の記法、訳の値の場所に見えるもの */
+  const EVIL =
+    "\u001b[31m::error::x\r\n::set-output name=a::b\n##[error]y ##vso[task.x]z\u202e\u0085\u2028 `` ` [l](http://x) <img src=x> @all | {mine} {count}";
+  /** どの種類の文も出るように、違いと記録を作る。n は、値として入れる文字 */
+  const everything = (n: string, extra: Extra = {}): Report => {
+    const mine: Model = {
+      ...model(
+        [
+          { ...table(`a${n}`, "id", { name: `x${n}`, type: `t${n}`, default: `1${n}` }), logicalName: n },
+          { ...table("k", "id"), primaryKey: { name: `p${n}`, columns: ["id"] } },
+          table(`only${n}`, "id"),
+        ],
+        [view(`v${n}`, "select 1"), view("w", `select ${n}`)],
+      ),
+      schema: `s${n}`,
+    };
+    const theirs = model(
+      [
+        table(`a${n}`, "id", { name: `x${n}`, type: `u${n}` }, `came${n}`),
+        { ...table("k", "id"), primaryKey: { columns: ["id"] } },
+        table(`other${n}`, "id"),
+      ],
+      [view(`v${n}`, "select 1 + f(2)"), view("w", `select 2 ${n}`)],
+    );
+    const pairings: Pairing[] = [{ object: "table", mine: `only${n}`, theirs: `other${n}` }];
+    const skipped: Skipped[] = [
+      { code: "check", name: `a.c${n}`, detail: n === "" ? "id > 0" : n },
+      { code: "trigger", name: `a.t${n}`, detail: "" },
+    ];
+    const found = report(mine, theirs, { skipped, recorded: [`table:gone${n}`], pairings, ...extra });
+    return {
+      ...found,
+      mine: { file: `f${n}` },
+      theirs: { ...found.theirs, file: n, schema: `s${n}` },
+      moved: 2,
+    };
+  };
+  const KINDS = ["database", "file", "model", "opened", "saved", "disk"] as const;
+  const variants = (n: string) =>
+    KINDS.flatMap((kind) => [
+      everything(n, { kind }),
+      everything(n, { kind, partial: true, pairings: [], ignore: ["description"] }),
+      everything(n, { kind, pairings: [], reviewed: (i) => i.id.startsWith("note:") }),
+    ]);
+  /** markdown のコードの中身と、その外 */
+  const CODE = /(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)/g;
+  const codesIn = (text: string) => [...text.matchAll(CODE)].map((m) => m[2]).sort();
+
+  test("値の中の改行、制御文字、命令、markdown は、訳した後も働かない", () => {
+    const [plain, evil] = [variants(""), variants(EVIL)];
+    evil.forEach((found, i) => {
+      const codes = LANGUAGES.map((language) => {
+        for (const format of ["text", "markdown", "json"] as const)
+          expect(hasCommands(formatReport(found, format, language))).toBe(false);
+        const text = formatReport(found, "text", language);
+        // 値の改行で、行が増えない
+        const lines = (r: Report | undefined) =>
+          r &&
+          formatReport(r, "text", language)
+            .split("\n")
+            .filter((l) => !l.includes("--rename")).length;
+        expect(lines(found)).toBe(lines(plain[i]));
+        // 訳の値の場所と同じ書き方の値を、置き換えない
+        expect(text).toContain("{mine} {count}");
+        const markdown = formatReport(found, "markdown", language);
+        // 値はコードの中だけにあり、外には記法が残らない
+        expect(markdown.replace(CODE, "")).not.toMatch(/[`<>[\]@|{}]|http|error/);
+        return codesIn(markdown);
+      });
+      // 数で変わる文(「3 カラム」など)のほかは、どちらの言語でも同じ値が出る
+      const values = codes.map((c) => c.filter((x) => x?.includes("{mine}")));
+      expect(values[0]?.length).toBeGreaterThan(5);
+      expect(values[1]).toEqual(values[0]);
+    });
+  });
+
+  test("値を除けば、英語の結果に日本語が残らない。JSON は言語で変わらない", () => {
+    for (const found of variants("").map((r): Report => ({ ...r, notCompared: [], information: [] }))) {
+      for (const format of ["text", "markdown"] as const) {
+        expect(formatReport(found, format, "ja")).toMatch(JAPANESE);
+        expect(formatReport(found, format, "en")).not.toMatch(JAPANESE);
+      }
+      expect(formatReport(found, "json", "en")).toBe(formatReport(found, "json", "ja"));
+    }
+  });
+
+  test("結果に出す訳の文に、markdown と CI の記法を書けない", () => {
+    const wrong = LANGUAGES.flatMap((language) =>
+      Object.entries(TEXTS[language])
+        .filter(([key]) => /^(report|difference|object|field|value|target|rename|scope|partial)\./.test(key))
+        .flatMap(([key, entry]) =>
+          (typeof entry === "string" ? [entry] : Object.values(entry)).map((text) => ({
+            language,
+            key,
+            text,
+          })),
+        )
+        .filter(({ text }) => /[`<>[\]@|*_#\\]|::|https?:/.test(text)),
+    );
+    expect(wrong).toEqual([]);
+  });
 });

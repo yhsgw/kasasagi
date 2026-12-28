@@ -3,9 +3,8 @@ import type { Other } from "../core/compare/evaluate.ts";
 import type { ConnectionForm, Skipped } from "../core/dialects/dialect.ts";
 import type { FileIssue } from "../core/file.ts";
 import type { Database, Model } from "../core/model.ts";
-import { message, type Text } from "../i18n/message.ts";
+import { message, type Text, TextError } from "../i18n/message.ts";
 import { askToken, offerToken } from "./tabs.ts";
-import { TextError } from "./text.tsx";
 
 export class ApiError extends TextError {
   readonly status: number;

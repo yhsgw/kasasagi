@@ -1,7 +1,7 @@
 // 文を、鍵と値の組で持ち、出すときに初めて、その言語の文字にする。
 // 訳のファイルに書けるのは、文字列と、数で変わる文の組だけ。値の場所は {名前} で示す。
 import type { ja } from "./ja.ts";
-import { type Language, TEXTS } from "./languages.ts";
+import { LANGUAGE, type Language, TEXTS } from "./languages.ts";
 
 export type Key = keyof typeof ja;
 
@@ -15,8 +15,12 @@ type Names<S extends string> = S extends `${string}{${infer N}}${infer Rest}` ? 
 /** その文に要る値の名前。日本語の文から決まる */
 export type NamesOf<K extends Key> = Names<(typeof ja)[K]>;
 
+/** DB やファイルから来た値。地の文と分けたまま、出すところまで運ぶ */
+export interface Code {
+  readonly code: Text;
+}
 /** 並びは、言語に合わせて「A、B、C」や "A, B, and C" にする */
-export type Value = string | number | Message | readonly (string | Message)[];
+export type Value = string | number | Message | Code | readonly (string | Message | Code)[];
 export type Params<K extends Key> = { readonly [N in NamesOf<K>]: N extends "count" ? number : Value };
 /** 値の要らない文。見出しや項目の名前に使う */
 export type PlainKey = { [K in Key]: [NamesOf<K>] extends [never] ? K : never }[Key];
@@ -35,9 +39,22 @@ export type Text = string | Message;
 export const message = <K extends Key>(key: K, ...[params]: Args<K>): Message =>
   (params === undefined ? { key } : { key, params }) as Message;
 
-/** 文を続けて書く */
+/** 終わりの点のない文を、続けて書く */
 export const sentences = (first: Text, ...rest: readonly Text[]): Text =>
   rest.reduce((before, after) => message("common.sentences", { before, after }), first);
+/** 終わりの点まである文を、続けて書く */
+export const paragraph = (first: Text, ...rest: readonly Text[]): Text =>
+  rest.reduce((before, after) => message("common.paragraph", { before, after }), first);
+
+/** 画面かコマンドに出す文を持つエラー。Error としての message は、記録のためのもの */
+export class TextError extends Error {
+  override name = "TextError";
+  readonly text: Text;
+  constructor(text: Text) {
+    super(translator(LANGUAGE).say(text));
+    this.text = text;
+  }
+}
 
 const plurals = new Map<Language, Intl.PluralRules>();
 function pluralOf(language: Language, count: number): Intl.LDMLPluralRule {
@@ -54,10 +71,15 @@ export function pieces(language: Language, key: Key, count = 0): string[] {
   return text.split(/\{(\w+)\}/);
 }
 
+/** できあがった地の文と値。値は、画面でも端末でも、文字としてだけ出す */
+export type Part = string | { readonly code: string };
+
 export interface Translator {
   <K extends Key>(key: K, ...args: Args<K>): string;
   /** 持っていた文を、文字にする */
-  say(text: Text): string;
+  say(text: Text | Code): string;
+  /** 文字にして、地の文と値に分ける */
+  parts(text: Text | Code): Part[];
   list(items: readonly string[]): string;
   number(value: number): string;
   time(value: Date): string;
@@ -68,20 +90,31 @@ function createTranslator(language: Language): Translator {
   // 桁の区切りは付けない。id や版の番号と同じ書き方で読めるようにする
   const numbers = new Intl.NumberFormat(language, { useGrouping: false });
   const lists = new Intl.ListFormat(language);
-  const write = (value: Value): string => {
-    if (typeof value === "string") return value;
-    if (typeof value === "number") return numbers.format(value);
-    return "key" in value ? say(value) : lists.format(value.map(write));
+  const partsOf = (value: Value): Part[] => {
+    if (typeof value === "string") return value === "" ? [] : [value];
+    if (typeof value === "number") return [numbers.format(value)];
+    if ("code" in value) return [{ code: say(value.code) }];
+    if (!("key" in value)) {
+      const items = value.map(partsOf);
+      let at = 0;
+      return lists
+        .formatToParts(items.map(() => "-"))
+        .flatMap((p) => (p.type === "element" ? (items[at++] ?? []) : [p.value]));
+    }
+    const params = (value.params ?? {}) as Readonly<Record<string, Value>>;
+    return pieces(language, value.key, params.count as number | undefined).flatMap((piece, i) =>
+      partsOf(i % 2 === 0 ? piece : (params[piece] ?? "")),
+    );
   };
-  const say = (text: Text): string => {
-    if (typeof text === "string") return text;
-    const params = (text.params ?? {}) as Readonly<Record<string, Value>>;
-    return pieces(language, text.key, params.count as number | undefined)
-      .map((piece, i) => (i % 2 === 0 ? piece : write(params[piece] ?? "")))
-      .join("");
-  };
+  const say = (text: Text | Code): string =>
+    typeof text === "string"
+      ? text
+      : partsOf(text)
+          .map((p) => (typeof p === "string" ? p : p.code))
+          .join("");
   return Object.assign(<K extends Key>(key: K, ...args: Args<K>) => say(message(key, ...args)), {
     say,
+    parts: partsOf,
     list: (items: readonly string[]) => lists.format(items),
     number: (value: number) => numbers.format(value),
     time: (value: Date) => value.toLocaleTimeString(language),

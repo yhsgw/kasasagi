@@ -12,13 +12,13 @@ import {
   fullText,
   notCompared,
   noteText,
-  PARTIAL,
-  type Part,
+  partialText,
   sidesOf,
 } from "../../core/compare/report.ts";
 import { visible } from "../../core/compare/safe-text.ts";
 import { itemsOf, type Model } from "../../core/model.ts";
-import { type Key, message as say, type Text } from "../../i18n/message.ts";
+import type { Language } from "../../i18n/languages.ts";
+import { type Code, type Key, message as say, type Text, type Translator } from "../../i18n/message.ts";
 import { Dialog } from "../panels/fields.tsx";
 import { Rich, useText } from "../text.tsx";
 import { describeRefusal, isShown, type Reply } from "./adoption-text.ts";
@@ -30,13 +30,16 @@ type Shown = Row & ListRow;
 const NOTHING: Reply = {};
 
 /** 値を、見えない文字も見える形にして 1 行で書く */
-const plain = (parts: readonly Part[]): string =>
-  parts.map((p) => visible(typeof p === "string" ? p : p.code)).join("");
+const plain = (t: Translator, text: Text | Code): string => visible(t.say(text));
 /** 改行だけを残す */
 const lines = (text: string): string => text.split("\n").map(visible).join("\n");
 
-function Parts({ parts }: { parts: readonly Part[] }) {
-  return parts.map((p, i) => (typeof p === "string" ? p : <code key={i}>{visible(p.code)}</code>));
+/** 地の文と値を分けて出す。max は、値の長さの上限 */
+function Parts({ text, max }: { text: Text | Code; max?: number }) {
+  const parts = useText().parts(text);
+  return parts.map((p, i) =>
+    typeof p === "string" ? p : <code key={i}>{visible(p.code.slice(0, max))}</code>,
+  );
 }
 
 const SIGNS = { add: "+", remove: "−", change: "~", rename: "→" } as const;
@@ -152,10 +155,10 @@ export function CompareResult(props: {
     if (r.type === "head") {
       const logical = r.name === undefined ? undefined : labels.get(r.name);
       return {
-        label: r.title,
+        label: t.say(r.title),
         content: (
           <>
-            <b>{visible(r.title)}</b>
+            <b>{plain(t, r.title)}</b>
             {logical !== undefined && <small>{visible(logical)}</small>}
             <small className="count">{r.count}</small>
           </>
@@ -191,7 +194,7 @@ export function CompareResult(props: {
     const short = r.type === "difference" && r.item.table !== undefined ? r.item.name : "";
     const shown = r.type === "note" ? place : short;
     const checked = checkedOf(r);
-    const reads = say("compare.row", { kind: say(name), place: visible(place), what, body: plain(body) });
+    const reads = say("compare.row", { kind: say(name), place: visible(place), what, body: plain(t, body) });
     const read = r.reviewed ? say("compare.reviewedRow", { row: reads }) : reads;
     return {
       label: t.say(adoption && checked === undefined ? say("compare.lockedRow", { row: read }) : read),
@@ -202,7 +205,7 @@ export function CompareResult(props: {
           <i>{r.reviewed ? "✓" : sign}</i>
           <span>
             {shown !== "" && <b>{visible(shown)} </b>}
-            {what}: <Parts parts={body} />
+            {t.say(what)}: <Parts text={body} />
           </span>
         </>
       ),
@@ -242,10 +245,10 @@ export function CompareResult(props: {
           {counts.unreadable > 0 && <li>{t("compare.count.unreadable", { count: counts.unreadable })}</li>}
           <li>{t("compare.count.notCompared", { count: counts.notCompared })}</li>
         </ul>
-        {quiet !== undefined && <p className="headline">{quiet}</p>}
-        {report.theirs.partial && <p className="problem">{PARTIAL.join("")}</p>}
+        {quiet !== undefined && <p className="headline">{t.say(quiet)}</p>}
+        {report.theirs.partial && <p className="problem">{t.say(partialText)}</p>}
         {notCompared(report.theirs).map((text) => (
-          <p className="hint" key={text}>
+          <p className="hint" key={text.key}>
             {t("common.sentence", { sentence: text })}
           </p>
         ))}
@@ -381,7 +384,7 @@ function Detail(props: {
           text={c.object === "table" ? "compare.askSameTable" : "compare.askSameColumn"}
           mine={<code>{visible(c.mine)}</code>}
           theirs={<code>{visible(c.theirs)}</code>}
-          reasons={describeReasons(c)}
+          reasons={t.list(describeReasons(c).map((r) => t.say(r)))}
         />
       </p>,
       <>
@@ -424,15 +427,15 @@ function Detail(props: {
         ));
   const reasons = text.why.map((w, i) => (
     <p className="hint" key={i}>
-      <Parts parts={w} />
+      <Parts text={w} />
     </p>
   ));
-  const title = `${visible(text.place)} ${text.what}`;
+  const title = `${visible(text.place)} ${t.say(text.what)}`;
   if (isNote)
     return frame(
       title,
       <>
-        <pre>{lines(noteText(row.item).detail || plain(text.body))}</pre>
+        <pre>{lines(noteText(row.item).detail || plain(t, text.body))}</pre>
         {reasons}
         {adoption && !isShown(props.message, "note") && <p className="hint">{t("refusal.note")}</p>}
       </>,
@@ -459,20 +462,20 @@ function Detail(props: {
     <>
       {!both && (
         <p>
-          <Parts parts={text.body.map((p) => (typeof p === "string" ? p : { code: p.code.slice(0, 200) }))} />
+          <Parts text={text.body} max={200} />
         </p>
       )}
       {d.field !== "sql" && (
         <dl className="values">
           {(
             [
-              [sides[0], mine],
-              [sides[1], theirs],
+              ["mine", mine],
+              ["theirs", theirs],
             ] as const
           ).map(([side, value]) => (
             <div key={side}>
-              <dt>{side}</dt>
-              <dd>{value === undefined ? t("common.none") : <pre>{lines(value)}</pre>}</dd>
+              <dt>{t.say(sides[side])}</dt>
+              <dd>{value === undefined ? t("common.none") : <pre>{lines(t.say(value))}</pre>}</dd>
             </div>
           ))}
         </dl>
@@ -553,7 +556,7 @@ function PairPicker(props: {
       }}
     >
       <label htmlFor={id}>
-        {t("compare.otherName", { side: sidesOf(report.theirs)[item.op === "add" ? 0 : 1] })}
+        {t("compare.otherName", { side: sidesOf(report.theirs)[item.op === "add" ? "mine" : "theirs"] })}
       </label>
       <select id={id} required value={other} onChange={(e) => setOther(e.target.value)}>
         <option value="">{t("compare.pick")}</option>
@@ -570,20 +573,20 @@ function PairPicker(props: {
   );
 }
 
-function SqlDialog(props: { item: Difference; sides: readonly [string, string]; onClose(): void }) {
+function SqlDialog(props: { item: Difference; sides: ReturnType<typeof sidesOf>; onClose(): void }) {
   const t = useText();
   const { item, sides } = props;
   return (
     <Dialog title={t("compare.sqlOf", { name: visible(item.name) })} onClose={props.onClose} wide>
       <div className="side-by-side">
-        {(["mine", "theirs"] as const).map((side, i) => (
+        {(["mine", "theirs"] as const).map((side) => (
           <section key={side}>
-            <h3>{sides[i]}</h3>
+            <h3>{t.say(sides[side])}</h3>
             <textarea
               className="sql"
               readOnly
-              aria-label={t("compare.sqlOn", { side: sides[i] ?? "" })}
-              value={lines(fullText(item, side) ?? "")}
+              aria-label={t("compare.sqlOn", { side: sides[side] })}
+              value={lines(t.say(fullText(item, side) ?? ""))}
             />
           </section>
         ))}
@@ -593,5 +596,5 @@ function SqlDialog(props: { item: Difference; sides: readonly [string, string]; 
 }
 
 /** コマンドの --format markdown と同じ文 */
-export const copyReport = (report: Report): Promise<void> =>
-  navigator.clipboard.writeText(formatReport(report, "markdown"));
+export const copyReport = (report: Report, language: Language): Promise<void> =>
+  navigator.clipboard.writeText(formatReport(report, "markdown", language));

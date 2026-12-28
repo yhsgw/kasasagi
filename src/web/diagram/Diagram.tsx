@@ -259,6 +259,7 @@ export function Diagram(props: DiagramProps) {
       const position = own(dragging, name) ?? own(model.layout, name) ?? ORIGIN;
       const isRelated = related.tables.has(name);
       const marks = marked.get(name);
+      const mark = differing?.get(name);
       const key: CacheKey = [
         table,
         model.domains,
@@ -269,7 +270,8 @@ export function Diagram(props: DiagramProps) {
         selected.has(name),
         isRelated,
         marks,
-        differing?.get(name)?.text,
+        // 比べ直すたびに新しく作られるので、文字にして比べる
+        mark && t.say(mark.text),
         rooms?.get(name),
       ];
       const old = cache.current.get(name);
@@ -285,7 +287,7 @@ export function Diagram(props: DiagramProps) {
         position,
         ...size,
         selected: selected.has(name),
-        className: [isRelated && "related", differing?.has(name) && "differs"].filter(Boolean).join(" "),
+        className: [isRelated && "related", mark && "differs"].filter(Boolean).join(" "),
         data: {
           table,
           columns,
@@ -293,7 +295,7 @@ export function Diagram(props: DiagramProps) {
           foreignKeys: fk,
           mode,
           marked: marks,
-          differing: differing?.get(name),
+          differing: mark,
           room: rooms?.get(name) ?? 0,
         },
         // 画面の外で未描画のテーブルにも線を引けるよう、接続点を先に伝える
@@ -319,6 +321,7 @@ export function Diagram(props: DiagramProps) {
     spot,
     differing,
     rooms,
+    t,
   ]);
 
   const linkCache = useRef(new Map<string, ViewEdgeType>());

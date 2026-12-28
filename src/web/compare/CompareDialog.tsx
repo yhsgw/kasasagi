@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { type Other, refusal } from "../../core/compare/evaluate.ts";
 import { dialectOf } from "../../core/dialects/index.ts";
 import type { Model } from "../../core/model.ts";
-import type { Text } from "../../i18n/message.ts";
+import { type Text, TextError } from "../../i18n/message.ts";
 import { ApiError, importModel, readOther } from "../api.ts";
 import { Dialog } from "../panels/fields.tsx";
 import { ConnectionFields, FileFields, WayToRead } from "../panels/SourceFields.tsx";
-import { reasonOf, TextError, useText } from "../text.tsx";
+import { reasonOf, useText } from "../text.tsx";
 import type { Source } from "./source.ts";
 
 type Kind = Source["kind"];

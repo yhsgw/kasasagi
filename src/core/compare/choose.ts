@@ -1,5 +1,6 @@
 // どの違いを取り入れられるか、1 つを選ぶとほかに何が要るかを決める。
 // 要るものも必ず違いの 1 件として選ぶので、選んだ件数と、実際に変わるものが一致する。
+import { message, TextError } from "../../i18n/message.ts";
 import { parseComment } from "../dialects/comment.ts";
 import { dialectOf } from "../dialects/index.ts";
 import {
@@ -117,7 +118,7 @@ export function settle(
 
 /** report は一覧に出しているもの。そこにない違いは、取り入れない */
 export function planOf(mine: Model, other: Other, renames: Renames, found: Comparison, report: Report): Plan {
-  if (!canAdopt(other.theirs)) throw new Error("この相手からは取り入れられません");
+  if (!canAdopt(other.theirs)) throw new TextError(message("adopt.notAllowed"));
   return new Planner(mine, other, renames, found, report).run();
 }
 

@@ -5,7 +5,7 @@ import type { Difference } from "../../core/compare/diff.ts";
 import type { Report } from "../../core/compare/evaluate.ts";
 import { describeDifference, fieldLabel, objectLabel } from "../../core/compare/report.ts";
 import { visible } from "../../core/compare/safe-text.ts";
-import { type Key, type Message, message, type Text } from "../../i18n/message.ts";
+import { type Key, type Message, message, type Text, type Translator } from "../../i18n/message.ts";
 
 const titleOf = (d: Difference, report: Report): Message => {
   const { place, what } = describeDifference(d, report);
@@ -58,8 +58,9 @@ export const EFFECTS = {
   impact: "effect.impact",
 } as const satisfies Record<Effect["kind"], Key>;
 
-export function describeEffect({ kind, name, detail, difference }: Effect): string {
-  const what = difference ? `${objectLabel(difference.object)} ` : "";
-  const more = detail === undefined ? "" : `: ${kind === "dropped" ? fieldLabel(detail) : visible(detail)}`;
-  return `${what}${visible(name)}${more}`;
+export function describeEffect({ kind, name, detail, difference }: Effect, t: Translator): string {
+  const what = difference ? `${t.say(objectLabel(difference.object))} ` : "";
+  const items = detail === undefined ? [] : typeof detail === "string" ? [detail] : detail;
+  const shown = items.map((d) => (kind === "dropped" ? t.say(fieldLabel(d)) : visible(d)));
+  return `${what}${visible(name)}${shown.length > 0 ? `: ${t.list(shown)}` : ""}`;
 }
