@@ -1,5 +1,5 @@
 blank_issues_enabled: false
 contact_links:
-  - name: 脆弱性の報告
+  - name: Report a vulnerability / 脆弱性の報告
     url: https://github.com/yhsgw/kasasagi/security/advisories/new
-    about: 公開の Issue には書かず、ここから非公開で知らせてください。
+    about: Don't use a public issue. Report it privately here. / 公開の Issue には書かず、ここから非公開で知らせてください。

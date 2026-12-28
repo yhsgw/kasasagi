@@ -1,5 +1,7 @@
 # PostgreSQL
 
+[English](../en/databases/postgresql.md) | **日本語**
+
 PostgreSQL の設計、DDL の生成、DB からの取り込みができます。
 
 | 項目 | 内容 |

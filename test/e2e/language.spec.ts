@@ -38,8 +38,8 @@ test("ブラウザの言語の一覧から、対応しているものを選ぶ�
   const url = await workspace.restart();
   for (const [languages, expected] of [
     [["en-US", "ja"], "en"],
-    [["fr-FR", "ja-JP", "en"], "ja"],
-    [["fr-FR"], "en"],
+    [["qaa-QA", "ja-JP", "en"], "ja"],
+    [["qaa-QA"], "en"],
   ] as const) {
     const other = await openIn(browser, url, [...languages]);
     expect(await lang(other), languages.join()).toBe(expected);
@@ -61,7 +61,7 @@ test("覚えた値が壊れていれば、ブラウザの言語に合わせる�
   page,
 }) => {
   await workspace.open(exampleText);
-  for (const broken of ["fr", "", "<b>", "__proto__"]) {
+  for (const broken of ["qaa", "", "<b>", "__proto__"]) {
     await page.evaluate((v) => localStorage.setItem("kasasagi.lang", v), broken);
     await page.reload();
     await expect(select(page)).toHaveValue("ja");

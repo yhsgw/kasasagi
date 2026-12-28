@@ -8,7 +8,8 @@ import { run } from "../../src/cli/command.ts";
 import { convertModel } from "../../src/core/convert/index.ts";
 import { parseModel, serializeModel } from "../../src/core/file.ts";
 import { DATABASES, type Model } from "../../src/core/model.ts";
-import type { Language } from "../../src/i18n/languages.ts";
+import { LANGUAGES, type Language } from "../../src/i18n/languages.ts";
+import { translator } from "../../src/i18n/message.ts";
 import { scramble } from "../adopt-samples.ts";
 import { brokenModel } from "../broken.ts";
 import { random } from "../generate.ts";
@@ -40,10 +41,10 @@ test.each([
   for (const given of [["--lang", "../../himitsu"], ["--lang=himitsu"], ["--lang"]]) {
     const { status, output } = shown(command, ja, [...args, ...given]);
     expect(status, given.join(" ")).toBe(2);
-    expect(output.trim()).toBe("--lang に使える値は ja、en です");
+    expect(output.trim()).toBe(`--lang に使える値は ${translator("ja").list(LANGUAGES)} です`);
   }
-  const { output } = shown(command, en, [...args, "--lang", "fr"]);
-  expect(output.trim()).toBe("The values for --lang are ja and en");
+  const { output } = shown(command, en, [...args, "--lang", "qaa"]);
+  expect(output.trim()).toBe(`The values for --lang are ${translator("en").list(LANGUAGES)}`);
 });
 
 // ---- 言語で変わってよいのは、人が読む文だけ ----

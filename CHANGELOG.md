@@ -1,6 +1,42 @@
-# 変更履歴
+# Changelog / 変更履歴
+
+What changed for users in each version. From 0.2.0 on, each version is described in English and then in Japanese. While the version is `0.x`, the middle number goes up for changes that affect how you use kasasagi (arguments, exit codes, the file format, or the supported Node.js versions), and the last number for other changes.
 
 利用者から見て変わったことを、版ごとに書きます。`0.x` の間は、使い方が変わる変更(引数、終了コード、保存形式、対応する Node.js)で真ん中の数字を、ほかの変更で最後の数字を上げます。
+
+## 0.2.0(unreleased / 未公開)
+
+### English
+
+**The language of the screen and the commands may change.** They are now available in English and Japanese.
+
+- If your browser or terminal isn't set to Japanese, you now get English. The screen follows the browser's language, and you can change it with “Language / 言語” at the bottom left. The commands and startup messages follow `LC_ALL`, `LC_MESSAGES`, and `LANG`, and you can choose with `--lang` or the `KASASAGI_LANG` environment variable.
+- **In CI, where the language usually isn't set, command output is now in English.** To keep Japanese, set `KASASAGI_LANG=ja`.
+- The text in the JSON output, such as `message` and `reason`, follows the language too. Exit codes, `id`, `result`, `risk`, `code`, and other values for programs don't depend on the language. Model files haven't changed.
+- **The comments that kasasagi adds to DDL are now in English**, whatever language you use. If you keep generated DDL in git, generating it again changes only comment lines. The logical names and comments you wrote stay as they are.
+
+Other changes:
+
+- The README is now in English. The Japanese version is in [README.ja.md](README.ja.md). The [usage guide](docs/en/usage.md), [Commands](docs/en/commands.md), and the pages for each database are available in English too. The other documents are still only in Japanese.
+- Added an English version of the library example: `examples/en/library-views.kasasagi.json`.
+- `compare --db` and `alter --db` now show the reason and end with exit code 2 when `PGPORT` isn't a number. They used to end with 13.
+- If a file or folder name passed at startup contains control characters, messages now show them in a visible form.
+
+### 日本語
+
+**画面とコマンドの言語が変わることがあります。** 日本語と英語で使えるようになりました。
+
+- ブラウザやターミナルの言語が日本語でなければ、英語になります。画面は、ブラウザの言語に合わせ、左下の「Language / 言語」で変えられます。コマンドと、起動したときの文は、`LC_ALL`、`LC_MESSAGES`、`LANG` に合わせ、`--lang` か環境変数 `KASASAGI_LANG` で選べます。
+- **言語が設定されていないことの多い CI では、コマンドの文が英語になります。** 日本語のままにするには、`KASASAGI_LANG=ja` を指定してください。
+- JSON の中の `message` や `reason` などの文も、言語で変わります。終了コードと、`id`、`result`、`risk`、`code` など、プログラムで使う値は、言語で変わりません。モデルのファイルも変わりません。
+- **kasasagi が DDL に付けるコメントは、言語によらず英語になりました。** 作った DDL を git で管理していると、作り直したときに、コメントの行だけに差分が出ます。ご自身で書いた論理名とコメントは、そのままです。
+
+そのほかの変更です。
+
+- README を英語にしました。日本語は [README.ja.md](README.ja.md) にあります。[使い方](docs/en/usage.md)、[コマンド](docs/en/commands.md)、DB ごとの説明にも、英語のものを加えました。ほかの文書は、まだ日本語だけです。
+- 図書館の例に、英語のもの(`examples/en/library-views.kasasagi.json`)を加えました。
+- `PGPORT` が数でないとき、`compare --db` と `alter --db` が、理由を出して 2 で終わるようにしました。前は 13 で終わっていました。
+- 起動のときに渡したファイルやフォルダの名前に制御文字があると、見える形に直して出します。
 
 ## 0.1.0(2026-12-29)
 

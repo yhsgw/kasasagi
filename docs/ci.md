@@ -49,6 +49,8 @@ jobs:
           --health-timeout 5s
           --health-retries 30
     env:
+      # コマンドの文の言語。指定しないと英語になる
+      KASASAGI_LANG: ja
       PGHOST: localhost
       PGUSER: postgres
       PGDATABASE: myapp
@@ -73,6 +75,7 @@ jobs:
 - `--yes` は、パッケージを入れてよいかを聞かずに進める指定です。
 - 移行のツールを使っているときは、「移行の SQL を流す」の中を、そのツールのコマンドに置き換えます。
 - モデルが 2 つ以上あるときは、`check` と `compare` を、モデルごとに書きます。`check` は、`for model in db/*.kasasagi.json; do npx --yes kasasagi@0.1.0 check "$model"; done` のように、まとめて動かせます。1 つでもエラーがあれば、そこで止まります。
+- 言語の設定がないことの多い CI では、`KASASAGI_LANG` を指定しないと、コマンドの文が英語になります。[文の言語](#文の言語)を見てください。
 - `public` 以外のスキーマは、モデルに書いたスキーマの名前で比べます。`--schema <名前>` で変えられます。
 
 ### MySQL、MariaDB
@@ -93,6 +96,7 @@ jobs:
           --health-timeout 5s
           --health-retries 60
     env:
+      KASASAGI_LANG: ja
       MYSQL_HOST: 127.0.0.1
       MYSQL_USER: root
       MYSQL_DATABASE: myapp
@@ -123,7 +127,7 @@ MariaDB では、さらに `services` を次のようにします。
 
 ### SQLite
 
-`services` と `env` は要りません。移行の SQL から DB のファイルを作り、`--with` で比べます。
+`services` と、`env` の DB の接続先は要りません。移行の SQL から DB のファイルを作り、`--with` で比べます。
 
 ```yaml
     steps:
@@ -178,6 +182,14 @@ status=0
 npx --yes kasasagi@0.1.0 compare db/myapp.kasasagi.json --db || status=$?
 [ "$status" = 3 ] || exit "$status"
 ```
+
+### 文の言語
+
+例では、環境変数 `KASASAGI_LANG` で日本語を指定しています。指定しないと、CI では言語の設定がないことが多いので、英語になります。`LC_ALL=C` のときも、`LANG` に関係なく英語です。
+
+コマンドごとに選ぶには、`check --lang ja db/myapp.kasasagi.json` のように、`--lang` をコマンドの名前の後ろに書きます。`--lang` に対応していない版では、終了コード 2 で終わります。`KASASAGI_LANG` は、対応していない版では無視されるので、CI ではこちらを勧めます。
+
+終了コードと、JSON の中の `result` などの値は、言語で変わりません。くわしくは、[コマンドの説明](commands.md#文の言語)にあります。
 
 ### 要確認が出たとき
 

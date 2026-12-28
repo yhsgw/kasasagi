@@ -75,6 +75,9 @@ uses=$(grep -c 'uses:' "$example")
 [ "$(grep -Ec 'uses: [a-z/-]+@[0-9a-f]{40} # v[0-9.]+$' "$example")" = "$uses" ] || fail "ハッシュで固定していないアクションがある"
 [ "$(grep -c '^ *persist-credentials: false$' "$example")" = "$(grep -c 'uses: actions/checkout@' "$example")" ] || fail "persist-credentials: false のない checkout がある"
 [ "$(under "$example" 'permissions:')" = "contents: read" ] || fail "permissions が contents: read だけでない"
+for file in postgresql mysql; do
+  variables "$work/$file.yml" '    env:' | grep -qx KASASAGI_LANG=ja || fail "例に、言語の指定がない: $file"
+done
 container=$work/container.yml
 grep -q '^ *KASASAGI_COMMIT: <固定するコミット>$' "$container" || fail "kasasagi のコミットを固定する行がない"
 version=$(sed -n 's/^  "version": "\([^"]*\)",$/\1/p' package.json)

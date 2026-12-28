@@ -212,15 +212,15 @@
     }
   ],
   "layout": {
-    "authors": { "x": 80, "y": 420 },
-    "book_authors": { "x": 580, "y": 430 },
-    "book_loan_counts": { "x": 880, "y": 60 },
-    "books": { "x": 320, "y": 200 },
-    "copies": { "x": 580, "y": 260 },
-    "loans": { "x": 880, "y": 300 },
-    "members": { "x": 880, "y": 540 },
-    "open_loans": { "x": 1220, "y": 200 },
-    "overdue_loans": { "x": 1500, "y": 380 },
-    "publishers": { "x": 80, "y": 200 }
+    "authors": { "x": 100, "y": 420 },
+    "book_authors": { "x": 700, "y": 430 },
+    "book_loan_counts": { "x": 1060, "y": 60 },
+    "books": { "x": 380, "y": 200 },
+    "copies": { "x": 700, "y": 260 },
+    "loans": { "x": 1060, "y": 300 },
+    "members": { "x": 1060, "y": 540 },
+    "open_loans": { "x": 1460, "y": 200 },
+    "overdue_loans": { "x": 1800, "y": 380 },
+    "publishers": { "x": 100, "y": 200 }
   }
 }

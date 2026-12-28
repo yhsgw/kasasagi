@@ -1,68 +1,84 @@
 # kasasagi
 
-ER 図を描きながら PostgreSQL、MySQL、MariaDB、SQLite、BigQuery のテーブルとビューを設計する、ブラウザで操作するローカルアプリです。
+**English** | [日本語](README.ja.md)
 
-- **ER 図から DDL を作れます。** 主キー、外部キー、インデックス、コメント、ビューまで出力し、実行すると失敗する設計は先に知らせます。
-- **既存の DB から ER 図を起こせます。** テーブルとビューの定義を読み取り専用で読み、図に並べます。
-- **設計の変更を git で追えます。** 1 カラム 1 行の JSON で保存するので、差分をそのままレビューできます。
-- **ローカルで動きます。** 設計を外部に送らず、DB の接続情報も保存しません。
+A local app, used in your browser, for designing PostgreSQL, MySQL, MariaDB, SQLite, and BigQuery tables and views by drawing ER diagrams.
 
-![図書館の例を開いた画面。左にテーブルとビューの一覧、右に書籍、蔵書、貸出、利用者などのテーブルと、貸出中の蔵書、延滞中の貸出などのビューが、線でつながって並んでいる](docs/images/diagram.png)
+- **Generate DDL from an ER diagram.** The output covers primary keys, foreign keys, indexes, comments, and views, and you're warned beforehand about designs that would fail when run.
+- **Turn an existing database into an ER diagram.** kasasagi reads the table and view definitions in read-only mode and lays them out as a diagram.
+- **Track design changes in git.** Models are saved as JSON with one column per line, so the diffs can be reviewed as they are.
+- **Everything runs on your computer.** Your designs aren't sent anywhere, and database connection details aren't saved.
 
-## 主な機能
+![The library example open in kasasagi. Tables and views are listed on the left. On the right, tables such as Books, Copies, Loans, and Members are connected by lines to views such as Copies on loan and Overdue loans](docs/en/images/diagram.png)
 
-| 機能 | 内容 |
+## Features
+
+| Feature | What it does |
 |---|---|
-| 図の編集 | テーブルの配置と自動での整列、リレーションの作成、元に戻す・やり直し |
-| 図の読み取り | 名前での検索、選んだテーブルの関係の強調、論理名と物理名の切り替え、キーだけ・名前だけの表示 |
-| テーブルの設計 | カラム、主キー、ユニーク制約、インデックス、自動採番、デフォルト値、コメント。キーボードだけで続けて入力できます |
-| リレーション | 複合キー、自己参照、多重度、`ON DELETE` / `ON UPDATE` |
-| ビュー | `SELECT` 文とカラムの編集、元になるテーブルとの線、変更の影響を受けるビューの確認。PostgreSQL と BigQuery ではマテリアライズドビューも扱えます |
-| 型ドメイン | 「金額 = `numeric(12,0)`」のように、型に名前を付けて使い回せます |
-| DDL の生成 | `CREATE TABLE`、制約、インデックス、コメント、`CREATE VIEW`。コピーとファイルへの保存ができます |
-| 図の書き出し | SVG と PNG。全体か、選んだテーブルだけを書き出せます |
-| DB からの取り込み | 図にできなかった定義は、一覧で確認できます |
-| 比較 | DB、別のファイル、開いたときや最後に保存したときの内容との[違い](docs/usage.md#比べる)を、一覧と図で確認できます |
-| 選んで取り入れる | DB や別のファイルとの違いから、選んだものだけを[モデルに反映](docs/usage.md#選んで取り入れる)できます。図の配置や論理名は残ります |
-| DB を変える SQL | PostgreSQL の DB をモデルに合わせる SQL を、安全な変更だけ[作れます](docs/commands.md#db-を変える-sql-を作る)。DB には流しません |
-| コマンド | 設計の検査、DDL の出力、DB や別のファイルとの比較を、画面を開かずに[コマンド](docs/commands.md)で行えます。スクリプトからも使えます。[CI](docs/ci.md) でモデルと DB のずれを見つけられます |
-| 別の DB の下書き | たとえば PostgreSQL のモデルから、MySQL のモデルの下書きを作れます。変えたところは一覧で確認できます |
+| Editing diagrams | Place tables by hand or arrange them automatically, create relationships, undo and redo |
+| Reading diagrams | Search by name, highlight what the selected table is related to, switch between logical and physical names, show keys only or names only |
+| Designing tables | Columns, primary keys, unique constraints, indexes, identity columns, defaults, and comments. You can enter one column after another without leaving the keyboard |
+| Relationships | Composite keys, self-references, cardinality, `ON DELETE` / `ON UPDATE` |
+| Views | Edit the `SELECT` statement and columns, see lines from the source tables, and check which views a change affects. Materialized views are supported for PostgreSQL and BigQuery |
+| Domains | Give a type a name and reuse it, such as “Amount = `numeric(12,0)`” |
+| Generating DDL | `CREATE TABLE`, constraints, indexes, comments, and `CREATE VIEW`. Copy it or save it to a file |
+| Exporting diagrams | SVG and PNG, for the whole diagram or only the selected tables |
+| Importing from a database | Definitions that the diagram can't show are listed for you to check |
+| Comparing | See the [differences](docs/en/usage.md#comparing) from a database, another file, or the model as you opened or last saved it, both in a list and in the diagram |
+| Applying differences | [Apply only the differences you choose](docs/en/usage.md#applying-selected-differences) from a database or another file to the model. The layout and logical names are kept |
+| SQL that changes a database | For PostgreSQL, [generate SQL](docs/en/commands.md#generating-sql-that-changes-a-database) that changes the database to match the model. Only safe changes are included unless you ask for more, and kasasagi never runs the SQL |
+| Commands | Check a design, output DDL, and compare with a database or another file from the [command line](docs/en/commands.md) or a script, without opening the screen. In [CI](docs/ci.md) (Japanese), this catches a model and a database that have drifted apart |
+| Drafts for another database | For example, create a draft MySQL model from a PostgreSQL model. Everything that was changed is listed |
 
-## 始め方
+## Getting started
 
-必要なのは [Node.js](https://nodejs.org/ja/download) だけです。24.15 以上の 24 系か、26 系を使います。版は `node --version` で確かめられます。
+All you need is [Node.js](https://nodejs.org/en/download): version 24.15 or later in the 24 series, or version 26. Run `node --version` to check yours.
 
 ```sh
 npx kasasagi ~/myapp.kasasagi.json
 ```
 
-最初の 1 回は、パッケージを入れてよいか聞かれるので、`y` を押します。名前が `kasasagi` であることを確かめてください。似た名前の別のパッケージは、このツールではありません。
+The first time, npx asks whether to install the package. Make sure the name is exactly `kasasagi`, then press `y`. Packages with similar names are not this tool.
 
-ブラウザが開いたら、DB の種類を選んで設計を始めます。ファイルは、最初に保存したときに作られます。ブラウザが開かないときは、ターミナルに出た URL(`http://127.0.0.1:5178/#token=…`)を開いてください。終了するには `Ctrl+C` を押します。
+When your browser opens, choose a database and start designing. The file is created the first time you save. If the browser doesn't open, go to the URL shown in the terminal (`http://127.0.0.1:5178/#token=…`). Press `Ctrl+C` in the terminal to stop.
 
-上の画像の例を開くには、例のファイルをダウンロードして渡します。
+To open the example in the picture above, download it and pass it to kasasagi:
 
 ```sh
-curl -fsSLO https://github.com/yhsgw/kasasagi/raw/main/examples/library-views.kasasagi.json
+curl -fsSLO https://github.com/yhsgw/kasasagi/raw/main/examples/en/library-views.kasasagi.json
 npx kasasagi library-views.kasasagi.json
 ```
 
-フォルダを渡すと、その中のモデルから選ぶか、名前を付けて新しく作れます。フォルダとファイルは、いくつでも渡せます。
+If you pass a folder, you can choose one of the models in it or create a new one. You can pass any number of folders and files.
 
 ```sh
 npx kasasagi ~/proj-a/db ~/proj-b/db
 ```
 
-よく使うなら、パッケージを入れておくと、どのフォルダからでも `kasasagi` で起動できます。更新と削除のしかたは、[使い方](docs/usage.md#入れる更新する削除する)にあります。
+If you use kasasagi often, install the package so that you can run `kasasagi` from any folder. The [usage guide](docs/en/usage.md#installing-updating-and-uninstalling) explains how to update and uninstall it.
 
 ```sh
 npm install -g kasasagi
 kasasagi ~/myapp.kasasagi.json
 ```
 
-### コンテナで動かす
+### Language
 
-npm のパッケージは、起動した人の権限で動くので、その人が読めるファイルはプログラムからも読めます。渡したフォルダだけが見えるように切り離したいときは、Docker のコンテナで動かしてください。必要なのは git と Docker です。
+The screen and the commands are available in English and Japanese.
+
+- **The screen** follows your browser's language. You can change it with “Language / 言語” at the bottom left.
+- **The commands, and the messages in the terminal at startup,** follow the terminal's language settings (`LC_ALL`, `LC_MESSAGES`, `LANG`). To choose a language, use `--lang` or the `KASASAGI_LANG` environment variable. Write `--lang` after the name of the command.
+
+```sh
+KASASAGI_LANG=en npx kasasagi ~/myapp.kasasagi.json
+npx kasasagi check --lang en ~/myapp.kasasagi.json
+```
+
+You get English for any language other than Japanese, and when no language is set, as is common in CI. `LC_ALL=C` also gives you English.
+
+### Running in a container
+
+The npm package runs with your own permissions, so the program can read any file that you can. To isolate it so that it sees only the folders you pass, run it in a Docker container instead. You need git and Docker.
 
 ```sh
 git clone https://github.com/yhsgw/kasasagi.git
@@ -70,83 +86,86 @@ cd kasasagi
 ./kasasagi ~/myapp.kasasagi.json
 ```
 
-同じ PC の DB につなぐ方法など、使い方の違いは[コンテナで動かす](docs/container.md)に、守れるものの違いは[設計と安全性](docs/design.md#npm-とコンテナの違い)にあります。
+[Running in a container](docs/container.md) (Japanese) covers what works differently, such as connecting to a database on the same computer. [Design and security](docs/design.md#npm-とコンテナの違い) (Japanese) explains how the protection differs.
 
-## 基本の操作
+## Basic operations
 
-| したいこと | 操作 |
+| To do this | Do this |
 |---|---|
-| テーブルを作る | 左上の「テーブルを追加」を押すか、図で `N` を押す |
-| ビューを作る | 左上の「ビューを追加」を押すか、図で `V` を押し、`SELECT` 文を書く |
-| テーブルやビューを編集する | 図か一覧で押し、下に開く欄で編集する |
-| テーブルやカラムを探す | `Ctrl+K`(macOS は `Cmd+K`)を押し、名前を入力する |
-| リレーションを作る | 親のテーブルの右上にある丸を、子のテーブルへドラッグする |
-| DDL を作る | 「DDL を作る」を押す |
-| 図を画像にする | 「図を書き出す」を押す |
-| 既存の DB を図にする | 「DB から取り込む」を押し、接続先を入力するか、ファイルを選ぶ |
-| DB や前の内容との違いを見る | 「比べる」を押し、相手を選ぶ |
-| DB の変更をモデルに反映する | DB と比べ、一覧で選んで「選んだ N 件を取り入れる」を押す |
-| 別のモデルを開く、新しく作る | `Ctrl+O`(macOS は `Cmd+O`)を押し、[開ける範囲](docs/usage.md#開ける範囲)から選ぶか、名前を付ける。別のタブで開く |
-| 別名で保存する | 左上のファイル名を押し、「別名で保存…」を選ぶ |
-| 保存する | `Ctrl+S`(macOS は `Cmd+S`)。自動保存はしません |
+| Create a table | Click “Add table” at the top left, or press `N` in the diagram |
+| Create a view | Click “Add view” at the top left, or press `V` in the diagram, then write a `SELECT` statement |
+| Edit a table or view | Click it in the diagram or the list, and edit it in the panel that opens at the bottom |
+| Find a table or column | Press `Ctrl+K` (`Cmd+K` on macOS) and type a name |
+| Create a relationship | Drag the circle at the top right of the parent table to the child table |
+| Generate DDL | Click “Generate DDL” |
+| Save the diagram as an image | Click “Export diagram” |
+| Turn an existing database into a diagram | Click “Import from DB”, then enter the connection details or choose a file |
+| See the differences from a database or an earlier state | Click “Compare” and choose what to compare with |
+| Bring changes in a database into the model | Compare with the database, select changes in the list, and click “Apply N selected changes to model” |
+| Open another model, or create one | Press `Ctrl+O` (`Cmd+O` on macOS), then choose a model or enter a name within the [folders you can open](docs/en/usage.md#folders-you-can-open). It opens in another tab |
+| Save under another name | Click the file name at the top left and choose “Save as…” |
+| Save | `Ctrl+S` (`Cmd+S` on macOS). There is no autosave |
 
-キーの一覧は、図で `?` を押すと表示されます。詳しくは[使い方](docs/usage.md)を見てください。
+Press `?` in the diagram to see all keyboard shortcuts. For details, see the [usage guide](docs/en/usage.md).
 
-## 対応環境と制限
+## Supported environments and limitations
 
-| | 確認済み | 未確認 |
+| | Tested | Not tested |
 |---|---|---|
-| OS(npm のパッケージ) | Linux(x86-64)、macOS(Apple Silicon) | Linux(arm64)、macOS(Intel)、Windows |
-| OS(コンテナ) | Linux(x86-64)、macOS(Apple Silicon) | Linux(arm64)、macOS(Intel) |
-| Node.js(npm のパッケージ) | 24.15 以上の 24 系(Linux)、26 系(Linux、macOS) | 24 系(macOS) |
-| ブラウザ | Chromium、Chrome | Safari、Firefox |
-| [PostgreSQL](docs/databases/postgresql.md) | 19、18、15 | その他の版、Cloud SQL、Aurora |
-| [MySQL](docs/databases/mysql.md) | 9.7、8.4 | その他の新しい版、Cloud SQL、Aurora |
-| [MariaDB](docs/databases/mariadb.md) | 12.3、11.8、11.4 | 10.11、その他の新しい版、Amazon RDS |
-| [SQLite](docs/databases/sqlite.md) | 3.54、3.51(Node.js に含まれるもの) | その他の版、Cloudflare D1 |
-| [BigQuery](docs/databases/bigquery.md)(試験的) | – | 本物の BigQuery |
+| OS (npm package) | Linux (x86-64), macOS (Apple Silicon) | Linux (arm64), macOS (Intel), Windows |
+| OS (container) | Linux (x86-64), macOS (Apple Silicon) | Linux (arm64), macOS (Intel) |
+| Node.js (npm package) | 24.15 or later in the 24 series (Linux), 26 series (Linux, macOS) | 24 series (macOS) |
+| Browser | Chromium, Chrome | Safari, Firefox |
+| [PostgreSQL](docs/en/databases/postgresql.md) | 19, 18, 15 | Other versions, Cloud SQL, Aurora |
+| [MySQL](docs/en/databases/mysql.md) | 9.7, 8.4 | Other newer versions, Cloud SQL, Aurora |
+| [MariaDB](docs/en/databases/mariadb.md) | 12.3, 11.8, 11.4 | 10.11, other newer versions, Amazon RDS |
+| [SQLite](docs/en/databases/sqlite.md) | 3.54, 3.51 (the versions included in Node.js) | Other versions, Cloudflare D1 |
+| [BigQuery](docs/en/databases/bigquery.md) (experimental) | – | The real BigQuery service |
 
-自動テストは Linux と Chromium で動かしています。macOS では、次の範囲を Chrome で、手作業で確認しました。
+The automated tests run on Linux with Chromium. On macOS, the following was checked by hand in Chrome:
 
-- **npm のパッケージ**(Node.js 26 系): 起動と終了、図の編集、保存、別名で保存、最近使ったファイル、SQLite のファイルの取り込み、`check` コマンド
-- **コンテナ**: 起動、図の編集、保存
+- **npm package** (Node.js 26 series): starting and stopping, editing diagrams, saving, saving under another name, recent files, importing SQLite files, and the `check` command
+- **Container**: starting, editing diagrams, and saving
 
-macOS では、24 系の Node.js と、PostgreSQL、MySQL、MariaDB への接続は、まだ確認できていません。コンテナでは、SQLite のファイルの取り込みも未確認です。
+On macOS, the Node.js 24 series and connections to PostgreSQL, MySQL, and MariaDB haven't been tested yet. In a container on macOS, importing SQLite files hasn't been tested either.
 
-Windows では、npm のパッケージも確認できていません。コンテナの起動スクリプトは、Windows に対応していません。動いた、動かなかったという報告を [Issue](https://github.com/yhsgw/kasasagi/issues/new/choose) で歓迎します。
+On Windows, the npm package hasn't been tested, and the container startup script isn't supported. Whether it worked for you or not, reports are welcome as [issues](https://github.com/yhsgw/kasasagi/issues/new/choose).
 
-**macOS では、ほかの利用者が書き込めるフォルダ(共有フォルダや `/tmp` など)に、モデルを置かないでください。** 自分だけが書き込めるフォルダで使ってください。
+**On macOS, don't keep models in a folder that other users can write to, such as a shared folder or `/tmp`.** Use a folder that only you can write to.
 
-次のことには対応していません。
+kasasagi doesn't support:
 
-- 上の表にない DB
-- `ALTER` 文の生成。PostgreSQL の安全な変更だけは作れます
-- SQL の実行など、DB への書き込み
-- CHECK 制約、トリガー、関数、パーティション(BigQuery のものを除く)
-- ビューの `SELECT` 文が正しいかどうかの確認と、マテリアライズドビューのデータの更新
-- 1 つのファイルで、複数のスキーマやデータベースを扱うこと
-- 複数人での同時編集
+- Databases that aren't in the table above
+- Generating `ALTER` statements, except in PostgreSQL (safe changes only, unless you ask for more)
+- Running SQL or writing to a database in any other way
+- CHECK constraints, triggers, functions, or partitioning (except in BigQuery)
+- Checking whether a view's `SELECT` statement is correct, or refreshing the data in materialized views
+- More than one schema or database in a single file
+- Simultaneous editing by several people
 
-細かい制限は[使い方](docs/usage.md#制限と既知の問題)にあります。
+The [usage guide](docs/en/usage.md#limitations-and-known-issues) lists the finer limitations.
 
-## 文書
+## Documentation
 
-- [使い方](docs/usage.md): 複数のモデルを開く、新しく作る、別名で保存、編集、キーの一覧、DDL、図の書き出し、DB からの取り込み、比較、起動オプション、更新と削除
-- [コンテナで動かす](docs/container.md): Docker で切り離して動かすときの始め方と、使い方の違い
-- [コマンド](docs/commands.md): 設計の検査、DDL の出力、DB や別のファイルとの比較、DB をモデルに合わせる SQL
-- [止めずに、安全に変える手順](docs/safe-changes.md): 動いている PostgreSQL の表を変えるときの流れと、落とし穴
-- [CI の手引き](docs/ci.md): プルリクエストのたびに、モデルと移行の SQL のずれを見つける
-- DB ごとの説明: [PostgreSQL](docs/databases/postgresql.md)、[MySQL](docs/databases/mysql.md)、[MariaDB](docs/databases/mariadb.md)、[SQLite と Cloudflare D1](docs/databases/sqlite.md)、[BigQuery](docs/databases/bigquery.md)
-- [保存形式](docs/file-format.md): `.kasasagi.json` の仕様
-- [設計と安全性](docs/design.md): 全体の構成と、データや接続情報の扱い
-- [性能](docs/performance.md): 大きなモデルでの測定結果
-- [開発のしかた](docs/development.md): 開発環境、テスト、版の公開
-- [変更履歴](CHANGELOG.md): 版ごとに変わったこと
+Documents marked “(Japanese)” are available only in Japanese for now.
 
-## 貢献と脆弱性の報告
+- [Usage guide](docs/en/usage.md): opening several models, creating models, saving under another name, editing, keyboard shortcuts, DDL, exporting diagrams, importing from a database, comparing, startup options, updating and uninstalling
+- [Running in a container](docs/container.md) (Japanese): getting started with Docker isolation, and what works differently
+- [Commands](docs/en/commands.md): checking a design, outputting DDL, comparing with a database or another file, and generating SQL that changes a database to match the model
+- [Making changes safely, without downtime](docs/safe-changes.md) (Japanese): the steps and pitfalls of changing tables in a running PostgreSQL database
+- [CI guide](docs/ci.md) (Japanese): catching differences between the model and your migration SQL on every pull request
+- Notes for each database: [PostgreSQL](docs/en/databases/postgresql.md), [MySQL](docs/en/databases/mysql.md), [MariaDB](docs/en/databases/mariadb.md), [SQLite and Cloudflare D1](docs/en/databases/sqlite.md), [BigQuery](docs/en/databases/bigquery.md)
+- [File format](docs/file-format.md) (Japanese): the specification of `.kasasagi.json`
+- [Design and security](docs/design.md) (Japanese): the overall structure, and how data and connection details are handled
+- [Performance](docs/performance.md) (Japanese): measurements with large models
+- [Development](docs/development.md) (Japanese): the development environment, tests, and releases
+- [Translating](docs/en/translating.md): adding a language to the screen, the commands, and the documentation
+- [Changelog](CHANGELOG.md): what changed in each version
 
-不具合の報告、要望、変更の提案を歓迎します。[貢献のしかた](CONTRIBUTING.md)を見てください。脆弱性は Issue に書かず、[セキュリティ](SECURITY.md)の方法で知らせてください。
+## Contributing and reporting vulnerabilities
 
-## ライセンス
+Bug reports, requests, and proposed changes are welcome, in English or Japanese. See [Contributing](CONTRIBUTING.md). Don't report vulnerabilities in issues; follow the steps in [Security](SECURITY.md) instead.
 
-[MIT License](LICENSE) です。依存ライブラリには、それぞれのライセンスが適用されます。npm のパッケージに含めたものの一覧は、パッケージの中の `THIRD-PARTY-LICENSES.md` にあります。
+## License
+
+[MIT License](LICENSE). Each dependency is covered by its own license. The npm package includes a list of the libraries bundled with it in `THIRD-PARTY-LICENSES.md`.

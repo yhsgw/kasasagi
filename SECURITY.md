@@ -1,8 +1,39 @@
+# Security
+
+**English** | [日本語](#セキュリティ)
+
+## Reporting a vulnerability
+
+If you find a vulnerability, don't describe it in a public issue or pull request. Report it through GitHub's [private vulnerability reporting](https://github.com/yhsgw/kasasagi/security/advisories/new). You can write in English or Japanese.
+
+Include the steps to reproduce it, its impact, and the version you tested (`kasasagi --version`). Don't include real passwords, tokens, or database definitions.
+
+If you run kasasagi in a container, give the commit instead of the version.
+
+Only the latest published version and `main` receive fixes, and each fix is released as a new version. Before you report a problem, check that it also happens in the latest version.
+
+## Scope
+
+The following kinds of problems are in scope. For details of what kasasagi aims to protect, see [Design and security](docs/design.md#安全性) (Japanese).
+
+- **Local server**: being able to operate it from another computer or another website, or to bypass the token or the `Host` / `Origin` checks
+- **Connection details**: passwords and similar data being left in files, logs, the screen, or the browser's storage
+- **Files**: being able to read or write files outside the folders that can be opened, or files that aren't models, or to find out that other files exist
+- **Crafted data**: scripts or other code being run when a model file or database definitions are read
+- **Startup scripts**: `./kasasagi` or `./dev` running unintended commands or granting more permissions than necessary
+- **CI and releases**: being able to gain repository permissions or secrets, for example through a pull request, or to publish the npm package without approval
+
+Report a vulnerability in a dependency here if it can be exploited through kasasagi. Otherwise, report it to that library.
+
+---
+
 # セキュリティ
+
+[English](#security) | **日本語**
 
 ## 脆弱性の報告
 
-脆弱性を見つけたときは、公開の Issue や PR には書かず、GitHub の[非公開の報告](https://github.com/yhsgw/kasasagi/security/advisories/new)から知らせてください。
+脆弱性を見つけたときは、公開の Issue や PR には書かず、GitHub の[非公開の報告](https://github.com/yhsgw/kasasagi/security/advisories/new)から知らせてください。日本語でも英語でも構いません。
 
 報告には、再現の手順、影響、確認した版(`kasasagi --version`)を書いてください。実際のパスワード、トークン、DB の定義は含めないでください。
 

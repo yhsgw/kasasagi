@@ -1,17 +1,20 @@
-name: 要望
-description: 機能の追加や改善の提案は、こちらからどうぞ
+name: Feature request / 要望
+description: Suggest a new feature or an improvement / 機能の追加や改善の提案は、こちらからどうぞ
 labels: [enhancement]
 body:
   - type: markdown
     attributes:
-      value: 接続先や、実際の DB の定義は書かないでください。
+      value: |
+        You can write in English or Japanese. Don't include connection details or real database definitions.
+
+        日本語でも英語でも構いません。接続先や、実際の DB の定義は書かないでください。
   - type: textarea
     id: need
     attributes:
-      label: 困っていることと、やりたいこと
+      label: The problem, and what you want to do / 困っていることと、やりたいこと
     validations:
       required: true
   - type: textarea
     id: idea
     attributes:
-      label: 考えている方法
+      label: Any solution you have in mind / 考えている方法

@@ -1,4 +1,5 @@
 // 言語の決め方。画面、コマンド、起動スクリプトで、同じ値を同じ言語に読むこと。
+// qaa は、どの言語にも割り当てられない符号。対応する言語が増えても、「対応していない言語」の例のままになる。
 import { spawnSync } from "node:child_process";
 import { expect, test } from "vitest";
 import { languageFor, languageFrom, languageOf } from "../../src/i18n/choose.ts";
@@ -13,7 +14,7 @@ test("言語の名前を、書き方によらずに読み、知らない値は�
     "C",
     "POSIX",
     "C.UTF-8",
-    "fr_FR.UTF-8",
+    "qaa_QA.UTF-8",
     "jam",
     "english",
     "x-ja",
@@ -29,9 +30,9 @@ test("言語の名前を、書き方によらずに読み、知らない値は�
 test("画面: 選んだ言語、ブラウザの言語の順に見て、どれもなければ英語", () => {
   expect(languageFor("ja", ["en-US"])).toBe("ja");
   expect(languageFor(null, ["en-US", "ja"])).toBe("en");
-  expect(languageFor(null, ["fr-FR", "ja-JP", "en"])).toBe("ja");
+  expect(languageFor(null, ["qaa-QA", "ja-JP", "en"])).toBe("ja");
   expect(languageFor("xx", ["ja"])).toBe("ja");
-  expect(languageFor(null, ["fr-FR"])).toBe("en");
+  expect(languageFor(null, ["qaa-QA"])).toBe("en");
   expect(languageFor(null, [])).toBe("en");
 });
 
@@ -42,7 +43,7 @@ const ENVIRONMENTS: [Record<string, string>, "ja" | "en"][] = [
   [{ KASASAGI_LANG: "ja-JP", LC_ALL: "en_US.UTF-8", LANG: "en_US.UTF-8" }, "ja"],
   [{ KASASAGI_LANG: "en", LANG: "ja_JP.UTF-8" }, "en"],
   // 対応していない値と空の値は、次の決まりに進む
-  [{ KASASAGI_LANG: "fr", LANG: "ja_JP.UTF-8" }, "ja"],
+  [{ KASASAGI_LANG: "qaa", LANG: "ja_JP.UTF-8" }, "ja"],
   [{ KASASAGI_LANG: "", LANG: "ja_JP.UTF-8" }, "ja"],
   [{ KASASAGI_LANG: "../../ja", LANG: "C" }, "en"],
   [{ KASASAGI_LANG: "$(touch hacked)", LANG: "ja_JP.UTF-8" }, "ja"],
@@ -52,7 +53,7 @@ const ENVIRONMENTS: [Record<string, string>, "ja" | "en"][] = [
   // 空でない最初のものだけを見る
   [{ LC_ALL: "C", LANG: "ja_JP.UTF-8" }, "en"],
   [{ LC_ALL: "C.UTF-8", LANG: "ja_JP.UTF-8" }, "en"],
-  [{ LC_ALL: "fr_FR.UTF-8", LANG: "ja_JP.UTF-8" }, "en"],
+  [{ LC_ALL: "qaa_QA.UTF-8", LANG: "ja_JP.UTF-8" }, "en"],
   [{ LANG: "POSIX" }, "en"],
   [{ LANG: "ja_JP.eucJP" }, "ja"],
 ];
@@ -70,7 +71,7 @@ test("--lang は、どこに書いても取り出し、後のものを使う。�
   for (const args of [
     ["--lang"],
     ["--lang="],
-    ["--lang", "fr"],
+    ["--lang", "qaa"],
     ["--lang", "--strict"],
     ["--lang", "ja", "--lang", "x"],
   ]) {

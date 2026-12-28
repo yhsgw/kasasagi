@@ -1,5 +1,7 @@
 # MariaDB
 
+[English](../en/databases/mariadb.md) | **日本語**
+
 MariaDB の設計、DDL の生成、DB からの取り込みができます。
 
 | 項目 | 内容 |
