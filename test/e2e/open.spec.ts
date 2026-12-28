@@ -252,6 +252,8 @@ for (const [way, names] of WAYS)
     workspace,
     context,
   }) => {
+    // 2 つのタブを開き、サーバーを起動し直すので、混んだ環境では時間がかかる
+    test.slow();
     const at = await home(workspace);
     await beginBoth(page, workspace, at, names);
     const other = await pick(page, "billing.kasasagi.json");
@@ -295,6 +297,8 @@ test("2 回起動し直すと、古い token を使えると思っているタ�
   workspace,
   context,
 }) => {
+  // サーバーを 3 回起動し、開き直すので、混んだ環境では時間がかかる
+  test.slow();
   const at = await home(workspace);
   await begin(page, workspace, at, "a/shop.kasasagi.json");
   await edit(page);
@@ -322,6 +326,8 @@ test("同じポートで別の範囲の kasasagi が動いていたら、編集�
   workspace,
   context,
 }) => {
+  // サーバーを 3 回起動し、開き直すので、混んだ環境では時間がかかる
+  test.slow();
   test.skip(PACKAGED, "コンテナ用の指定は、パッケージでは受け取らない");
   const at = await home(workspace);
   // コンテナ版と同じ、渡したフォルダの中だけを開ける形

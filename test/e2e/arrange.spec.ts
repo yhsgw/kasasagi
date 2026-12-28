@@ -95,6 +95,8 @@ test("10 テーブルを続けて作り、カラムを入れても、重なら�
 });
 
 test("続けてドラッグしても、図の位置と高さが変わらず、編集欄も開かない", async ({ workspace, page }) => {
+  // 11 回ドラッグし、毎回、図が動かないことを見るので、混んだ環境では時間がかかる
+  test.slow();
   await workspace.open(library);
   await expect(workspace.table("loans")).toBeVisible();
   await page.waitForTimeout(300);

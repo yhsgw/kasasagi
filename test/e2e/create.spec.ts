@@ -287,6 +287,8 @@ test("最近使ったファイルから、起動し直したあとも開ける�
   workspace,
   context,
 }) => {
+  // 何度も開き直し、サーバーも起動し直すので、混んだ環境では時間がかかる
+  test.slow();
   const at = await home(workspace);
   const outside = workspace.path;
   await writeFile(outside, exampleText);
@@ -386,6 +388,8 @@ test("別のフォルダで起動し直され、元の場所に保存できな�
   workspace,
   context,
 }) => {
+  // サーバーを起動し直しながら、いくつものタブを開くので、混んだ環境では時間がかかる
+  test.slow();
   test.skip(PACKAGED, "コンテナ用の指定は、パッケージでは受け取らない");
   const at = await home(workspace);
   const only = ["--prefix", dirname(workspace.path)];

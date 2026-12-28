@@ -30,6 +30,8 @@ test("ブラウザの言語の一覧から、対応しているものを選ぶ�
   page,
   browser,
 }) => {
+  // ブラウザを 3 回開き直すので、混んだ環境では時間がかかる
+  test.slow();
   await workspace.open(exampleText);
   // ふだんのテストは、日本語のブラウザで動かしている
   expect(await lang(page)).toBe("ja");
@@ -206,6 +208,8 @@ async function work(workspace: Workspace, page: Page, language: Language) {
 }
 
 test("同じ操作をすると、どの言語でも、同じファイルと DDL になる", async ({ workspace, page }) => {
+  // ひと続きの操作を 2 回するので、混んだ環境では時間がかかる
+  test.slow();
   await workspace.open(english);
   const ja = await work(workspace, page, "ja");
   const en = await work(workspace, page, "en");

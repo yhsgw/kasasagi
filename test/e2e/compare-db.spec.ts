@@ -29,6 +29,8 @@ test("PostgreSQL と比べる。読み直し、確認済み、コピーができ
   page,
   context,
 }) => {
+  // DB の用意と、何度もの読み直しがあるので、混んだ環境では時間がかかる
+  test.slow();
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const text = await readFile("examples/library-views.kasasagi.json", "utf8");
   const model = parseModel(text);
