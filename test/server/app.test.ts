@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import type { createApp } from "../../src/server/app.ts";
 import type { Imported } from "../../src/server/import/index.ts";
 import { written } from "../notes.ts";
+import { received } from "../texts.ts";
 import { openApp } from "./opened.ts";
 
 const example = await readFile(new URL("../../examples/shop.kasasagi.json", import.meta.url), "utf8");
@@ -242,7 +243,7 @@ describe("書き出したファイルからの取り込み", () => {
   ])("%s は断る", async (_title, database, contents, status, message) => {
     const res = await send(database, ...contents);
     expect(res.status).toBe(status);
-    expect(((await res.json()) as { error: string }).error).toMatch(message);
+    expect(received((await res.json()) as { error: unknown }).error).toMatch(message);
   });
   test("確かめていない版は、続けて知らせる", async () => {
     const res = await send("mysql", definition({ version: "9.8.0" }));

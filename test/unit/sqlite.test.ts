@@ -12,7 +12,7 @@ import { emptyModel, type Model } from "../../src/core/model.ts";
 import { generateModel } from "../generate.ts";
 import { builtinNamesModel, cyclicModel } from "../samples.ts";
 import { ACCEPTED, forSqlite, REJECTED, trickySqlite } from "../sqlite-samples.ts";
-import { checkDesign } from "../texts.ts";
+import { checkDesign, say } from "../texts.ts";
 
 const example = (name: string) =>
   forSqlite(
@@ -210,7 +210,7 @@ describe("SQL の読み取り", () => {
       { kind: "foreign", name: undefined, columns: ["c", "b"] },
     ]);
     expect(parsed?.autoincrement).toBe(true);
-    expect(parsed?.others.map((o) => [NOTE_NAMES[o.code], o.column, o.text])).toEqual([
+    expect(parsed?.others.map((o) => [say(NOTE_NAMES[o.code]), o.column, o.text])).toEqual([
       ["CHECK 制約", "a", "check (a > 0 and (a < 9))"],
       ["照合順序", "b", "collate nocase"],
       ["制約の指定", "b", "on conflict replace"],

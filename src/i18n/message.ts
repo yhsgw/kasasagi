@@ -26,13 +26,16 @@ export type Params<K extends Key> = { readonly [N in NamesOf<K>]: N extends "cou
 export type PlainKey = { [K in Key]: [NamesOf<K>] extends [never] ? K : never }[Key];
 export type Args<K extends Key> = [NamesOf<K>] extends [never] ? [] : [params: Params<K>];
 
-/** まだ文にしていない文 */
-export type Message = {
-  [K in Key]: {
-    readonly key: K;
-    readonly params?: [NamesOf<K>] extends [never] ? undefined : Params<K>;
-  };
-}[Key];
+declare const checked: unique symbol;
+/**
+ * まだ文にしていない文。鍵に合う値がそろっているかは message() の引数で調べるので、ほかの作り方はできない。
+ * 鍵ごとの型を並べる形にすると、鍵が 1,000 を超えたところで型検査が扱えなくなる
+ */
+export interface Message {
+  readonly [checked]: true;
+  readonly key: Key;
+  readonly params?: Readonly<Record<string, Value>>;
+}
 /** 言語ごとに、できあがった文。訳をほかの部品が持っているときに使う */
 export interface Each {
   readonly each: Readonly<Partial<Record<Language, string>>>;
@@ -41,7 +44,7 @@ export interface Each {
 export type Text = string | Message | Each;
 
 export const message = <K extends Key>(key: K, ...[params]: Args<K>): Message =>
-  (params === undefined ? { key } : { key, params }) as Message;
+  (params === undefined ? { key } : { key, params }) as unknown as Message;
 
 /** 終わりの点のない文を、続けて書く */
 export const sentences = (first: Text, ...rest: readonly Text[]): Text =>

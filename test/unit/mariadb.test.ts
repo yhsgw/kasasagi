@@ -138,9 +138,9 @@ describe("取り込み", () => {
     ["9.7.4", /MySQL を選んだモデル/, undefined],
   ])("版: %s", (version, refused, note) => {
     const judged = MARIADB_SOURCE.judgeVersion(version);
-    if (refused) expect(judged.refused).toMatch(refused);
+    if (refused) expect(say(judged.refused)).toMatch(refused);
     else expect(judged.refused).toBeUndefined();
-    if (note) expect(judged.note && detailText(judged.note)).toMatch(note);
+    if (note) expect(judged.note && say(detailText(judged.note))).toMatch(note);
     else expect(judged.note).toBeUndefined();
   });
 });

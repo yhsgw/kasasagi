@@ -1,5 +1,6 @@
 // どの DB でも共通の、接続の入力と失敗の知らせ方。
 import { readFile } from "node:fs/promises";
+import { type Message, message, type Text, TextError, type Value } from "../../i18n/message.ts";
 
 /** 画面で入力する接続先。空の項目は、環境変数などから補う */
 export interface ConnectionInput {
@@ -12,11 +13,30 @@ export interface ConnectionInput {
 }
 
 /** 利用者にそのまま見せてよい、取り込みの失敗 */
-export class ImportError extends Error {
+export class ImportError extends TextError {
   override name = "ImportError";
 }
 
-/** 失敗の理由から、接続先と認証情報を除く。サーバーが返す文には、利用者の名前などが入る */
+/** 失敗の理由の値から、接続先と認証情報を除く。DB が返す文には、利用者の名前などが入る。決まった文は変えない */
+export function hideConnection(text: Text, input: ConnectionInput = {}): Text {
+  const clean = (value: Value): Value => {
+    if (typeof value === "string") return withoutConnection(value, input);
+    // 数も、ポート番号やパスワードと同じことがある。伏せるときは文字にする
+    if (typeof value === "number") return clean(String(value)) === String(value) ? value : "***";
+    if (Array.isArray(value)) return value.map((v) => clean(v) as Text);
+    const entries = Object.entries("params" in value && value.params ? value.params : {});
+    if ("key" in value)
+      return entries.length === 0
+        ? value
+        : ({ key: value.key, params: Object.fromEntries(entries.map(([k, v]) => [k, clean(v)])) } as Message);
+    if ("code" in value) return { code: clean(value.code) as Text };
+    const texts = Object.entries("each" in value ? value.each : {});
+    return { each: Object.fromEntries(texts.map(([l, t]) => [l, withoutConnection(t, input)])) };
+  };
+  return clean(text) as Text;
+}
+
+/** 文字の中の、接続先と認証情報を伏せる */
 export function withoutConnection(message: string, input: ConnectionInput = {}): string {
   const { env } = process;
   const known = [
@@ -44,7 +64,7 @@ export async function readAuthority(variable: string): Promise<string | undefine
   if (!path || path === "system") return undefined;
   const text = await readFile(path, "utf8").catch(() => "");
   if (text.includes("-----BEGIN CERTIFICATE-----")) return text;
-  throw new ImportError(`CA 証明書のファイルを読めません。環境変数 ${variable} の指定を確認してください`);
+  throw new ImportError(message("source.authority", { variable }));
 }
 
 const UNTRUSTED = new Set([
@@ -56,19 +76,18 @@ const UNTRUSTED = new Set([
   "CERT_SIGNATURE_FAILURE",
 ]);
 
-const untrusted = (authorityVariable: string) =>
-  `サーバーの証明書を確かめられませんでした。DB が専用の認証局を使っているときは、その CA 証明書のファイルを環境変数 ${authorityVariable} に指定して、kasasagi を起動し直してください`;
+const untrusted = (authorityVariable: string) => message("source.untrusted", { variable: authorityVariable });
 
 /** どの DB でも共通の、つながらない理由。分からなければ undefined を返す */
-export function explainConnection(code: string | undefined, authorityVariable: string): string | undefined {
+export function explainConnection(code: string | undefined, authorityVariable: string): Message | undefined {
   if (code === undefined) return undefined;
   if (UNTRUSTED.has(code)) return untrusted(authorityVariable);
-  const known: Record<string, string> = {
-    ENOTFOUND: "ホストが見つかりません",
-    EAI_AGAIN: "ホストが見つかりません",
-    ETIMEDOUT: "時間内に接続できませんでした",
-    ERR_TLS_CERT_ALTNAME_INVALID: "サーバーの証明書の名前が、接続先のホスト名と一致しません",
-    CERT_HAS_EXPIRED: "サーバーの証明書の期限が切れています",
+  const known: Record<string, Message> = {
+    ENOTFOUND: message("source.hostNotFound"),
+    EAI_AGAIN: message("source.hostNotFound"),
+    ETIMEDOUT: message("source.connectTimeout"),
+    ERR_TLS_CERT_ALTNAME_INVALID: message("source.certificateName"),
+    CERT_HAS_EXPIRED: message("source.certificateExpired"),
   };
   return known[code];
 }
@@ -77,20 +96,19 @@ export function portNumber(text: string | undefined): number | undefined {
   if (!text) return undefined;
   const port = Number(text);
   if (Number.isInteger(port) && port > 0 && port < 65536) return port;
-  throw new ImportError("ポート番号が正しくありません");
+  throw new ImportError(message("source.badPort"));
 }
 
 export const isLocal = (host: string | undefined) => /^(localhost|127\.|::1$)/.test(host ?? "localhost");
 
-export const LOCAL_FROM_CONTAINER =
-  "接続を断られました。kasasagi はコンテナの中で動いているので、そのままでは localhost の DB に接続できません。README の「localhost の DB から取り込む」を見てください";
+export const LOCAL_FROM_CONTAINER = message("source.localFromContainer");
 
 /** TLS の失敗を文章だけで知らせるライブラリのための説明 */
-export function explainTls(message: string, authorityVariable: string): string | undefined {
-  if (/altnames/i.test(message)) return explainConnection("ERR_TLS_CERT_ALTNAME_INVALID", authorityVariable);
-  if (/certificate has expired/i.test(message))
+export function explainTls(reason: string, authorityVariable: string): Message | undefined {
+  if (/altnames/i.test(reason)) return explainConnection("ERR_TLS_CERT_ALTNAME_INVALID", authorityVariable);
+  if (/certificate has expired/i.test(reason))
     return explainConnection("CERT_HAS_EXPIRED", authorityVariable);
-  if (/self-signed certificate|unable to (get|verify)|signature failure/i.test(message)) {
+  if (/self-signed certificate|unable to (get|verify)|signature failure/i.test(reason)) {
     return untrusted(authorityVariable);
   }
   return undefined;

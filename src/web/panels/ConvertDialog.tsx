@@ -90,7 +90,7 @@ function NoteGroup(props: {
   const { notes, title } = props;
   const t = useText();
   if (notes.length === 0) return null;
-  const lines = [...Map.groupBy(notes, (n) => n.message)];
+  const lines = [...Map.groupBy(notes, (n) => t.say(n.message))];
   return (
     <section aria-label={title}>
       <h3>{t("convert.group", { title, count: notes.length })}</h3>
@@ -100,9 +100,9 @@ function NoteGroup(props: {
           <li key={message}>
             {message}:{" "}
             {items.slice(0, 20).map((n, i) => (
-              <span key={n.target}>
+              <span key={i}>
                 {i > 0 && t("common.comma")}
-                <code>{n.target}</code>
+                <code>{t.say(n.target)}</code>
               </span>
             ))}
             {items.length > 20 && t("common.moreInLine", { count: items.length - 20 })}

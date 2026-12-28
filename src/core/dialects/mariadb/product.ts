@@ -47,7 +47,7 @@ export const MARIADB: Product = {
   maxScale: 38,
   maxKeyColumns: 32,
   strictNowDigits: false,
-  timestampLimit: "11.4 では 2038 年 1 月、新しい版でも 2106 年 2 月までの時刻しか入りません",
+  timestampLimit: message("conversion.timestampMariadb"),
   allowsLongKeys: true,
   refusesSelfReference: false,
   referencesAnyIndex: true,

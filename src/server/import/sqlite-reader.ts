@@ -11,6 +11,20 @@ import type {
 } from "../../core/dialects/sqlite/catalog.ts";
 import { splitStatements, tokenize } from "../../core/dialects/sqlite/parse.ts";
 
+/** 読めなかった理由。文は sqlite.ts で作る。このプロセスは、訳のファイルを読めない */
+export interface ReadFailure {
+  code: "noTables" | "badSql" | "corrupt" | "other";
+  /** SQLite が返した文 */
+  reason?: string;
+}
+class ReadError extends Error {
+  readonly failure: ReadFailure;
+  constructor(failure: ReadFailure) {
+    super(failure.code);
+    this.failure = failure;
+  }
+}
+
 const LIMITS = {
   length: 64 * 1024 * 1024,
   sqlLength: 1_000_000,
@@ -78,10 +92,8 @@ function runSql(db: DatabaseSync, sql: string): SqliteDefinition["notes"] {
   }
   db.setAuthorizer(null);
   if (made === 0) {
-    throw new Error(
-      firstError === undefined
-        ? "CREATE TABLE の文がありません。SQLite の DB のファイルか、.schema で書き出したファイルを選んでください"
-        : `SQLite の SQL として実行できませんでした: ${firstError}`,
+    throw new ReadError(
+      firstError === undefined ? { code: "noTables" } : { code: "badSql", reason: firstError },
     );
   }
   return notes;
@@ -154,7 +166,7 @@ function readDefinition(db: DatabaseSync, notes: SqliteDefinition["notes"]): Sql
 }
 
 function main([kind, path]: string[]): SqliteDefinition {
-  if (path === undefined) throw new Error("ファイルがありません");
+  if (path === undefined) throw new Error("no file");
   if (kind === "db") {
     const db = new DatabaseSync(path, { readOnly: true, limits: LIMITS });
     // DB の中の定義が、読むだけのつもりで関数などを動かさないようにする
@@ -168,12 +180,13 @@ function main([kind, path]: string[]): SqliteDefinition {
   return readDefinition(db, runSql(db, text));
 }
 
-let result: SqliteDefinition | { error: string };
+let result: SqliteDefinition | { error: ReadFailure };
 try {
   result = main(process.argv.slice(2));
 } catch (e) {
   const { message, errcode } = e as Error & { errcode?: number };
   const corrupt = errcode === 11 || errcode === 26;
-  result = { error: corrupt ? "DB のファイルが壊れているか、暗号化されています" : message };
+  if (e instanceof ReadError) result = { error: e.failure };
+  else result = { error: corrupt ? { code: "corrupt" } : { code: "other", reason: message } };
 }
 process.stdout.write(JSON.stringify(result));

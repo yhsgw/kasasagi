@@ -21,6 +21,7 @@ import { browserCommand, openBrowser } from "../../src/server/browser.ts";
 import { Places } from "../../src/server/places.ts";
 import { Ticket } from "../../src/server/ticket.ts";
 import { CLI, PACKAGED, SERVER } from "../program.ts";
+import { received } from "../texts.ts";
 
 const example = readFileSync(new URL("../../examples/shop.kasasagi.json", import.meta.url), "utf8");
 const [TOKEN, CODE, HOST] = ["test-token", "test-code", "127.0.0.1:5178"];
@@ -92,7 +93,7 @@ describe("一度だけ使える合言葉", () => {
     await enter();
     const used = await (await enter()).text();
     expect(used).toBe(wrong);
-    expect(wrong).toContain("#token= の付いた URL");
+    expect(received(JSON.parse(wrong)).error).toContain("#token= の付いた URL");
     expect(wrong).not.toMatch(/himitsu|test-/);
     expect(log).not.toHaveBeenCalled();
     log.mockRestore();

@@ -147,7 +147,7 @@ function ImportResult(props: Imported & { rewrites: boolean | undefined; onClose
                 <ul>
                   {items.map((s, i) => (
                     <li key={i}>
-                      <code>{targetText(s)}</code> {detailText(s.detail)}
+                      <code>{t.say(targetText(s))}</code> {t.say(detailText(s.detail))}
                     </li>
                   ))}
                 </ul>

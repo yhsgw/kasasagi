@@ -6,9 +6,11 @@ import { rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SqliteDefinition } from "../../core/dialects/sqlite/catalog.ts";
+import { message, type Text } from "../../i18n/message.ts";
 import { onExit } from "../cleanup.ts";
 import { SQLITE_READER, SQLITE_READER_FILES } from "../program.ts";
 import { ImportError } from "./connection.ts";
+import type { ReadFailure } from "./sqlite-reader.ts";
 
 const TIMEOUT = 20_000;
 const MAX_OUTPUT = 64 * 1024 * 1024;
@@ -23,10 +25,10 @@ export async function readSqlite(files: readonly File[]): Promise<SqliteDefiniti
   const databases = contents.filter(isDatabase);
   const wal = contents.find(isWal);
   const [database] = databases;
-  if (databases.length > 1) throw new ImportError("DB のファイルは 1 つだけ選んでください");
-  if (!database && wal) throw new ImportError("-wal のファイルは、DB のファイルと一緒に選んでください");
+  if (databases.length > 1) throw new ImportError(message("source.sqliteOneFile"));
+  if (!database && wal) throw new ImportError(message("source.sqliteWalAlone"));
   if (database && contents.length > (wal ? 2 : 1)) {
-    throw new ImportError("DB のファイルと .sql は、別々に取り込んでください");
+    throw new ImportError(message("source.sqliteMixed"));
   }
   // 作ってから登録するまでの間に終わると残るので、待たずに続けて行う
   const dir = mkdtempSync(join(tmpdir(), "kasasagi-sqlite-"));
@@ -81,14 +83,30 @@ function read(kind: "db" | "sql", dir: string): Promise<SqliteDefinition> {
     child.on("error", reject);
     child.on("close", (code, signal) => {
       cleaned();
-      if (size > MAX_OUTPUT) reject(new ImportError("定義が大きすぎます"));
-      else if (signal !== null) reject(new ImportError("時間内に読み終わりませんでした"));
-      else if (code !== 0) reject(new ImportError("SQLite のファイルとして読めませんでした"));
+      if (size > MAX_OUTPUT) reject(new ImportError(message("source.tooLarge")));
+      else if (signal !== null) reject(new ImportError(message("source.readTimeout")));
+      else if (code !== 0) reject(new ImportError(message("source.notSqlite")));
       else {
-        const result = JSON.parse(Buffer.concat(chunks).toString()) as SqliteDefinition & { error?: string };
+        const result = JSON.parse(Buffer.concat(chunks).toString()) as SqliteDefinition & {
+          error?: ReadFailure;
+        };
         if (result.error === undefined) resolve(result);
-        else reject(new ImportError(result.error));
+        else reject(new ImportError(explain(result.error)));
       }
     });
   });
+}
+
+/** 別のプロセスから届いた、読めなかった理由 */
+function explain({ code, reason = "" }: ReadFailure): Text {
+  switch (code) {
+    case "noTables":
+      return message("source.sqliteNoTables");
+    case "badSql":
+      return message("source.sqliteBadSql", { reason });
+    case "corrupt":
+      return message("source.sqliteCorrupt");
+    default:
+      return reason;
+  }
 }

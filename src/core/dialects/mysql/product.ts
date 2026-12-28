@@ -25,7 +25,7 @@ export interface Product {
   /** 現在時刻の桁数を、カラムと同じに書かなければならないか */
   strictNowDigits: boolean;
   /** timestamp に入る時刻の範囲の説明 */
-  timestampLimit: string;
+  timestampLimit: Message;
   /** 上限を超える長さのユニーク制約と、先頭だけの索引を、エラーにせずに作るか */
   allowsLongKeys: boolean;
   /** カラムが自分自身を参照する外部キーを、断るか */
@@ -96,7 +96,7 @@ export const MYSQL: Product = {
   maxScale: 30,
   maxKeyColumns: 16,
   strictNowDigits: true,
-  timestampLimit: "2038 年 1 月までの時刻しか入りません",
+  timestampLimit: message("conversion.timestampMysql"),
   allowsLongKeys: false,
   refusesSelfReference: true,
   referencesAnyIndex: false,

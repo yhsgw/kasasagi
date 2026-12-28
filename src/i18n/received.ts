@@ -7,7 +7,7 @@ import { type Code, type Key, type Message, message, namesOf, type Text, type Va
 /** 入れ子の深さの上限。今の文は、深くても 5 段 */
 const MAX_DEPTH = 10;
 
-const isRecord = (raw: unknown): raw is Record<string, unknown> =>
+export const isRecord = (raw: unknown): raw is Record<string, unknown> =>
   typeof raw === "object" && raw !== null && !Array.isArray(raw);
 /** 受け継いだもの(constructor など)は使わない */
 const own = (record: object, name: string): unknown =>
@@ -15,12 +15,14 @@ const own = (record: object, name: string): unknown =>
 
 /** 文か、できあがった文字。使えない形なら、鍵の名前を添えた決まった文にする */
 export function receivedText(raw: unknown): Text {
-  if (typeof raw === "string") return raw;
-  return readMessage(raw, 0) ?? unknownText(raw);
+  return readText(raw) ?? unknownText(isRecord(raw) ? own(raw, "key") : undefined);
 }
+/** 使えない形なら undefined */
+export const readText = (raw: unknown): Text | undefined =>
+  typeof raw === "string" ? raw : readMessage(raw, 0);
 
-function unknownText(raw: unknown): Message {
-  const key = isRecord(raw) ? own(raw, "key") : undefined;
+/** 知らない鍵や種類が届いたときの文 */
+export function unknownText(key: unknown): Message {
   // 鍵の名前に使う文字だけを残す
   const shown = typeof key === "string" ? key.replace(/[^\w.-]/g, "").slice(0, 60) : "";
   return message("api.unknownText", { key: shown || "?" });

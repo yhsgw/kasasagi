@@ -1,5 +1,6 @@
 // MariaDB の information_schema の読み方。MySQL と違うところだけを持つ。
 
+import { type Message, message } from "../../../i18n/message.ts";
 import type { Definition, Source } from "../mysql/catalog.ts";
 import { normalizeString, plainNumber } from "../mysql/catalog.ts";
 import { quoted } from "../mysql/ddl.ts";
@@ -11,16 +12,16 @@ import { QUERY } from "./query.ts";
 type Column = Definition["columns"][number];
 
 /** 確かめている版は、サポートの長い 12.3、11.8、11.4 */
-function judgeVersion(version: string): { refused?: string; note?: Detail } {
+function judgeVersion(version: string): { refused?: Message; note?: Detail } {
   if (!/mariadb/i.test(version)) {
     return {
-      refused: `接続先は MySQL ${version} です。DB の種類に MySQL を選んだモデルで取り込んでください`,
+      refused: message("source.isMysql", { version }),
     };
   }
   const number = version.replace(/-.*/, "");
   const [major = 0, minor = 0] = number.split(".").map(Number);
   if (major < 10 || (major === 10 && minor < 11)) {
-    return { refused: `接続先は MariaDB ${number} です。対応しているのは 11.4、11.8、12.3 です` };
+    return { refused: message("source.oldMariadb", { version: number }) };
   }
   if (["11.4", "11.8", "12.3"].includes(`${major}.${minor}`)) return {};
   const missing = major === 10 ? { withoutPeriods: true as const } : {};

@@ -3,14 +3,13 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { type Comparison, compareModels, type Difference } from "../../src/core/compare/diff.ts";
 import { renameCandidates } from "../../src/core/compare/renames.ts";
-import { noteText } from "../../src/core/compare/report.ts";
 import { generateDdl } from "../../src/core/dialects/index.ts";
 import { NOTE_CODES } from "../../src/core/dialects/notes.ts";
 import { renameColumn, renameTable } from "../../src/core/edit.ts";
 import { parseModel, validateModel } from "../../src/core/file.ts";
 import { type Column, type Database, emptyModel, type Model, type Table } from "../../src/core/model.ts";
 import { generateModel } from "../generate.ts";
-import { writtenNotes } from "../notes.ts";
+import { noteText, writtenNotes } from "../notes.ts";
 
 const library = parseModel(
   readFileSync(new URL("../../examples/library-views.kasasagi.json", import.meta.url), "utf8"),

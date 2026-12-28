@@ -22,18 +22,28 @@ import { safeJson, safeLine, visible } from "./safe-text.ts";
 export type Format = "text" | "json" | "markdown";
 
 export function formatReport(report: Report, format: Format, language: Language): string {
-  return format === "json" ? toJson(report) : toText(report, format === "markdown", language);
+  return format === "json" ? toJson(report, language) : toText(report, format === "markdown", language);
 }
 
-/** 図にできないものの、人が読む文 */
-export const noteText = (n: Note) => ({
+/** 図にできないものの、人が読む文。説明は、1 件ずつ行を分ける */
+export const noteText = (n: Note): { kind: Message; name: Text; detail: Text } => ({
   kind: NOTE_NAMES[n.code],
   name: targetText(n),
-  detail: n.details.map(detailText).join("\n"),
+  detail:
+    n.details
+      .map(detailText)
+      .reduce<Text | undefined>(
+        (first, second) => (first === undefined ? second : message("common.lines", { first, second })),
+        undefined,
+      ) ?? "",
 });
 
-function toJson(r: Report): string {
-  const note = (n: Note) => ({ id: n.id, ...noteText(n), kind: n.code });
+function toJson(r: Report, language: Language): string {
+  const { say } = translator(language);
+  const note = (n: Note) => {
+    const { name, detail } = noteText(n);
+    return { id: n.id, kind: n.code, name: say(name), detail: say(detail) };
+  };
   return safeJson({
     outputVersion: 1,
     result: r.result,
@@ -158,7 +168,8 @@ export const sidesOf = (theirs: Pick<Target, "kind">): Record<"mine" | "theirs",
 /** 相手の呼び方 */
 export function describeTarget(theirs: Target): Message {
   const { label: database } = dialectOf(theirs);
-  const file = { code: theirs.file ?? "" };
+  const { file: name = "", moreFiles: count } = theirs;
+  const file = { code: count === undefined ? name : message("target.files", { file: name, count }) };
   switch (theirs.kind) {
     case "database":
       return theirs.schema === undefined
@@ -175,7 +186,7 @@ export function describeTarget(theirs: Target): Message {
 
 export interface Description {
   /** テーブルやカラムの名前 */
-  place: string;
+  place: Text;
   /** 何が違うか */
   what: Text;
   body: Text | Code;
@@ -189,7 +200,10 @@ export const placeOf = (table: string | undefined, name: string): string =>
     .map((n) => idName(n as string))
     .join(".") || "-";
 
-export function describeDifference(d: Difference, r: Pick<Report, "theirs" | "changed">): Description {
+export function describeDifference(
+  d: Difference,
+  r: Pick<Report, "theirs" | "changed">,
+): Description & { place: string } {
   const pair = pairOf(r.theirs);
   const whole = (what: Message, value: unknown): Message => {
     const found = valueText({ ...d, field: undefined }, value);
@@ -332,7 +346,9 @@ function toText(r: Report, markdown: boolean, language: Language): string {
   const extra: string[] = [];
   for (const n of r.information) {
     const { kind, name, detail } = noteText(n);
-    extra.push(`${kind}${name ? ` ${code(name)}` : ""}${detail ? `: ${code(detail)}` : ""}`);
+    extra.push(
+      `${write(kind)}${name ? ` ${code(write(name))}` : ""}${detail ? `: ${code(write(detail))}` : ""}`,
+    );
   }
   for (const [kind, count] of Object.entries(r.ignored))
     extra.push(write(message(`report.ignored.${kind as Ignored}`, { count })));

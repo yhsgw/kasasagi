@@ -2,11 +2,10 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { MISSING_FUNCTIONS } from "../../src/core/convert/functions.ts";
-import { convertModel } from "../../src/core/convert/index.ts";
 import { dialectOf, generateDdl } from "../../src/core/dialects/index.ts";
 import { parseModel } from "../../src/core/file.ts";
 import { DATABASES, type Database, emptyModel, type Model } from "../../src/core/model.ts";
-import { checkDesign } from "../texts.ts";
+import { checkDesign, convertModel } from "../texts.ts";
 import { MARIADB_HOSTS as MARIADB, HOSTS as MYSQL, withDatabase as withMysql } from "./mysql/server.ts";
 import { HOSTS as POSTGRESQL, withDatabase as withPostgresql } from "./server.ts";
 

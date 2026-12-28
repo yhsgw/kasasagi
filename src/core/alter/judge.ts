@@ -5,7 +5,8 @@ import type { Difference, Note } from "../compare/diff.ts";
 import { idName, impliedRequired } from "../compare/diff.ts";
 import { fieldLabel, noteText, objectLabel } from "../compare/report.ts";
 import { comparedType } from "../compare/types.ts";
-import { NOTE_NAMES } from "../dialects/note-text.ts";
+import { NOTE_NAMES as NOTE_MESSAGES } from "../dialects/note-text.ts";
+import type { NoteCode } from "../dialects/notes.ts";
 import { byteLength, defaultPrimaryKeyName } from "../dialects/postgresql/check.ts";
 import {
   comparable,
@@ -47,6 +48,16 @@ const guided = (risk: Risk, reason: string): Held => ({ risk, reason, guide: tru
 /** 指定すれば、SQL にできるもの */
 export const canInclude = (h: Held): boolean =>
   h.closed !== true && (h.open === true || h.risk === "mayFail" || h.risk === "loses");
+
+const { say } = translator("ja");
+export const NOTE_NAMES = Object.fromEntries(
+  Object.entries(NOTE_MESSAGES).map(([code, text]) => [code, say(text)]),
+) as Record<NoteCode, string>;
+/** 図にできないものの、人が読む文 */
+export const writtenNote = (n: Note) => {
+  const { kind, name, detail } = noteText(n);
+  return { kind: say(kind), name: say(name), detail: say(detail) };
+};
 
 /** 変更の影響を受けるもの。unique は、ユニーク制約 */
 type Kind = Fallout["kind"] | "primaryKey" | "unique";
@@ -136,7 +147,7 @@ export class Judge {
     if (d.certainty === "unreadable")
       return held(
         "unsure",
-        `DB から読めないので、比べられません${d.because ? `(${noteText(d.because).kind})` : ""}`,
+        `DB から読めないので、比べられません${d.because ? `(${writtenNote(d.because).kind})` : ""}`,
       );
     if (d.certainty === "review")
       return {
@@ -212,7 +223,7 @@ export class Judge {
         (n) =>
           (n.code === "constraintOption" && n.name === at) || (n.code === "indexOption" && n.name === name),
       )
-      .map((n) => noteText(n).detail.replaceAll("\n", "、"));
+      .map((n) => writtenNote(n).detail.replaceAll("\n", "、"));
   }
   /** 外して付け直すと、図にできない指定が消える */
   private withOptions(d: Difference, h: Held): Held {

@@ -4,12 +4,13 @@ import { rmSync, type Stats } from "node:fs";
 import { type FileHandle, link, lstat, open, readFile, realpath, rename, rm, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { ModelFileError } from "../core/file.ts";
+import { message, TextError } from "../i18n/message.ts";
 import { onExit } from "./cleanup.ts";
 
 /** ファイルの内容から決まる版。ファイルがまだないときは null */
 export type Revision = string | null;
 
-export class ConflictError extends Error {
+export class ConflictError extends TextError {
   override name = "ConflictError";
 }
 
@@ -29,8 +30,8 @@ export async function followLinks(path: string): Promise<string> {
   if (!link?.isSymbolicLink()) return path;
   return realpath(path).catch((e) => {
     if (codeOf(e) === "ENOENT")
-      throw new ModelFileError(`リンクの先のファイルがありません: ${basename(path)}`);
-    if (codeOf(e) === "ELOOP") throw new ModelFileError(`リンクが循環しています: ${basename(path)}`);
+      throw new ModelFileError(message("server.linkMissing", { file: basename(path) }));
+    if (codeOf(e) === "ELOOP") throw new ModelFileError(message("server.linkLoop", { file: basename(path) }));
     throw e;
   });
 }
@@ -59,7 +60,7 @@ async function keepPermissions(handle: FileHandle, before: Stats): Promise<void>
 /** まだないファイルを置く。確かめたあとに、ほかで同じ名前のファイルができていたら、上書きしない */
 async function placeNew(temporary: string, target: string): Promise<void> {
   const exists = (e: unknown): never => {
-    if (codeOf(e) === "EEXIST") throw new ConflictError("同じ名前のファイルが、先に作られています");
+    if (codeOf(e) === "EEXIST") throw new ConflictError(message("server.fileExists"));
     throw e;
   };
   try {
@@ -132,7 +133,7 @@ export class ModelStore {
   private async replace(path: string, text: string, base: Revision): Promise<string> {
     const current = await this.current(path);
     if ((current?.revision ?? null) !== base) {
-      throw new ConflictError("ファイルが、開いたあとに変更されています");
+      throw new ConflictError(message("server.fileChanged"));
     }
     const revision = revisionOf(text);
     if (current?.revision === revision) return revision;

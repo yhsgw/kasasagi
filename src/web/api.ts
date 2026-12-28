@@ -1,6 +1,7 @@
 // サーバーとのやり取り。
 import type { Other } from "../core/compare/evaluate.ts";
 import type { ConnectionForm, Skipped } from "../core/dialects/dialect.ts";
+import { receivedNotes } from "../core/dialects/note-text.ts";
 import type { FileIssue } from "../core/file.ts";
 import type { Database, Model } from "../core/model.ts";
 import { message, type Text, TextError } from "../i18n/message.ts";
@@ -261,8 +262,17 @@ export interface Imported {
   partial?: true;
 }
 
-export const importModel = (database: Database, connection: ConnectionForm, schema: string, name: string) =>
-  call<Imported>("POST", "api/import", { database, connection, schema, name });
+const checked = <T extends { skipped: readonly Skipped[] }>(found: T): T => ({
+  ...found,
+  skipped: receivedNotes(found.skipped),
+});
+
+export const importModel = async (
+  database: Database,
+  connection: ConnectionForm,
+  schema: string,
+  name: string,
+) => checked(await call<Imported>("POST", "api/import", { database, connection, schema, name }));
 
 function formOf(database: Database, files: Iterable<File>, name: string): FormData {
   const form = new FormData();
@@ -272,12 +282,12 @@ function formOf(database: Database, files: Iterable<File>, name: string): FormDa
   return form;
 }
 
-export const importFiles = (database: Database, files: Iterable<File>, name: string) =>
-  call<Imported>("POST", "api/import/files", formOf(database, files, name));
+export const importFiles = async (database: Database, files: Iterable<File>, name: string) =>
+  checked(await call<Imported>("POST", "api/import/files", formOf(database, files, name)));
 
 /** 比べる相手のファイル。別のモデルでも、DB から書き出した定義でもよい */
-export const readOther = (database: Database, files: Iterable<File>, name: string) =>
-  call<Other>("POST", "api/compare/files", formOf(database, files, name));
+export const readOther = async (database: Database, files: Iterable<File>, name: string) =>
+  checked(await call<Other>("POST", "api/compare/files", formOf(database, files, name)));
 
 /** 確認済みの記録 */
 export interface Reviews {

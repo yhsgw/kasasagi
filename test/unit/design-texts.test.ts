@@ -3,6 +3,7 @@
 import { describe, expect, test } from "vitest";
 import * as z from "zod";
 import { safeLine } from "../../src/core/compare/safe-text.ts";
+import { convertModel } from "../../src/core/convert/index.ts";
 import { checkDesign, dialectOf, findIssues } from "../../src/core/dialects/index.ts";
 import { ModelFileError, parseModel } from "../../src/core/file.ts";
 import { DATABASES, emptyModel, type Model } from "../../src/core/model.ts";
@@ -51,6 +52,17 @@ test("言語を変えても、重さ、対象、並び順は変わらない", ()
   const shape = (m: Model, language: Language) =>
     checkDesign(m, language).map(({ message: _, ...issue }) => issue);
   for (const m of MODELS) expect(shape(m, "en")).toEqual(shape(m, "ja"));
+});
+
+test("別の DB への変換の知らせも、英語でも全部が文になる", () => {
+  const texts = MODELS.flatMap((m) =>
+    DATABASES.filter((d) => d !== m.database).flatMap((d) =>
+      convertModel(m, d).notes.flatMap((n) => [n.target, n.message]),
+    ),
+  );
+  const keys = new Set(texts.flatMap((t) => (typeof t !== "string" && "key" in t ? [t.key] : [])));
+  expect(keys.size).toBeGreaterThan(30);
+  expect(texts.map(english).filter((t) => JAPANESE.test(t) || /\{|undefined|\[object/.test(t))).toEqual([]);
 });
 
 test("DB ごとの説明も、英語でも全部が文になる", () => {

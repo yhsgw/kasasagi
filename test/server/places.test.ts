@@ -19,6 +19,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createApp } from "../../src/server/app.ts";
 import { Places } from "../../src/server/places.ts";
+import { received } from "../texts.ts";
 
 const example = readFileSync(new URL("../../examples/shop.kasasagi.json", import.meta.url), "utf8");
 const [TOKEN, HOST] = ["test-token", "127.0.0.1:5178"];
@@ -55,7 +56,7 @@ const call = async (method: string, url: string, body?: unknown) => {
     headers: { host: HOST, origin: `http://${HOST}`, "x-kasasagi-token": TOKEN },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
-  return { status: res.status, body: await res.json() };
+  return { status: res.status, body: received(await res.json()) };
 };
 const browse = (place: string) => call("POST", "/api/browse", { place });
 const open = (place: string, missing = false) => call("POST", "/api/open", { place, missing });

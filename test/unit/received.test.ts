@@ -2,6 +2,9 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
+import type { Skipped } from "../../src/core/dialects/dialect.ts";
+import { detailText, NOTE_NAMES, receivedNotes, targetText } from "../../src/core/dialects/note-text.ts";
+import { NOTE_CODES } from "../../src/core/dialects/notes.ts";
 import { type Message, message, type Text, TextError, translator } from "../../src/i18n/message.ts";
 import { receivedText } from "../../src/i18n/received.ts";
 import type { ApiError } from "../../src/web/api.ts";
@@ -108,4 +111,53 @@ test("値の文字は、鍵の形をしていても文にしない", () => {
   const text = message("common.goTo", { name: "common.close" }) as Message;
   expect(translator("ja").say(sent(text))).toBe("common.close へ移る");
   expect(sent('{"key":"common.close"}')).toBe('{"key":"common.close"}');
+});
+
+const DETAILS: Skipped["detail"][] = [
+  "そのままの定義 {name}",
+  { code: "badName", problem: "control" },
+  { code: "badName" },
+  { code: "partialIndex", definition: "CREATE INDEX …" },
+  { code: "partialIndex" },
+  { code: "domainExpanded", lost: ["CHECK (a > 0)", "DEFAULT"] },
+  { code: "domainExpanded", lost: [] },
+  { code: "definerDropped", views: 1 },
+  { code: "untestedVersion", product: "MySQL", version: "9.8", withoutPeriods: true },
+];
+test("図にできないものの一覧は、受け取っても同じになり、日英とも文になる", () => {
+  const notes: Skipped[] = [
+    ...NOTE_CODES.map((code) => ({ code, name: "x", detail: "" })),
+    ...DETAILS.map((detail) => ({ code: "index" as const, name: "a.b", detail })),
+  ];
+  expect(receivedNotes(JSON.parse(JSON.stringify(notes)))).toEqual(notes);
+  const en = translator("en").say;
+  const texts = notes.flatMap((n) => [en(NOTE_NAMES[n.code]), en(targetText(n)), en(detailText(n.detail))]);
+  expect(texts.filter((t) => /undefined|\[object/.test(t) || /の版|できません|です/.test(t))).toEqual([]);
+});
+
+test.each<[string, unknown]>([
+  ["一覧でない", { length: 1 }],
+  ["一覧がない", undefined],
+  ["中身が null", [null]],
+  ["知らない種類", [{ code: "future", name: "x", detail: "" }]],
+  ["種類が __proto__", [JSON.parse('{"code":"__proto__","name":"x","detail":""}')]],
+  ["種類が constructor", [{ code: "constructor", name: "x", detail: "" }]],
+  ["名前がない", [{ code: "index", detail: "" }]],
+  ["名前が組", [{ code: "index", name: { key: "common.close" }, detail: "" }]],
+  ["説明がない", [{ code: "index", name: "x" }]],
+  ["知らない説明", [{ code: "index", name: "x", detail: { code: "future" } }]],
+  ["説明が toString", [{ code: "index", name: "x", detail: { code: "toString" } }]],
+  ["値がない", [{ code: "index", name: "x", detail: { code: "badType" } }]],
+  ["並びがない", [{ code: "domain", name: "x", detail: { code: "domainExpanded" } }]],
+  [
+    "値が別の文",
+    [{ code: "index", name: "x", detail: { code: "badType", column: { key: "common.close" } } }],
+  ],
+  [
+    "値の名前が constructor",
+    [{ code: "index", name: "x", detail: { code: "badName", problem: "constructor" } }],
+  ],
+  ["数が文字", [{ code: "definer", name: "x", detail: { code: "definerDropped", views: "3" } }]],
+])("図にできないものの一覧が使えない形なら、落とさずに断る: %s", (_title, raw) => {
+  expect(() => receivedNotes(raw)).toThrow(/^表示できない知らせです\([\w.?-]+\)。画面を読み直してください$/);
 });

@@ -17,6 +17,8 @@ export interface Target {
   database: Database;
   schema?: string;
   file?: string;
+  /** file のほかに、一緒に選んだファイルの数 */
+  moreFiles?: number;
   /** 権限が足りず、見えていないものがあるかもしれない */
   partial?: true;
 }

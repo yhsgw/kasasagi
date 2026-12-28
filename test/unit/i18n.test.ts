@@ -25,8 +25,8 @@ const sourceOf = (file: string) => readFileSync(`src/${file}`, "utf8");
 const placesIn = (text: string) => [...new Set([...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]))].sort();
 const literals = sourceLiterals();
 
-/** 改行を書いてよい文。今はない */
-const MULTILINE: readonly string[] = [];
+/** 改行を書いてよい文。1 件ずつ行を分ける、図にできないものの説明 */
+const MULTILINE: readonly string[] = ["common.lines"];
 /** 見出しだけで分かる言語では、空にしておく補足 */
 const OPTIONAL: readonly string[] = ["ja term.identityHint"];
 
