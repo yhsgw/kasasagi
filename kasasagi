@@ -4,6 +4,37 @@
 set -euo pipefail
 unset CDPATH
 
+# 値の中の、端末への命令や、行を分ける文字を、見える形に直す。コマンドが出す形と同じにする。
+# bash の版と言語の設定で文字の数え方が変わるので、バイトで調べる
+visible() { # 引数: 値
+  local LC_ALL=C left=$1 done='' before mark byte
+  while :; do
+    # はじめに出てくるものを探す。順に、1 バイトの制御文字、U+0080〜U+009F、行を分ける文字と向きを変える文字
+    before=${left%%[$'\001'-$'\037'$'\177']*}
+    before=${before%%$'\302'[$'\200'-$'\237']*}
+    before=${before%%$'\342\200'[$'\216'$'\217'$'\250'-$'\256']*}
+    before=${before%%$'\342\201'[$'\246'-$'\251']*}
+    [ "$before" != "$left" ] || break
+    done=$done$before
+    left=${left#"$before"}
+    case "$left" in
+      $'\302'*) mark=0 left=${left:1} ;;
+      $'\342\200'*) mark=$((0x2000 - 0x80)) left=${left:2} ;;
+      $'\342\201'*) mark=$((0x2040 - 0x80)) left=${left:2} ;;
+      *) mark=0 ;;
+    esac
+    byte=${left:0:1}
+    left=${left:1}
+    case "$byte" in
+      $'\n') done=$done'\n' ;;
+      $'\r') done=$done'\r' ;;
+      $'\t') done=$done'\t' ;;
+      *) done=$done$(printf '\\u%04x' $((mark + ($(printf '%d' "'$byte") & 255)))) ;;
+    esac
+  done
+  printf '%s' "$done$left"
+}
+
 # 文を 1 つ出す。訳の {1} や {2} を、渡された値に置き換える。
 # 値は文字としてだけ扱い、置き換えは 1 回だけにする。値の中の {1}、$( )、% などは、そのまま出る
 text() { # 引数: 文の名前(text_ の後ろ) 値…
@@ -15,7 +46,7 @@ text() { # 引数: 文の名前(text_ の後ろ) 値…
     before=$before${left%%{[0-9]\}*}
     left=${left#"${left%%{[0-9]\}*}"}
     at=${left:1:1}
-    before=$before${!at}
+    before=$before$(visible "${!at}")
     left=${left:3}
   done
   printf '%s\n' "$before$left"

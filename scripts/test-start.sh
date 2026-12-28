@@ -208,6 +208,13 @@ for language in ja en; do
   has "$err" "$copy/なし $strange" "$language: 断る理由に、値がそのまま出ない"
   has "$err" "$copy/$strange/x" "$language: 断る理由に、値がそのまま出ない"
   [ -z "$(find "$copy" "$repository" -maxdepth 1 -name 'hacked*')" ] || fail "$language: 値を命令として動かしている"
+  # 端末への命令と改行は、コマンドと同じ見える形で出る
+  for given in "check " ""; do
+    # shellcheck disable=SC2086
+    run 2 "$copy/kasasagi" $given"$copy/x"$'\033[2J\n::error::\302\233\342\200\256\177.kasasagi.json/a.kasasagi.json'
+    has "$err" "$copy/x\\u001b[2J\\n::error::\\u009b\\u202e\\u007f.kasasagi.json" "$language: 制御文字が見える形にならない"
+    [ "$(wc -l <"$work/err" | tr -d ' ')" = 1 ] || fail "$language: 値の改行で行が分かれている"
+  done
   # 認証情報は、環境変数の名前だけを渡し、値はどこにも出さない
   run 2 "$copy/kasasagi" compare "$work/a.kasasagi.json" --db --password=himitsu
   lacks "$out$err" himitsu "$language: 引数のパスワードが出ている"
