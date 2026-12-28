@@ -17,7 +17,7 @@ What changed for users in each version. From 0.2.0 on, each version is described
 
 Other changes:
 
-- The README is now in English. The Japanese version is in [README.ja.md](README.ja.md).
+- The README is now in English. The Japanese version is in [README.ja.md](README.ja.md). The [usage guide](docs/en/usage.md), [Commands](docs/en/commands.md), and the pages for each database are available in English too. The other documents are still only in Japanese.
 - Added an English version of the library example: `examples/en/library-views.kasasagi.json`.
 - `compare --db` and `alter --db` now show the reason and end with exit code 2 when `PGPORT` isn't a number. They used to end with 13.
 - If a file or folder name passed at startup contains control characters, messages now show them in a visible form.
@@ -33,7 +33,7 @@ Other changes:
 
 そのほかの変更です。
 
-- README を英語にしました。日本語は [README.ja.md](README.ja.md) にあります。
+- README を英語にしました。日本語は [README.ja.md](README.ja.md) にあります。[使い方](docs/en/usage.md)、[コマンド](docs/en/commands.md)、DB ごとの説明にも、英語のものを加えました。ほかの文書は、まだ日本語だけです。
 - 図書館の例に、英語のもの(`examples/en/library-views.kasasagi.json`)を加えました。
 - `PGPORT` が数でないとき、`compare --db` と `alter --db` が、理由を出して 2 で終わるようにしました。前は 13 で終わっていました。
 - 起動のときに渡したファイルやフォルダの名前に制御文字があると、見える形に直して出します。

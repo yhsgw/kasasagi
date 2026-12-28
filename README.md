@@ -24,10 +24,10 @@ A local app, used in your browser, for designing PostgreSQL, MySQL, MariaDB, SQL
 | Generating DDL | `CREATE TABLE`, constraints, indexes, comments, and `CREATE VIEW`. Copy it or save it to a file |
 | Exporting diagrams | SVG and PNG, for the whole diagram or only the selected tables |
 | Importing from a database | Definitions that the diagram can't show are listed for you to check |
-| Comparing | See the [differences](docs/usage.md#比べる) (Japanese) from a database, another file, or the model as you opened or last saved it, both in a list and in the diagram |
-| Applying differences | [Apply only the differences you choose](docs/usage.md#選んで取り入れる) (Japanese) from a database or another file to the model. The layout and logical names are kept |
-| SQL that changes a database | For PostgreSQL, [generate SQL](docs/commands.md#db-を変える-sql-を作る) (Japanese) that changes the database to match the model. Only safe changes are included unless you ask for more, and kasasagi never runs the SQL |
-| Commands | Check a design, output DDL, and compare with a database or another file from the [command line](docs/commands.md) (Japanese) or a script, without opening the screen. In [CI](docs/ci.md) (Japanese), this catches a model and a database that have drifted apart |
+| Comparing | See the [differences](docs/en/usage.md#comparing) from a database, another file, or the model as you opened or last saved it, both in a list and in the diagram |
+| Applying differences | [Apply only the differences you choose](docs/en/usage.md#applying-selected-differences) from a database or another file to the model. The layout and logical names are kept |
+| SQL that changes a database | For PostgreSQL, [generate SQL](docs/en/commands.md#generating-sql-that-changes-a-database) that changes the database to match the model. Only safe changes are included unless you ask for more, and kasasagi never runs the SQL |
+| Commands | Check a design, output DDL, and compare with a database or another file from the [command line](docs/en/commands.md) or a script, without opening the screen. In [CI](docs/ci.md) (Japanese), this catches a model and a database that have drifted apart |
 | Drafts for another database | For example, create a draft MySQL model from a PostgreSQL model. Everything that was changed is listed |
 
 ## Getting started
@@ -55,7 +55,7 @@ If you pass a folder, you can choose one of the models in it or create a new one
 npx kasasagi ~/proj-a/db ~/proj-b/db
 ```
 
-If you use kasasagi often, install the package so that you can run `kasasagi` from any folder. The [usage guide](docs/usage.md#入れる更新する削除する) (Japanese) explains how to update and uninstall it.
+If you use kasasagi often, install the package so that you can run `kasasagi` from any folder. The [usage guide](docs/en/usage.md#installing-updating-and-uninstalling) explains how to update and uninstall it.
 
 ```sh
 npm install -g kasasagi
@@ -102,11 +102,11 @@ cd kasasagi
 | Turn an existing database into a diagram | Click “Import from DB”, then enter the connection details or choose a file |
 | See the differences from a database or an earlier state | Click “Compare” and choose what to compare with |
 | Bring changes in a database into the model | Compare with the database, select changes in the list, and click “Apply N selected changes to model” |
-| Open another model, or create one | Press `Ctrl+O` (`Cmd+O` on macOS), then choose a model or enter a name within the [folders you can open](docs/usage.md#開ける範囲) (Japanese). It opens in another tab |
+| Open another model, or create one | Press `Ctrl+O` (`Cmd+O` on macOS), then choose a model or enter a name within the [folders you can open](docs/en/usage.md#folders-you-can-open). It opens in another tab |
 | Save under another name | Click the file name at the top left and choose “Save as…” |
 | Save | `Ctrl+S` (`Cmd+S` on macOS). There is no autosave |
 
-Press `?` in the diagram to see all keyboard shortcuts. For details, see the [usage guide](docs/usage.md) (Japanese).
+Press `?` in the diagram to see all keyboard shortcuts. For details, see the [usage guide](docs/en/usage.md).
 
 ## Supported environments and limitations
 
@@ -116,11 +116,11 @@ Press `?` in the diagram to see all keyboard shortcuts. For details, see the [us
 | OS (container) | Linux (x86-64), macOS (Apple Silicon) | Linux (arm64), macOS (Intel) |
 | Node.js (npm package) | 24.15 or later in the 24 series (Linux), 26 series (Linux, macOS) | 24 series (macOS) |
 | Browser | Chromium, Chrome | Safari, Firefox |
-| [PostgreSQL](docs/databases/postgresql.md) (Japanese) | 19, 18, 15 | Other versions, Cloud SQL, Aurora |
-| [MySQL](docs/databases/mysql.md) (Japanese) | 9.7, 8.4 | Other newer versions, Cloud SQL, Aurora |
-| [MariaDB](docs/databases/mariadb.md) (Japanese) | 12.3, 11.8, 11.4 | 10.11, other newer versions, Amazon RDS |
-| [SQLite](docs/databases/sqlite.md) (Japanese) | 3.54, 3.51 (the versions included in Node.js) | Other versions, Cloudflare D1 |
-| [BigQuery](docs/databases/bigquery.md) (Japanese, experimental) | – | The real BigQuery service |
+| [PostgreSQL](docs/en/databases/postgresql.md) | 19, 18, 15 | Other versions, Cloud SQL, Aurora |
+| [MySQL](docs/en/databases/mysql.md) | 9.7, 8.4 | Other newer versions, Cloud SQL, Aurora |
+| [MariaDB](docs/en/databases/mariadb.md) | 12.3, 11.8, 11.4 | 10.11, other newer versions, Amazon RDS |
+| [SQLite](docs/en/databases/sqlite.md) | 3.54, 3.51 (the versions included in Node.js) | Other versions, Cloudflare D1 |
+| [BigQuery](docs/en/databases/bigquery.md) (experimental) | – | The real BigQuery service |
 
 The automated tests run on Linux with Chromium. On macOS, the following was checked by hand in Chrome:
 
@@ -143,22 +143,23 @@ kasasagi doesn't support:
 - More than one schema or database in a single file
 - Simultaneous editing by several people
 
-The [usage guide](docs/usage.md#制限と既知の問題) (Japanese) lists the finer limitations.
+The [usage guide](docs/en/usage.md#limitations-and-known-issues) lists the finer limitations.
 
 ## Documentation
 
-Only the documents without a “(Japanese)” mark are available in English.
+Documents marked “(Japanese)” are available only in Japanese for now.
 
-- [Usage guide](docs/usage.md) (Japanese): opening several models, creating models, saving under another name, editing, keyboard shortcuts, DDL, exporting diagrams, importing from a database, comparing, startup options, updating and uninstalling
+- [Usage guide](docs/en/usage.md): opening several models, creating models, saving under another name, editing, keyboard shortcuts, DDL, exporting diagrams, importing from a database, comparing, startup options, updating and uninstalling
 - [Running in a container](docs/container.md) (Japanese): getting started with Docker isolation, and what works differently
-- [Commands](docs/commands.md) (Japanese): checking a design, outputting DDL, comparing with a database or another file, and generating SQL that changes a database to match the model
+- [Commands](docs/en/commands.md): checking a design, outputting DDL, comparing with a database or another file, and generating SQL that changes a database to match the model
 - [Making changes safely, without downtime](docs/safe-changes.md) (Japanese): the steps and pitfalls of changing tables in a running PostgreSQL database
 - [CI guide](docs/ci.md) (Japanese): catching differences between the model and your migration SQL on every pull request
-- Notes for each database: [PostgreSQL](docs/databases/postgresql.md) (Japanese), [MySQL](docs/databases/mysql.md) (Japanese), [MariaDB](docs/databases/mariadb.md) (Japanese), [SQLite and Cloudflare D1](docs/databases/sqlite.md) (Japanese), [BigQuery](docs/databases/bigquery.md) (Japanese)
+- Notes for each database: [PostgreSQL](docs/en/databases/postgresql.md), [MySQL](docs/en/databases/mysql.md), [MariaDB](docs/en/databases/mariadb.md), [SQLite and Cloudflare D1](docs/en/databases/sqlite.md), [BigQuery](docs/en/databases/bigquery.md)
 - [File format](docs/file-format.md) (Japanese): the specification of `.kasasagi.json`
 - [Design and security](docs/design.md) (Japanese): the overall structure, and how data and connection details are handled
 - [Performance](docs/performance.md) (Japanese): measurements with large models
 - [Development](docs/development.md) (Japanese): the development environment, tests, and releases
+- [Translating](docs/en/translating.md): adding a language to the screen, the commands, and the documentation
 - [Changelog](CHANGELOG.md): what changed in each version
 
 ## Contributing and reporting vulnerabilities

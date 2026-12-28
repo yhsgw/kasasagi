@@ -173,7 +173,8 @@ HOST_UID=$(id -u) HOST_GID=$(id -g) docker compose up -d --wait db-new db-18 db-
 - 保存形式を変えるときは、`formatVersion` を 1 増やし、古い版からの変換を `src/core/file.ts` に加えてください。
 - 画面とコマンドが出す文は、コードに直接書かず、`src/i18n/ja.ts` と `src/i18n/en.ts` に同じ鍵で足してください。値の場所は `{名前}` で示し、DB やファイルから来た値は `{ code: 値 }` で渡して、文と分けておきます。数で変わる英語の文は `one` と `other` の組にします。鍵や値の名前の違いは、型検査か単体テストが見つけます。
 - 言語は、画面では選んだ言語、ブラウザの言語、英語の順に決めます。コマンドと起動では `--lang`、`KASASAGI_LANG`、`LC_ALL`・`LC_MESSAGES`・`LANG`、英語の順です。決めるのは `src/i18n/choose.ts` と `./kasasagi` の `language_of` だけです。受け取った値は、知っている言語の一覧と比べるだけにし、ファイルの場所や文には入れないでください。
-- 言語を増やすときは、`src/i18n/languages.ts`、訳のファイル、`docker/messages`、`./kasasagi` の `language_of` に足します。
+- 言語を増やすときは、`src/i18n/languages.ts`、訳のファイル、`src/core/schema.ts` の `ZOD_TEXTS`、`docker/messages`、`./kasasagi` の `language_of` に足します。手順は[言語を増やす手引き](en/translating.md)(英語)にあります。
+- テストで「対応していない言語」の例が要るときは、`qaa` を使います。どの言語にも割り当てられない符号なので、言語を増やしても変わりません。
 - 文書は、英語の `README.md` と日本語の `README.ja.md`、英語の `docs/en/` と日本語の `docs/` が対です。`SECURITY.md` と `CONTRIBUTING.md` は、1 つのファイルに英語、日本語の順で書きます。片方だけを直すと、単体テストが失敗します。もう一方も直すか、直さなくてよいことを確かめてから、`./dev run node scripts/translations.ts --accept` で `docs/translations.json` を新しくしてください。見出しの段、コード、表の行の数も、対でそろえます。
 - 英語の文書から、まだ英語のない文書へのリンクには、`(Japanese)` を付けます。
 - `./dev` で動かすテストと開発用の画面のサーバーは、`KASASAGI_LANG=ja` です。テストの期待値は日本語で書き、ほかの言語を確かめるテストは、自分で言語を渡します。画面のテストは日本語のブラウザで動かし、英語の画面は `test/e2e/english.spec.ts` と `language.spec.ts` で確かめます。画面を足したら、`test/e2e/scenes.ts` にも足してください。英語にしたときのはみ出しと、日本語の残りを調べます。

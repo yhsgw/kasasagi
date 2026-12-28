@@ -79,24 +79,29 @@ test("npm のページに出す README では、相対のリンクと画像だ�
   );
 });
 
-test("英語の文書から、まだ英語のない文書へのリンクには、日本語だと分かる印がある", () => {
+test("英語の文書は、英語の文書につなぎ、まだ英語のない文書へのリンクには、日本語だと分かる印を付ける", () => {
   const english = [
     ...["README", "SECURITY", "CONTRIBUTING"].map((n) => ({ path: pathOf(n, "en"), text: textOf(n, "en") })),
+    {
+      path: "CHANGELOG.md",
+      text: readFileSync(join(root, "CHANGELOG.md"), "utf8").split("### 日本語")[0] ?? "",
+    },
     ...documents
       .filter((d) => d.startsWith(join("docs", "en")))
       .map((path) => ({ path, text: readFileSync(join(root, path), "utf8") })),
   ];
-  const unmarked = english.flatMap(({ path, text }) =>
-    [...text.matchAll(/\]\((?!https?:|#)([^)\s#]+)[^)\s]*\)(.{0,10})/g)]
-      .filter(([, to, after]) => {
+  const wrong = english.flatMap(({ path, text }) =>
+    [...text.matchAll(/\[([^\]]*)\]\((?!https?:|#)([^)\s#]+)[^)\s]*\)(.{0,12})/g)]
+      .filter(([, label, to, after]) => {
         const target = relative(root, resolve(root, dirname(path), to as string));
-        const japanese =
-          target.startsWith("docs/") && target.endsWith(".md") && !target.startsWith("docs/en/");
-        return japanese !== (after as string).startsWith(" (Japanese");
+        // 同じ文書の日本語への案内
+        if (label === "日本語" || to === "README.ja.md") return false;
+        const japanese = /^docs\/(?!en\/).*\.md$/.test(target);
+        const translated = existsSync(join(root, target.replace(/^docs\//, "docs/en/")));
+        const marked = /^(?: \(|, )Japanese\b/.test(after as string);
+        return japanese ? translated || !marked : marked;
       })
-      // ほかの言語の README への案内は、その言語の名前で書く
-      .filter(([, to]) => to !== "README.ja.md")
       .map(([link]) => `${path}: ${link}`),
   );
-  expect(unmarked).toEqual([]);
+  expect(wrong).toEqual([]);
 });

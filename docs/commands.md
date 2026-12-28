@@ -1,5 +1,7 @@
 # コマンド
 
+[English](en/commands.md) | **日本語**
+
 画面を開かずに、設計の検査、DDL の出力、DB や別のファイルとの比較、DB をモデルに合わせる SQL の作成ができます。結果は終了コードでも分かるので、スクリプトから使えます。
 
 ```sh
@@ -30,6 +32,23 @@ CI で使うときの手順と設定の例は、[CI の手引き](ci.md)にあ�
 ### 文は版によって変わります
 
 画面やコマンドに出る文は、版によって変わることがあります。JSON でも、`message`、`action`、`reason`、`detail` などの文は、人が読むためのものです。プログラムでは、終了コードと、`result`、`risk`、`code`、`id` を使ってください。
+
+### 文の言語
+
+文は、日本語と英語で出せます。`--lang ja` か `--lang en` で選びます。コマンドの名前の後ろに書いてください。前に書くと、コマンドの名前が、開くフォルダの名前として扱われます。
+
+```sh
+kasasagi check --lang ja myapp.kasasagi.json
+```
+
+`--lang` を省くと、次のうち、日本語か英語を指定している最初のもので決まります。
+
+1. 環境変数 `KASASAGI_LANG`
+2. ターミナルの言語の設定。`LC_ALL`、`LC_MESSAGES`、`LANG` のうち、空でない最初のもの
+
+どれも指定していなければ、英語になります。たとえば、言語が設定されていないことの多い CI と、`LC_ALL=C` のとき(`LANG` が日本語でも)は、英語です。CI では、`KASASAGI_LANG` で指定してください。
+
+言語で変わるのは、人が読む文だけです。終了コード、JSON の中のプログラムで使う値、DDL は、どの言語でも同じです。`alter` の SQL は、コメントだけが変わります。
 
 ## 設計を検査する
 
@@ -74,17 +93,17 @@ kasasagi compare myapp.kasasagi.json --db
 ### 結果の読み方
 
 ```
-myapp.kasasagi.json と DB(PostgreSQL、スキーマ public)を比べました
+myapp.kasasagi.json と DB(PostgreSQL、スキーマ public) を比べました
 
 違い 2 件
   - orders.cancelled_at カラム: DB だけにある timestamptz  id=column:orders.cancelled_at
-  - orders.status デフォルト: モデル 'new'、DB 'pending'  id=column:orders.status:default
+  - orders.status デフォルト: モデル 'new'、DB 'pending'::text  id=column:orders.status:default
 
 要確認(同じとも違うとも言い切れない) 1 件
-  - monthly_sales SELECT 文: DB の文と一致しません(…)。書き方だけの違いに見えますが、確かではありません  id=view:monthly_sales:sql
+  - monthly_sales SELECT 文: DB の文と一致しません(両方の文は --format json で見られます)  id=view:monthly_sales:sql
 
 比べていないもの 1 件
-  - CHECK 制約 orders.orders_total_check: total >= 0  id=note:check:orders.orders_total_check
+  - CHECK 制約 orders.orders_total_check: CHECK ((total >= (0)::numeric))  id=note:check:orders.orders_total_check
   - 所有者と権限、データは、比べる対象ではありません
 ```
 

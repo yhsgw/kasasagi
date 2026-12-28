@@ -1,5 +1,7 @@
 # BigQuery
 
+[English](../en/databases/bigquery.md) | **日本語**
+
 BigQuery への対応は**試験的**です。公式の文書にある書き方と決まりに合わせていますが、本物の BigQuery では確かめていません。くわしくは[確認の範囲](#確認の範囲)を見てください。
 
 データセットの設計、DDL の生成、`bq` コマンドで書き出した定義の取り込みができます。kasasagi が BigQuery に接続することはなく、Google Cloud の認証情報も使いません。

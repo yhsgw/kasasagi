@@ -1,7 +1,7 @@
 {
   "README": {
-    "en": "22f5c733e713e817",
-    "ja": "8d9efb5a452b9d3d"
+    "en": "6a77859a528160c7",
+    "ja": "3c5295b11c37f915"
   },
   "SECURITY": {
     "en": "9279de90e2c53e57",
@@ -10,5 +10,33 @@
   "CONTRIBUTING": {
     "en": "803c39ec42fa2c56",
     "ja": "96d93331cbe524b1"
+  },
+  "usage": {
+    "en": "09dc5d3cd7a9b5fd",
+    "ja": "70633936e856bd56"
+  },
+  "commands": {
+    "en": "86b3f0b780de035f",
+    "ja": "1017c1c8427260ab"
+  },
+  "databases/bigquery": {
+    "en": "ebbe443c2802b4e5",
+    "ja": "807cf92ea8634871"
+  },
+  "databases/mariadb": {
+    "en": "77a95aee3bb7c2c4",
+    "ja": "23da578eb2127ac4"
+  },
+  "databases/mysql": {
+    "en": "d4680b982cf23658",
+    "ja": "7d3d3ba8d3234945"
+  },
+  "databases/postgresql": {
+    "en": "311d1c9cac0c4124",
+    "ja": "d9410441c394d49b"
+  },
+  "databases/sqlite": {
+    "en": "3d430cd8b5b0b244",
+    "ja": "94b71a8bc55ff56e"
   }
 }

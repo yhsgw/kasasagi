@@ -138,7 +138,7 @@ test("README のリンクと画像は、npm のページでも切れない、こ
   const links = [...text("README.md").matchAll(/\]\(([^)\s]+)\)/g)].map(([, to]) => to as string);
   const own = links.filter((to) => !to.startsWith("#") && to.includes(`/v${manifest.version}/`));
   assert.ok(own.some((to) => to.endsWith("/docs/en/images/diagram.png") && to.includes("/raw/")));
-  assert.ok(own.some((to) => to.endsWith("/docs/usage.md") && to.includes("/blob/")));
+  assert.ok(own.some((to) => to.endsWith("/docs/en/usage.md") && to.includes("/blob/")));
   // 英語の README の先頭から、同じ版の日本語へ進める
   assert.equal(own[0], `https://github.com/yhsgw/kasasagi/blob/v${manifest.version}/README.ja.md`);
   assert.deepEqual(

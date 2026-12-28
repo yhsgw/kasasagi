@@ -1,5 +1,7 @@
 # SQLite と Cloudflare D1
 
+[English](../en/databases/sqlite.md) | **日本語**
+
 SQLite の設計、DDL の生成、DB のファイルからの取り込みができます。Cloudflare D1 は SQLite をもとにしたサービスなので、SQLite のモデルとして設計します。
 
 | 項目 | 内容 |
