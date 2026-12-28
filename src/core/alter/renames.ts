@@ -2,7 +2,15 @@
 import { type Difference, idFor, idName, type Renames } from "../compare/diff.ts";
 import { byteLength, defaultPrimaryKeyName } from "../dialects/postgresql/check.ts";
 import type { Model, Table } from "../model.ts";
-import { type Facts, renameFacts } from "./facts.ts";
+import { type Facts, type Link, renameFacts } from "./facts.ts";
+
+const LINKS: Record<Link, string> = {
+  partition: "パーティションに分けたテーブルです",
+  inheritance: "継承で、ほかのテーブルとつながっています",
+  typed: "型から作ったテーブルです",
+  rowType: "このテーブルの行の型を、ほかで使っています",
+};
+export const linkedReason = (link: Link): string => `${LINKS[link]}。変更が、ほかのテーブルにも及びます`;
 
 /** 名前を変えること 1 つ。slot は、名前が重なれない範囲 */
 export interface Move {
@@ -89,7 +97,7 @@ export function applyRenames(mine: Model, now: Model, facts: Facts, renames: Ren
       const reason =
         long(name) ??
         (SYSTEM_COLUMNS.test(name) ? `${name} は、PostgreSQL が使う名前です` : undefined) ??
-        (linked === undefined ? undefined : `${linked}。変更が、ほかのテーブルにも及びます`);
+        (linked === undefined ? undefined : linkedReason(linked));
       if (reason !== undefined) problem(d, reason);
       moves.push({ id: d.id, object: "column", table: t, from: old, to: name, slots: [columnSlot(t)] });
     }

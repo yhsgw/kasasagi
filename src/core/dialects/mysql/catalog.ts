@@ -9,7 +9,7 @@ import {
   modelFromTables,
 } from "../definition.ts";
 import type { Skipped } from "../dialect.ts";
-import type { NoteKind } from "../notes.ts";
+import { compareNotes, type Detail, type NoteCode } from "../notes.ts";
 import { type DefinedView, withoutDatabase } from "../view-definition.ts";
 import { quoted } from "./ddl.ts";
 import { MYSQL, type Product } from "./product.ts";
@@ -88,7 +88,7 @@ const Definition = z.object({
 });
 export type Definition = z.infer<typeof Definition>;
 
-type Skip = (kind: NoteKind, target: string, detail?: string) => void;
+type Skip = (code: NoteCode, target: string, detail?: Detail) => void;
 
 /** 読み取った結果の、製品ごとに違う読み方 */
 export interface Source {
@@ -96,10 +96,10 @@ export interface Source {
   /** 定義を読む問い合わせ */
   query: string;
   /** 版が対応の範囲かどうか。対応しない版は refused に、確かめていない版は note に理由を入れる */
-  judgeVersion(version: string): { refused?: string; note?: string };
+  judgeVersion(version: string): { refused?: string; note?: Detail };
   /** 共通の形にそろえる。表せないものは skip で知らせる */
   prepare(found: Definition, skip: Skip): Definition;
-  defaultOf(c: Definition["columns"][number], skip: (detail: string) => void): string | undefined;
+  defaultOf(c: Definition["columns"][number], skip: (detail: Detail) => void): string | undefined;
   /** information_schema の式を、SQL の書き方に戻す */
   plainExpression(expression: string): string;
   /** 外部キーの動作。ここにないものは、指定がないものとして扱う */
@@ -119,7 +119,7 @@ export function parseDefinition(text: string): Definition | undefined {
 }
 
 /** 確かめている版は、サポートの長い 8.4 と 9.7 */
-function judgeVersion(version: string): { refused?: string; note?: string } {
+function judgeVersion(version: string): { refused?: string; note?: Detail } {
   if (/mariadb/i.test(version)) {
     const number = version.replace(/-.*/, "");
     return {
@@ -131,7 +131,7 @@ function judgeVersion(version: string): { refused?: string; note?: string } {
     return { refused: `接続先は MySQL ${version} です。対応しているのは 8.4 と 9.7 です` };
   }
   if ((major === 8 && minor === 4) || (major === 9 && minor === 7)) return {};
-  return { note: `MySQL ${version} では、動作を確かめていません。取り込んだ内容を確認してください` };
+  return { note: { code: "untestedVersion", product: MYSQL.label, version } };
 }
 
 export const MYSQL_SOURCE: Source = {
@@ -155,11 +155,11 @@ export function modelFromDefinition(
   definition: Definition,
 ): { model: Model; skipped: Skipped[]; partial?: true } {
   const skipped: Skipped[] = [];
-  const skip: Skip = (kind, target, detail = "") => skipped.push({ kind, name: target, detail });
+  const skip: Skip = (code, target, detail = "") => skipped.push({ code, name: target, detail });
 
   const found = source.prepare(definition, skip);
   const { note } = source.judgeVersion(found.version);
-  if (note) skip("DB の版", found.version, note);
+  if (note) skip("databaseVersion", found.version, note);
 
   // JSON にまとめた行の順番は決まっていないので、並べ直す
   const byTable = <T extends { table: string }>(items: T[], order: (a: T, b: T) => number) =>
@@ -176,16 +176,15 @@ export function modelFromDefinition(
   for (const t of [...found.tables].sort((a, b) => compare(a.name, b.name))) {
     if (t.type !== "BASE TABLE") {
       const view = viewsOf.get(t.name);
-      if (t.type === "SEQUENCE") skip("シーケンス", t.name);
+      if (t.type === "SEQUENCE") skip("sequence", t.name);
       else if (view) views.push(convertView(source, view, columnsOf.get(t.name) ?? [], found.database, skip));
-      else skip("ビュー", t.name, found.views ? "" : OLD_RESULT);
+      else skip("view", t.name, found.views ? "" : { code: "exportAgain" });
       continue;
     }
     if (/\bpartitioned\b/i.test(t.options ?? "")) {
-      skip("パーティションの定義", t.name, "普通のテーブルとして取り込みました");
+      skip("partitioning", t.name, { code: "plainTable" });
     }
-    if (t.engine !== null && !/^innodb$/i.test(t.engine))
-      skip("テーブルの指定", t.name, `ENGINE = ${t.engine}`);
+    if (t.engine !== null && !/^innodb$/i.test(t.engine)) skip("tableOption", t.name, `ENGINE = ${t.engine}`);
     const columns = columnsOf.get(t.name) ?? [];
     const table: DefinedTable = {
       name: t.name,
@@ -196,21 +195,15 @@ export function modelFromDefinition(
     addIndexes(source, table, indexesOf.get(t.name) ?? [], skip);
     tables.push(table);
   }
-  for (const c of found.checks)
-    skip("CHECK 制約", `${c.table}.${c.name}`, source.plainExpression(c.clause ?? ""));
-  for (const t of found.triggers) skip("トリガー", `${t.table}.${t.name}`);
-  for (const r of found.routines) skip("関数・プロシージャ", r.name);
-  for (const e of found.events) skip("イベント", e.name);
+  for (const c of found.checks) skip("check", `${c.table}.${c.name}`, source.plainExpression(c.clause ?? ""));
+  for (const t of found.triggers) skip("trigger", `${t.table}.${t.name}`);
+  for (const r of found.routines) skip("routine", r.name);
+  for (const e of found.events) skip("event", e.name);
   for (const [definer, owned] of Map.groupBy(found.views ?? [], (v) => v.definer ?? "")) {
-    if (definer !== "")
-      skip(
-        "ビューの作成者",
-        definer,
-        `DEFINER は取り込みません。DDL を流した人が作成者になります(ビュー ${owned.length} 件)`,
-      );
+    if (definer !== "") skip("definer", definer, { code: "definerDropped", views: owned.length });
   }
   const model = modelFromTables(source.product.database, name, tables, skipped, views);
-  skipped.sort((a, b) => compare(a.kind, b.kind) || compare(a.name, b.name));
+  skipped.sort(compareNotes);
   return { model, skipped, ...(seesEverything(definition) ? {} : { partial: true }) };
 }
 
@@ -233,9 +226,6 @@ function plainExpression(expression: string): string {
     .replace(/(^|[^\w$`'])_(?:utf8mb4|utf8mb3|latin1|ascii|binary|cp932|ujis|sjis)(?=')/g, "$1");
 }
 
-const HIDDEN_COLUMN = "権限がなく、見えないカラムがあります";
-const OLD_RESULT = "新しい問い合わせで書き出すと、ビューも取り込めます";
-
 function convertView(
   source: Source,
   v: NonNullable<Definition["views"]>[number],
@@ -246,22 +236,15 @@ function convertView(
   const kind = source.product.database;
   let sql: string | null = v.definition || null;
   if (sql === null) {
-    skip(
-      "定義を読めなかったビュー",
-      v.name,
-      `カラムだけを取り込みました。GRANT SELECT, SHOW VIEW ON ${quoted(database ?? "")}.${quoted(v.name)} の権限があれば読めます`,
-    );
+    const view = `${quoted(database ?? "")}.${quoted(v.name)}`;
+    skip("viewDefinition", v.name, { code: "columnsOnlyGrant", view });
   } else if (database !== null) {
     const plain = withoutDatabase(kind, sql, database);
     if (plain === undefined) {
-      skip(
-        "データベース名の残るビュー",
-        v.name,
-        `SELECT 文の中に ${database} という別名があり、区別できないので、データベース名を外していません`,
-      );
+      skip("viewDatabaseName", v.name, { code: "databaseAlias", database });
     } else sql = plain;
   }
-  if (v.algorithm && v.algorithm !== "UNDEFINED") skip("ビューの指定", v.name, `ALGORITHM = ${v.algorithm}`);
+  if (v.algorithm && v.algorithm !== "UNDEFINED") skip("viewOption", v.name, `ALGORITHM = ${v.algorithm}`);
   return {
     name: v.name,
     comment: null,
@@ -284,14 +267,14 @@ function convertColumn(source: Source, c: Definition["columns"][number], skip: S
   const onUpdate = extra.match(/on update (CURRENT_TIMESTAMP(?:\(\d\))?)/i)?.[1]?.toUpperCase();
   let value: string | undefined;
   if (/\bGENERATED\b/.test(extra) && c.generation) {
-    skip("生成列の式", label, `GENERATED ALWAYS AS (${source.plainExpression(c.generation)})`);
-  } else value = source.defaultOf(c, (detail) => skip("デフォルト", label, detail));
+    skip("generated", label, `GENERATED ALWAYS AS (${source.plainExpression(c.generation)})`);
+  } else value = source.defaultOf(c, (detail) => skip("default", label, detail));
   if (onUpdate !== undefined) {
-    if (value === undefined) skip("カラムの指定", label, `ON UPDATE ${onUpdate}`);
+    if (value === undefined) skip("columnOption", label, `ON UPDATE ${onUpdate}`);
     else value += ` ON UPDATE ${onUpdate}`;
   }
-  if (/\bINVISIBLE\b/.test(extra)) skip("カラムの指定", label, "INVISIBLE");
-  if (c.collated) skip("照合順序", label, "COLLATE の指定は取り込みません");
+  if (/\bINVISIBLE\b/.test(extra)) skip("columnOption", label, "INVISIBLE");
+  if (c.collated) skip("collation", label, { code: "collationDropped" });
   return {
     name: c.name,
     type,
@@ -337,11 +320,8 @@ function convertForeignKeys(
   for (const [name, columns] of Map.groupBy(found, (k) => k.name)) {
     const first = columns[0] as (typeof columns)[number];
     if (first.parentSchema !== database) {
-      skip(
-        "外部キー",
-        `${table}.${name}`,
-        `参照先の ${first.parentSchema}.${first.parent} が、取り込みの対象にありません`,
-      );
+      const parent = `${first.parentSchema}.${first.parent}`;
+      skip("foreignKey", `${table}.${name}`, { code: "parentMissing", parent });
       continue;
     }
     out.push({
@@ -362,18 +342,18 @@ function addIndexes(source: Source, table: DefinedTable, found: Definition["inde
     const label = `${table.name}.${name}`;
     const names = columns.map((c) => c.column ?? "");
     // 条件や式を落とすと意味が変わるので、全体を取り込まない
-    let reason: string | undefined;
-    if (first.type !== "BTREE" && first.type !== "HASH") reason = `${first.type} インデックス`;
-    else if (columns.some((c) => c.expression !== null)) reason = "式インデックス";
-    else if (columns.some((c) => c.part !== null)) reason = "カラムの先頭だけのインデックス";
+    let reason: Detail | undefined;
+    if (first.type !== "BTREE" && first.type !== "HASH") reason = { code: "indexMethod", method: first.type };
+    else if (columns.some((c) => c.expression !== null)) reason = { code: "expressionIndex" };
+    else if (columns.some((c) => c.part !== null)) reason = { code: "prefixIndex" };
     // カラムごとの権限しかないと、インデックスは見えても、そのカラムが見えないことがある
-    else if (names.some((n) => !table.columns.some((c) => c.name === n))) reason = HIDDEN_COLUMN;
+    else if (names.some((n) => !table.columns.some((c) => c.name === n))) reason = { code: "hiddenColumn" };
     if (reason !== undefined) {
-      skip("インデックス", label, reason);
+      skip("index", label, reason);
       continue;
     }
-    if (first.visible === "NO") skip("インデックスの指定", label, source.unusedIndex);
-    if (first.comment) skip("インデックスの指定", label, `COMMENT ${first.comment}`);
+    if (first.visible === "NO") skip("indexOption", label, source.unusedIndex);
+    if (first.comment) skip("indexOption", label, `COMMENT ${first.comment}`);
     if (name === "PRIMARY") {
       table.primaryKey = { columns: names };
       continue;

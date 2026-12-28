@@ -5,7 +5,7 @@ import {
   type Database,
   emptyModel,
   type Model,
-  nameProblem,
+  nameProblemOf,
   type ReferentialAction,
   type Relation,
   type Table,
@@ -14,7 +14,7 @@ import { parseComment } from "./comment.ts";
 import type { Skipped } from "./dialect.ts";
 import { dialectOf } from "./index.ts";
 import { atMostOne } from "./keys.ts";
-import type { NoteKind } from "./notes.ts";
+import type { Detail, NoteCode } from "./notes.ts";
 import { type DefinedView, viewsFrom } from "./view-definition.ts";
 
 export interface DefinedColumn extends Pick<Column, "name" | "type" | "notNull" | "default" | "identity"> {
@@ -46,23 +46,24 @@ export function modelFromTables(
   views: readonly DefinedView[] = [],
 ): Model {
   const { typeProblem } = dialectOf({ database });
-  const skip = (kind: NoteKind, target: string, detail: string) =>
-    skipped.push({ kind, name: target, detail });
+  const skip = (code: NoteCode, target: string, detail: Detail) =>
+    skipped.push({ code, name: target, detail });
   const tables = new Map<string, Table>();
 
   for (const t of defined) {
-    const problem = [t.name, ...t.columns.map((c) => c.name)].map(nameProblem).find((p) => p !== undefined);
+    const problem = [t.name, ...t.columns.map((c) => c.name)].map(nameProblemOf).find((p) => p !== undefined);
     const badType = t.columns.find((c) => typeProblem(c.type));
     if (problem || badType) {
-      const reason = problem ? `名前を扱えません(${problem})` : `カラム ${badType?.name} の型を扱えません`;
-      skip("テーブル", t.name, reason);
+      const column = badType?.name ?? "";
+      skip("table", t.name, problem ? { code: "badName", problem } : { code: "badType", column });
       continue;
     }
     const { foreignKeys: _, comment, columns, uniques, indexes, ...rest } = t;
-    const usable = <T extends { name: string }>(kind: NoteKind, items: T[] | undefined): T[] | undefined => {
+    const usable = <T extends { name: string }>(code: NoteCode, items: T[] | undefined): T[] | undefined => {
       const kept = items?.filter((i) => {
-        if (nameProblem(i.name)) skip(kind, `${t.name}.${i.name}`, "名前を扱えません");
-        return !nameProblem(i.name);
+        const problem = nameProblemOf(i.name);
+        if (problem) skip(code, `${t.name}.${i.name}`, { code: "badName" });
+        return !problem;
       });
       return kept?.length ? kept : undefined;
     };
@@ -70,8 +71,8 @@ export function modelFromTables(
       ...rest,
       ...parseComment(comment || null),
       columns: columns.map(({ comment: text, ...c }) => ({ ...c, ...parseComment(text || null) })),
-      uniques: usable("制約", uniques),
-      indexes: usable("インデックス", indexes),
+      uniques: usable("constraint", uniques),
+      indexes: usable("index", indexes),
     });
   }
 
@@ -82,13 +83,12 @@ export function modelFromTables(
     if (!child) continue;
     for (const f of t.foreignKeys) {
       const label = `${t.name}.${f.name}`;
-      if (!tables.has(f.parent))
-        skip("外部キー", label, `参照先の ${f.parent} が、取り込みの対象にありません`);
+      if (!tables.has(f.parent)) skip("foreignKey", label, { code: "parentMissing", parent: f.parent });
       else if (f.parentColumns.some((n) => !tables.get(f.parent)?.columns.some((c) => c.name === n)))
-        skip("外部キー", label, `参照先のカラムが ${f.parent} にありません`);
+        skip("foreignKey", label, { code: "parentColumnMissing", parent: f.parent });
       else if (f.columns.some((n) => !child.columns.some((c) => c.name === n)))
-        skip("外部キー", label, "権限がなく、見えないカラムがあります");
-      else if (nameProblem(f.name)) skip("外部キー", label, "名前を扱えません");
+        skip("foreignKey", label, { code: "hiddenColumn" });
+      else if (nameProblemOf(f.name)) skip("foreignKey", label, { code: "badName" });
       else {
         relations.push({
           name: f.name,

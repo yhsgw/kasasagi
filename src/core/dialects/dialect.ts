@@ -2,13 +2,14 @@
 import type { FoundIssue } from "../issue.ts";
 import type { Column, Identity, Model, ReferentialAction, Table } from "../model.ts";
 import type { QuerySyntax } from "../sql/query.ts";
-import type { NoteKind } from "./notes.ts";
+import type { Detail, NoteCode } from "./notes.ts";
 
 /** 取り込めなかったもの、または一部の指定が落ちたもの */
 export interface Skipped {
-  kind: NoteKind;
+  code: NoteCode;
+  /** 対象の名前。DB の中の名前がないものでは空 */
   name: string;
-  detail: string;
+  detail: Detail;
 }
 
 /** 画面で入力する接続先。空の項目は、環境変数などから補う */

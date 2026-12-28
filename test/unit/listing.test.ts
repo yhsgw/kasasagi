@@ -51,7 +51,7 @@ function report(mine: Model, theirs: Model, extra: Extra = {}): Report {
     ignore: extra.ignore ?? [],
   });
 }
-const check: Skipped = { kind: "CHECK 制約", name: "a.c", detail: "id > 0" };
+const check: Skipped = { code: "check", name: "a.c", detail: "id > 0" };
 const same = model([table("a", "id")]);
 
 describe("違いがないときの文", () => {

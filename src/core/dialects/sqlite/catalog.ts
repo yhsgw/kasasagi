@@ -7,7 +7,7 @@ import {
   modelFromTables,
 } from "../definition.ts";
 import type { Skipped } from "../dialect.ts";
-import type { NoteKind } from "../notes.ts";
+import { compareNotes, type Detail, type NoteCode } from "../notes.ts";
 import type { DefinedView } from "../view-definition.ts";
 import { type ParsedTable, parseCreateTable, parseCreateView } from "./parse.ts";
 import { canonicalType } from "./types.ts";
@@ -71,11 +71,11 @@ const ACTIONS: Record<string, ReferentialAction | undefined> = {
 
 const same = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
-type Skip = (kind: NoteKind, target: string, detail?: string) => void;
+type Skip = (code: NoteCode, target: string, detail?: Detail) => void;
 
 export function modelFromSqlite(name: string, found: SqliteDefinition): { model: Model; skipped: Skipped[] } {
   const skipped: Skipped[] = [...found.notes];
-  const skip: Skip = (kind, target, detail = "") => skipped.push({ kind, name: target, detail });
+  const skip: Skip = (code, target, detail = "") => skipped.push({ code, name: target, detail });
   const all = [...found.tables]
     // sqlite_ は SQLite、_cf_ は Cloudflare D1 が内部で使うテーブル
     .filter((t) => !/^(sqlite_|_cf_)/i.test(t.name) && t.type !== "shadow")
@@ -84,17 +84,17 @@ export function modelFromSqlite(name: string, found: SqliteDefinition): { model:
   const views: DefinedView[] = [];
   for (const t of all) {
     if (t.type === "view") views.push(convertView(t, skip));
-    else if (t.type === "virtual") skip("仮想テーブル", t.name);
+    else if (t.type === "virtual") skip("virtualTable", t.name);
     else tables.push(convertTable(t, all, skip));
   }
-  for (const t of found.triggers) skip("トリガー", `${t.table}.${t.name}`);
+  for (const t of found.triggers) skip("trigger", `${t.table}.${t.name}`);
   const model = modelFromTables("sqlite", name, tables, skipped, views);
-  return { model, skipped: skipped.sort((a, b) => compare(a.kind, b.kind) || compare(a.name, b.name)) };
+  return { model, skipped: skipped.sort(compareNotes) };
 }
 
 function convertView(t: SqliteTable, skip: Skip): DefinedView {
   const parsed = parseCreateView(t.sql ?? "");
-  if (!parsed) skip("定義を読めなかったビュー", t.name, "カラムだけを取り込みました");
+  if (!parsed) skip("viewDefinition", t.name, { code: "columnsOnly" });
   return {
     name: t.name,
     comment: parsed?.comment ?? null,
@@ -113,8 +113,8 @@ function convertTable(t: SqliteTable, all: readonly SqliteTable[], skip: Skip): 
   const [only] = keys;
   // integer だけの主キーは行の番号の別名で、NULL を入れると採番される
   const rowid = keys.length === 1 && only !== undefined && /^integer$/i.test(only.type) && !t.wr;
-  if (t.wr) skip("テーブルの指定", t.name, "WITHOUT ROWID");
-  if (t.strict) skip("テーブルの指定", t.name, "STRICT");
+  if (t.wr) skip("tableOption", t.name, "WITHOUT ROWID");
+  if (t.strict) skip("tableOption", t.name, "STRICT");
 
   const table: DefinedTable = {
     name: t.name,
@@ -129,7 +129,7 @@ function convertTable(t: SqliteTable, all: readonly SqliteTable[], skip: Skip): 
         };
       }
       if (c.pk > 0 && !c.notnull) {
-        skip("主キーの指定", `${t.name}.${c.name}`, "NULL を許していますが、DDL では NOT NULL を付けます");
+        skip("primaryKeyOption", `${t.name}.${c.name}`, { code: "nullablePrimaryKey" });
         return { ...column, notNull: true };
       }
       return column;
@@ -144,7 +144,7 @@ function convertTable(t: SqliteTable, all: readonly SqliteTable[], skip: Skip): 
     };
   }
   for (const o of parsed?.others ?? []) {
-    skip(o.kind, o.column === undefined ? t.name : `${t.name}.${o.column}`, o.text);
+    skip(o.code, o.column === undefined ? t.name : `${t.name}.${o.column}`, o.text);
   }
   addIndexes(table, t, parsed, skip);
   addForeignKeys(table, t, all, parsed);
@@ -158,8 +158,8 @@ function convertColumn(
   skip: Skip,
 ): DefinedColumn {
   const label = `${t.name}.${c.name}`;
-  if (c.hidden === 2 || c.hidden === 3) skip("生成列の式", label);
-  if (c.type === "") skip("カラムの指定", label, "型がないので、同じ扱いになる blob にしました");
+  if (c.hidden === 2 || c.hidden === 3) skip("generated", label);
+  if (c.type === "") skip("columnOption", label, { code: "untypedColumn" });
   return {
     name: c.name,
     type: c.type === "" ? "blob" : canonicalType(c.type),
@@ -183,12 +183,12 @@ function addIndexes(table: DefinedTable, t: SqliteTable, parsed: ParsedTable | u
     }
     if (i.origin !== "c") continue;
     const label = `${t.name}.${i.name}`;
-    if (i.columns.some((c) => c.name === null)) skip("インデックス", label, "式インデックス");
-    else if (i.partial) skip("インデックス", label, "部分インデックス");
+    if (i.columns.some((c) => c.name === null)) skip("index", label, { code: "expressionIndex" });
+    else if (i.partial) skip("index", label, { code: "partialIndex" });
     else {
       const collations = i.columns.filter((c) => c.coll !== null && !same(c.coll, "BINARY"));
       if (collations.length > 0) {
-        skip("インデックスの指定", label, collations.map((c) => `${c.name} COLLATE ${c.coll}`).join(", "));
+        skip("indexOption", label, collations.map((c) => `${c.name} COLLATE ${c.coll}`).join(", "));
       }
       const index = {
         name: i.name,

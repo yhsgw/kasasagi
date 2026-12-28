@@ -41,10 +41,9 @@ export async function readSqlite(files: readonly File[]): Promise<SqliteDefiniti
     const found = await read("db", dir);
     if (usesWal(database) && !wal) {
       found.notes.push({
-        kind: "WAL",
-        name: "反映前の変更",
-        detail:
-          "この DB は WAL 形式です。名前が -wal で終わるファイルが同じ場所にあれば、まだ反映されていない変更が入っているので、一緒に選んで取り込み直してください",
+        code: "wal",
+        name: "",
+        detail: { code: "unappliedChanges" },
       });
     }
     return found;

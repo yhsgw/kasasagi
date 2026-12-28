@@ -1,6 +1,7 @@
 // 既存の PostgreSQL の定義を読む。読み取り専用で、カタログだけを見る(テーブルのデータは読まない)。
 import pg from "pg";
-import { castKey, type Facts, type Fallout, type Use } from "../../core/alter/facts.ts";
+import { castKey, type Facts, type Fallout, type Link, type Use } from "../../core/alter/facts.ts";
+import type { NoteCode } from "../../core/dialects/notes.ts";
 import type {
   Catalog,
   CatalogColumn,
@@ -103,6 +104,46 @@ function explain(error: unknown, host: string | undefined): string {
 const notFromExtension = (catalog: string, oid: string) =>
   `not exists (select from pg_depend e where e.classid = '${catalog}'::regclass and e.objid = ${oid} and e.deptype = 'e')`;
 
+/** 一覧に出す順番。DB の照合順序によらず、いつも同じにする */
+const OTHERS: readonly NoteCode[] = [
+  "sequence",
+  "other",
+  "trigger",
+  "rule",
+  "externalTable",
+  "statistics",
+  "type",
+  "policy",
+  "routine",
+];
+const USES: readonly Fallout["kind"][] = [
+  "check",
+  "index",
+  "sequence",
+  "table",
+  "default",
+  "trigger",
+  "publication",
+  "view",
+  "otherDefinition",
+  "rule",
+  "foreignKey",
+  "statistics",
+  "exclusion",
+  "generatedColumn",
+  "policy",
+  "function",
+];
+/** 続けて並ぶ、同じ組のものの中を、種類の順にする。種類も同じものは、並びを変えない */
+function byKind<T extends { kind: Fallout["kind"] }>(
+  rows: readonly T[],
+  groupOf: (row: T) => unknown[],
+): T[] {
+  return [...Map.groupBy(rows, (r) => JSON.stringify(groupOf(r))).values()].flatMap((group) =>
+    group.sort((a, b) => USES.indexOf(a.kind) - USES.indexOf(b.kind)),
+  );
+}
+
 async function query(client: pg.Client, schema: string): Promise<Catalog> {
   const rows = async <T>(sql: string, values: unknown[]): Promise<T[]> =>
     (await client.query(sql, values)).rows as T[];
@@ -177,15 +218,15 @@ async function query(client: pg.Client, schema: string): Promise<Catalog> {
             k.confrelid as "refTable", fn.nspname as "refSchema", f.relname as "refName", k.confkey as "refColumns",
             k.confdeltype as "onDelete", k.confupdtype as "onUpdate",
             array_remove(array[
-              case when k.condeferrable then 'DEFERRABLE' end,
-              case when k.contype = 'f' and k.confmatchtype = 'f' then 'MATCH FULL' end,
-              case when k.contype = 'f' and not k.convalidated then 'NOT VALID' end,
-              case when to_jsonb(k) ->> 'conenforced' = 'false' then 'NOT ENFORCED' end,
-              case when to_jsonb(k) ->> 'conperiod' = 'true' then '期間の指定(WITHOUT OVERLAPS / PERIOD)' end,
-              case when k.confdelsetcols is not null then 'ON DELETE の対象カラムの指定' end,
-              case when i.indnatts > i.indnkeyatts and k.contype in ('p', 'u') then 'INCLUDE' end,
-              case when i.indnullsnotdistinct and k.contype = 'u' then 'NULLS NOT DISTINCT' end,
-              case when obj_description(k.oid, 'pg_constraint') is not null then '制約のコメント' end
+              case when k.condeferrable then 'deferrable' end,
+              case when k.contype = 'f' and k.confmatchtype = 'f' then 'matchFull' end,
+              case when k.contype = 'f' and not k.convalidated then 'notValid' end,
+              case when to_jsonb(k) ->> 'conenforced' = 'false' then 'notEnforced' end,
+              case when to_jsonb(k) ->> 'conperiod' = 'true' then 'period' end,
+              case when k.confdelsetcols is not null then 'deleteColumns' end,
+              case when i.indnatts > i.indnkeyatts and k.contype in ('p', 'u') then 'include' end,
+              case when i.indnullsnotdistinct and k.contype = 'u' then 'nullsNotDistinct' end,
+              case when obj_description(k.oid, 'pg_constraint') is not null then 'constraintComment' end
             ], null) as extras
        from pg_constraint k
        join pg_class c on c.oid = k.conrelid and c.relnamespace = $1
@@ -206,13 +247,13 @@ async function query(client: pg.Client, schema: string): Promise<Catalog> {
             not exists (select from unnest(string_to_array(i.indclass::text, ' ')::oid[]) x
                           join pg_opclass o on o.oid = x where not o.opcdefault) as "defaultOperators",
             array_remove(array[
-              case when i.indnatts > i.indnkeyatts then 'INCLUDE' end,
-              case when i.indnullsnotdistinct then 'NULLS NOT DISTINCT' end,
-              case when not i.indisvalid then '無効な状態(INVALID)' end,
-              case when c.reloptions is not null or c.reltablespace <> 0 then '表領域または格納パラメーター' end,
+              case when i.indnatts > i.indnkeyatts then 'include' end,
+              case when i.indnullsnotdistinct then 'nullsNotDistinct' end,
+              case when not i.indisvalid then 'invalid' end,
+              case when c.reloptions is not null or c.reltablespace <> 0 then 'storage' end,
               case when exists (select from unnest(string_to_array(i.indoption::text, ' ')::int[]) x
-                                 where x not in (0, 3)) then 'NULLS FIRST / LAST' end,
-              case when obj_description(c.oid, 'pg_class') is not null then 'インデックスのコメント' end
+                                 where x not in (0, 3)) then 'nullsOrder' end,
+              case when obj_description(c.oid, 'pg_class') is not null then 'indexComment' end
             ], null) as extras
        from pg_index i
        join pg_class c on c.oid = i.indexrelid and c.relnamespace = $1
@@ -225,39 +266,48 @@ async function query(client: pg.Client, schema: string): Promise<Catalog> {
   const views = await readViews(rows, schema, ns);
 
   const others = await rows<CatalogOther>(
-    `select case c.relkind when 'f' then '外部テーブル'
-                           when 'S' then 'シーケンス' else 'その他のオブジェクト' end as kind, c.relname as name
+    `select case c.relkind when 'f' then 'externalTable'
+                           when 'S' then 'sequence' else 'other' end as code, c.relname as name
        from pg_class c
       where c.relnamespace = $1 and c.relkind not in ('r', 'p', 'v', 'm', 'i', 'I', 't', 'c')
         and ${notFromExtension("pg_class", "c.oid")}
         and not (c.relkind = 'S' and exists (select from pg_depend d where d.classid = 'pg_class'::regclass
                  and d.objid = c.oid and d.deptype in ('a', 'i') and d.refobjsubid > 0))
      union all
-     select 'トリガー', c.relname || '.' || t.tgname
+     select 'trigger', c.relname || '.' || t.tgname
        from pg_trigger t join pg_class c on c.oid = t.tgrelid
       where c.relnamespace = $1 and not t.tgisinternal and t.tgparentid = 0
      union all
-     select '行レベルセキュリティのポリシー', c.relname || '.' || p.polname
+     select 'policy', c.relname || '.' || p.polname
        from pg_policy p join pg_class c on c.oid = p.polrelid where c.relnamespace = $1
      union all
-     select 'ルール', c.relname || '.' || r.rulename
+     select 'rule', c.relname || '.' || r.rulename
        from pg_rewrite r join pg_class c on c.oid = r.ev_class
       where c.relnamespace = $1 and r.rulename <> '_RETURN'
      union all
-     select '関数・プロシージャ', p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')'
+     select 'routine', p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')'
        from pg_proc p where p.pronamespace = $1 and ${notFromExtension("pg_proc", "p.oid")}
      union all
-     select '独自の型', t.typname
+     select 'type', t.typname
        from pg_type t left join pg_class c on c.oid = t.typrelid
       where t.typnamespace = $1 and ${notFromExtension("pg_type", "t.oid")}
         and (t.typtype in ('e', 'r') or c.relkind = 'c')
      union all
-     select '拡張統計情報', s.stxname from pg_statistic_ext s where s.stxnamespace = $1
-     order by 1, 2`,
+     select 'statistics', s.stxname from pg_statistic_ext s where s.stxnamespace = $1
+     order by 2`,
     ns,
   );
 
-  return { schema, tables, columns, sequences, constraints, indexes, views, others };
+  return {
+    schema,
+    tables,
+    columns,
+    sequences,
+    constraints,
+    indexes,
+    views,
+    others: others.sort((a, b) => OTHERS.indexOf(a.code) - OTHERS.indexOf(b.code)),
+  };
 }
 
 async function readFacts(client: pg.Client, schema: string): Promise<Facts> {
@@ -271,17 +321,17 @@ async function readFacts(client: pg.Client, schema: string): Promise<Facts> {
       where n.nspname = $1 and not exists (select from pg_type e where e.typarray = t.oid)`,
   );
 
-  const tables = await rows<{ name: string; linked: string | null; replica: boolean; unlogged: boolean }>(
+  const tables = await rows<{ name: string; linked: Link | null; replica: boolean; unlogged: boolean }>(
     `select c.relname as name, c.relreplident = 'i' as replica, c.relpersistence = 'u' as unlogged,
-            case when c.relkind = 'p' or c.relispartition then 'パーティションに分けたテーブルです'
+            case when c.relkind = 'p' or c.relispartition then 'partition'
                  when exists (select from pg_inherits i where c.oid in (i.inhrelid, i.inhparent))
-                   then '継承で、ほかのテーブルとつながっています'
-                 when c.reloftype <> 0 then '型から作ったテーブルです'
+                   then 'inheritance'
+                 when c.reloftype <> 0 then 'typed'
                  when exists (select from pg_attribute a join pg_class u on u.oid = a.attrelid
                                 join pg_type r on r.oid = c.reltype
                                where a.atttypid in (r.oid, r.typarray) and not a.attisdropped
                                  and u.relkind in ('r', 'p', 'm', 'f', 'c'))
-                   then 'このテーブルの行の型を、ほかで使っています' end as linked
+                   then 'rowType' end as linked
        from pg_class c join pg_namespace n on n.oid = c.relnamespace
       where n.nspname = $1 and c.relkind in ('r', 'p')`,
   );
@@ -303,17 +353,17 @@ async function readFacts(client: pg.Client, schema: string): Promise<Facts> {
      )
      select u.relname as "table", u.attname as "column",
             case u.classid
-              when 'pg_rewrite'::regclass then case when r.rulename = '_RETURN' then 'ビュー' else 'ルール' end
-              when 'pg_policy'::regclass then '行レベルセキュリティのポリシー'
-              when 'pg_attrdef'::regclass then '生成列'
+              when 'pg_rewrite'::regclass then case when r.rulename = '_RETURN' then 'view' else 'rule' end
+              when 'pg_policy'::regclass then 'policy'
+              when 'pg_attrdef'::regclass then 'generatedColumn'
               when 'pg_constraint'::regclass then
-                case k.contype when 'c' then 'CHECK 制約' when 'x' then '排他制約'
-                               when 'f' then '外部キー' else 'ほかの定義' end
-              when 'pg_class'::regclass then case when o.relkind in ('i', 'I') then 'インデックス' else 'ほかの定義' end
-              when 'pg_statistic_ext'::regclass then '拡張統計情報'
-              when 'pg_proc'::regclass then '関数'
-              when 'pg_publication_rel'::regclass then 'パブリケーション'
-              else 'ほかの定義' end as kind,
+                case k.contype when 'c' then 'check' when 'x' then 'exclusion'
+                               when 'f' then 'foreignKey' else 'otherDefinition' end
+              when 'pg_class'::regclass then case when o.relkind in ('i', 'I') then 'index' else 'otherDefinition' end
+              when 'pg_statistic_ext'::regclass then 'statistics'
+              when 'pg_proc'::regclass then 'function'
+              when 'pg_publication_rel'::regclass then 'publication'
+              else 'otherDefinition' end as kind,
             coalesce(v.relname, p.polname, g.attname, k.conname, o.relname, s.stxname, f.proname, b.pubname, '')
               as name
        from used u
@@ -343,9 +393,9 @@ async function readFacts(client: pg.Client, schema: string): Promise<Facts> {
                                    join pg_opclass q on q.oid = x where not q.opcdefault))
      union all
      -- トリガーの関数の中身は読めないので、どのカラムを使うかは分からない
-     select t.relname, null, 'トリガー', g.tgname
+     select t.relname, null, 'trigger', g.tgname
        from pg_trigger g join target t on t.oid = g.tgrelid where not g.tgisinternal
-     order by 1, 3, 4, 2`,
+     order by 1, 4, 2`,
   );
 
   const keys = await rows<{ table: string; name: string }>(
@@ -433,7 +483,10 @@ async function readFacts(client: pg.Client, schema: string): Promise<Facts> {
     unusableKeys: byTable(keys),
     unlogged: new Set(tables.filter((t) => t.unlogged).map((t) => t.name)),
     looseCollations: byTable(loose),
-    uses: uses.map(({ column, ...u }) => ({ ...u, ...(column === null ? {} : { column }) })),
+    uses: byKind(uses, (u) => [u.table]).map(({ column, ...u }) => ({
+      ...u,
+      ...(column === null ? {} : { column }),
+    })),
     collatedIndexes,
     sequences,
     fallout,
@@ -509,38 +562,38 @@ async function readFallout(rows: <T>(sql: string) => Promise<T[]>): Promise<Fall
      )
      select h.tab as "table", h.col as "column", h.key, h.fate, x.kind, coalesce(x.name, '') as name, x.owner
        from hit h, lateral (
-         select case when r.rulename = '_RETURN' then 'ビュー' else 'ルール' end as kind,
+         select case when r.rulename = '_RETURN' then 'view' else 'rule' end as kind,
                 case when r.rulename = '_RETURN' then v.relname else r.rulename end as name, null::name as owner
            from pg_rewrite r join pg_class v on v.oid = r.ev_class
           where h.classid = 'pg_rewrite'::regclass and r.oid = h.objid
          union all
-         select case k.contype when 'c' then 'CHECK 制約' when 'x' then '排他制約' when 'f' then '外部キー' else 'ほかの定義' end,
+         select case k.contype when 'c' then 'check' when 'x' then 'exclusion' when 'f' then 'foreignKey' else 'otherDefinition' end,
                 k.conname, (select t.relname from target t where t.oid = k.conrelid)
            from pg_constraint k
           where h.classid = 'pg_constraint'::regclass and k.oid = h.objid
             and (h.fate = 'blocks' or k.contype in ('c', 'x'))
          union all
-         select case when a.attgenerated <> '' then '生成列' else 'デフォルト' end,
+         select case when a.attgenerated <> '' then 'generatedColumn' else 'default' end,
                 a.attname, (select t.relname from target t where t.oid = a.attrelid)
            from pg_attrdef e join pg_attribute a on a.attrelid = e.adrelid and a.attnum = e.adnum
           where h.classid = 'pg_attrdef'::regclass and e.oid = h.objid and h.fate = 'blocks'
          union all
-         select 'トリガー', g.tgname, null from pg_trigger g
+         select 'trigger', g.tgname, null from pg_trigger g
           where h.classid = 'pg_trigger'::regclass and g.oid = h.objid and not g.tgisinternal
          union all
-         select '行レベルセキュリティのポリシー', p.polname, null from pg_policy p
+         select 'policy', p.polname, null from pg_policy p
           where h.classid = 'pg_policy'::regclass and p.oid = h.objid
          union all
-         select '拡張統計情報', s.stxname, null from pg_statistic_ext s
+         select 'statistics', s.stxname, null from pg_statistic_ext s
           where h.classid = 'pg_statistic_ext'::regclass and s.oid = h.objid
          union all
-         select 'パブリケーション', b.pubname, null from pg_publication_rel l join pg_publication b on b.oid = l.prpubid
+         select 'publication', b.pubname, null from pg_publication_rel l join pg_publication b on b.oid = l.prpubid
           where h.classid = 'pg_publication_rel'::regclass and l.oid = h.objid
          union all
-         select '関数', f.proname, null from pg_proc f where h.classid = 'pg_proc'::regclass and f.oid = h.objid
+         select 'function', f.proname, null from pg_proc f where h.classid = 'pg_proc'::regclass and f.oid = h.objid
          union all
-         select case c.relkind when 'S' then 'シーケンス' when 'i' then 'インデックス' when 'I' then 'インデックス'
-                               when 'r' then 'テーブル' when 'p' then 'テーブル' else 'ほかの定義' end,
+         select case c.relkind when 'S' then 'sequence' when 'i' then 'index' when 'I' then 'index'
+                               when 'r' then 'table' when 'p' then 'table' else 'otherDefinition' end,
                 c.relname, null
            from pg_class c
           where h.classid = 'pg_class'::regclass and c.oid = h.objid and c.relnamespace <> 'pg_toast'::regnamespace
@@ -548,13 +601,13 @@ async function readFallout(rows: <T>(sql: string) => Promise<T[]>): Promise<Fall
             and not (c.relkind in ('i', 'I') and exists (select from pg_constraint k where k.conindid = c.oid
                                                             and k.conrelid = (select indrelid from pg_index where indexrelid = c.oid)))
          union all
-         select 'ほかの定義', (pg_identify_object(h.classid, h.objid, h.sub)).identity, null
+         select 'otherDefinition', (pg_identify_object(h.classid, h.objid, h.sub)).identity, null
           where h.fate = 'blocks' and h.classid not in (select unnest(array['pg_rewrite', 'pg_constraint', 'pg_attrdef',
                   'pg_trigger', 'pg_policy', 'pg_statistic_ext', 'pg_publication_rel', 'pg_proc', 'pg_class']::regclass[]))
        ) x
-      order by 1, 2 nulls first, 3 nulls first, 4, 5, 6`,
+      order by 1, 2 nulls first, 3 nulls first, 4, 6`,
   );
-  return found.map(({ column, key, owner, ...f }) => ({
+  return byKind(found, (f) => [f.table, f.column, f.key, f.fate]).map(({ column, key, owner, ...f }) => ({
     ...f,
     ...(column === null ? {} : { column }),
     ...(key === null ? {} : { key }),
@@ -567,17 +620,18 @@ type Rows = <T>(sql: string, values: unknown[]) => Promise<T[]>;
 async function readViews(rows: Rows, schema: string, ns: number[]): Promise<CatalogView[]> {
   const views = await rows<Omit<CatalogView, "definition">>(
     `select c.oid, c.relname as name, c.relkind = 'm' as materialized, c.relispopulated as populated,
+            coalesce(m.amname, '') as "accessMethod",
             obj_description(c.oid, 'pg_class') as comment, c.reloptions as options,
             array_remove(array[
-              case when c.reltablespace <> 0 then '表領域' end,
-              case when c.relkind = 'm' and m.amname <> 'heap' then 'アクセスメソッド ' || m.amname end,
+              case when c.reltablespace <> 0 then 'tablespace' end,
+              case when c.relkind = 'm' and m.amname <> 'heap' then 'accessMethod' end,
               case when exists (select from pg_attribute a join pg_type t on t.oid = a.atttypid
                                  where a.attrelid = c.oid and a.attnum > 0 and c.relkind = 'm'
                                    and (coalesce(a.attstattarget, -1) >= 0
                                         -- 版によっては、サーバーが自分の印も入れる
                                         or exists (select from unnest(a.attoptions) o where o like 'n_distinct%')
                                         or a.attcompression <> '' or a.attstorage <> t.typstorage))
-                   then 'カラムの統計か格納の指定' end
+                   then 'columnStorage' end
             ], null) as extras
        from pg_class c
        left join pg_am m on m.oid = c.relam

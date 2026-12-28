@@ -3,12 +3,14 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { type Comparison, compareModels, type Difference } from "../../src/core/compare/diff.ts";
 import { renameCandidates } from "../../src/core/compare/renames.ts";
+import { noteText } from "../../src/core/compare/report.ts";
 import { generateDdl } from "../../src/core/dialects/index.ts";
 import { NOTE_CODES } from "../../src/core/dialects/notes.ts";
 import { renameColumn, renameTable } from "../../src/core/edit.ts";
 import { parseModel, validateModel } from "../../src/core/file.ts";
 import { type Column, type Database, emptyModel, type Model, type Table } from "../../src/core/model.ts";
 import { generateModel } from "../generate.ts";
+import { writtenNotes } from "../notes.ts";
 
 const library = parseModel(
   readFileSync(new URL("../../examples/library-views.kasasagi.json", import.meta.url), "utf8"),
@@ -391,10 +393,10 @@ describe("取り込みで図にできなかったもの", () => {
     );
     const theirs = pg(table("t", ["id", { name: "d", type: "text" }]));
     const skipped = [
-      { kind: "インデックス", name: "i", detail: "部分インデックス: CREATE INDEX i …" },
-      { kind: "テーブル", name: "ghost", detail: "名前を扱えません" },
-      { kind: "生成列の式", name: "t.d", detail: "GENERATED ALWAYS AS (1)" },
-      { kind: "CHECK 制約", name: "t.c", detail: "CHECK (id > 0)" },
+      { code: "index", name: "i", detail: "部分インデックス: CREATE INDEX i …" },
+      { code: "table", name: "ghost", detail: "名前を扱えません" },
+      { code: "generated", name: "t.d", detail: "GENERATED ALWAYS AS (1)" },
+      { code: "check", name: "t.c", detail: "CHECK (id > 0)" },
     ] as const;
     const found = withDatabase(mine, theirs, { skipped });
     expect(brief(found)).toEqual([
@@ -403,12 +405,12 @@ describe("取り込みで図にできなかったもの", () => {
       "remove index:t.i (unreadable)",
     ]);
     // 理由として使ったものは、もう一度は出さない
-    expect(found.differences.map((d) => d.because?.detail)).toEqual([
+    expect(found.differences.map((d) => d.because && noteText(d.because).detail)).toEqual([
       "名前を扱えません",
       "GENERATED ALWAYS AS (1)",
       "部分インデックス: CREATE INDEX i …",
     ]);
-    expect(found.notes).toEqual([
+    expect(writtenNotes(found.notes)).toEqual([
       {
         id: "note:check:t.c",
         code: "check",
@@ -422,10 +424,10 @@ describe("取り込みで図にできなかったもの", () => {
 
   test("版の注意、作成者、パーティションの一つ一つは、確認を求めない。作成者の名前は出さない", () => {
     const skipped = [
-      { kind: "DB の版", name: "12.0", detail: "確かめていない版" },
-      { kind: "ビューの作成者", name: "admin@%", detail: "DEFINER は取り込みません" },
-      { kind: "パーティション", name: "logs_1", detail: "" },
-      { kind: "トリガー", name: "t.a", detail: "" },
+      { code: "databaseVersion", name: "12.0", detail: "確かめていない版" },
+      { code: "definer", name: "admin@%", detail: "DEFINER は取り込みません" },
+      { code: "partition", name: "logs_1", detail: "" },
+      { code: "trigger", name: "t.a", detail: "" },
     ] as const;
     const { notes } = withDatabase(pg(), pg(), { skipped });
     expect(notes.map((n) => [n.id, n.review])).toEqual([
@@ -438,7 +440,7 @@ describe("取り込みで図にできなかったもの", () => {
   });
 
   test("識別子は重ならない", () => {
-    const codes = Object.values(NOTE_CODES);
+    const codes = NOTE_CODES;
     expect(new Set(codes).size).toBe(codes.length);
     for (const c of codes) expect(c).toMatch(/^[a-z][A-Za-z]+$/);
     // PostgreSQL の一部の種類は SQL の中に書いてあり、型検査では付け忘れに気づけない
@@ -446,7 +448,7 @@ describe("取り込みで図にできなかったもの", () => {
     const others = source.match(/const others = [\s\S]*?\n {2}\);/)?.[0] ?? "";
     const kinds = [...others.matchAll(/(?:select|then|else) '([^']+)'/g)].map((m) => m[1]);
     expect(kinds.length).toBeGreaterThan(8);
-    expect(kinds.filter((k) => !Object.keys(NOTE_CODES).includes(k as string))).toEqual([]);
+    expect(kinds.filter((k) => !NOTE_CODES.some((c) => c === k))).toEqual([]);
   });
 });
 
@@ -598,4 +600,11 @@ test("比べても、もとのモデルは変わらない", () => {
   renameCandidates(mine, theirs, withDatabase(mine, theirs));
   expect(JSON.stringify([mine, theirs])).toBe(before);
   expect(generateDdl(mine)).toBe(generateDdl(library));
+});
+
+// 表示の言葉を直したときに、うっかり指紋の側も直さないように
+test("指紋に使う文と表示の文は、互いに読み込まない", () => {
+  const source = (path: string) => readFileSync(new URL(`../../src/core/${path}`, import.meta.url), "utf8");
+  expect(source("compare/fingerprint-text.ts")).not.toMatch(/from ".*note-text/);
+  expect(source("dialects/note-text.ts")).not.toMatch(/from ".*fingerprint/);
 });

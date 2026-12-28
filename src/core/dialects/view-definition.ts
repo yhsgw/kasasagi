@@ -1,9 +1,9 @@
 // DB から読んだビューの定義を、モデルに変換する。どの DB でも共通に使う。DB への接続は含まない。
-import { type Database, nameProblem, type View } from "../model.ts";
+import { type Database, nameProblemOf, type View } from "../model.ts";
 import { scan } from "../sql/lexer.ts";
 import { parseComment } from "./comment.ts";
 import { dialectOf } from "./index.ts";
-import type { NoteKind } from "./notes.ts";
+import type { Detail, NoteCode } from "./notes.ts";
 
 export interface DefinedView extends Omit<View, "sql" | "columns" | "logicalName" | "comment"> {
   comment: string | null;
@@ -12,7 +12,7 @@ export interface DefinedView extends Omit<View, "sql" | "columns" | "logicalName
   columns: { name: string; type?: string | undefined; comment: string | null }[];
 }
 
-type Skip = (kind: NoteKind, target: string, detail: string) => void;
+type Skip = (code: NoteCode, target: string, detail: Detail) => void;
 
 /** ファイルに書く形にする。前後の空白だけを除き、途中は変えない */
 export const toLines = (sql: string): string[] => {
@@ -24,17 +24,15 @@ export const toLines = (sql: string): string[] => {
 export function viewsFrom(database: Database, defined: readonly DefinedView[], skip: Skip): View[] {
   const { typeProblem } = dialectOf({ database });
   return defined.flatMap(({ comment, sql, columns, ...rest }): View[] => {
-    const problem = [rest.name, ...columns.map((c) => c.name)].map(nameProblem).find((p) => p !== undefined);
+    const problem = [rest.name, ...columns.map((c) => c.name)]
+      .map(nameProblemOf)
+      .find((p) => p !== undefined);
     if (problem) {
-      skip(
-        rest.materialized ? "マテリアライズドビュー" : "ビュー",
-        rest.name,
-        `名前を扱えません(${problem})`,
-      );
+      skip(rest.materialized ? "materializedView" : "view", rest.name, { code: "badName", problem });
       return [];
     }
     if (columns.length === 0) {
-      skip("カラムを読めなかったビュー", rest.name, "元のテーブルかカラムが、なくなっているかもしれません");
+      skip("viewColumns", rest.name, { code: "columnsUnknown" });
     }
     return [
       {

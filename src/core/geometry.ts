@@ -1,7 +1,17 @@
 // ER 図の寸法と線の経路。画面の実測に頼らず計算で決めるので、
 // 画面の外にある大量のテーブルも、描画せずに線を引ける。
-import type { Cardinality, Column, Item, Model, Position, Relation, Table, ViewColumn } from "./model.ts";
-import { isView, resolveType, viewLabel } from "./model.ts";
+import type {
+  Cardinality,
+  Column,
+  Item,
+  Model,
+  Position,
+  Relation,
+  Table,
+  ViewColumn,
+  ViewKind,
+} from "./model.ts";
+import { isView, resolveType, viewKind } from "./model.ts";
 
 /** 図に表示する名前 */
 export type NameMode = "logical" | "physical" | "both";
@@ -74,6 +84,11 @@ export function columnTypeLabel(model: Pick<Model, "domains">, column: Row, mode
 
 /** 見出しの右端に出すビューの種類の、文字の大きさの割合 */
 export const KIND_SCALE = 0.84;
+/**
+ * 見出しで、ビューの種類のために空ける幅。
+ * 自動配置の計算に入り、結果はモデルのファイルに保存される。出す文字を変えても、ここは変えない
+ */
+const KIND_WIDTHS: Record<ViewKind, number> = { view: 38, materializedView: 139 };
 
 export interface TableSize {
   width: number;
@@ -109,8 +124,8 @@ export function tableSize(
   }
   const rows = shown?.length ?? Math.max(table.columns.length, 1);
   const body = MARK + names + GAP + types + PADDING;
-  const kind = viewLabel(table);
-  const aside = kind === undefined ? HANDLE : textWidth(kind) * KIND_SCALE + GAP;
+  const kind = viewKind(table);
+  const aside = kind === undefined ? HANDLE : KIND_WIDTHS[kind] * KIND_SCALE + GAP;
   const title = textWidth(displayName(table, mode)) * 1.1 + PADDING * 2 + aside;
   return {
     width: Math.round(Math.min(Math.max(body, title, 140), 520)),

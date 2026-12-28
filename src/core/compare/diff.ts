@@ -3,7 +3,7 @@
 import { commentText } from "../dialects/comment.ts";
 import type { Skipped } from "../dialects/dialect.ts";
 import { dialectOf } from "../dialects/index.ts";
-import { NOTE_CODES, type NoteCode, type NoteKind } from "../dialects/notes.ts";
+import type { Detail, NoteCode } from "../dialects/notes.ts";
 import { defaultPrimaryKeyName } from "../dialects/postgresql/check.ts";
 import {
   type Column,
@@ -57,9 +57,9 @@ export interface Difference {
 export interface Note {
   id: string;
   code: NoteCode;
-  kind: NoteKind;
   name: string;
-  detail: string;
+  /** 同じ対象のものが複数あれば、まとめて並べる */
+  details: readonly Detail[];
   /** 人の確認が要るか。版の注意などは、知らせるだけにする */
   review: boolean;
 }
@@ -130,23 +130,23 @@ export function idFor(d: Pick<Difference, "object" | "table" | "name" | "field">
 /** 知らせるだけのもの。作成者は接続した人の名前と同じことがあるので、名前を持たない */
 const INFORMATION: readonly NoteCode[] = ["databaseVersion", "definer", "partition"];
 
+/** 確認済みの記録に入るので、変えない */
+const WAL_ID = "note:wal:反映前の変更";
+
 function notesFrom(skipped: readonly Skipped[]): Note[] {
   // 名前には「テーブル.カラム」のように、はじめから点が入る
   const plain = (name: string) => (/^[\p{L}\p{N}_$.-]+$/u.test(name) ? name : JSON.stringify(name));
-  const groups = Map.groupBy(skipped, (s) => {
-    const code = NOTE_CODES[s.kind];
-    return code === "definer" ? `note:${code}` : `note:${code}:${plain(s.name)}`;
+  const groups = Map.groupBy(skipped, ({ code, name }) => {
+    if (code === "wal") return WAL_ID;
+    return code === "definer" ? `note:${code}` : `note:${code}:${plain(name)}`;
   });
   return [...groups].map(([id, same]) => {
-    const { kind, name } = same[0] as Skipped;
-    const code = NOTE_CODES[kind];
-    const details = code === "definer" ? [] : same.map((s) => s.detail).filter((d) => d !== "");
+    const { code, name } = same[0] as Skipped;
     return {
       id,
       code,
-      kind,
       name: code === "definer" ? "" : name,
-      detail: details.join("\n"),
+      details: code === "definer" ? [] : same.map((s) => s.detail).filter((d) => d !== ""),
       review: !INFORMATION.includes(code),
     };
   });

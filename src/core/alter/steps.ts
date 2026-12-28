@@ -28,7 +28,7 @@ import {
 } from "../model.ts";
 import { Checker, type Checks } from "./checks.ts";
 import { castPath, convert, isText } from "./convert.ts";
-import { describeAction, type Held, listUses, namesIn } from "./judge.ts";
+import { describeAction, type Held, listUses, type Named, namesIn } from "./judge.ts";
 import { dropsKey, keysOf } from "./needs.ts";
 import type { Alteration } from "./plan.ts";
 import { constraintSlot, inOrder, type Move, relationSlot } from "./renames.ts";
@@ -213,8 +213,8 @@ class Steps {
       const uses = this.a.facts.uses.filter(
         (u) => u.table === table && (d.object === "table" || u.column === undefined || u.column === d.name),
       );
-      const views = uses.filter((u) => u.kind === "ビュー");
-      const triggers = uses.filter((u) => u.kind === "トリガー");
+      const views = uses.filter((u) => u.kind === "view");
+      const triggers = uses.filter((u) => u.kind === "trigger");
       own.forEach((m, i) => {
         const base = { table, difference: d };
         const [from, to] = [m.from, m.to].map((n) => visible(idName(n)));
@@ -515,22 +515,21 @@ class Steps {
       keys.map((k) => k.columns),
     );
 
-    const users: { kind: string; name: string }[] = judge
+    const users: Named[] = judge
       .usesOf(table, c.name)
-      .filter((u) => !(u.kind === "インデックス" && dropped.has(u.name)));
+      .filter((u) => !(u.kind === "index" && dropped.has(u.name)));
     if (!isText(to))
       for (const i of facts.collatedIndexes)
         if (i.table === table && i.column === c.name && !dropped.has(i.name))
-          users.push({ kind: "インデックス", name: i.name });
+          users.push({ kind: "index", name: i.name });
     if (!isSorted(to)) {
-      const LABELS = { primaryKey: "主キー", unique: "ユニーク制約", index: "インデックス" };
-      for (const k of keys) users.push({ kind: LABELS[k.object], name: k.name });
+      for (const k of keys) users.push({ kind: k.object, name: k.name });
       for (const i of before.indexes ?? [])
         if (!i.unique && !dropped.has(i.name) && has(i.columns.map((x) => x.name)))
-          users.push({ kind: "インデックス", name: i.name });
+          users.push({ kind: "index", name: i.name });
     }
     const [triggers, others] = [true, false].map((x) =>
-      users.filter((u) => (u.kind === "トリガー") === x),
+      users.filter((u) => (u.kind === "trigger") === x),
     ) as [typeof users, typeof users];
     const beyond = [...checks.beyond];
     if (others.length > 0)

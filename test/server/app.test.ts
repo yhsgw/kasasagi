@@ -3,6 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import type { createApp } from "../../src/server/app.ts";
+import type { Imported } from "../../src/server/import/index.ts";
+import { written } from "../notes.ts";
 import { openApp } from "./opened.ts";
 
 const example = await readFile(new URL("../../examples/shop.kasasagi.json", import.meta.url), "utf8");
@@ -244,6 +246,7 @@ describe("書き出したファイルからの取り込み", () => {
   });
   test("確かめていない版は、続けて知らせる", async () => {
     const res = await send("mysql", definition({ version: "9.8.0" }));
-    expect(await res.json()).toMatchObject({ skipped: [{ kind: "DB の版", name: "9.8.0" }] });
+    const { skipped } = (await res.json()) as Imported;
+    expect({ skipped: written(skipped) }).toMatchObject({ skipped: [{ kind: "DB の版", name: "9.8.0" }] });
   });
 });

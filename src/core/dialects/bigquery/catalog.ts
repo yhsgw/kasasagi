@@ -3,7 +3,7 @@ import * as z from "zod";
 import { compare, freeName, type Model, type Table } from "../../model.ts";
 import { type DefinedColumn, type DefinedTable, modelFromTables } from "../definition.ts";
 import type { Skipped } from "../dialect.ts";
-import type { NoteKind } from "../notes.ts";
+import { compareNotes, type Detail, type NoteCode } from "../notes.ts";
 import type { DefinedView } from "../view-definition.ts";
 import { withPartitionColumn } from "./partition.ts";
 import { canonicalType } from "./types.ts";
@@ -132,19 +132,19 @@ export function parseDefinition(texts: readonly string[]): BigQueryTable[] | und
 }
 
 /** 型のほかに、図に出せるもの */
-const KINDS: Record<string, NoteKind | undefined> = {
-  EXTERNAL: "外部テーブル",
-  SNAPSHOT: "スナップショット",
+const KINDS: Record<string, NoteCode | undefined> = {
+  EXTERNAL: "externalTable",
+  SNAPSHOT: "snapshot",
 };
 
-type Skip = (kind: NoteKind, target: string, detail?: string) => void;
+type Skip = (code: NoteCode, target: string, detail?: Detail) => void;
 
 export function modelFromDefinition(
   name: string,
   found: readonly BigQueryTable[],
 ): { model: Model; skipped: Skipped[] } {
   const skipped: Skipped[] = [];
-  const skip: Skip = (kind, target, detail = "") => skipped.push({ kind, name: target, detail });
+  const skip: Skip = (code, target, detail = "") => skipped.push({ code, name: target, detail });
   const all = [...found].sort((a, b) => compare(a.tableReference.tableId, b.tableReference.tableId));
   const dataset =
     all.find((t) => isTable(t) || isView(t))?.tableReference.datasetId ??
@@ -155,9 +155,9 @@ export function modelFromDefinition(
   for (const t of all) {
     const { datasetId, tableId } = t.tableReference;
     if (!isTable(t) && !isView(t))
-      skip(KINDS[t.type ?? ""] ?? "テーブルでないもの", tableId, KINDS[t.type ?? ""] ? "" : (t.type ?? ""));
+      skip(KINDS[t.type ?? ""] ?? "notTable", tableId, KINDS[t.type ?? ""] ? "" : (t.type ?? ""));
     else if (datasetId !== dataset)
-      skip("別のデータセット", `${datasetId}.${tableId}`, `${dataset} だけを取り込みました`);
+      skip("otherDataset", `${datasetId}.${tableId}`, { code: "onlyDataset", dataset });
     else if (tables.has(tableId) || views.has(tableId)) continue;
     else if (isView(t)) views.set(tableId, convertView(t, skip));
     else tables.set(tableId, convertTable(t, skip));
@@ -165,7 +165,7 @@ export function modelFromDefinition(
   const model = modelFromTables("bigquery", name, [...tables.values()], skipped, [...views.values()]);
   return {
     model: { ...model, ...(dataset === "" ? {} : { schema: dataset }) },
-    skipped: skipped.sort((a, b) => compare(a.kind, b.kind) || compare(a.name, b.name)),
+    skipped: skipped.sort(compareNotes),
   };
 }
 
@@ -175,21 +175,17 @@ const isView = (t: BigQueryTable): boolean => t.type === "VIEW" || t.type === "M
 function convertView(t: BigQueryTable, skip: Skip): DefinedView {
   const { tableId } = t.tableReference;
   const materialized = t.type === "MATERIALIZED_VIEW";
-  noteTableSettings(t, materialized ? "マテリアライズドビューの指定" : "ビューの指定", skip);
+  noteTableSettings(t, materialized ? "materializedViewOption" : "viewOption", skip);
   const fields = t.schema?.fields ?? [];
   for (const f of fields) noteSettings(`${tableId}.${f.name}`, f, skip);
   // 書かれていないときも、古い SQL を意味する
   const legacy = !materialized && t.view?.useLegacySql !== false;
   const query = (materialized ? t.materializedView?.query : t.view?.query) || null;
   if (legacy) {
-    skip(
-      "古い SQL のビュー",
-      tableId,
-      "カラムだけを取り込みました。SELECT 文は GoogleSQL で書き直してください",
-    );
-  } else if (query === null) skip("定義を読めなかったビュー", tableId, "カラムだけを取り込みました");
-  if (t.view?.userDefinedFunctionResources?.length) skip("ビューの指定", tableId, "ビューの中の関数の定義");
-  if (t.view?.privacyPolicy) skip("ビューの指定", tableId, "privacy_policy");
+    skip("legacyView", tableId, { code: "columnsOnlyLegacy" });
+  } else if (query === null) skip("viewDefinition", tableId, { code: "columnsOnly" });
+  if (t.view?.userDefinedFunctionResources?.length) skip("viewOption", tableId, { code: "viewFunctions" });
+  if (t.view?.privacyPolicy) skip("viewOption", tableId, "privacy_policy");
   return {
     name: tableId,
     comment: t.description ?? null,
@@ -211,7 +207,7 @@ function materializedSettings(t: BigQueryTable, skip: Skip): Partial<DefinedView
   const refresh = Number(refreshIntervalMs ?? DEFAULT_REFRESH * 60_000) / 60_000;
   const staleness = minutesOf(t.maxStaleness);
   if (t.maxStaleness && staleness === undefined)
-    skip("マテリアライズドビューの指定", t.tableReference.tableId, `max_staleness(${t.maxStaleness})`);
+    skip("materializedViewOption", t.tableReference.tableId, `max_staleness(${t.maxStaleness})`);
   return {
     ...partitioning(t),
     ...(t.clustering?.fields?.length ? { clusterBy: t.clustering.fields } : {}),
@@ -230,23 +226,25 @@ function minutesOf(interval: string | null | undefined): number | undefined {
   return minutes > 0 ? minutes : undefined;
 }
 
-function noteTableSettings(t: BigQueryTable, kind: NoteKind, skip: Skip): void {
-  const settings: [string, unknown][] = [
-    ["わかりやすい名前", t.friendlyName],
-    ["ラベル", Object.keys(t.labels ?? {}).join(", ")],
-    ["有効期限", t.expirationTime && "expiration_timestamp"],
-    ["パーティションの有効期限", t.timePartitioning?.expirationMs && "partition_expiration_days"],
-    ["パーティションでの絞り込みの必須", t.requirePartitionFilter && "require_partition_filter"],
-    ["照合順序", t.defaultCollation],
-    ["丸め方", t.defaultRoundingMode],
-    ["暗号化の鍵", t.encryptionConfiguration && "kms_key_name"],
-  ];
-  for (const [what, value] of settings) if (value) skip(kind, t.tableReference.tableId, `${what}(${value})`);
+function noteTableSettings(t: BigQueryTable, code: NoteCode, skip: Skip): void {
+  const named = (value: unknown, name: string) => (value ? name : undefined);
+  const settings = [
+    ["friendlyName", t.friendlyName],
+    ["labels", Object.keys(t.labels ?? {}).join(", ")],
+    ["expiration", named(t.expirationTime, "expiration_timestamp")],
+    ["partitionExpiration", named(t.timePartitioning?.expirationMs, "partition_expiration_days")],
+    ["partitionFilter", named(t.requirePartitionFilter, "require_partition_filter")],
+    ["collationSetting", t.defaultCollation],
+    ["roundingMode", t.defaultRoundingMode],
+    ["encryptionKey", named(t.encryptionConfiguration, "kms_key_name")],
+  ] as const;
+  for (const [what, value] of settings)
+    if (value) skip(code, t.tableReference.tableId, { code: what, value });
 }
 
 function convertTable(t: BigQueryTable, skip: Skip): DefinedTable {
   const { tableId, datasetId } = t.tableReference;
-  noteTableSettings(t, "テーブルの指定", skip);
+  noteTableSettings(t, "tableOption", skip);
   const { primaryKey, foreignKeys } = t.tableConstraints ?? {};
   const names: string[] = [];
   return {
@@ -293,7 +291,7 @@ function convertColumn(table: string, f: Field, skip: Skip): DefinedColumn {
   const required = f.mode?.toUpperCase() === "REQUIRED";
   const generated = f.generatedColumn;
   const expression = generated?.generatedExpressionInfo?.generationExpression;
-  if (expression) skip("生成列の式", label, expression);
+  if (expression) skip("generated", label, expression);
   const identity = generated && !generated.generatedExpressionInfo;
   return {
     name: f.name,
@@ -312,14 +310,14 @@ function convertColumn(table: string, f: Field, skip: Skip): DefinedColumn {
 
 /** モデルで扱えない指定を知らせる。入れ子の中も見る */
 function noteSettings(label: string, f: Field, skip: Skip): void {
-  if (f.collation) skip("カラムの指定", label, `照合順序(${f.collation})`);
-  if (f.roundingMode) skip("カラムの指定", label, `丸め方(${f.roundingMode})`);
-  if (f.policyTags?.names?.length || f.dataPolicies?.length) skip("カラムの指定", label, "アクセスの制限");
+  if (f.collation) skip("columnOption", label, { code: "collationSetting", value: f.collation });
+  if (f.roundingMode) skip("columnOption", label, { code: "roundingMode", value: f.roundingMode });
+  if (f.policyTags?.names?.length || f.dataPolicies?.length)
+    skip("columnOption", label, { code: "accessControl" });
   for (const inner of f.fields ?? []) {
     const name = `${label}.${inner.name}`;
-    if (inner.description) skip("入れ子のカラムの説明", name, inner.description);
-    if (inner.defaultValueExpression)
-      skip("入れ子のカラムのデフォルト値", name, inner.defaultValueExpression);
+    if (inner.description) skip("nestedDescription", name, inner.description);
+    if (inner.defaultValueExpression) skip("nestedDefault", name, inner.defaultValueExpression);
     noteSettings(name, inner, skip);
   }
 }

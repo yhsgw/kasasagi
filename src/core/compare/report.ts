@@ -1,6 +1,7 @@
 // 比べた結果を、読む人のための文字と markdown、プログラムのための JSON にする。
 // 1 件ごとの言葉は、画面の一覧でも使う。
 import { dialectOf } from "../dialects/index.ts";
+import { detailText, NOTE_NAMES, targetText } from "../dialects/note-text.ts";
 import type { Column, Index, PrimaryKey, Relation, Table, View } from "../model.ts";
 import { type Difference, idName, type Note, type ObjectKind } from "./diff.ts";
 import { type Ignored, isHistory, type Report, type Target } from "./evaluate.ts";
@@ -13,8 +14,15 @@ export function formatReport(report: Report, format: Format): string {
   return format === "json" ? toJson(report) : toText(report, format === "markdown");
 }
 
+/** 図にできないものの、人が読む文 */
+export const noteText = (n: Note) => ({
+  kind: NOTE_NAMES[n.code],
+  name: targetText(n),
+  detail: n.details.map(detailText).join("\n"),
+});
+
 function toJson(r: Report): string {
-  const note = ({ id, code, name, detail }: Note) => ({ id, kind: code, name, detail });
+  const note = (n: Note) => ({ id: n.id, ...noteText(n), kind: n.code });
   return safeJson({
     outputVersion: 1,
     result: r.result,
@@ -221,7 +229,10 @@ export function describeDifference(d: Difference, r: Pick<Report, "theirs" | "ch
   };
   const why: Part[][] = [];
   if (d.likelySame) why.push(["書き方だけの違いに見えますが、確かではありません"]);
-  if (d.because) why.push([`理由: ${d.because.kind} `, { code: d.because.detail || d.because.name }]);
+  if (d.because) {
+    const { kind, name, detail } = noteText(d.because);
+    why.push([`理由: ${kind} `, { code: detail || name }]);
+  }
   if (d.hidden) why.push(["権限が足りず、見えていないだけかもしれません"]);
   if (r.changed.has(d.id)) why.push([REVIEW_AGAIN]);
   const field = d.field && d.op !== "rename" ? fieldLabel(d.field) : undefined;
@@ -235,10 +246,11 @@ export function describeDifference(d: Difference, r: Pick<Report, "theirs" | "ch
 }
 
 export function describeNote(n: Note, r: Pick<Report, "changed">): Description {
+  const { kind, name, detail } = noteText(n);
   return {
-    place: n.name,
-    what: n.kind,
-    body: [n.detail === "" ? "名前だけが分かります。中身が変わっても気づけません" : { code: n.detail }],
+    place: name,
+    what: kind,
+    body: [detail === "" ? "名前だけが分かります。中身が変わっても気づけません" : { code: detail }],
     why: r.changed.has(n.id) ? [[REVIEW_AGAIN]] : [],
   };
 }
@@ -320,14 +332,16 @@ function toText(r: Report, markdown: boolean): string {
   const fromDatabase = r.theirs.kind === "database" || r.theirs.kind === "file";
   if (r.notCompared.length === 0 && fromDatabase) item("図にできない定義は、見つかりませんでした");
   for (const n of r.notCompared) {
-    const { what, body, why } = describeNote(n, r);
-    item(`${what} ${code(n.name)}: ${[body, ...why].map(write).join("。")}${id(n.id)}`);
+    const { place, what, body, why } = describeNote(n, r);
+    item(`${what} ${code(place)}: ${[body, ...why].map(write).join("。")}${id(n.id)}`);
   }
   for (const text of notCompared(r.theirs)) item(text);
 
   const extra: string[] = [];
-  for (const n of r.information)
-    extra.push(`${n.kind}${n.name ? ` ${code(n.name)}` : ""}${n.detail ? `: ${code(n.detail)}` : ""}`);
+  for (const n of r.information) {
+    const { kind, name, detail } = noteText(n);
+    extra.push(`${kind}${name ? ` ${code(name)}` : ""}${detail ? `: ${code(detail)}` : ""}`);
+  }
   for (const [kind, count] of Object.entries(r.ignored)) {
     extra.push(`${IGNORED[kind as Ignored]}の違い ${count} 件は、見ないことにして除きました`);
   }

@@ -36,6 +36,18 @@ export const describeRefusal = ({ reason, because }: Blocked, report: Report): s
     ? `一緒に取り入れる ${titleOf(because, report)} が${CAUSES[reason]}ので、取り入れられません。`
     : REFUSALS[reason];
 
+/** 操作のあとに出す知らせ */
+export interface Message {
+  text: string;
+  /** 取り入れられないという知らせなら、その理由。note は、図にできない定義 */
+  refusal?: Blocked | "note";
+}
+/** その理由を、もう知らせに出しているか */
+export function isShown({ refusal }: Message, wanted: Blocked | "note"): boolean {
+  if (refusal === undefined || refusal === "note" || wanted === "note") return refusal === wanted;
+  return refusal.reason === wanted.reason && refusal.because?.id === wanted.because?.id;
+}
+
 const SHOWN = 3;
 /** 一緒に選ばれたか、外れたもの。なければ空 */
 export function describeChosen(others: readonly Difference[], on: boolean, report: Report): string {

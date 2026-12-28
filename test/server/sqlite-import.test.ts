@@ -12,6 +12,7 @@ import { type Model, resolveType } from "../../src/core/model.ts";
 import { importFiles } from "../../src/server/import/index.ts";
 import { differencesFrom, expectSampleComparison, sampleTables } from "../compare-samples.ts";
 import { generateModel } from "../generate.ts";
+import { written } from "../notes.ts";
 import { builtinNamesModel, cyclicModel } from "../samples.ts";
 import { forSqlite, trickySqlite } from "../sqlite-samples.ts";
 import { sqliteViews } from "../view-samples.ts";
@@ -140,7 +141,7 @@ CREATE VIEW loads AS SELECT load_extension('x') AS x;
     broken: "SELECT * FROM missing",
   });
   expect(model.views.find((v) => v.name === "endless")?.columns).toEqual([{ name: "n" }]);
-  expect(skipped.map((s) => `${s.kind} ${s.name}`)).toEqual([
+  expect(written(skipped).map((s) => `${s.kind} ${s.name}`)).toEqual([
     "カラムを読めなかったビュー broken",
     "カラムを読めなかったビュー loads",
     "カラムを読めなかったビュー looped",
@@ -173,7 +174,9 @@ CREATE TABLE _cf_KV (key TEXT PRIMARY KEY);
 
 test("取り込めないものを、黙って落とさずに知らせる", async () => {
   const text = ({ model, skipped }: Awaited<ReturnType<typeof open>>) =>
-    `${serializeModel(model)}${skipped.map((s) => JSON.stringify(s)).join("\n")}\n`;
+    `${serializeModel(model)}${written(skipped)
+      .map((s) => JSON.stringify(s))
+      .join("\n")}\n`;
   const database = text(await open(makeDatabase(UNSUPPORTED)));
   await expect(database).toMatchFileSnapshot("../frozen/sqlite/import-unsupported.txt");
   expect(text(await fromSql(UNSUPPORTED))).toBe(database);
@@ -224,7 +227,7 @@ test("WAL 形式の DB は、反映前の変更を黙って見落とさない", 
   );
   const alone = await open(path);
   expect(alone.model.tables.map((t) => t.name)).toEqual(["one"]);
-  expect(alone.skipped).toEqual([
+  expect(written(alone.skipped)).toEqual([
     expect.objectContaining({ kind: "WAL", detail: expect.stringMatching(/-wal/) }),
   ]);
   const both = await open(`${path}-wal`, path);
@@ -245,7 +248,7 @@ describe("信頼できないファイル", () => {
       CREATE TABLE read AS SELECT readfile('/etc/passwd') AS a;`);
     expect(existsSync(target)).toBe(false);
     expect(model.tables.map((t) => t.name)).toEqual(["ok"]);
-    expect(skipped.map((s) => s.kind)).toEqual(Array(3).fill("実行できなかった文"));
+    expect(written(skipped).map((s) => s.kind)).toEqual(Array(3).fill("実行できなかった文"));
   });
 
   test("問い合わせの結果でテーブルを作る文は、大きなデータを作れるので断る", async () => {
@@ -256,7 +259,7 @@ describe("信頼できないファイル", () => {
       CREATE TABLE big AS SELECT randomblob(50000000) b FROM (${rows}) p, (${rows}) q;
       CREATE TEMP TABLE big2 AS SELECT randomblob(50000000) b FROM (${rows}) p, (${rows}) q;`);
     expect(model.tables.map((t) => t.name)).toEqual(["ok"]);
-    expect(skipped.map((s) => [s.kind, s.name])).toEqual([
+    expect(written(skipped).map((s) => [s.kind, s.name])).toEqual([
       ["実行できなかった文", "big"],
       ["実行できなかった文", "big2"],
     ]);
@@ -276,7 +279,7 @@ describe("信頼できないファイル", () => {
       ALTER TABLE b DROP COLUMN d;`);
     expect(model.tables.map((t) => [t.name, t.columns.map((c) => c.name)])).toEqual([["b", ["y", "z"]]]);
     expect(model.tables[0]?.indexes).toEqual([{ name: "a_x", columns: [{ name: "y" }] }]);
-    expect(skipped.map((s) => s.kind)).toEqual(["CHECK 制約", "トリガー"]);
+    expect(written(skipped).map((s) => s.kind)).toEqual(["CHECK 制約", "トリガー"]);
     // ビューの中の名前も、SQLite が書き換える
     expect(model.views[0]).toEqual({
       name: "v",

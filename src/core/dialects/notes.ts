@@ -1,60 +1,144 @@
-// 取り込みの一覧に出す種類と、コマンドの出力で使う英語の識別子。
-// 識別子は、出力を読むプログラムと確認済みの記録が使うので、一度決めたら変えない。
-export const NOTE_CODES = {
-  "CHECK 制約": "check",
-  DOMAIN: "domain",
-  "DB の版": "databaseVersion",
-  WAL: "wal",
-  イベント: "event",
-  インデックス: "index",
-  インデックスの指定: "indexOption",
-  カラムの指定: "columnOption",
-  カラムを読めなかったビュー: "viewColumns",
-  シーケンス: "sequence",
-  スナップショット: "snapshot",
-  その他のオブジェクト: "other",
-  データベース名の残るビュー: "viewDatabaseName",
-  テーブル: "table",
-  テーブルでないもの: "notTable",
-  テーブルの指定: "tableOption",
-  デフォルト: "default",
-  トリガー: "trigger",
-  パーティション: "partition",
-  パーティションの定義: "partitioning",
-  ビュー: "view",
-  ビューの作成者: "definer",
-  ビューの指定: "viewOption",
-  ビューの誤り: "viewError",
-  マテリアライズドビュー: "materializedView",
-  マテリアライズドビューの指定: "materializedViewOption",
-  ルール: "rule",
-  一時的なビュー: "temporaryView",
-  主キー: "primaryKey",
-  主キーの指定: "primaryKeyOption",
-  仮想テーブル: "virtualTable",
-  入れ子のカラムのデフォルト値: "nestedDefault",
-  入れ子のカラムの説明: "nestedDescription",
-  別のデータセット: "otherDataset",
-  制約: "constraint",
-  制約の指定: "constraintOption",
-  制約トリガー: "constraintTrigger",
-  "古い SQL のビュー": "legacyView",
-  外部キー: "foreignKey",
-  外部キーの動作: "foreignKeyAction",
-  外部テーブル: "externalTable",
-  実行できなかった文: "statement",
-  定義を読めなかったビュー: "viewDefinition",
-  拡張統計情報: "statistics",
-  採番の指定: "identityOption",
-  排他制約: "exclusion",
-  "期間(PERIOD)": "period",
-  照合順序: "collation",
-  独自の型: "type",
-  生成列の式: "generated",
-  継承: "inheritance",
-  行レベルセキュリティのポリシー: "policy",
-  "関数・プロシージャ": "routine",
-} as const;
+// 取り込みの一覧に出す種類と説明の、識別子。人が読む文は note-text.ts で作る。
+import { compare, type NameProblem } from "../model.ts";
+import type { Skipped } from "./dialect.ts";
 
-export type NoteKind = keyof typeof NOTE_CODES;
-export type NoteCode = (typeof NOTE_CODES)[NoteKind];
+/**
+ * 図にできないものの種類。並びは、一覧に出す順番。
+ * コマンドの出力を読むプログラムと、確認済みの記録が使うので、一度決めたら変えない。
+ */
+export const NOTE_CODES = [
+  "check",
+  "databaseVersion",
+  "domain",
+  "wal",
+  "other",
+  "event",
+  "index",
+  "indexOption",
+  "columnOption",
+  "viewColumns",
+  "sequence",
+  "snapshot",
+  "table",
+  "notTable",
+  "tableOption",
+  "default",
+  "viewDatabaseName",
+  "trigger",
+  "partition",
+  "partitioning",
+  "view",
+  "definer",
+  "viewOption",
+  "viewError",
+  "materializedView",
+  "materializedViewOption",
+  "rule",
+  "temporaryView",
+  "primaryKey",
+  "primaryKeyOption",
+  "virtualTable",
+  "nestedDefault",
+  "nestedDescription",
+  "otherDataset",
+  "constraint",
+  "constraintOption",
+  "constraintTrigger",
+  "legacyView",
+  "foreignKey",
+  "foreignKeyAction",
+  "externalTable",
+  "viewDefinition",
+  "statement",
+  "statistics",
+  "exclusion",
+  "identityOption",
+  "period",
+  "collation",
+  "type",
+  "generated",
+  "inheritance",
+  "policy",
+  "routine",
+] as const;
+export type NoteCode = (typeof NOTE_CODES)[number];
+
+/** 説明の種類と、文に入れる値 */
+interface Details {
+  // 名前と型
+  badName: { problem?: NameProblem | undefined };
+  badType: { column: string };
+  // 外部キー
+  parentMissing: { parent: string };
+  parentColumnMissing: { parent: string };
+  hiddenColumn: unknown;
+  unreadableActions: unknown;
+  // インデックス。definition は、作る文が分かるときだけ
+  expressionIndex: { definition?: string };
+  partialIndex: { definition?: string };
+  operatorClass: { definition?: string };
+  indexMethod: { method: string; definition?: string };
+  badIndexName: { definition: string };
+  prefixIndex: unknown;
+  // テーブル、カラム、制約の指定
+  plainTable: unknown;
+  onlyParentTable: unknown;
+  inheritedColumns: unknown;
+  rowSecurity: unknown;
+  storageOption: unknown;
+  collationDropped: unknown;
+  identitySettings: unknown;
+  domainExpanded: { lost: readonly string[] };
+  periodOption: unknown;
+  deleteColumns: unknown;
+  constraintComment: unknown;
+  invalidIndex: unknown;
+  indexComment: unknown;
+  usesSequence: { expression: string };
+  unreadableBytes: { expression: string };
+  nullablePrimaryKey: unknown;
+  untypedColumn: unknown;
+  // ビュー
+  columnsUnknown: unknown;
+  columnsOnly: unknown;
+  columnsOnlyGrant: { view: string };
+  columnsOnlyLegacy: unknown;
+  databaseAlias: { database: string };
+  definerDropped: { views: number };
+  exportAgain: unknown;
+  viewFunctions: unknown;
+  tablespace: unknown;
+  accessMethod: { method: string };
+  columnStorage: unknown;
+  // BigQuery の指定
+  friendlyName: { value: string };
+  labels: { value: string };
+  expiration: { value: string };
+  partitionExpiration: { value: string };
+  partitionFilter: { value: string };
+  collationSetting: { value: string };
+  roundingMode: { value: string };
+  encryptionKey: { value: string };
+  accessControl: unknown;
+  onlyDataset: { dataset: string };
+  // 読み方
+  untestedVersion: { product: string; version: string; withoutPeriods?: true };
+  notDefinition: unknown;
+  unappliedChanges: unknown;
+}
+export type DetailCode = keyof Details;
+type DetailOf = { [C in DetailCode]: { code: C } & Details[C] }[DetailCode];
+
+/** 図にできないものの説明。文字列は、DB の定義などから来た、そのまま出すもの */
+export type Detail = string | DetailOf;
+
+/** 説明の文を作る表。どの種類も欠かせない */
+export type DetailTexts = { [C in DetailCode]: (values: Details[C]) => string };
+export const detailWriter =
+  (texts: DetailTexts) =>
+  (detail: Detail): string =>
+    typeof detail === "string" ? detail : (texts[detail.code] as (values: Detail) => string)(detail);
+
+const RANKS: ReadonlyMap<NoteCode, number> = new Map(NOTE_CODES.map((code, i) => [code, i]));
+export const compareNotes = (a: Skipped, b: Skipped): number =>
+  (RANKS.get(a.code) ?? 0) - (RANKS.get(b.code) ?? 0) || compare(a.name, b.name);

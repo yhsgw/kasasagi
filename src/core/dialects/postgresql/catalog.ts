@@ -7,7 +7,7 @@ import {
   emptyModel,
   type Index,
   type Model,
-  nameProblem,
+  nameProblemOf,
   type ReferentialAction,
   type Relation,
   type Table,
@@ -16,7 +16,7 @@ import {
 import { parseComment } from "../comment.ts";
 import type { Skipped } from "../dialect.ts";
 import { atMostOne } from "../keys.ts";
-import type { NoteKind } from "../notes.ts";
+import type { Detail, NoteCode } from "../notes.ts";
 import { type DefinedView, viewsFrom } from "../view-definition.ts";
 import { defaultPrimaryKeyName } from "./check.ts";
 import { canonicalType, typeProblem } from "./types.ts";
@@ -68,8 +68,8 @@ export interface CatalogConstraint {
   refColumns: number[] | null;
   onDelete: string;
   onUpdate: string;
-  /** モデルで表せない指定。DEFERRABLE など */
-  extras: string[];
+  /** モデルで表せない指定 */
+  extras: Extra[];
 }
 
 export interface CatalogIndex {
@@ -83,7 +83,7 @@ export interface CatalogIndex {
   hasExpression: boolean;
   partial: boolean;
   defaultOperators: boolean;
-  extras: string[];
+  extras: Extra[];
 }
 
 export interface CatalogView {
@@ -97,12 +97,13 @@ export interface CatalogView {
   options: string[] | null;
   /** 中身が入っているか。普通のビューでは、いつも真 */
   populated: boolean;
-  /** モデルで表せない指定 */
-  extras: string[];
+  accessMethod: string;
+  /** モデルで表せない指定。accessMethod は、既定でないもの */
+  extras: (Extra | "accessMethod")[];
 }
 
 export interface CatalogOther {
-  kind: NoteKind;
+  code: NoteCode;
   name: string;
 }
 
@@ -116,6 +117,26 @@ export interface Catalog {
   views: CatalogView[];
   others: CatalogOther[];
 }
+
+/** 問い合わせが返す、モデルで表せない指定と、その説明 */
+export const EXTRAS = {
+  deferrable: "DEFERRABLE",
+  matchFull: "MATCH FULL",
+  notValid: "NOT VALID",
+  notEnforced: "NOT ENFORCED",
+  period: { code: "periodOption" },
+  deleteColumns: { code: "deleteColumns" },
+  include: "INCLUDE",
+  nullsNotDistinct: "NULLS NOT DISTINCT",
+  nullsOrder: "NULLS FIRST / LAST",
+  constraintComment: { code: "constraintComment" },
+  indexComment: { code: "indexComment" },
+  invalid: { code: "invalidIndex" },
+  storage: { code: "storageOption" },
+  tablespace: { code: "tablespace" },
+  columnStorage: { code: "columnStorage" },
+} as const satisfies Record<string, Detail>;
+export type Extra = keyof typeof EXTRAS;
 
 const ACTIONS: Record<string, ReferentialAction | undefined> = {
   r: "restrict",
@@ -132,8 +153,8 @@ const SERIALS = new Map([
 
 export function modelFromCatalog(name: string, catalog: Catalog): { model: Model; skipped: Skipped[] } {
   const skipped: Skipped[] = [];
-  const skip = (kind: NoteKind, target: string, detail: string) =>
-    skipped.push({ kind, name: target, detail });
+  const skip = (code: NoteCode, target: string, detail: Detail) =>
+    skipped.push({ code, name: target, detail });
 
   const columnsOf = Map.groupBy(catalog.columns, (c) => c.table);
   const sequences = new Map(catalog.sequences.map((s) => [`${s.table}.${s.column}`, s]));
@@ -142,27 +163,24 @@ export function modelFromCatalog(name: string, catalog: Catalog): { model: Model
 
   for (const t of catalog.tables) {
     if (t.isPartition) {
-      skip("パーティション", t.name, "親のテーブルだけを取り込みます");
+      skip("partition", t.name, { code: "onlyParentTable" });
       continue;
     }
     const columns = columnsOf.get(t.oid) ?? [];
-    const problem = [t.name, ...columns.map((c) => c.name)].map(nameProblem).find((p) => p !== undefined);
+    const problem = [t.name, ...columns.map((c) => c.name)].map(nameProblemOf).find((p) => p !== undefined);
     const badType = columns.find(
-      (c) => typeProblem(c.domain?.type ?? c.type) || (c.domain && nameProblem(c.domain.name)),
+      (c) => typeProblem(c.domain?.type ?? c.type) || (c.domain && nameProblemOf(c.domain.name)),
     );
     if (problem || badType) {
-      skip(
-        "テーブル",
-        t.name,
-        problem ? `名前を扱えません(${problem})` : `カラム ${badType?.name} の型を扱えません`,
-      );
+      const column = badType?.name ?? "";
+      skip("table", t.name, problem ? { code: "badName", problem } : { code: "badType", column });
       continue;
     }
-    if (t.kind === "p") skip("パーティションの定義", t.name, "普通のテーブルとして取り込みました");
-    if (t.inherits) skip("継承", t.name, "親から受け継ぐカラムも、このテーブルのものとして取り込みました");
-    if (t.unlogged) skip("テーブルの指定", t.name, "UNLOGGED");
-    if (t.rowSecurity) skip("テーブルの指定", t.name, "行レベルセキュリティ");
-    if (t.storage) skip("テーブルの指定", t.name, "表領域または格納パラメーター");
+    if (t.kind === "p") skip("partitioning", t.name, { code: "plainTable" });
+    if (t.inherits) skip("inheritance", t.name, { code: "inheritedColumns" });
+    if (t.unlogged) skip("tableOption", t.name, "UNLOGGED");
+    if (t.rowSecurity) skip("tableOption", t.name, { code: "rowSecurity" });
+    if (t.storage) skip("tableOption", t.name, { code: "storageOption" });
     tables.set(t.oid, {
       name: t.name,
       ...parseComment(t.comment),
@@ -181,15 +199,15 @@ export function modelFromCatalog(name: string, catalog: Catalog): { model: Model
     const table = tables.get(c.table);
     if (!table) continue;
     const label = `${table.name}.${c.name}`;
-    if (c.type === "c") skip("CHECK 制約", label, c.definition);
-    else if (c.type === "x") skip("排他制約", label, c.definition);
-    else if (c.type === "t") skip("制約トリガー", label, c.definition);
+    if (c.type === "c") skip("check", label, c.definition);
+    else if (c.type === "x") skip("exclusion", label, c.definition);
+    else if (c.type === "t") skip("constraintTrigger", label, c.definition);
     if (c.type !== "p" && c.type !== "u") continue;
-    if (nameProblem(c.name)) {
-      skip("制約", label, "名前を扱えません");
+    if (nameProblemOf(c.name)) {
+      skip("constraint", label, { code: "badName" });
       continue;
     }
-    for (const extra of c.extras) skip("制約の指定", label, extra);
+    for (const extra of c.extras) skip("constraintOption", label, EXTRAS[extra]);
     const columns = columnNames(c.table, c.columns);
     if (c.type === "p") {
       const isDefault = c.name === defaultPrimaryKeyName(table.name);
@@ -207,10 +225,10 @@ export function modelFromCatalog(name: string, catalog: Catalog): { model: Model
     if (!table) continue;
     const reason = unsupportedIndex(i);
     if (reason !== undefined) {
-      skip("インデックス", i.name, `${reason}: ${i.definition}`);
+      skip("index", i.name, reason);
       continue;
     }
-    for (const extra of i.extras) skip("インデックスの指定", i.name, extra);
+    for (const extra of i.extras) skip("indexOption", i.name, EXTRAS[extra]);
     const index: Index = {
       name: i.name,
       ...(i.unique ? { unique: true } : {}),
@@ -229,16 +247,12 @@ export function modelFromCatalog(name: string, catalog: Catalog): { model: Model
     if (c.type !== "f" || !child) continue;
     const label = `${child.name}.${c.name}`;
     const parent = tables.get(c.refTable);
-    if (!parent || nameProblem(c.name)) {
+    if (!parent || nameProblemOf(c.name)) {
       const target = `${c.refSchema}.${c.refName}`;
-      skip(
-        "外部キー",
-        label,
-        parent ? "名前を扱えません" : `参照先の ${target} が、取り込みの対象にありません`,
-      );
+      skip("foreignKey", label, parent ? { code: "badName" } : { code: "parentMissing", parent: target });
       continue;
     }
-    for (const extra of c.extras) skip("制約の指定", label, extra);
+    for (const extra of c.extras) skip("constraintOption", label, EXTRAS[extra]);
     const columns = columnNames(c.table, c.columns);
     const [onDelete, onUpdate] = [ACTIONS[c.onDelete], ACTIONS[c.onUpdate]];
     relations.push({
@@ -251,7 +265,7 @@ export function modelFromCatalog(name: string, catalog: Catalog): { model: Model
     });
   }
 
-  for (const o of catalog.others) skip(o.kind, o.name, "");
+  for (const o of catalog.others) skip(o.code, o.name, "");
 
   const model = validateModel({
     ...emptyModel(name),
@@ -264,12 +278,12 @@ export function modelFromCatalog(name: string, catalog: Catalog): { model: Model
   return { model, skipped };
 }
 
-type Skip = (kind: NoteKind, target: string, detail: string) => void;
+type Skip = (code: NoteCode, target: string, detail: Detail) => void;
 
 const isOn = (value: string): boolean => /^(t(rue)?|on|y(es)?|1)$/i.test(value);
 
 function convertView(v: CatalogView, columns: readonly CatalogColumn[], skip: Skip): DefinedView {
-  const kind = v.materialized ? "マテリアライズドビューの指定" : "ビューの指定";
+  const code = v.materialized ? "materializedViewOption" : "viewOption";
   const view: DefinedView = {
     name: v.name,
     comment: v.comment,
@@ -289,11 +303,14 @@ function convertView(v: CatalogView, columns: readonly CatalogColumn[], skip: Sk
       if (isOn(value)) view.security = "invoker";
     } else if (name === "check_option" && (value === "local" || value === "cascaded")) {
       view.checkOption = value;
-    } else skip(kind, v.name, option);
+    } else skip(code, v.name, option);
   }
-  for (const extra of v.extras) skip(kind, v.name, extra);
+  for (const extra of v.extras) {
+    if (extra !== "accessMethod") skip(code, v.name, EXTRAS[extra]);
+    else skip(code, v.name, { code: "accessMethod", method: v.accessMethod });
+  }
   for (const c of columns) {
-    if (c.default !== null) skip("ビューの指定", `${v.name}.${c.name}`, `DEFAULT ${c.default}`);
+    if (c.default !== null) skip("viewOption", `${v.name}.${c.name}`, `DEFAULT ${c.default}`);
   }
   return view;
 }
@@ -310,7 +327,7 @@ function convertColumn(
   let expression = c.default ?? undefined;
 
   if (c.generated !== "") {
-    skip("生成列の式", label, `GENERATED ALWAYS AS (${expression ?? ""})`);
+    skip("generated", label, `GENERATED ALWAYS AS (${expression ?? ""})`);
     expression = undefined;
   }
   const serial = SERIALS.get(type);
@@ -318,8 +335,8 @@ function convertColumn(
     type = serial;
     expression = undefined;
   }
-  if (sequence?.customized) skip("採番の指定", label, "開始値、増分などの指定は取り込みません");
-  if (c.collated) skip("照合順序", label, "COLLATE の指定は取り込みません");
+  if (sequence?.customized) skip("identityOption", label, { code: "identitySettings" });
+  if (c.collated) skip("collation", label, { code: "collationDropped" });
 
   if (c.domain) {
     const { domain } = c;
@@ -330,8 +347,7 @@ function convertColumn(
         domain.notNull ? "NOT NULL" : "",
         domain.default === null ? "" : `DEFAULT ${domain.default}`,
       ].filter((s) => s !== "");
-      const detail = lost.length > 0 ? `${lost.join("、")} は取り込みません。` : "";
-      skip("DOMAIN", domain.name, `${detail}型ドメインとして取り込み、DDL では元の型に展開します`);
+      skip("domain", domain.name, { code: "domainExpanded", lost });
     }
   }
 
@@ -347,11 +363,12 @@ function convertColumn(
 }
 
 /** モデルで表せないインデックスなら、その理由。条件や式を落とすと意味が変わるので、全体を取り込まない */
-function unsupportedIndex(i: CatalogIndex): string | undefined {
-  if (i.hasExpression) return "式インデックス";
-  if (i.partial) return "部分インデックス";
-  if (i.method !== "btree") return `${i.method} インデックス`;
-  if (!i.defaultOperators) return "演算子クラスの指定";
-  if (nameProblem(i.name)) return "名前を扱えません";
+function unsupportedIndex(i: CatalogIndex): Detail | undefined {
+  const { definition, method } = i;
+  if (i.hasExpression) return { code: "expressionIndex", definition };
+  if (i.partial) return { code: "partialIndex", definition };
+  if (method !== "btree") return { code: "indexMethod", method, definition };
+  if (!i.defaultOperators) return { code: "operatorClass", definition };
+  if (nameProblemOf(i.name)) return { code: "badIndexName", definition };
   return undefined;
 }

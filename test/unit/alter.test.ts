@@ -140,7 +140,7 @@ test("型ドメインのカラムは、もとの型で書く。使っている�
   expect(written(mine, now).sql).toMatch(
     /ADD COLUMN b numeric\(12,0\);[\s\S]*ALTER COLUMN a TYPE numeric\(12,0\);/,
   );
-  const uses = [{ table: "t", kind: "トリガー" as const, name: "g" }];
+  const uses = [{ table: "t", kind: "trigger" as const, name: "g" }];
   const { plan, summary } = written(mine, now, { uses });
   expect(plan.included.map((d) => d.id)).toEqual(["column:t.b"]);
   expect(summary).toContain("トリガー g");
@@ -447,8 +447,8 @@ test("使っているものがある型の変更では、件数で分からな�
   const mine = model(table("t", { name: "a", type: "integer" }));
   const now = other(model(table("t", { name: "a", type: "text" })));
   const uses: Facts["uses"] = [
-    { table: "t", column: "a", kind: "CHECK 制約", name: "a\nDROP TABLE t;" },
-    { table: "t", kind: "トリガー", name: "g" },
+    { table: "t", column: "a", kind: "check", name: "a\nDROP TABLE t;" },
+    { table: "t", kind: "trigger", name: "g" },
   ];
   const include = new Set(["column:t.a:type"]);
   const { plan, sql, summary } = written(mine, now, { uses }, true, { include });
