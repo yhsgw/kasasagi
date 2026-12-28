@@ -175,7 +175,7 @@ function convertTable(
     ...rest,
     columns: t.columns.map((c) => convertColumn(source, t, c, to, keyed.has(place(t, c)), note, stuck)),
     uniques: drop("term.uniques", uniques),
-    indexes: drop("term.index", indexes),
+    indexes: drop("term.indexes", indexes),
     ...(storage ? { partitionBy, clusterBy } : {}),
   };
   if (!storage && partitionBy !== undefined)
@@ -262,7 +262,7 @@ function convertIdentity(
   return allowed[0];
 }
 
-type NamedKind = "term.uniques" | "term.index";
+type NamedKind = "term.uniques" | "term.indexes";
 type KeepName = (kind: NamedKind, table: string, name: string) => string;
 
 /** 制約と索引の名前が重複するときに、別の名前にする */
@@ -282,7 +282,7 @@ function nameKeeper(source: Model, to: Database, note: Note): KeepName {
       note(
         "fixed",
         `${table}.${name}`,
-        message(kind === "term.index" ? "conversion.duplicateIndex" : "conversion.duplicateUnique", {
+        message(kind === "term.indexes" ? "conversion.duplicateIndex" : "conversion.duplicateUnique", {
           name: next,
         }),
       );

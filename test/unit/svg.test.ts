@@ -1,8 +1,11 @@
+import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
+import { parseModel } from "../../src/core/file.ts";
 import { autoLayout } from "../../src/core/layout.ts";
 import type { Model } from "../../src/core/model.ts";
 import { renderSvg } from "../../src/core/svg.ts";
 import { generateModel } from "../generate.ts";
+import { JAPANESE } from "../japanese.ts";
 import { trickyModel } from "../samples.ts";
 
 const laidOut = (model: Model): Model => ({ ...model, layout: autoLayout(model) });
@@ -91,4 +94,18 @@ test.each<[string, () => Model]>([
     `../frozen/diagram/${name}.layout.json`,
   );
   await expect(renderSvg(model, all).svg).toMatchFileSnapshot(`../frozen/diagram/${name}.svg`);
+});
+
+test("英語の画像は、ビューの種類の表示だけが日本語と違う", async () => {
+  const model = parseModel(readFileSync("examples/en/library-views.kasasagi.json", "utf8"));
+  const [ja, en] = [renderSvg(model, all), renderSvg(model, { ...all, language: "en" })];
+  await expect(en.svg).toMatchFileSnapshot("../frozen/diagram/library-views.en.svg");
+  expect(en.svg).not.toMatch(JAPANESE);
+  expect({ width: en.width, height: en.height }).toEqual({ width: ja.width, height: ja.height });
+  const lines = (svg: string) => svg.replaceAll(">", ">\n").split("\n");
+  const [a, b] = [lines(ja.svg), lines(en.svg)];
+  expect(b).toHaveLength(a.length);
+  expect(new Set(b.filter((line, i) => line !== a[i]))).toEqual(
+    new Set(["View</text>", "Materialized view</text>"]),
+  );
 });
