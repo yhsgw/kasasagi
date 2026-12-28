@@ -250,7 +250,7 @@ for language in ja en; do
     lacks "$out$err" touch "$language: 正しくない --lang の値が出ている"
     [ ! -s "$FAKE_LOG" ] || fail "$language: --lang の値が正しくないのに、docker を動かした"
   done
-  KASASAGI_LANG="../../$strange" LC_ALL="$language" run 0 "$copy/kasasagi" check "$work/a.kasasagi.json"
+  run 0 env KASASAGI_LANG="../../$strange" LC_ALL="$language" "$copy/kasasagi" check "$work/a.kasasagi.json"
   has "$out" "KASASAGI_LANG=$language" "$language: 知らない KASASAGI_LANG のときに、次の決まりに進まない"
   # 訳のファイルがなければ、1(違いがある)ではなく 2 で終わる
   rm "$copy/docker/messages/$language.sh"
