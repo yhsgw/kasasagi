@@ -148,7 +148,7 @@ cat >"$work/bin/npx" <<TEXT
 [ "\$1" = --yes ] && shift
 [ "\$1" = kasasagi@$version ] || { echo "npx に渡したものが違う: \$1" >&2; exit 9; }
 shift
-exec docker run --rm --init --pull never --network host --user "\$(id -u):\$(id -g)" --env NO_COLOR=1 \\
+exec docker run --rm --init --pull never --network host --user "\$(id -u):\$(id -g)" --env NO_COLOR=1 --env KASASAGI_LANG \\
   --env PGHOST --env PGPORT --env PGDATABASE --env PGUSER --env MYSQL_HOST --env MYSQL_TCP_PORT --env MYSQL_DATABASE --env MYSQL_USER \\
   --mount "type=bind,source=$work,target=$work" --workdir "\$PWD" \\
   kasasagi-dev:local npx --yes --offline --package="$work/package/kasasagi-$version.tgz" -- kasasagi "\$@"
