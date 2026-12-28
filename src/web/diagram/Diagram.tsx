@@ -47,6 +47,7 @@ import {
 } from "../../core/model.ts";
 import { type ViewLink, viewLinks } from "../../core/views.ts";
 import type { Selection } from "../selection.ts";
+import { useText } from "../text.tsx";
 import { RelationEdge, type RelationEdgeType } from "./RelationEdge.tsx";
 import { DETAIL_ZOOM, FAR_ZOOM, overviewNameSize, TableNode, type TableNodeType } from "./TableNode.tsx";
 import { ViewEdge, type ViewEdgeType } from "./ViewEdge.tsx";
@@ -189,6 +190,7 @@ export function Diagram(props: DiagramProps) {
     ref,
   } = props;
   const [dragging, setDragging] = useState<Record<string, Position>>({});
+  const t = useText();
   const flow = useRef<ReactFlowInstance<TableNodeType, DiagramEdge>>(null);
   const container = useRef<HTMLDivElement>(null);
   const foreignKeys = useForeignKeys(model);
@@ -257,6 +259,7 @@ export function Diagram(props: DiagramProps) {
       const position = own(dragging, name) ?? own(model.layout, name) ?? ORIGIN;
       const isRelated = related.tables.has(name);
       const marks = marked.get(name);
+      const mark = differing?.get(name);
       const key: CacheKey = [
         table,
         model.domains,
@@ -267,7 +270,8 @@ export function Diagram(props: DiagramProps) {
         selected.has(name),
         isRelated,
         marks,
-        differing?.get(name)?.text,
+        // 比べ直すたびに新しく作られるので、文字にして比べる
+        mark && t.say(mark.text),
         rooms?.get(name),
       ];
       const old = cache.current.get(name);
@@ -283,7 +287,7 @@ export function Diagram(props: DiagramProps) {
         position,
         ...size,
         selected: selected.has(name),
-        className: [isRelated && "related", differing?.has(name) && "differs"].filter(Boolean).join(" "),
+        className: [isRelated && "related", mark && "differs"].filter(Boolean).join(" "),
         data: {
           table,
           columns,
@@ -291,7 +295,7 @@ export function Diagram(props: DiagramProps) {
           foreignKeys: fk,
           mode,
           marked: marks,
-          differing: differing?.get(name),
+          differing: mark,
           room: rooms?.get(name) ?? 0,
         },
         // 画面の外で未描画のテーブルにも線を引けるよう、接続点を先に伝える
@@ -317,6 +321,7 @@ export function Diagram(props: DiagramProps) {
     spot,
     differing,
     rooms,
+    t,
   ]);
 
   const linkCache = useRef(new Map<string, ViewEdgeType>());
@@ -581,7 +586,7 @@ export function Diagram(props: DiagramProps) {
     const table = model.tables.find((t) => t.name === side.table);
     if (!table) return side.table;
     const columns = table.columns.filter((c) => side.columns.includes(c.name));
-    return `${displayName(table, names)}.${columns.map((c) => displayName(c, names)).join("・")}`;
+    return `${displayName(table, names)}.${columns.map((c) => displayName(c, names)).join(t("diagram.comma"))}`;
   };
 
   return (
@@ -626,15 +631,15 @@ export function Diagram(props: DiagramProps) {
       <Controls showInteractive={false} showFitView={false}>
         <ControlButton
           className="react-flow__controls-fitview"
-          title="全体を表示(Shift+1)"
-          aria-label="全体を表示"
+          title={t("diagram.showAllHint")}
+          aria-label={t("diagram.showAll")}
           onClick={() => fit()}
         >
           <ShowAllIcon />
         </ControlButton>
         <ControlButton
-          title="選んだテーブルを表示(Shift+2)"
-          aria-label="選んだテーブルを表示"
+          title={t("diagram.showSelectedHint")}
+          aria-label={t("diagram.showSelected")}
           disabled={selection.tables.length === 0}
           onClick={() => fit(selection.tables)}
         >

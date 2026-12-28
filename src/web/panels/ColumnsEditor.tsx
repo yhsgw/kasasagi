@@ -3,6 +3,8 @@ import { type KeyboardEvent, type PointerEvent, useEffect, useLayoutEffect, useR
 import { dialectOf } from "../../core/dialects/index.ts";
 import * as edit from "../../core/edit.ts";
 import { type Column, type Model, resolveType, type Table } from "../../core/model.ts";
+import { message } from "../../i18n/message.ts";
+import { useText } from "../text.tsx";
 import type { Editing } from "../useDocument.ts";
 import { isComposing, optional, TextField } from "./fields.tsx";
 
@@ -24,8 +26,11 @@ export function ColumnsEditor(
     onLeave(): void;
   },
 ) {
+  const t = useText();
   const { table, apply, toBlank, onArrived } = props;
   const dialect = dialectOf(props.model);
+  // 日本語では、見出しだけで分かるので空にしてある
+  const identityHint = t("term.identityHint") || undefined;
   const body = useRef<HTMLTableSectionElement>(null);
   /** 途中に差し込む空の行の位置。末尾の空の行は、いつもある */
   const [insertAt, setInsertAt] = useState<number>();
@@ -154,18 +159,18 @@ export function ColumnsEditor(
         <thead>
           <tr>
             <th>
-              <span className="visually-hidden">行を動かすつまみ</span>
+              <span className="visually-hidden">{t("columns.grip")}</span>
             </th>
-            <th>主キー</th>
-            <th>物理名</th>
-            <th>論理名</th>
-            <th>型</th>
-            <th>必須</th>
-            <th>デフォルト</th>
-            <th>型ドメイン</th>
-            <th>自動採番</th>
-            <th>コメント</th>
-            <th>操作</th>
+            <th>{t("term.primaryKey")}</th>
+            <th>{t("term.physicalName")}</th>
+            <th>{t("term.logicalName")}</th>
+            <th>{t("term.type")}</th>
+            <th>{t("term.notNull")}</th>
+            <th>{t("term.default")}</th>
+            <th>{t("term.domain")}</th>
+            <th title={identityHint}>{t("term.identity")}</th>
+            <th>{t("term.comment")}</th>
+            <th>{t("term.actions")}</th>
           </tr>
         </thead>
         <tbody
@@ -204,9 +209,9 @@ export function ColumnsEditor(
         </tbody>
       </table>
       <button type="button" onClick={goToBlank}>
-        カラムを追加
+        {t("columns.add")}
       </button>
-      <p className="hint">Enter で次の行、Ctrl+Enter で下に差し込み、Alt+↑↓ で行を移動します。</p>
+      <p className="hint">{t("columns.hint")}</p>
     </>
   );
 }
@@ -227,12 +232,25 @@ interface RowProps extends Editing {
   onCancelInsert(): void;
 }
 
+/** 読み上げソフトなどのための、入力欄の名前 */
+type Cell =
+  | "primaryKey"
+  | "physicalName"
+  | "logicalName"
+  | "type"
+  | "notNull"
+  | "default"
+  | "domain"
+  | "identity"
+  | "comment";
+
 function ColumnRow(props: RowProps) {
+  const t = useText();
   const { model, table, row, apply, attempt } = props;
   const dialect = dialectOf(model);
   const c = row.column;
   const key = table.primaryKey?.columns ?? [];
-  const at = c ? `${c.name} の` : "新しいカラムの";
+  const label = (cell: Cell) => (c ? t(`columns.of.${cell}`, { column: c.name }) : t(`columns.new.${cell}`));
 
   /** 空の行では、カラムを足してから変える。1 回の編集なので、1 回で戻る */
   const on = (change: (m: Model, column: string) => Model) => (m: Model) => {
@@ -254,7 +272,7 @@ function ColumnRow(props: RowProps) {
     <tr data-column={c?.name} className={props.dragging ? "dragging" : undefined}>
       <td className="center">
         {c && (
-          <span className="grip" aria-hidden="true" title="ドラッグで行を動かす(Alt+↑↓)" {...props.grip}>
+          <span className="grip" aria-hidden="true" title={t("columns.gripHint")} {...props.grip}>
             ↕
           </span>
         )}
@@ -263,7 +281,7 @@ function ColumnRow(props: RowProps) {
         <input
           type="checkbox"
           data-cell="primaryKey"
-          aria-label={`${at}主キー`}
+          aria-label={label("primaryKey")}
           checked={c !== undefined && key.includes(c.name)}
           onChange={(e) => pick(on((m, name) => edit.setPrimaryKey(m, table.name, name, e.target.checked)))}
         />
@@ -271,16 +289,16 @@ function ColumnRow(props: RowProps) {
       <td>
         <TextField
           cell="name"
-          label={`${at}物理名`}
+          label={label("physicalName")}
           value={c?.name}
-          placeholder={c ? undefined : "カラムを追加"}
+          placeholder={c ? undefined : t("columns.add")}
           onCommit={(v) => enter(on((m, name) => edit.renameColumn(m, table.name, name, v)))}
         />
       </td>
       <td>
         <TextField
           cell="logicalName"
-          label={`${at}論理名`}
+          label={label("logicalName")}
           value={c?.logicalName}
           onCommit={(v) => enter(patch({ logicalName: optional(v) }))}
         />
@@ -288,7 +306,7 @@ function ColumnRow(props: RowProps) {
       <td>
         <TextField
           cell="type"
-          label={`${at}型`}
+          label={label("type")}
           list="types"
           value={c && resolveType(model, c)}
           placeholder={c ? undefined : dialect.defaultType}
@@ -301,7 +319,7 @@ function ColumnRow(props: RowProps) {
         <input
           type="checkbox"
           data-cell="notNull"
-          aria-label={`${at}必須`}
+          aria-label={label("notNull")}
           checked={c !== undefined && (c.notNull === true || key.includes(c.name))}
           disabled={c !== undefined && key.includes(c.name)}
           onChange={(e) => pick(patch({ notNull: e.target.checked || undefined }))}
@@ -310,18 +328,18 @@ function ColumnRow(props: RowProps) {
       <td>
         <TextField
           cell="default"
-          label={`${at}デフォルト`}
+          label={label("default")}
           value={c?.default}
           onCommit={(v) => enter(patch({ default: optional(v) }))}
         />
       </td>
       <td>
         <select
-          aria-label={`${at}型ドメイン`}
+          aria-label={label("domain")}
           value={c?.domain ?? ""}
           onChange={(e) => pick(patch({ domain: optional(e.target.value) }))}
         >
-          <option value="">(なし)</option>
+          <option value="">{t("columns.noDomain")}</option>
           {model.domains.map((d) => (
             <option key={d.name}>{d.name}</option>
           ))}
@@ -329,21 +347,22 @@ function ColumnRow(props: RowProps) {
       </td>
       <td>
         <select
-          aria-label={`${at}自動採番`}
+          aria-label={label("identity")}
+          title={t("term.identityHint") || undefined}
           value={c?.identity ?? ""}
           onChange={(e) => pick(patch({ identity: optional(e.target.value) as Column["identity"] }))}
         >
-          <option value="">しない</option>
-          {dialect.identities.map(([value, label]) => (
+          <option value="">{t("columns.notNumbered")}</option>
+          {dialect.identities.map(([value, text]) => (
             <option key={value} value={value}>
-              {label}
+              {text}
             </option>
           ))}
         </select>
       </td>
       <td>
         <TextField
-          label={`${at}コメント`}
+          label={label("comment")}
           multiline
           value={c?.comment}
           onCommit={(v) => enter(patch({ comment: optional(v) }))}
@@ -353,7 +372,7 @@ function ColumnRow(props: RowProps) {
         {c && <RowButtons {...props} column={c} />}
         {row.inserted && (
           <button type="button" onClick={props.onCancelInsert}>
-            差し込みをやめる
+            {t("columns.cancelInsert")}
           </button>
         )}
       </td>
@@ -362,22 +381,28 @@ function ColumnRow(props: RowProps) {
 }
 
 function RowButtons(props: RowProps & { column: Column }) {
+  const t = useText();
   const { table, row, column, apply, remove } = props;
-  const at = `${column.name} の`;
+  const at = { column: column.name };
   const move = (by: number) =>
     apply((m) => edit.moveColumn(m, table.name, column.name, by), `move ${table.name} ${column.name}`);
   return (
     <>
-      <button type="button" aria-label={`${at}行を上へ`} disabled={row.at === 0} onClick={() => move(-1)}>
+      <button type="button" aria-label={t("columns.up", at)} disabled={row.at === 0} onClick={() => move(-1)}>
         ↑
       </button>
-      <button type="button" aria-label={`${at}行を下へ`} disabled={props.isLast} onClick={() => move(1)}>
+      <button
+        type="button"
+        aria-label={t("columns.down", at)}
+        disabled={props.isLast}
+        onClick={() => move(1)}
+      >
         ↓
       </button>
       <button
         type="button"
-        aria-label={`${at}行の下に差し込む`}
-        title="下に差し込む(Ctrl+Enter)"
+        aria-label={t("columns.insert", at)}
+        title={t("columns.insertHint")}
         onClick={props.onInsertBelow}
       >
         +
@@ -385,12 +410,14 @@ function RowButtons(props: RowProps & { column: Column }) {
       <button
         type="button"
         className="danger"
-        aria-label={`${at}行を削除`}
+        aria-label={t("columns.delete", at)}
         onClick={() =>
-          remove(`${table.name}.${column.name}`, (m) => edit.deleteColumn(m, table.name, column.name))
+          remove(message("file.deleted", { what: `${table.name}.${column.name}` }), (m) =>
+            edit.deleteColumn(m, table.name, column.name),
+          )
         }
       >
-        削除
+        {t("common.delete")}
       </button>
     </>
   );

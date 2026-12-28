@@ -1,8 +1,21 @@
 // 名前とコメントから、テーブルとカラムを探して移る。
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import type { Model } from "../../core/model.ts";
+import type { Model, ViewKind } from "../../core/model.ts";
 import { buildIndex, type Hit, search } from "../../core/search.ts";
+import type { Key } from "../../i18n/message.ts";
+import { useText } from "../text.tsx";
 import { Dialog, isComposing } from "./fields.tsx";
+
+const KINDS = {
+  table: "search.table",
+  view: "term.view",
+  materializedView: "term.materializedView",
+} as const satisfies Record<ViewKind | "table", Key>;
+const COLUMNS = {
+  table: "search.tableColumn",
+  view: "search.viewColumn",
+  materializedView: "search.materializedViewColumn",
+} as const satisfies Record<ViewKind | "table", Key>;
 
 export function SearchDialog(props: {
   model: Model;
@@ -14,6 +27,7 @@ export function SearchDialog(props: {
   onClose(): void;
 }) {
   const { model, recent } = props;
+  const t = useText();
   const [query, setQuery] = useState("");
   const [at, setAt] = useState(0);
   const list = useRef<HTMLDivElement>(null);
@@ -33,18 +47,18 @@ export function SearchDialog(props: {
   };
 
   return (
-    <Dialog title="テーブルとカラムを探す" onClose={props.onClose}>
+    <Dialog title={t("search.title")} onClose={props.onClose}>
       <input
         // showModal は autofocus の付いた要素にフォーカスを置く
         ref={(e) => e?.setAttribute("autofocus", "")}
         type="text"
         className="search-box"
         role="combobox"
-        aria-label="テーブルとカラムを探す"
+        aria-label={t("search.title")}
         aria-expanded="true"
         aria-controls={id}
         aria-activedescendant={hits.length > 0 || newName !== "" ? `${id}-${at}` : undefined}
-        placeholder="物理名、論理名、コメント(空白で区切ると絞り込み)"
+        placeholder={t("search.hint")}
         autoComplete="off"
         spellCheck={false}
         value={query}
@@ -61,8 +75,8 @@ export function SearchDialog(props: {
           e.preventDefault();
         }}
       />
-      {newName !== "" && <p className="hint">見つかりません</p>}
-      <div className="search-hits" id={id} role="listbox" aria-label="候補" ref={list}>
+      {newName !== "" && <p className="hint">{t("sidebar.notFound")}</p>}
+      <div className="search-hits" id={id} role="listbox" aria-label={t("search.hits")} ref={list}>
         {hits.map((hit, i) => (
           // biome-ignore lint/a11y/useKeyWithClickEvents: キーの操作は、入力欄で受ける
           <div
@@ -77,15 +91,13 @@ export function SearchDialog(props: {
               {hit.column === undefined ? hit.table : `${hit.table}.${hit.column}`}
               {hit.logicalName !== undefined && <small>{hit.logicalName}</small>}
             </span>
-            <small>
-              {[hit.view ?? "テーブル", hit.column !== undefined && "カラム"].filter(Boolean).join("の")}
-            </small>
+            <small>{t((hit.column === undefined ? KINDS : COLUMNS)[hit.kind ?? "table"])}</small>
           </div>
         ))}
         {newName !== "" && (
           // biome-ignore lint/a11y/useKeyWithClickEvents: キーの操作は、入力欄で受ける
           <div id={`${id}-0`} role="option" tabIndex={-1} aria-selected onClick={() => pick(0)}>
-            「{newName}」という名前でテーブルを追加
+            {t("search.add", { name: newName })}
           </div>
         )}
       </div>

@@ -15,6 +15,7 @@ import {
 import type { Detail, NameMode } from "../core/geometry.ts";
 import { align, arrange, fillLayout, placeNew } from "../core/layout.ts";
 import { type Item, itemsOf, type Model, own, type Position, relationKey } from "../core/model.ts";
+import { message } from "../i18n/message.ts";
 import { CompareDialog } from "./compare/CompareDialog.tsx";
 import { ComparePanel } from "./compare/ComparePanel.tsx";
 import { ConflictDialog } from "./compare/ConflictDialog.tsx";
@@ -42,6 +43,7 @@ import { TableEditor } from "./panels/TableEditor.tsx";
 import { ViewEditor } from "./panels/ViewEditor.tsx";
 import { NOTHING, type Selection } from "./selection.ts";
 import { useAnnounce, useOpenModels } from "./tabs.ts";
+import { useText } from "./text.tsx";
 import { isTyping, useDocument } from "./useDocument.ts";
 import { useViewSettings } from "./viewSettings.ts";
 
@@ -61,14 +63,15 @@ type Popup =
   | { type: "relation"; parent: string; child: string };
 
 const ALIGN = [
-  ["left", "左にそろえる"],
-  ["top", "上にそろえる"],
-  ["even", "等間隔に並べる"],
+  ["left", "app.align.left"],
+  ["top", "app.align.top"],
+  ["even", "app.align.even"],
 ] as const;
 
 export const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 
 export function App({ id }: { id: string }) {
+  const t = useText();
   const document = useDocument(id);
   const { doc, apply, attempt, remove, save, dirty, saving, notice } = document;
   const [settings, change] = useViewSettings();
@@ -172,7 +175,7 @@ export function App({ id }: { id: string }) {
     else if (model && tables.length > 0) {
       const items = itemsOf(model).filter((t) => tables.includes(t.name));
       const what = items.length === 1 ? (items[0] as Item).name : countItems(items);
-      remove(what, (m) => items.map((t) => t.name).reduce(deleteItem, m));
+      remove(message("file.deleted", { what }), (m) => items.map((t) => t.name).reduce(deleteItem, m));
     }
     setSelection(NOTHING);
     diagram.current?.focus();
@@ -392,7 +395,7 @@ export function App({ id }: { id: string }) {
   if (document.openError) {
     return <OpenFailure error={document.openError} onRetry={() => void document.open()} />;
   }
-  if (!doc || !model || !shown) return <main className="message">読み込んでいます…</main>;
+  if (!doc || !model || !shown) return <main className="message">{t("common.loading")}</main>;
 
   const editing = { apply, attempt, remove };
   // 外部キーでつなげるのは、テーブルだけ
@@ -410,7 +413,7 @@ export function App({ id }: { id: string }) {
           ref={fileButton}
           aria-haspopup="menu"
           aria-expanded={popup?.type === "menu"}
-          title={`${visible(doc.place)}\n開く、別名で保存`}
+          title={`${visible(doc.place)}\n${t("app.fileHint")}`}
           // 開いているときに押すと、ブラウザが先に閉じる。そのまま開き直さないようにする
           onPointerDown={() => {
             menuWasOpen.current = popup?.type === "menu";
@@ -426,12 +429,12 @@ export function App({ id }: { id: string }) {
         <span className="database">{dialectOf(model).label}</span>
         <span className="status" data-testid="status">
           {saving
-            ? "保存中…"
+            ? t("app.saving")
             : dirty
-              ? "未保存の変更あり"
+              ? t("app.unsaved")
               : doc.revision === null
-                ? "新規(未保存)"
-                : "保存済み"}
+                ? t("app.new")
+                : t("app.saved")}
         </span>
         <button
           type="button"
@@ -439,19 +442,19 @@ export function App({ id }: { id: string }) {
           disabled={(!dirty && doc.revision !== null) || saving}
           onClick={() => void save()}
         >
-          保存
+          {t("app.save")}
         </button>
         <button type="button" disabled={doc.history.past.length === 0} onClick={() => travel(undo())}>
-          元に戻す
+          {t("common.undo")}
         </button>
         <button type="button" disabled={doc.history.future.length === 0} onClick={() => travel(redo())}>
-          やり直す
+          {t("app.redo")}
         </button>
         <span className="divider" />
         <button
           type="button"
-          aria-label="前に見たテーブルへ戻る"
-          title="前に見たテーブルへ戻る(Alt+←)"
+          aria-label={t("app.back")}
+          title={t("app.backHint")}
           disabled={!visits.canGo(-1)}
           onClick={() => travelVisits(-1)}
         >
@@ -459,19 +462,15 @@ export function App({ id }: { id: string }) {
         </button>
         <button
           type="button"
-          aria-label="次に見たテーブルへ進む"
-          title="次に見たテーブルへ進む(Alt+→)"
+          aria-label={t("app.forward")}
+          title={t("app.forwardHint")}
           disabled={!visits.canGo(1)}
           onClick={() => travelVisits(1)}
         >
           →
         </button>
-        <button
-          type="button"
-          title="テーブルとカラムを探す(Ctrl+K)"
-          onClick={() => setPopup({ type: "search" })}
-        >
-          探す
+        <button type="button" title={t("app.findHint")} onClick={() => setPopup({ type: "search" })}>
+          {t("app.find")}
         </button>
         <span className="divider" />
         <button
@@ -479,42 +478,37 @@ export function App({ id }: { id: string }) {
           disabled={first === undefined}
           onClick={() => first && second && onConnect(first, second)}
         >
-          リレーションを追加
+          {t("app.addRelationship")}
         </button>
-        <button
-          type="button"
-          disabled={empty}
-          title="2 つ以上選んでいれば選んだテーブルだけを、そうでなければ全体を自動で並べます"
-          onClick={onArrange}
-        >
-          並べ直す
+        <button type="button" disabled={empty} title={t("app.arrangeHint")} onClick={onArrange}>
+          {t("app.arrange")}
         </button>
         <button type="button" onClick={() => setPopup({ type: "settings" })}>
-          モデルの設定
+          {t("app.settings")}
         </button>
         <button type="button" onClick={() => setPopup({ type: "import" })}>
-          DB から取り込む
+          {t("app.import")}
         </button>
         <button
           type="button"
-          title="前の内容、DB、別のファイルとの違いを一覧にします"
+          title={t("app.compareHint")}
           onClick={() => setPopup({ type: "compare", initial: "opened" })}
         >
-          比べる
+          {t("app.compare")}
         </button>
         <button type="button" onClick={() => setPopup({ type: "ddl" })}>
-          DDL を作る
+          {t("app.ddl")}
         </button>
         <button
           type="button"
           disabled={itemsOf(shown).length === 0}
           onClick={() => setPopup({ type: "export" })}
         >
-          図を書き出す
+          {t("app.export")}
         </button>
         {elsewhere && (
           <span className="elsewhere" role="status">
-            このモデルは、別のタブでも開いています。両方で編集すると、あとから保存した方で、違いを確かめることになります
+            {t("app.elsewhere")}
           </span>
         )}
       </header>
@@ -528,32 +522,32 @@ export function App({ id }: { id: string }) {
       >
         <div className="view-settings">
           <label>
-            名前の表示
+            {t("app.names")}
             <select
-              aria-label="名前の表示"
+              aria-label={t("app.names")}
               value={mode}
               onChange={(e) => change({ mode: e.target.value as NameMode })}
             >
-              <option value="logical">論理名</option>
-              <option value="physical">物理名</option>
-              <option value="both">両方</option>
+              <option value="logical">{t("term.logicalName")}</option>
+              <option value="physical">{t("term.physicalName")}</option>
+              <option value="both">{t("app.names.both")}</option>
             </select>
           </label>
           <label>
-            表示の細かさ
+            {t("app.detail")}
             <select
-              aria-label="表示の細かさ"
+              aria-label={t("app.detail")}
               value={detail}
               onChange={(e) => change({ detail: e.target.value as Detail })}
             >
-              <option value="all">すべて</option>
-              <option value="keys">キーだけ</option>
-              <option value="names">名前だけ</option>
+              <option value="all">{t("app.detail.all")}</option>
+              <option value="keys">{t("app.detail.keys")}</option>
+              <option value="names">{t("app.detail.names")}</option>
             </select>
           </label>
           {model.views.length > 0 && (
             <label>
-              ビューを出す
+              {t("app.showViews")}
               <input
                 type="checkbox"
                 checked={settings.views}
@@ -570,11 +564,11 @@ export function App({ id }: { id: string }) {
           )}
           <button
             type="button"
-            aria-label="キーの一覧"
-            title="キーの一覧(?)"
+            aria-label={t("app.keys")}
+            title={t("app.keysButton")}
             onClick={() => setPopup({ type: "keys" })}
           >
-            キーの一覧(?)
+            {t("app.keysButton")}
           </button>
         </div>
       </Sidebar>
@@ -593,16 +587,16 @@ export function App({ id }: { id: string }) {
           onOpen={onOpen}
         />
         {selection.tables.length > 1 && (
-          <fieldset className="align" aria-label="選んだテーブルの整列">
+          <fieldset className="align" aria-label={t("app.align")}>
             {countItems(itemsOf(model).filter((t) => selection.tables.includes(t.name)))}
             {ALIGN.map(([how, label]) => (
               <button key={how} type="button" onClick={() => apply((m) => align(m, selection.tables, how))}>
-                {label}
+                {t(label)}
               </button>
             ))}
           </fieldset>
         )}
-        {empty && <p className="empty">左上の「テーブルを追加」から始めてください。</p>}
+        {empty && <p className="empty">{t("app.empty")}</p>}
       </main>
       {comparing && (
         <ComparePanel
@@ -615,12 +609,12 @@ export function App({ id }: { id: string }) {
           onMarks={setMarks}
           onPick={point}
           onGo={visit}
-          onAdopt={(name, change) => {
-            const done = document.adopt(name, change);
-            if (typeof done === "string") return done;
+          onAdopt={(name, done, change) => {
+            const adopted = document.adopt(name, done, change);
+            if ("refused" in adopted) return adopted.refused;
             // 選んでいたテーブルが、消えたか改名されたかもしれない
             setSelection(NOTHING);
-            diagram.current?.showChange(done);
+            diagram.current?.showChange(adopted);
             return undefined;
           }}
           onClose={() => {
@@ -708,19 +702,17 @@ export function App({ id }: { id: string }) {
       )}
       {popup?.type === "saveAs" && (
         <SaveAsDialog
-          title={popup.draft ? "下書きを保存して開く" : "別名で保存"}
-          hint={
-            popup.draft
-              ? "下書きを新しいファイルに保存し、別のタブで開きます。このタブのモデルは変わりません。"
-              : `今の画面の内容を、保存していない編集も含めて新しいファイルに保存し、別のタブで開きます。このタブは、${visible(doc.fileName)} のまま残ります。確認済みの記録は写しません。`
-          }
+          title={t(popup.draft ? "app.saveDraft" : "app.saveAs")}
+          hint={popup.draft ? t("app.saveDraftHint") : t("app.saveAsHint", { file: visible(doc.fileName) })}
           model={popup.draft?.model ?? model}
           initial={popup.draft?.name ?? `${baseName(doc.fileName)}-2`}
           current={doc}
           onSaved={(name) => {
-            const rest = dirty && !popup.draft ? "。編集は、まだこのファイルに保存していません" : "";
             document.setNotice({
-              text: `${visible(name)} に保存し、別のタブで開きました。このタブは ${visible(doc.fileName)} のままです${rest}`,
+              text: message(dirty && !popup.draft ? "app.savedAsUnsaved" : "app.savedAs", {
+                name: visible(name),
+                file: visible(doc.fileName),
+              }),
               error: false,
             });
           }}
@@ -842,21 +834,21 @@ export function App({ id }: { id: string }) {
       {notice && (
         // モーダルの上にも出せるよう、popover として最前面に置く
         <div
-          key={notice.text}
+          key={t.say(notice.text)}
           ref={(e) => e?.showPopover()}
           popover="manual"
           className={`notice${notice.error ? " error" : ""}`}
           role={notice.error ? "alert" : "status"}
         >
-          {notice.text}
+          {t.say(notice.text)}
           {notice.undoable && (
             <button type="button" onClick={() => travel(undo())}>
-              元に戻す
+              {t("common.undo")}
             </button>
           )}
           {notice.error && (
             <button type="button" onClick={() => document.setNotice(undefined)}>
-              閉じる
+              {t("common.close")}
             </button>
           )}
         </div>

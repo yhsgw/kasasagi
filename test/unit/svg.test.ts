@@ -6,7 +6,7 @@ import { generateModel } from "../generate.ts";
 import { trickyModel } from "../samples.ts";
 
 const laidOut = (model: Model): Model => ({ ...model, layout: autoLayout(model) });
-const all = { mode: "both", detail: "all" } as const;
+const all = { mode: "both", detail: "all", language: "ja" } as const;
 
 test("すべてのテーブルとカラムの名前を含み、同じ内容なら同じ SVG になる", () => {
   const model = laidOut(generateModel(77));
@@ -20,8 +20,8 @@ test("すべてのテーブルとカラムの名前を含み、同じ内容な�
 
 test("名前の表示と細かさに合わせる", () => {
   const model = laidOut(trickyModel());
-  const keys = renderSvg(model, { mode: "physical", detail: "keys" }).svg;
-  const names = renderSvg(model, { mode: "physical", detail: "names" }).svg;
+  const keys = renderSvg(model, { ...all, mode: "physical", detail: "keys" }).svg;
+  const names = renderSvg(model, { ...all, mode: "physical", detail: "names" }).svg;
   const count = (svg: string) => svg.match(/class="column"/g)?.length ?? 0;
   expect(count(keys)).toBeGreaterThan(0);
   expect(count(keys)).toBeLessThan(count(renderSvg(model, all).svg));

@@ -2,6 +2,8 @@
 import { useState } from "react";
 import type { ViewColumn } from "../../core/model.ts";
 import type { ColumnPlan } from "../../core/view-columns.ts";
+import { message } from "../../i18n/message.ts";
+import { useText } from "../text.tsx";
 import { Dialog } from "./fields.tsx";
 
 export function ReadColumnsDialog(props: {
@@ -9,6 +11,7 @@ export function ReadColumnsDialog(props: {
   onAccept(columns: ViewColumn[]): void;
   onClose(): void;
 }) {
+  const t = useText();
   const { columns, removed } = props.plan;
   const [names, setNames] = useState(() => columns.map((c) => c.column.name));
   const trimmed = names.map((n) => n.trim());
@@ -16,15 +19,15 @@ export function ReadColumnsDialog(props: {
   const repeated = trimmed.find((n, i) => n !== "" && trimmed.indexOf(n) !== i);
   const problem =
     blanks > 0
-      ? `名前の分からないカラムが ${blanks} 個あります。名前を入力してください`
+      ? message("read.blank", { count: blanks })
       : repeated !== undefined
-        ? `カラム「${repeated}」が重複しています`
+        ? message("read.repeated", { column: repeated })
         : undefined;
   // はじめに直すところへ、なければ、すぐに入れられるボタンへ移る
   const first = columns.findIndex((c) => c.column.name === "");
   const focus = (e: HTMLElement | null) => e?.setAttribute("autofocus", "");
   return (
-    <Dialog title="SELECT 文から読み取ったカラム" onClose={props.onClose} wide>
+    <Dialog title={t("read.title")} onClose={props.onClose} wide>
       <form
         className="read-columns"
         onSubmit={(e) => {
@@ -37,10 +40,10 @@ export function ReadColumnsDialog(props: {
           <table className="grid">
             <thead>
               <tr>
-                <th>物理名</th>
-                <th>論理名</th>
-                <th>型</th>
-                <th>今のカラムとの違い</th>
+                <th>{t("term.physicalName")}</th>
+                <th>{t("term.logicalName")}</th>
+                <th>{t("term.type")}</th>
+                <th>{t("read.change")}</th>
               </tr>
             </thead>
             <tbody>
@@ -50,7 +53,7 @@ export function ReadColumnsDialog(props: {
                     <input
                       type="text"
                       ref={i === first ? focus : undefined}
-                      aria-label={`${i + 1} 番目のカラムの物理名`}
+                      aria-label={t("read.physicalNameAt", { place: i + 1 })}
                       aria-invalid={trimmed[i] === ""}
                       autoComplete="off"
                       spellCheck={false}
@@ -60,20 +63,18 @@ export function ReadColumnsDialog(props: {
                   </td>
                   <td>{column.logicalName}</td>
                   <td>{column.type}</td>
-                  <td>{known ? "" : "追加"}</td>
+                  <td>{known ? "" : t("read.added")}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-        {removed.length > 0 && <p className="problem">なくなるカラム: {removed.join("、")}</p>}
-        <p className="hint">
-          元のテーブルのカラムをそのまま出しているものだけ、型と論理名を入れます。今あるカラムの論理名とコメントは残します。
-        </p>
+        {removed.length > 0 && <p className="problem">{t("read.removed", { columns: removed })}</p>}
+        <p className="hint">{t("read.hint")}</p>
         <div className="actions">
           {problem !== undefined && (
             <span className="problem" role="alert">
-              {problem}
+              {t.say(problem)}
             </span>
           )}
           <button
@@ -82,7 +83,7 @@ export function ReadColumnsDialog(props: {
             ref={first < 0 ? focus : undefined}
             disabled={problem !== undefined}
           >
-            この内容にする
+            {t("read.accept")}
           </button>
         </div>
       </form>

@@ -1,5 +1,6 @@
 // 2 つのモデルを比べ、違いを一覧にする。モデルどうしにも、DB から取り込んだものとの比較にも使う。
 // 同じと証明できないものと、相手から読めないものは、「違う」とも「同じ」とも言わない。
+import { message, TextError } from "../../i18n/message.ts";
 import { commentText } from "../dialects/comment.ts";
 import type { Skipped } from "../dialects/dialect.ts";
 import { dialectOf } from "../dialects/index.ts";
@@ -228,7 +229,7 @@ interface Key {
 }
 
 export function compareModels(mine: Model, theirs: Model, options: CompareOptions): Comparison {
-  if (mine.database !== theirs.database) throw new Error("DB の種類が違うモデルは比べられません");
+  if (mine.database !== theirs.database) throw new TextError(message("compare.differentDatabases"));
   return new Comparer(mine, theirs, options).run();
 }
 

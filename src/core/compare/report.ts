@@ -1,17 +1,28 @@
 // 比べた結果を、読む人のための文字と markdown、プログラムのための JSON にする。
-// 1 件ごとの言葉は、画面の一覧でも使う。
+// 1 件ごとの言葉は、画面の一覧でも使う。文は鍵と値の組で持ち、DB から来た値は { code } にして地の文と分ける。
+import type { Language } from "../../i18n/languages.ts";
+import {
+  type Code,
+  type Message,
+  message,
+  type PlainKey,
+  paragraph,
+  sentences,
+  type Text,
+  translator,
+} from "../../i18n/message.ts";
 import { dialectOf } from "../dialects/index.ts";
 import { detailText, NOTE_NAMES, targetText } from "../dialects/note-text.ts";
 import type { Column, Index, PrimaryKey, Relation, Table, View } from "../model.ts";
 import { type Difference, idName, type Note, type ObjectKind } from "./diff.ts";
-import { type Ignored, isHistory, type Report, type Target } from "./evaluate.ts";
-import type { RenameCandidate, RenameReason } from "./renames.ts";
+import type { Ignored, Report, Target } from "./evaluate.ts";
+import type { RenameCandidate } from "./renames.ts";
 import { safeJson, safeLine, visible } from "./safe-text.ts";
 
 export type Format = "text" | "json" | "markdown";
 
-export function formatReport(report: Report, format: Format): string {
-  return format === "json" ? toJson(report) : toText(report, format === "markdown");
+export function formatReport(report: Report, format: Format, language: Language): string {
+  return format === "json" ? toJson(report) : toText(report, format === "markdown", language);
 }
 
 /** 図にできないものの、人が読む文 */
@@ -39,54 +50,35 @@ function toJson(r: Report): string {
   });
 }
 
-const OBJECTS: Record<ObjectKind, string> = {
-  model: "モデル",
-  domain: "型ドメイン",
-  table: "テーブル",
-  column: "カラム",
-  primaryKey: "主キー",
-  unique: "ユニーク制約",
-  index: "インデックス",
-  relation: "リレーション",
-  view: "ビュー",
+const FIELDS: Readonly<Record<string, PlainKey>> = {
+  name: "field.name",
+  schema: "field.schema",
+  type: "field.type",
+  notNull: "field.notNull",
+  default: "field.default",
+  identity: "field.identity",
+  description: "field.description",
+  columnOrder: "field.columnOrder",
+  partitionBy: "field.partitionBy",
+  clusterBy: "field.clusterBy",
+  materialized: "field.materialized",
+  security: "field.security",
+  checkOption: "field.checkOption",
+  autoRefresh: "field.autoRefresh",
+  refreshMinutes: "field.refreshMinutes",
+  stalenessMinutes: "field.stalenessMinutes",
+  nonIncremental: "field.nonIncremental",
+  noData: "field.noData",
+  columns: "field.columns",
+  sql: "field.sql",
+  childCardinality: "field.childCardinality",
 };
-const FIELDS: Record<string, string> = {
-  name: "名前",
-  schema: "スキーマ",
-  type: "型",
-  notNull: "必須",
-  default: "デフォルト",
-  identity: "自動採番",
-  description: "論理名とコメント",
-  columnOrder: "カラムの順番",
-  partitionBy: "パーティション",
-  clusterBy: "クラスタリング",
-  materialized: "マテリアライズドビュー",
-  security: "参照するときの権限",
-  checkOption: "CHECK OPTION",
-  autoRefresh: "自動更新",
-  refreshMinutes: "自動更新の間隔",
-  stalenessMinutes: "許す古さ",
-  nonIncremental: "増分にならない更新",
-  noData: "中身を入れない指定",
-  columns: "カラム",
-  sql: "SELECT 文",
-  childCardinality: "多重度",
+/** 項目の名前。知らない項目は、そのままの名前で出す */
+export const fieldLabel = (field: string): Text => {
+  const key = FIELDS[field];
+  return key === undefined ? field : message(key);
 };
-export const fieldLabel = (field: string): string => FIELDS[field] ?? field;
-export const objectLabel = (object: ObjectKind): string => OBJECTS[object];
-const REASONS: Record<RenameReason, string> = {
-  sameColumns: "同じカラムが多い",
-  sameType: "型が同じ",
-  samePosition: "位置が同じ",
-  sameLogicalName: "論理名が同じ",
-  similarName: "名前が近い",
-};
-export const IGNORED: Record<Ignored, string> = {
-  definition: "定義",
-  description: "論理名とコメント",
-  order: "カラムの順番",
-};
+export const objectLabel = (object: ObjectKind): Message => message(`object.${object}`);
 
 const MAX_VALUE = 200;
 const shorten = (text: string) => (text.length > MAX_VALUE ? `${text.slice(0, MAX_VALUE)}…` : text);
@@ -102,23 +94,22 @@ function painter(markdown: boolean): (text: string) => string {
   };
 }
 
-/** 地の文と、DB やファイルから来た値を分けたもの。値は、画面でも文字としてだけ出す */
-export type Part = string | { code: string };
-
 const list = (names: readonly string[]) => `(${names.map(idName).join(", ")})`;
 
+/** カラムの中身を、1 行で書く */
+const describeColumn = ({ domain, type, notNull, default: initial }: Partial<Column>): string =>
+  [domain ?? type, notNull ? "NOT NULL" : "", initial === undefined ? "" : `DEFAULT ${initial}`]
+    .filter(Boolean)
+    .join(" ");
+
 /** 対象の中身を、1 行で書く。長いものや、書かなくてよいものは undefined */
-function describe(object: ObjectKind, value: unknown): string | undefined {
+function describe(object: ObjectKind, value: unknown): Text | undefined {
   switch (object) {
-    case "column": {
-      const { domain, type, notNull, default: initial } = value as Column;
-      return [domain ?? type, notNull ? "NOT NULL" : "", initial === undefined ? "" : `DEFAULT ${initial}`]
-        .filter(Boolean)
-        .join(" ");
-    }
+    case "column":
+      return describeColumn(value as Column);
     case "table":
     case "view":
-      return `${(value as Table | View).columns.length} カラム`;
+      return message("value.columns", { count: (value as Table | View).columns.length });
     case "primaryKey":
       return list((value as PrimaryKey).columns);
     case "unique":
@@ -139,43 +130,46 @@ function describe(object: ObjectKind, value: unknown): string | undefined {
   }
 }
 
-function valueText(d: Difference, value: unknown): string | undefined {
+function valueText(d: Difference, value: unknown): Text | undefined {
   if (d.field === undefined) return value === undefined ? undefined : describe(d.object, value);
   if (value === undefined || value === false) return undefined;
-  if (value === true) return "あり";
+  if (value === true) return message("value.set");
   if (Array.isArray(value)) return list(value.map((v) => (typeof v === "string" ? v : (v as Column).name)));
   return String(value);
 }
 
-const SIDES: Record<Target["kind"], [mine: string, theirs: string]> = {
-  database: ["モデル", "DB"],
-  file: ["モデル", "DB"],
-  model: ["モデル", "相手"],
-  opened: ["今", "前"],
-  saved: ["今", "前"],
-  disk: ["こちら", "ファイル"],
+/** 両側の呼び方の組。history は開いている間の自分、disk はほかで保存された同じファイル */
+export type Pair = "database" | "model" | "history" | "disk";
+const PAIRS: Readonly<Record<Target["kind"], Pair>> = {
+  database: "database",
+  file: "database",
+  model: "model",
+  opened: "history",
+  saved: "history",
+  disk: "disk",
 };
+export const pairOf = ({ kind }: Pick<Target, "kind">): Pair => PAIRS[kind];
 /** 両側の呼び方 */
-export const sidesOf = ({ kind }: Pick<Target, "kind">) => SIDES[kind];
+export const sidesOf = (theirs: Pick<Target, "kind">): Record<"mine" | "theirs", Message> => ({
+  mine: message(`side.${pairOf(theirs)}.mine`),
+  theirs: message(`side.${pairOf(theirs)}.theirs`),
+});
 
 /** 相手の呼び方 */
-export function describeTarget(theirs: Target): Part[] {
-  const { label } = dialectOf(theirs);
+export function describeTarget(theirs: Target): Message {
+  const { label: database } = dialectOf(theirs);
+  const file = { code: theirs.file ?? "" };
   switch (theirs.kind) {
     case "database":
       return theirs.schema === undefined
-        ? [`DB(${label})`]
-        : [`DB(${label}、スキーマ `, { code: idName(theirs.schema) }, ")"];
+        ? message("target.database", { database })
+        : message("target.schema", { database, schema: { code: idName(theirs.schema) } });
     case "file":
-      return [{ code: theirs.file ?? "" }, `(${label} の定義)`];
+      return message("target.file", { file, database });
     case "model":
-      return [{ code: theirs.file ?? "" }];
-    case "opened":
-      return ["開いたときの内容"];
-    case "saved":
-      return ["最後に保存したときの内容"];
-    case "disk":
-      return ["ほかで保存された内容"];
+      return message("target.model", { file });
+    default:
+      return message(`target.${theirs.kind}`);
   }
 }
 
@@ -183,10 +177,10 @@ export interface Description {
   /** テーブルやカラムの名前 */
   place: string;
   /** 何が違うか */
-  what: string;
-  body: Part[];
+  what: Text;
+  body: Text | Code;
   /** 言い切れない理由や、比べられない理由 */
-  why: Part[][];
+  why: Message[];
 }
 
 export const placeOf = (table: string | undefined, name: string): string =>
@@ -195,51 +189,47 @@ export const placeOf = (table: string | undefined, name: string): string =>
     .map((n) => idName(n as string))
     .join(".") || "-";
 
-const REVIEW_AGAIN = "確認したあとで、内容が変わりました";
-
 export function describeDifference(d: Difference, r: Pick<Report, "theirs" | "changed">): Description {
-  const [mine, theirs] = sidesOf(r.theirs);
-  const history = isHistory(r.theirs);
-  // 英字の後ろには空白を入れる
-  const at = `${theirs}${theirs === "DB" ? " " : ""}`;
-  const whole = (text: string, value: unknown): Part[] => {
+  const pair = pairOf(r.theirs);
+  const whole = (what: Message, value: unknown): Message => {
     const found = valueText({ ...d, field: undefined }, value);
-    return found === undefined ? [text] : [`${text} `, { code: found }];
+    return found === undefined ? what : message("difference.withValue", { what, value: { code: found } });
   };
-  const one = (value: unknown): Part => {
+  const one = (value: unknown): Message | Code => {
     const found = valueText(d, value);
-    return found === undefined ? "なし" : { code: found };
+    return found === undefined ? message("value.none") : { code: found };
   };
-  const body = (): Part[] => {
-    if (d.op === "add") return whole(history ? "削除しました" : `${at}だけにある`, d.theirs);
-    if (d.op === "remove") {
-      if (d.certainty === "unreadable") return [`${at}で見つかりません`];
-      return whole(history ? "追加しました" : `${mine}だけにある`, d.mine);
-    }
-    if (d.op === "rename") {
-      const [a, b] = [{ code: String(d.mine) }, { code: String(d.theirs) }];
-      // 前の内容のほかは、どちらが新しいか分からないので、変えた向きを書かない
-      return history
-        ? ["名前を ", b, " から ", a, " に変えました"]
-        : [`名前が違います: ${mine} `, a, `、${theirs} `, b];
-    }
-    if (d.field === "sql") return [history ? "文を変えました" : `${at}の文と一致しません`];
-    const [a, b] = [one(d.mine), one(d.theirs)];
-    return history ? [`${theirs} `, b, `、${mine} `, a] : [`${mine} `, a, `、${theirs} `, b];
+  const body = (): Message => {
+    if (d.op === "add") return whole(message(`difference.onlyTheirs.${pair}`), d.theirs);
+    if (d.op === "remove" && d.certainty === "unreadable") return message(`difference.missing.${pair}`);
+    if (d.op === "remove") return whole(message(`difference.onlyMine.${pair}`), d.mine);
+    // 前の内容のほかは、どちらが新しいか分からないので、変えた向きを書かない
+    if (d.op === "rename")
+      return message(`difference.renamed.${pair}`, {
+        mine: { code: String(d.mine) },
+        theirs: { code: String(d.theirs) },
+      });
+    if (d.field === "sql") return message(`difference.sql.${pair}`);
+    return message(`difference.values.${pair}`, { mine: one(d.mine), theirs: one(d.theirs) });
   };
-  const why: Part[][] = [];
-  if (d.likelySame) why.push(["書き方だけの違いに見えますが、確かではありません"]);
+  const why: Message[] = [];
+  if (d.likelySame) why.push(message("difference.likelySame"));
   if (d.because) {
     const { kind, name, detail } = noteText(d.because);
-    why.push([`理由: ${kind} `, { code: detail || name }]);
+    why.push(message("difference.because", { kind, detail: { code: detail || name } }));
   }
-  if (d.hidden) why.push(["権限が足りず、見えていないだけかもしれません"]);
-  if (r.changed.has(d.id)) why.push([REVIEW_AGAIN]);
+  if (d.hidden) why.push(message("difference.hidden"));
+  if (r.changed.has(d.id)) why.push(message("difference.changedSince"));
   const field = d.field && d.op !== "rename" ? fieldLabel(d.field) : undefined;
   return {
     place: placeOf(d.table, d.name),
     // 主キーの場所はテーブルの名前で示すので、「名前」だけでは、テーブルの名前の違いに見える
-    what: field === undefined ? OBJECTS[d.object] : d.object === "primaryKey" ? `主キーの${field}` : field,
+    what:
+      field === undefined
+        ? objectLabel(d.object)
+        : d.object === "primaryKey"
+          ? message("difference.ofPrimaryKey", { field })
+          : field,
     body: body(),
     why,
   };
@@ -250,90 +240,92 @@ export function describeNote(n: Note, r: Pick<Report, "changed">): Description {
   return {
     place: name,
     what: kind,
-    body: [detail === "" ? "名前だけが分かります。中身が変わっても気づけません" : { code: detail }],
-    why: r.changed.has(n.id) ? [[REVIEW_AGAIN]] : [],
+    body: detail === "" ? message("difference.nameOnly") : { code: detail },
+    why: r.changed.has(n.id) ? [message("difference.changedSince")] : [],
   };
 }
 
 /** 改名とみなす根拠。点数ではなく、言葉で出す */
-export const describeReasons = (c: RenameCandidate): string => c.reasons.map((r) => REASONS[r]).join("、");
+export const describeReasons = (c: RenameCandidate): Message[] =>
+  c.reasons.map((r) => message(`rename.${r}`));
 
 /** はじめから比べる対象にしていないもの。必ず知らせる */
-export function notCompared({ kind, database }: Target): string[] {
-  if (kind !== "database" && kind !== "file")
-    return ["所有者と権限、データ、図にできない定義は、モデルに含まれません"];
+export function notCompared({ kind, database }: Target): Message[] {
+  if (kind !== "database" && kind !== "file") return [message("scope.model")];
   return [
-    "所有者と権限、データは、比べる対象ではありません",
-    ...(database === "mysql" || database === "mariadb"
-      ? ["トリガー、関数、イベントは、利用者に権限がないと、ここにも出ません"]
-      : []),
+    message("scope.database"),
+    ...(database === "mysql" || database === "mariadb" ? [message("scope.mysql")] : []),
   ];
 }
 
 /** 見えていないものがあるかもしれないときの説明 */
-export const PARTIAL = [
-  "DB の利用者に、データベース全体の SELECT か REFERENCES の権限があることを確かめられませんでした。",
-  "見えていないものがあるかもしれないので、「モデルだけにある」とは言い切りません。",
-  "ロールで得た権限は確かめられません。利用者に直接付けてください。",
-];
+const PARTIAL = [message("partial.unsure"), message("partial.hidden"), message("partial.roles")] as const;
+export const partialText: Text = paragraph(...PARTIAL);
 
 /** 片側の値の全部。省略せず、カラムや SELECT 文は 1 行ずつに分ける。値がなければ undefined */
-export function fullText(d: Difference, side: "mine" | "theirs"): string | undefined {
+export function fullText(d: Difference, side: "mine" | "theirs"): Text | undefined {
   const value = d[side];
   if (value === undefined) return undefined;
   if (d.field === "sql") return (value as readonly string[]).join("\n");
   if (d.field === undefined && (d.object === "table" || d.object === "view"))
     return (value as Table | View).columns
-      .map((c) => `${idName(c.name)} ${describe("column", c) ?? ""}`.trim())
+      .map((c) => `${idName(c.name)} ${describeColumn(c)}`.trim())
       .join("\n");
   return valueText(d, value);
 }
 
-function toText(r: Report, markdown: boolean): string {
+function toText(r: Report, markdown: boolean, language: Language): string {
+  const t = translator(language);
   const code = painter(markdown);
   const lines: string[] = [];
-  const title = (text: string) => lines.push("", markdown ? `### ${text}` : text);
-  const item = (text: string) => lines.push(`${markdown ? "" : "  "}- ${text}`);
-  const write = (parts: readonly Part[]) =>
-    parts.map((p) => (typeof p === "string" ? p : code(p.code))).join("");
+  /** 値だけを、文字にしたあとで塗り分ける。訳の文は、値の中身に左右されない */
+  const write = (text: Text | Code) =>
+    t
+      .parts(text)
+      .map((p) => (typeof p === "string" ? p : code(p.code)))
+      .join("");
+  const title = (text: Message) => lines.push("", markdown ? `### ${write(text)}` : write(text));
+  const item = (text: Text | Code, more = "") => lines.push(`${markdown ? "" : "  "}- ${write(text)}${more}`);
   const id = (text: string) => `${markdown ? " — id " : "  id="}${markdown ? code(text) : visible(text)}`;
 
-  lines.push(write([{ code: r.mine.file }, " と ", ...describeTarget(r.theirs), " を比べました"]));
-  if (r.theirs.partial) {
-    lines.push("", ...PARTIAL);
-  }
+  lines.push(
+    write(message("report.compared", { mine: { code: r.mine.file }, theirs: describeTarget(r.theirs) })),
+  );
+  if (r.theirs.partial) lines.push("", ...PARTIAL.map(write));
 
-  const differences = (heading: string, found: Difference[]) => {
+  const differences = (key: "report.sure" | "report.review" | "report.unreadable", found: Difference[]) => {
     if (found.length === 0) return;
-    title(`${heading} ${found.length} 件`);
+    title(message(key, { count: found.length }));
     for (const d of found) {
       const { place, what, body, why } = describeDifference(d, r);
+      const line = message("report.item", { place: { code: place }, what, body });
       // 長い文は、1 行には出せない
-      const hint = d.field === "sql" ? "(両方の文は --format json で見られます)" : "";
-      const reasons = why.map((w) => `。${write(w)}`).join("");
-      item(`${code(place)} ${what}: ${write(body)}${hint}${reasons}${id(d.id)}`);
+      const hinted = d.field === "sql" ? message("report.withSqlHint", { item: line }) : line;
+      item(sentences(hinted, ...why), id(d.id));
     }
   };
   const of = (certainty: Difference["certainty"]) => r.differences.filter((d) => d.certainty === certainty);
-  if (r.result === "same") title("違いはありません");
-  differences("違い", of("sure"));
+  if (r.result === "same") title(message("report.same"));
+  differences("report.sure", of("sure"));
   if (r.renameCandidates.length > 0) {
-    title(`改名かもしれない ${r.renameCandidates.length} 件(改名なら、示した指定を付けてください)`);
+    title(message("report.renames", { count: r.renameCandidates.length }));
     for (const c of r.renameCandidates) {
       const path = (name: string) => (c.table === undefined ? [name] : [c.table, name]).map(idName).join(".");
-      const reasons = describeReasons(c);
-      item(`${code(`--rename ${shellWord(`${path(c.mine)}=${path(c.theirs)}`)}`)} (${reasons})`);
+      const option = `--rename ${shellWord(`${path(c.mine)}=${path(c.theirs)}`)}`;
+      const reasons = describeReasons(c).map((r) => t.say(r));
+      item({ code: option }, ` (${t.list(reasons)})`);
     }
   }
-  differences("要確認(同じとも違うとも言い切れない)", of("review"));
-  differences("比べられないもの", of("unreadable"));
+  differences("report.review", of("review"));
+  differences("report.unreadable", of("unreadable"));
 
-  title(`比べていないもの${r.notCompared.length === 0 ? "" : ` ${r.notCompared.length} 件`}`);
+  const skipped = r.notCompared.length;
+  title(skipped === 0 ? message("report.nothingSkipped") : message("report.skipped", { count: skipped }));
   const fromDatabase = r.theirs.kind === "database" || r.theirs.kind === "file";
-  if (r.notCompared.length === 0 && fromDatabase) item("図にできない定義は、見つかりませんでした");
+  if (skipped === 0 && fromDatabase) item(message("report.noneFound"));
   for (const n of r.notCompared) {
     const { place, what, body, why } = describeNote(n, r);
-    item(`${what} ${code(place)}: ${[body, ...why].map(write).join("。")}${id(n.id)}`);
+    item(sentences(message("report.note", { what, place: { code: place }, body }), ...why), id(n.id));
   }
   for (const text of notCompared(r.theirs)) item(text);
 
@@ -342,19 +334,18 @@ function toText(r: Report, markdown: boolean): string {
     const { kind, name, detail } = noteText(n);
     extra.push(`${kind}${name ? ` ${code(name)}` : ""}${detail ? `: ${code(detail)}` : ""}`);
   }
-  for (const [kind, count] of Object.entries(r.ignored)) {
-    extra.push(`${IGNORED[kind as Ignored]}の違い ${count} 件は、見ないことにして除きました`);
-  }
-  if (r.moved > 0) extra.push(`図の位置だけが違うものが ${r.moved} 件あります(違いには数えません)`);
+  for (const [kind, count] of Object.entries(r.ignored))
+    extra.push(write(message(`report.ignored.${kind as Ignored}`, { count })));
+  if (r.moved > 0) extra.push(write(message("compare.moved", { count: r.moved })));
+  const file = { code: r.reviewedFile };
   if (r.reviewed.length > 0)
-    extra.push(`確認済みの ${r.reviewed.length} 件を除きました(${code(r.reviewedFile)})`);
+    extra.push(write(message("report.reviewed", { count: r.reviewed.length, file })));
   if (r.unusedReviews.length > 0) {
-    extra.push(
-      `使っていない記録 ${r.unusedReviews.length} 件(要らなければ ${code(r.reviewedFile)} から消してください): ${r.unusedReviews.map(code).join("、")}`,
-    );
+    const ids = r.unusedReviews.map((code) => ({ code }));
+    extra.push(write(message("report.unused", { count: ids.length, file, ids })));
   }
   if (extra.length > 0) {
-    title("お知らせ");
+    title(message("report.notices"));
     for (const e of extra) item(e);
   }
   return `${lines.map(safeLine).join("\n")}\n`;

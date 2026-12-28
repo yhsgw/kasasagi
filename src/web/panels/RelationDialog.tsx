@@ -1,6 +1,7 @@
 import { useState } from "react";
 import * as edit from "../../core/edit.ts";
 import { type Model, own, type Table } from "../../core/model.ts";
+import { useText } from "../text.tsx";
 import type { Apply } from "../useDocument.ts";
 import { Dialog } from "./fields.tsx";
 
@@ -25,6 +26,7 @@ export function RelationDialog(props: {
   onClose(): void;
 }) {
   const { model } = props;
+  const t = useText();
   const [parentName, setParent] = useState(props.initial.parent);
   const [childName, setChild] = useState(props.initial.child);
   const [keyAt, setKeyAt] = useState(0);
@@ -81,36 +83,37 @@ export function RelationDialog(props: {
   );
 
   return (
-    <Dialog title="リレーションを作る" onClose={props.onClose}>
+    <Dialog title={t("connect.title")} onClose={props.onClose}>
       <div className="row">
-        {tableSelect("親のテーブル", parentName, (v) => {
+        {tableSelect(t("connect.parent"), parentName, (v) => {
           setParent(v);
           setKeyAt(0);
         })}
-        {tableSelect("子のテーブル", childName, setChild)}
+        {tableSelect(t("connect.child"), childName, setChild)}
       </div>
       {keys.length > 1 && (
         <label className="labeled">
-          <span>参照するキー</span>
+          <span>{t("connect.key")}</span>
           <select value={keyAt} onChange={(e) => setKeyAt(Number(e.target.value))}>
             {keys.map((k, i) => (
               <option key={k.join(" ")} value={i}>
-                {k.join(", ")}
-                {i === 0 && parent?.primaryKey ? "(主キー)" : "(ユニーク制約)"}
+                {t(i === 0 && parent?.primaryKey ? "connect.primaryKey" : "connect.unique", {
+                  columns: k.join(", "),
+                })}
               </option>
             ))}
           </select>
         </label>
       )}
       {columns.length === 0 ? (
-        <p className="problem">親のテーブルに主キーがありません。先に主キーを決めてください。</p>
+        <p className="problem">{t("connect.noKey")}</p>
       ) : (
         <table className="grid">
           <thead>
             <tr>
-              <th>親のカラム</th>
-              <th>子のカラム</th>
-              <th>新しいカラムの名前</th>
+              <th>{t("connect.parentColumn")}</th>
+              <th>{t("connect.childColumn")}</th>
+              <th>{t("connect.newName")}</th>
             </tr>
           </thead>
           <tbody>
@@ -119,11 +122,11 @@ export function RelationDialog(props: {
                 <td>{column}</td>
                 <td>
                   <select
-                    aria-label={`${column} に対応する子のカラム`}
+                    aria-label={t("connect.childFor", { column })}
                     value={choice(column)}
                     onChange={(e) => setChosen({ ...chosen, [column]: e.target.value })}
                   >
-                    <option value={NEW}>(新しく作る)</option>
+                    <option value={NEW}>{t("connect.createColumn")}</option>
                     {child?.columns.map((c) => (
                       <option key={c.name} value={c.name}>
                         {label(c)}
@@ -134,7 +137,7 @@ export function RelationDialog(props: {
                 <td>
                   <input
                     type="text"
-                    aria-label={`${column} に対応する新しいカラムの名前`}
+                    aria-label={t("connect.newNameFor", { column })}
                     disabled={choice(column) !== NEW}
                     value={choice(column) === NEW ? newName(column) : ""}
                     onChange={(e) => setNames({ ...names, [column]: e.target.value })}
@@ -147,7 +150,7 @@ export function RelationDialog(props: {
       )}
       <div className="actions">
         <button type="button" className="primary" disabled={columns.length === 0} onClick={create}>
-          作成
+          {t("connect.create")}
         </button>
       </div>
     </Dialog>

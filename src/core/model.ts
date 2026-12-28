@@ -139,15 +139,6 @@ export function viewKind(item: Item): ViewKind | undefined {
   if (!isView(item)) return undefined;
   return item.materialized ? "materializedView" : "view";
 }
-/** 画面に出す、ビューの種類 */
-export const VIEW_LABELS: Record<ViewKind, string> = {
-  view: "ビュー",
-  materializedView: "マテリアライズドビュー",
-};
-export function viewLabel(item: Item): string | undefined {
-  const kind = viewKind(item);
-  return kind && VIEW_LABELS[kind];
-}
 
 /** 型ドメインを元の型に展開した、カラムの実際の型 */
 export function resolveType(model: Pick<Model, "domains">, column: Column): string {

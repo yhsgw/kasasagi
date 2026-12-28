@@ -1,5 +1,6 @@
 // 違いを 1 つずつ調べ、DB を変える SQL にしてよいかを決める。
 // 「安全」は、今のデータに関係なく成功し、値も、図にできない定義も変えないもの。確かめられなければ、安全にしない。
+import { translator } from "../../i18n/message.ts";
 import type { Difference, Note } from "../compare/diff.ts";
 import { idName, impliedRequired } from "../compare/diff.ts";
 import { fieldLabel, noteText, objectLabel } from "../compare/report.ts";
@@ -662,10 +663,12 @@ export interface OldNames {
 
 /** 変更を、DB に対してすることとして書く。DB だけにあるものは、消すことになる */
 export function describeAction(d: Difference): string {
-  const object = objectLabel(d.object);
+  const { say } = translator("ja");
+  const object = say(objectLabel(d.object));
   if (d.op === "remove") return `${object}を足す`;
   if (d.op === "add") return `${object}を消す`;
-  const what = d.op === "rename" ? `${object}の名前` : d.field === undefined ? object : fieldLabel(d.field);
+  const what =
+    d.op === "rename" ? `${object}の名前` : d.field === undefined ? object : say(fieldLabel(d.field));
   if (d.field === "description" || d.field === "columnOrder" || d.field === "sql" || d.field === undefined)
     return `${what}を変える`;
   const text = (v: unknown) =>

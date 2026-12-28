@@ -2,10 +2,12 @@ import { useState } from "react";
 import { choiceLabel, dialectOf } from "../../core/dialects/index.ts";
 import * as edit from "../../core/edit.ts";
 import { DATABASES, type Database, type Model } from "../../core/model.ts";
+import { useText } from "../text.tsx";
 import type { Editing } from "../useDocument.ts";
 import { Dialog, Labeled, optional, TextField } from "./fields.tsx";
 
 export function SettingsDialog(props: Editing & { model: Model; onConvert(): void; onClose(): void }) {
+  const t = useText();
   const { model, apply, attempt, onClose } = props;
   const [name, setName] = useState("");
   const [type, setType] = useState("");
@@ -13,21 +15,21 @@ export function SettingsDialog(props: Editing & { model: Model; onConvert(): voi
   const uses = (domain: string) =>
     model.tables.reduce((n, t) => n + t.columns.filter((c) => c.domain === domain).length, 0);
   return (
-    <Dialog title="モデルの設定" onClose={onClose} wide>
+    <Dialog title={t("app.settings")} onClose={onClose} wide>
       <div className="row">
-        <Labeled label="モデルの名前">
+        <Labeled label={t("settings.name")}>
           <TextField
-            label="モデルの名前"
+            label={t("settings.name")}
             value={model.name}
             onCommit={(v) => attempt((m) => edit.updateModelInfo(m, { name: v }))}
           />
         </Labeled>
-        <Labeled label="DB の種類">
+        <Labeled label={t("settings.database")}>
           <select
-            aria-label="DB の種類"
+            aria-label={t("settings.database")}
             value={model.database}
             disabled={model.tables.length > 0 || model.domains.length > 0}
-            title="テーブルと型ドメインがないときだけ変えられます"
+            title={t("settings.databaseHint")}
             onChange={(e) => apply((m) => edit.chooseDatabase(m, e.target.value as Database))}
           >
             {DATABASES.map((d) => (
@@ -39,7 +41,7 @@ export function SettingsDialog(props: Editing & { model: Model; onConvert(): voi
         </Labeled>
         {model.tables.length > 0 && (
           <button type="button" onClick={props.onConvert}>
-            別の DB の下書きを作る…
+            {t("settings.convert")}
           </button>
         )}
         {schema && (
@@ -54,16 +56,16 @@ export function SettingsDialog(props: Editing & { model: Model; onConvert(): voi
           </Labeled>
         )}
       </div>
-      <h3>型ドメイン</h3>
-      <p className="hint">型に名前を付けて使い回せます。DDL では、元の型に展開します。</p>
+      <h3>{t("settings.domains")}</h3>
+      <p className="hint">{t("settings.domainHint")}</p>
       <table className="grid">
         <thead>
           <tr>
-            <th>名前</th>
-            <th>型</th>
-            <th>コメント</th>
-            <th>使用数</th>
-            <th>操作</th>
+            <th>{t("settings.domainName")}</th>
+            <th>{t("term.type")}</th>
+            <th>{t("term.comment")}</th>
+            <th>{t("settings.uses")}</th>
+            <th>{t("term.actions")}</th>
           </tr>
         </thead>
         <tbody>
@@ -74,14 +76,14 @@ export function SettingsDialog(props: Editing & { model: Model; onConvert(): voi
               <tr key={i}>
                 <td>
                   <TextField
-                    label={`型ドメイン ${d.name} の名前`}
+                    label={t("settings.nameOf", { name: d.name })}
                     value={d.name}
                     onCommit={(v) => update({ name: v })}
                   />
                 </td>
                 <td>
                   <TextField
-                    label={`型ドメイン ${d.name} の型`}
+                    label={t("settings.typeOf", { name: d.name })}
                     value={d.type}
                     problem={typeError(d.type)}
                     onCommit={(v) => update({ type: v })}
@@ -89,7 +91,7 @@ export function SettingsDialog(props: Editing & { model: Model; onConvert(): voi
                 </td>
                 <td>
                   <TextField
-                    label={`型ドメイン ${d.name} のコメント`}
+                    label={t("settings.commentOf", { name: d.name })}
                     value={d.comment}
                     onCommit={(v) => update({ comment: optional(v) })}
                   />
@@ -99,11 +101,11 @@ export function SettingsDialog(props: Editing & { model: Model; onConvert(): voi
                   <button
                     type="button"
                     className="danger"
-                    aria-label={`型ドメイン ${d.name} を削除`}
-                    title="使っているカラムには、元の型を直接書きます"
+                    aria-label={t("settings.deleteDomain", { name: d.name })}
+                    title={t("settings.deleteHint")}
                     onClick={() => apply((m) => edit.deleteDomain(m, d.name))}
                   >
-                    削除
+                    {t("common.delete")}
                   </button>
                 </td>
               </tr>
@@ -122,11 +124,16 @@ export function SettingsDialog(props: Editing & { model: Model; onConvert(): voi
         }}
       >
         <label className="labeled">
-          <span>新しい型ドメインの名前</span>
-          <input type="text" value={name} placeholder="金額" onChange={(e) => setName(e.target.value)} />
+          <span>{t("settings.newName")}</span>
+          <input
+            type="text"
+            value={name}
+            placeholder={t("settings.nameExample")}
+            onChange={(e) => setName(e.target.value)}
+          />
         </label>
         <label className="labeled">
-          <span>新しい型ドメインの型</span>
+          <span>{t("settings.newType")}</span>
           <input
             type="text"
             value={type}
@@ -134,7 +141,7 @@ export function SettingsDialog(props: Editing & { model: Model; onConvert(): voi
             onChange={(e) => setType(e.target.value)}
           />
         </label>
-        <button type="submit">型ドメインを追加</button>
+        <button type="submit">{t("settings.addDomain")}</button>
       </form>
     </Dialog>
   );

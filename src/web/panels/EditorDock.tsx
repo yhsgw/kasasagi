@@ -1,6 +1,7 @@
 // 編集欄の枠。高さを変えるための境目とボタン、閉じるボタンを持つ。
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { isUnfinished } from "../nativeUndo.ts";
+import { useText } from "../text.tsx";
 
 const STEP = 60;
 
@@ -12,6 +13,7 @@ export function EditorDock(props: {
   children: ReactNode;
 }) {
   const { onHeight } = props;
+  const t = useText();
   const dock = useRef<HTMLDivElement>(null);
   const [grabbed, setGrabbed] = useState<number>();
 
@@ -39,11 +41,11 @@ export function EditorDock(props: {
       <div
         className={`resizer${grabbed === undefined ? "" : " dragging"}`}
         role="separator"
-        aria-label="編集欄の高さ"
+        aria-label={t("dock.height")}
         aria-orientation="horizontal"
         aria-valuenow={props.height ?? 0}
         tabIndex={0}
-        title="ドラッグで高さを変える(Alt+Shift+↑↓)"
+        title={t("dock.drag")}
         onKeyDown={(e) => {
           if (e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
           e.preventDefault();
@@ -60,22 +62,27 @@ export function EditorDock(props: {
       <div className="dock-buttons">
         <button
           type="button"
-          aria-label="編集欄を高くする"
-          title="高くする(Alt+Shift+↑)"
+          aria-label={t("dock.taller")}
+          title={t("dock.tallerHint")}
           onClick={() => grow.current(STEP)}
         >
           ▲
         </button>
         <button
           type="button"
-          aria-label="編集欄を低くする"
-          title="低くする(Alt+Shift+↓)"
+          aria-label={t("dock.shorter")}
+          title={t("dock.shorterHint")}
           onClick={() => grow.current(-STEP)}
         >
           ▼
         </button>
-        <button type="button" aria-label="編集欄を閉じる" title="編集欄を閉じる(Esc)" onClick={props.onClose}>
-          閉じる
+        <button
+          type="button"
+          aria-label={t("dock.close")}
+          title={t("dock.closeHint")}
+          onClick={props.onClose}
+        >
+          {t("common.close")}
         </button>
       </div>
       {props.children}

@@ -1,16 +1,21 @@
 // モデルを 1 つに決めずに起動したときの画面。編集はまだないので、選んだモデルを同じタブで開く。
 import { useEffect, useState } from "react";
 import { visible } from "../../core/compare/safe-text.ts";
+import { type Message, message } from "../../i18n/message.ts";
 import { clearRecent, createModel, loadRecent, type Recent, type Start } from "../api.ts";
 import { nameTab, urlOf } from "../tabs.ts";
+import { reasonOf, useText } from "../text.tsx";
 import { ModelPicker } from "./ModelPicker.tsx";
 import { Problem } from "./OpenDialog.tsx";
 
 export function StartPage({ start }: { start: Start }) {
+  const t = useText();
   const [found, setFound] = useState<Recent>();
-  const [problem, setProblem] = useState<string>();
+  const [problem, setProblem] = useState<Message>();
   useEffect(() => {
-    document.title = "モデルを開く - kasasagi";
+    document.title = `${t("open.title")} - kasasagi`;
+  }, [t]);
+  useEffect(() => {
     nameTab(undefined);
     loadRecent().then(setFound, () => undefined);
     // ブラウザに任せると、選んだファイルをこのタブで開いてしまう
@@ -22,33 +27,33 @@ export function StartPage({ start }: { start: Start }) {
   }, []);
   return (
     <main className="message start">
-      <h1>モデルを開く</h1>
+      <h1>{t("open.title")}</h1>
       <ModelPicker
         start={start}
         from={start.given.length > 0 ? null : start.folder}
         naming={{
-          label: "新しいモデルの名前",
-          button: "ここに作る",
+          label: t("open.newName"),
+          button: t("open.createHere"),
           onName: async (folder, name) => location.assign(urlOf((await createModel(folder, name)).id)),
         }}
       >
         {found?.any && (
-          <section aria-label="最近使ったファイル">
+          <section aria-label={t("open.recent")}>
             <div className="place">
-              <h3>最近使ったファイル</h3>
+              <h3>{t("open.recent")}</h3>
               <button
                 type="button"
                 onClick={() =>
-                  clearRecent().then(setFound, (e: Error) =>
-                    setProblem(`一覧を消せませんでした: ${e.message}`),
+                  clearRecent().then(setFound, (e) =>
+                    setProblem(message("open.clearFailed", { reason: reasonOf(e) })),
                   )
                 }
               >
-                一覧を消す
+                {t("open.clearRecent")}
               </button>
             </div>
             <Problem text={problem} />
-            {found.recent.length === 0 && <p className="hint">今開けるものはありません。</p>}
+            {found.recent.length === 0 && <p className="hint">{t("open.noRecent")}</p>}
             <ul>
               {found.recent.map((r) => (
                 <li key={r.id}>

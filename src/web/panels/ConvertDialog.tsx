@@ -3,19 +3,17 @@ import { type ConversionNote, convertModel } from "../../core/convert/index.ts";
 import { choiceLabel, dialectOf } from "../../core/dialects/index.ts";
 import { DATABASES, type Database, type Model } from "../../core/model.ts";
 import { serializeModel } from "../../core/serialize.ts";
+import type { Key } from "../../i18n/message.ts";
 import { baseName, download } from "../image.ts";
+import { useText } from "../text.tsx";
 import { Dialog } from "./fields.tsx";
 
-const GROUPS: [ConversionNote["status"], string, string][] = [
-  [
-    "stuck",
-    "直せないもの",
-    "変換先の DB に当たるものがないか、このままでは DDL やデータの追加が失敗します。下書きを開いて直してください。",
-  ],
-  ["dropped", "落としたもの", "変換先の DB にないので、下書きに含めません。"],
-  ["check", "確認が必要なもの", "意味や範囲が変わることがあります。"],
-  ["fixed", "直したもの", "変換先の DB の書き方にしました。"],
-];
+const GROUPS = [
+  ["stuck", "convert.stuck", "convert.stuckHint"],
+  ["dropped", "convert.dropped", "convert.droppedHint"],
+  ["check", "convert.check", "convert.checkHint"],
+  ["fixed", "convert.fixed", "convert.fixedHint"],
+] as const satisfies [ConversionNote["status"], Key, Key][];
 
 /** 今のモデルから、別の DB の下書きを作って、別のファイルとして保存する。今のモデルは変えない */
 export function ConvertDialog(props: {
@@ -26,29 +24,28 @@ export function ConvertDialog(props: {
   onClose(): void;
 }) {
   const { model } = props;
+  const t = useText();
   const choices = DATABASES.filter((d) => d !== model.database);
   const [to, setTo] = useState<Database>(choices[0] as Database);
-  const [saved, setSaved] = useState("");
+  /** ダウンロードしたファイルの名前 */
+  const [saved, setSaved] = useState<string>();
   const { model: draft, notes } = useMemo(() => convertModel(model, to), [model, to]);
   const { label } = dialectOf(draft);
   const name = `${baseName(props.fileName)}.${to}`;
   const save = () => {
     download(new Blob([serializeModel(draft)], { type: "application/json" }), `${name}.kasasagi.json`);
-    setSaved(`${name}.kasasagi.json をダウンロードしました`);
+    setSaved(`${name}.kasasagi.json`);
   };
   return (
-    <Dialog title="別の DB の下書きを作る" onClose={props.onClose} wide>
-      <p className="hint">
-        今のモデルは変えずに、別の DB
-        のモデルを新しいファイルとして作ります。できるのは下書きです。下の一覧を見て、直してから使ってください。
-      </p>
+    <Dialog title={t("convert.title")} onClose={props.onClose} wide>
+      <p className="hint">{t("convert.hint")}</p>
       <label className="labeled">
-        <span>変換先の DB</span>
+        <span>{t("convert.to")}</span>
         <select
           value={to}
           onChange={(e) => {
             setTo(e.target.value as Database);
-            setSaved("");
+            setSaved(undefined);
           }}
         >
           {choices.map((d) => (
@@ -58,25 +55,25 @@ export function ConvertDialog(props: {
           ))}
         </select>
       </label>
-      {notes.length === 0 && <p className="hint">書き方を変えたものはありません。</p>}
+      {notes.length === 0 && <p className="hint">{t("convert.none")}</p>}
       <div className="skipped">
         {GROUPS.map(([status, title, hint]) => (
           <NoteGroup
             key={`${to} ${status}`}
             status={status}
-            title={title}
-            hint={hint}
+            title={t(title)}
+            hint={t(hint)}
             notes={notes.filter((n) => n.status === status)}
           />
         ))}
       </div>
       <div className="actions">
-        <span role="status">{saved}</span>
+        <span role="status">{saved !== undefined && t("convert.downloaded", { file: saved })}</span>
         <button type="button" onClick={save}>
-          {label} の下書きをダウンロード
+          {t("convert.download", { database: label })}
         </button>
         <button type="button" className="primary" onClick={() => props.onSaveAs(draft, name)}>
-          {label} の下書きを保存して開く…
+          {t("convert.save", { database: label })}
         </button>
       </div>
     </Dialog>
@@ -91,13 +88,12 @@ function NoteGroup(props: {
   notes: ConversionNote[];
 }) {
   const { notes, title } = props;
+  const t = useText();
   if (notes.length === 0) return null;
   const lines = [...Map.groupBy(notes, (n) => n.message)];
   return (
     <section aria-label={title}>
-      <h3>
-        {title}({notes.length} 件)
-      </h3>
+      <h3>{t("convert.group", { title, count: notes.length })}</h3>
       <p className={props.status === "stuck" ? "problem" : "hint"}>{props.hint}</p>
       <ul>
         {lines.map(([message, items]) => (
@@ -105,11 +101,11 @@ function NoteGroup(props: {
             {message}:{" "}
             {items.slice(0, 20).map((n, i) => (
               <span key={n.target}>
-                {i > 0 && "、"}
+                {i > 0 && t("common.comma")}
                 <code>{n.target}</code>
               </span>
             ))}
-            {items.length > 20 && ` ほか ${items.length - 20} 件`}
+            {items.length > 20 && t("common.moreInLine", { count: items.length - 20 })}
           </li>
         ))}
       </ul>

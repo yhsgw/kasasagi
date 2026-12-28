@@ -1,8 +1,10 @@
 // ほかで保存されたファイルとの違いを見せ、どちらを残すかを選んでもらう。自動では混ぜない。
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Ignored, Other } from "../../core/compare/evaluate.ts";
+import { type Message, message } from "../../i18n/message.ts";
 import { ApiError, type OpenedFile, openModel } from "../api.ts";
 import { Dialog } from "../panels/fields.tsx";
+import { reasonOf, useText } from "../text.tsx";
 import type { Doc, Saved } from "../useDocument.ts";
 import { CompareResult } from "./CompareResult.tsx";
 import { useComparison } from "./useComparison.ts";
@@ -20,23 +22,27 @@ export function ConflictDialog(props: {
   onClose(): void;
 }) {
   const { doc } = props;
+  const t = useText();
   const mine = doc.history.present;
   const { id, place } = doc;
   const [file, setFile] = useState<OpenedFile>();
-  const [problem, setProblem] = useState<string>();
+  const [problem, setProblem] = useState<Message>();
   const [changed, setChanged] = useState(false);
   const [ignore, setIgnore] = useState(NOTHING_IGNORED);
   const load = useCallback(() => {
     openModel({ id, place }).then(
       (found) => {
         setFile(found);
-        setProblem(found.revision === null ? "ファイルがなくなっています" : undefined);
+        setProblem(found.revision === null ? message("conflict.gone") : undefined);
       },
-      (e: ApiError) => {
+      (e) => {
         setFile(undefined);
         const [issue] = e instanceof ApiError ? e.issues : [];
+        const reason = reasonOf(e);
         setProblem(
-          `ほかで保存された内容を読めないので、違いを出せません: ${e.message}${issue ? `(${issue.path}: ${issue.message})` : ""}`,
+          issue
+            ? message("conflict.unreadableAt", { reason, path: issue.path, issue: issue.message })
+            : message("conflict.unreadable", { reason }),
         );
       },
     );
@@ -53,18 +59,15 @@ export function ConflictDialog(props: {
   const state = useComparison(mine, other, doc, ignore, doc.saved);
   const problems = [problem, state.problem].filter((x) => x !== undefined);
   return (
-    <Dialog title="ファイルが他で変更されています" onClose={props.onClose} wide>
-      <p>
-        開いたあとに、{doc.fileName} が別のところで変更されました。まだ上書きしていません。
-        {changed && "一覧を出したあとにも変更されたので、読み直しました。もう一度確かめてください。"}
-      </p>
+    <Dialog title={t("conflict.title")} onClose={props.onClose} wide>
+      <p>{t(changed ? "conflict.again" : "conflict.hint", { file: doc.fileName })}</p>
       {problems.map((text) => (
-        <p className="problem" role="alert" key={text}>
-          {text}
+        <p className="problem" role="alert" key={t.say(text)}>
+          {t.say(text)}
         </p>
       ))}
       {state.report ? (
-        <section className="conflict" aria-label="こちらの編集と、ほかで保存された内容の違い">
+        <section className="conflict" aria-label={t("conflict.label")}>
           <CompareResult
             report={state.report}
             state={state}
@@ -74,14 +77,14 @@ export function ConflictDialog(props: {
           />
         </section>
       ) : (
-        problems.length === 0 && <p className="hint">比べています…</p>
+        problems.length === 0 && <p className="hint">{t("compare.running")}</p>
       )}
       <div className="actions">
         <button type="button" onClick={props.onReopen}>
-          こちらの編集を捨てて、読み込み直す
+          {t("conflict.reopen")}
         </button>
         <button type="button" disabled={props.saving} onClick={props.onSaveAs}>
-          こちらの内容を別名で保存する…
+          {t("conflict.saveAs")}
         </button>
         <button
           type="button"
@@ -95,7 +98,7 @@ export function ConflictDialog(props: {
             })
           }
         >
-          こちらの内容で上書きする
+          {t("conflict.overwrite")}
         </button>
       </div>
     </Dialog>

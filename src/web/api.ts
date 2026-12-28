@@ -3,15 +3,16 @@ import type { Other } from "../core/compare/evaluate.ts";
 import type { ConnectionForm, Skipped } from "../core/dialects/dialect.ts";
 import type { FileIssue } from "../core/file.ts";
 import type { Database, Model } from "../core/model.ts";
+import { message, type Text, TextError } from "../i18n/message.ts";
 import { askToken, offerToken } from "./tabs.ts";
 
-export class ApiError extends Error {
+export class ApiError extends TextError {
   readonly status: number;
   readonly issues: FileIssue[];
   /** 断られた理由の種類。token(使えない token)、unknown(開かれていない番号)、place(開けない場所)、name(使えない名前) */
   readonly code: string | undefined;
-  constructor(status: number, message: string, issues: FileIssue[] = [], code?: string) {
-    super(message);
+  constructor(status: number, text: Text, issues: FileIssue[] = [], code?: string) {
+    super(text);
     this.name = "ApiError";
     this.status = status;
     this.issues = issues;
@@ -125,7 +126,7 @@ async function send<T>(method: string, path: string, body?: unknown, key = token
       ...(body === undefined ? {} : { body: body instanceof FormData ? body : JSON.stringify(body) }),
     });
   } catch {
-    throw new ApiError(0, "サーバーにつながりません。kasasagi が起動しているか確認してください");
+    throw new ApiError(0, message("api.offline"));
   }
   const data = (await res.json().catch(() => ({}))) as {
     error?: string;
@@ -134,7 +135,12 @@ async function send<T>(method: string, path: string, body?: unknown, key = token
   };
   if (!res.ok) {
     if (data.code === "token" && key === token) accepted = false;
-    throw new ApiError(res.status, data.error ?? `エラー(${res.status})`, data.issues, data.code);
+    throw new ApiError(
+      res.status,
+      data.error ?? message("api.failed", { status: res.status }),
+      data.issues,
+      data.code,
+    );
   }
   if (key === token && path !== "api/enter") accepted = true;
   return data as T;
@@ -238,7 +244,7 @@ export async function saveNew(folder: string, name: string, model: Model) {
     await saveModel({ id: made.id }, model, null);
   } catch (e) {
     if (!(e instanceof ApiError && e.status === 409)) throw e;
-    throw new ApiError(409, `同じ名前のファイルが、先に作られています: ${made.fileName}`);
+    throw new ApiError(409, message("api.taken", { file: made.fileName }));
   }
   return made;
 }

@@ -5,6 +5,8 @@ import * as edit from "../../core/edit.ts";
 import type { Model, View } from "../../core/model.ts";
 import { type ColumnPlan, planColumns } from "../../core/view-columns.ts";
 import { sourcesOf, usersOf } from "../../core/views.ts";
+import { message, type PlainKey, type Text } from "../../i18n/message.ts";
+import { Rich, useText } from "../text.tsx";
 import type { Editing } from "../useDocument.ts";
 import { isComposing, Labeled, optional, TextField } from "./fields.tsx";
 import { IndexEditor } from "./KeysEditor.tsx";
@@ -13,16 +15,16 @@ import { StorageEditor } from "./StorageEditor.tsx";
 
 type Tab = "main" | "indexes" | "storage" | "refresh";
 
-function tabsOf(model: Model, view: View): [Tab, string][] {
+function tabsOf(model: Model, view: View): (readonly [Tab, PlainKey])[] {
   const kind = view.materialized ? dialectOf(model).views.materialized : undefined;
   return [
-    ["main", "SELECT 文とカラム"],
-    ...(kind === "postgresql" ? [["indexes", "インデックス"] as [Tab, string]] : []),
+    ["main", "view.main"],
+    ...(kind === "postgresql" ? [["indexes", "term.indexes"] as const] : []),
     ...(kind === "bigquery"
       ? ([
-          ["storage", "パーティション・クラスタリング"],
-          ["refresh", "データの更新"],
-        ] as [Tab, string][])
+          ["storage", "term.storage"],
+          ["refresh", "view.refresh"],
+        ] as const)
       : []),
   ];
 }
@@ -36,13 +38,14 @@ type Props = Editing & {
 };
 
 export function ViewEditor(props: Props) {
+  const t = useText();
   const { model, view, attempt } = props;
   const [chosen, setTab] = useState<Tab>("main");
   const tabs = tabsOf(model, view);
   const tab = tabs.some(([id]) => id === chosen) ? chosen : "main";
   const section = useRef<HTMLElement>(null);
   return (
-    <section className="editor" aria-label="ビューの編集" ref={section}>
+    <section className="editor" aria-label={t("view.label")} ref={section}>
       <div
         className="editor-head"
         role="none"
@@ -53,9 +56,9 @@ export function ViewEditor(props: Props) {
           section.current?.querySelector<HTMLElement>("textarea.sql")?.focus();
         }}
       >
-        <Labeled label="物理名">
+        <Labeled label={t("term.physicalName")}>
           <TextField
-            label="ビューの物理名"
+            label={t("view.physicalName")}
             value={view.name}
             onCommit={(v) => {
               const problem = attempt((m) => edit.renameView(m, view.name, v));
@@ -64,16 +67,16 @@ export function ViewEditor(props: Props) {
             }}
           />
         </Labeled>
-        <Labeled label="論理名">
+        <Labeled label={t("term.logicalName")}>
           <TextField
-            label="ビューの論理名"
+            label={t("view.logicalName")}
             value={view.logicalName}
             onCommit={(v) => attempt((m) => edit.updateView(m, view.name, { logicalName: optional(v) }))}
           />
         </Labeled>
-        <Labeled label="コメント">
+        <Labeled label={t("term.comment")}>
           <TextField
-            label="ビューのコメント"
+            label={t("view.comment")}
             multiline
             value={view.comment}
             onCommit={(v) => attempt((m) => edit.updateView(m, view.name, { comment: optional(v) }))}
@@ -83,16 +86,18 @@ export function ViewEditor(props: Props) {
         <button
           type="button"
           className="danger"
-          onClick={() => props.remove(view.name, (m) => edit.deleteView(m, view.name))}
+          onClick={() =>
+            props.remove(message("file.deleted", { what: view.name }), (m) => edit.deleteView(m, view.name))
+          }
         >
-          ビューを削除
+          {t("view.delete")}
         </button>
       </div>
       {tabs.length > 1 && (
         <div className="tabs" role="tablist">
           {tabs.map(([id, label]) => (
             <button type="button" role="tab" key={id} aria-selected={tab === id} onClick={() => setTab(id)}>
-              {label}
+              {t(label)}
             </button>
           ))}
         </div>
@@ -102,10 +107,7 @@ export function ViewEditor(props: Props) {
         {tab === "indexes" && (
           <div className="keys">
             <IndexEditor {...props} table={view} />
-            <p className="hint">
-              ユニークインデックスがあると、読み取りを止めずに更新できます(REFRESH MATERIALIZED VIEW
-              CONCURRENTLY)。
-            </p>
+            <p className="hint">{t("view.uniqueIndexHint")}</p>
           </div>
         )}
         {tab === "storage" && <StorageEditor {...props} table={view} />}
@@ -117,49 +119,50 @@ export function ViewEditor(props: Props) {
 
 /** 種類と、DB が持つ指定 */
 function Settings({ model, view, apply, remove }: Props) {
+  const t = useText();
   const { views } = dialectOf(model);
   const update = (patch: edit.ViewPatch) => apply((m) => edit.updateView(m, view.name, patch));
   const { materialized } = view;
   return (
     <>
       {views.materialized && (
-        <Labeled label="種類">
+        <Labeled label={t("view.kind")}>
           <select
-            aria-label="ビューの種類"
+            aria-label={t("view.viewKind")}
             value={materialized ? "materialized" : "plain"}
             onChange={(e) => {
               const on = e.target.value === "materialized";
-              const kind = on ? "マテリアライズドビュー" : "普通のビュー";
-              remove(view.name, (m) => edit.setMaterialized(m, view.name, on), `を${kind}に変えました`);
+              const done = message(on ? "view.madeMaterialized" : "view.madePlain", { name: view.name });
+              remove(done, (m) => edit.setMaterialized(m, view.name, on));
             }}
           >
-            <option value="plain">普通のビュー</option>
-            <option value="materialized">マテリアライズドビュー</option>
+            <option value="plain">{t("view.plain")}</option>
+            <option value="materialized">{t("term.materializedView")}</option>
           </select>
         </Labeled>
       )}
       {views.security && !materialized && (
-        <Labeled label="権限">
+        <Labeled label={t("view.security")}>
           <select
-            aria-label="ビューの権限"
+            aria-label={t("view.viewSecurity")}
             value={view.security ?? ""}
             onChange={(e) => update({ security: optional(e.target.value) as View["security"] })}
           >
-            <option value="">作った人の権限で読む</option>
-            <option value="invoker">使う人の権限で読む</option>
+            <option value="">{t("view.definer")}</option>
+            <option value="invoker">{t("view.invoker")}</option>
           </select>
         </Labeled>
       )}
       {views.checkOption && !materialized && (
-        <Labeled label="更新の検査(WITH CHECK OPTION)">
+        <Labeled label={t("view.checkOption")}>
           <select
-            aria-label="更新の検査"
+            aria-label={t("view.check")}
             value={view.checkOption ?? ""}
             onChange={(e) => update({ checkOption: optional(e.target.value) as View["checkOption"] })}
           >
-            <option value="">しない</option>
-            <option value="local">このビューの条件だけ(LOCAL)</option>
-            <option value="cascaded">元のビューの条件も(CASCADED)</option>
+            <option value="">{t("view.check.none")}</option>
+            <option value="local">{t("view.check.local")}</option>
+            <option value="cascaded">{t("view.check.cascaded")}</option>
           </select>
         </Labeled>
       )}
@@ -170,7 +173,7 @@ function Settings({ model, view, apply, remove }: Props) {
             checked={view.noData === true}
             onChange={(e) => update({ noData: e.target.checked || undefined })}
           />
-          中身を入れずに作る(WITH NO DATA)
+          {t("view.noData")}
         </label>
       )}
     </>
@@ -179,9 +182,10 @@ function Settings({ model, view, apply, remove }: Props) {
 
 /** SELECT 文、カラム、つながり */
 function Definition(props: Props) {
+  const t = useText();
   const { model, view, attempt } = props;
   const [plan, setPlan] = useState<ColumnPlan>();
-  const [problem, setProblem] = useState("");
+  const [problem, setProblem] = useState<Text>();
   const sources = sourcesOf(model, view);
   const users = usersOf(model, view.name);
   const issues = useMemo(
@@ -198,12 +202,12 @@ function Definition(props: Props) {
     const found = planColumns(model, view);
     if ("problem" in found) setProblem(found.problem);
     else {
-      setProblem("");
+      setProblem(undefined);
       setPlan(found);
     }
   };
   const link = (name: string) => (
-    <button type="button" key={name} aria-label={`${name} へ移る`} onClick={() => props.onGo(name)}>
+    <button type="button" key={name} aria-label={t("common.goTo", { name })} onClick={() => props.onGo(name)}>
       {name}
     </button>
   );
@@ -211,39 +215,45 @@ function Definition(props: Props) {
   return (
     <div className="definition">
       <div className="sql-side">
-        <h3>SELECT 文</h3>
+        <h3>{t("view.sql")}</h3>
         <TextField
-          label="SELECT 文"
+          label={t("view.sql")}
           code
           value={view.sql.join("\n")}
           placeholder={"SELECT …\nFROM …"}
           onCommit={(v) => attempt((m) => edit.setViewSql(m, view.name, v))}
         />
         {issues.length > 0 && (
-          <ul className="issues" aria-label="このビューの指摘">
+          <ul className="issues" aria-label={t("view.issues")}>
             {issues.map((i) => (
               <li key={i.severity + i.message}>
-                <b className={i.severity}>{i.severity === "error" ? "エラー" : "注意"}</b>
+                <b className={i.severity}>{t(i.severity === "error" ? "common.error" : "common.warning")}</b>
                 {[...i.path.slice(1), i.text].join(": ")}
               </li>
             ))}
           </ul>
         )}
-        {sources.length > 0 && <p className="links">元になるもの: {sources.map(link)}</p>}
+        {sources.length > 0 && (
+          <p className="links">
+            <Rich text="view.sources" views={sources.map(link)} />
+          </p>
+        )}
         {users.length > 0 && (
-          <p className="links">このビューを使うビュー: {users.map(({ name }) => link(name))}</p>
+          <p className="links">
+            <Rich text="view.users" views={users.map(({ name }) => link(name))} />
+          </p>
         )}
       </div>
       <div className="columns-side">
         <div className="side-head">
-          <h3>カラム</h3>
+          <h3>{t("term.columns")}</h3>
           <button type="button" onClick={read}>
-            SELECT 文から読み取る
+            {t("view.readColumns")}
           </button>
         </div>
-        {problem !== "" && (
+        {problem !== undefined && (
           <p className="problem" role="alert">
-            {problem}
+            {t.say(problem)}
           </p>
         )}
         <ViewColumns {...props} />
@@ -253,10 +263,8 @@ function Definition(props: Props) {
           plan={plan}
           onAccept={(columns) => {
             setPlan(undefined);
-            props.remove(
-              view.name,
-              (m) => edit.setViewColumns(m, view.name, columns),
-              "のカラムを入れ替えました",
+            props.remove(message("view.columnsReplaced", { name: view.name }), (m) =>
+              edit.setViewColumns(m, view.name, columns),
             );
           }}
           onClose={() => setPlan(undefined)}
@@ -268,6 +276,7 @@ function Definition(props: Props) {
 
 /** カラムの表。型は表示だけに使い、DDL には書かない */
 function ViewColumns({ view, apply, attempt, remove }: Omit<Props, "model">) {
+  const t = useText();
   const body = useRef<HTMLTableSectionElement>(null);
   const count = view.columns.length;
 
@@ -301,11 +310,11 @@ function ViewColumns({ view, apply, attempt, remove }: Omit<Props, "model">) {
     <table className="grid">
       <thead>
         <tr>
-          <th>物理名</th>
-          <th>論理名</th>
-          <th title="表示だけに使います。DDL には書きません">型(表示用)</th>
-          <th>コメント</th>
-          <th>操作</th>
+          <th>{t("term.physicalName")}</th>
+          <th>{t("term.logicalName")}</th>
+          <th title={t("view.displayTypeHint")}>{t("view.displayType")}</th>
+          <th>{t("term.comment")}</th>
+          <th>{t("term.actions")}</th>
         </tr>
       </thead>
       <tbody ref={body} onKeyDown={onKeyDown}>
@@ -320,7 +329,7 @@ function ViewColumns({ view, apply, attempt, remove }: Omit<Props, "model">) {
               <td>
                 <TextField
                   cell="name"
-                  label={`${c.name} の物理名`}
+                  label={t("columns.of.physicalName", { column: c.name })}
                   value={c.name}
                   onCommit={(v) => attempt((m) => edit.renameViewColumn(m, view.name, c.name, v))}
                 />
@@ -328,7 +337,7 @@ function ViewColumns({ view, apply, attempt, remove }: Omit<Props, "model">) {
               <td>
                 <TextField
                   cell="logicalName"
-                  label={`${c.name} の論理名`}
+                  label={t("columns.of.logicalName", { column: c.name })}
                   value={c.logicalName}
                   onCommit={(v) => update({ logicalName: optional(v) })}
                 />
@@ -336,14 +345,14 @@ function ViewColumns({ view, apply, attempt, remove }: Omit<Props, "model">) {
               <td>
                 <TextField
                   cell="type"
-                  label={`${c.name} の型`}
+                  label={t("columns.of.type", { column: c.name })}
                   value={c.type}
                   onCommit={(v) => update({ type: optional(v) })}
                 />
               </td>
               <td>
                 <TextField
-                  label={`${c.name} のコメント`}
+                  label={t("columns.of.comment", { column: c.name })}
                   multiline
                   value={c.comment}
                   onCommit={(v) => update({ comment: optional(v) })}
@@ -352,7 +361,7 @@ function ViewColumns({ view, apply, attempt, remove }: Omit<Props, "model">) {
               <td className="buttons">
                 <button
                   type="button"
-                  aria-label={`${c.name} の行を上へ`}
+                  aria-label={t("columns.up", { column: c.name })}
                   disabled={i === 0}
                   onClick={() => move(-1)}
                 >
@@ -360,7 +369,7 @@ function ViewColumns({ view, apply, attempt, remove }: Omit<Props, "model">) {
                 </button>
                 <button
                   type="button"
-                  aria-label={`${c.name} の行を下へ`}
+                  aria-label={t("columns.down", { column: c.name })}
                   disabled={i === count - 1}
                   onClick={() => move(1)}
                 >
@@ -369,12 +378,14 @@ function ViewColumns({ view, apply, attempt, remove }: Omit<Props, "model">) {
                 <button
                   type="button"
                   className="danger"
-                  aria-label={`${c.name} の行を削除`}
+                  aria-label={t("columns.delete", { column: c.name })}
                   onClick={() =>
-                    remove(`${view.name}.${c.name}`, (m) => edit.deleteViewColumn(m, view.name, c.name))
+                    remove(message("file.deleted", { what: `${view.name}.${c.name}` }), (m) =>
+                      edit.deleteViewColumn(m, view.name, c.name),
+                    )
                   }
                 >
-                  削除
+                  {t("common.delete")}
                 </button>
               </td>
             </tr>
@@ -384,9 +395,9 @@ function ViewColumns({ view, apply, attempt, remove }: Omit<Props, "model">) {
           <td>
             <TextField
               cell="name"
-              label="新しいカラムの物理名"
+              label={t("columns.new.physicalName")}
               value=""
-              placeholder="カラムを追加"
+              placeholder={t("columns.add")}
               onCommit={add}
             />
           </td>
@@ -399,6 +410,7 @@ function ViewColumns({ view, apply, attempt, remove }: Omit<Props, "model">) {
 
 /** BigQuery のマテリアライズドビューの、データを新しくする決まり */
 function Refresh({ view, attempt, apply }: Props) {
+  const t = useText();
   const minutes = (label: string, field: "refreshMinutes" | "stalenessMinutes", placeholder: string) => (
     <Labeled label={label}>
       <TextField
@@ -424,10 +436,10 @@ function Refresh({ view, attempt, apply }: Props) {
             apply((m) => edit.updateView(m, view.name, { autoRefresh: e.target.checked ? undefined : false }))
           }
         />
-        元のテーブルが変わったら、自動で更新する
+        {t("view.autoRefresh")}
       </label>
-      {minutes("更新の間隔(分)", "refreshMinutes", "30")}
-      {minutes("許す古さ(分)", "stalenessMinutes", "決めない")}
+      {minutes(t("view.refreshMinutes"), "refreshMinutes", "30")}
+      {minutes(t("view.staleness"), "stalenessMinutes", t("view.noLimit"))}
       <label className="check">
         <input
           type="checkbox"
@@ -436,7 +448,7 @@ function Refresh({ view, attempt, apply }: Props) {
             apply((m) => edit.updateView(m, view.name, { nonIncremental: e.target.checked || undefined }))
           }
         />
-        差分だけでは更新できない SELECT 文を許す(「許す古さ」も必要です)
+        {t("view.nonIncremental")}
       </label>
     </div>
   );

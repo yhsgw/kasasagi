@@ -132,10 +132,20 @@ export function nameTab(id: string | undefined): void {
 /**
  * 時間のかかる処理のあとに、モデルのタブを開く。終わってから開くと、ブラウザに止められることがあるので、
  * 押した直後に空のタブを開いておき、失敗したら閉じる。止められたら blocked が true になる
+ * waiting は、それまで空のタブに出しておく文
  */
-export async function openTabAfter(work: () => Promise<string>): Promise<{ id: string; blocked: boolean }> {
+export async function openTabAfter(
+  waiting: string,
+  work: () => Promise<string>,
+): Promise<{ id: string; blocked: boolean }> {
   const tab = window.open("", "_blank");
-  tab?.document.write("<title>kasasagi</title><p>準備しています…</p>");
+  if (tab) {
+    const { document } = tab;
+    document.title = "kasasagi";
+    const p = document.createElement("p");
+    p.textContent = waiting;
+    document.body.append(p);
+  }
   try {
     const id = await work();
     if (!tab || tab.closed) return { id, blocked: !openTab(id) };

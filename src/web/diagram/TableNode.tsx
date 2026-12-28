@@ -9,7 +9,8 @@ import {
   type Row,
   textWidth,
 } from "../../core/geometry.ts";
-import { type Domain, type Item, isView, viewLabel } from "../../core/model.ts";
+import { type Domain, type Item, isView, viewKind } from "../../core/model.ts";
+import { useText } from "../text.tsx";
 
 export type TableNodeType = Node<
   {
@@ -78,24 +79,26 @@ export const TableNode = memo(function TableNode({
   height = 0,
 }: NodeProps<TableNodeType>) {
   const { table, columns, domains, foreignKeys, mode, marked, differing, room } = data;
+  const t = useText();
   const detailed = useViewportStore((s) => s.transform[2] >= DETAIL_ZOOM);
   const view = isView(table);
-  const kind = viewLabel(table);
+  const kind = viewKind(table);
   const key = new Set(view ? undefined : table.primaryKey?.columns);
   const name = displayName(table, detailed || mode !== "both" ? mode : "logical");
+  const [mark, short] = differing ? [t.say(differing.text), t.say(differing.short)] : ["", ""];
   const look = view ? (table.materialized ? " view materialized" : " view") : "";
   return (
     <>
-      {differing && detailed && <span className="differing">{differing.text}</span>}
+      {differing && detailed && <span className="differing">{mark}</span>}
       <div
         className={`table-node${look}${selected ? " selected" : ""}${detailed ? "" : " overview"}${differing === undefined ? "" : " differs"}`}
         title={table.comment}
-        style={differing && !detailed ? overviewFit(name, differing.short, width, height + room) : undefined}
+        style={differing && !detailed ? overviewFit(name, short, width, height + room) : undefined}
       >
         {/* 縮小すると、枠の外には札を置く場所がない。隣と重ならないよう、枠の中に入れる */}
         {differing && !detailed && (
-          <div className="differing overview" title={differing.text}>
-            {differing.short}
+          <div className="differing overview" title={mark}>
+            {short}
           </div>
         )}
         <Handle
@@ -110,7 +113,7 @@ export const TableNode = memo(function TableNode({
         {kind !== undefined && detailed ? (
           <div className="table-title">
             <span>{name}</span>
-            <small>{kind}</small>
+            <small>{t(`term.${kind}`)}</small>
           </div>
         ) : (
           <div className="table-title">{name}</div>
@@ -140,7 +143,7 @@ export const TableNode = memo(function TableNode({
           position={Position.Right}
           isConnectable={!view}
           className={view ? "anchor" : "link-handle"}
-          title={view ? undefined : "ここから子のテーブルへドラッグして、リレーションを作る"}
+          title={view ? undefined : t("diagram.connect")}
         />
       </div>
     </>

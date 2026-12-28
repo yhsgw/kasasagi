@@ -1,9 +1,13 @@
 import { useState } from "react";
 import type { Model } from "../../core/model.ts";
 import { renderSvg } from "../../core/svg.ts";
+import type { Key } from "../../i18n/message.ts";
 import { baseName, download, pngScale, toPng } from "../image.ts";
+import { useText } from "../text.tsx";
 import type { ViewSettings } from "../viewSettings.ts";
 import { Dialog } from "./fields.tsx";
+
+type ExportText = Extract<Key, "export.saved" | "export.pngFailed" | "export.copied" | "export.copyFailed">;
 
 /** 今日の日付(2026-01-31 の形) */
 function today(): string {
@@ -22,23 +26,25 @@ export function ExportDialog(props: {
   onClose(): void;
 }) {
   const { model, selected } = props;
+  const t = useText();
   const { mode, detail } = props.settings;
   const [format, setFormat] = useState<"svg" | "png">("svg");
   const [part, setPart] = useState(selected.length > 1);
   const [captioned, setCaptioned] = useState(false);
-  const [message, setMessage] = useState<{ text: string; error: boolean }>();
+  const [message, setMessage] = useState<{ text: ExportText; error: boolean }>();
 
   const render = () =>
     renderSvg(model, {
       mode,
       detail,
+      language: t.language,
       tables: part ? selected : undefined,
       caption: captioned ? `${model.name} ${today()}` : undefined,
     });
   const image = render();
   const tooLarge = format === "png" && pngScale(image.width, image.height) === undefined;
 
-  const run = async (action: () => Promise<void>, done: string, failed: string) => {
+  const run = async (action: () => Promise<void>, done: ExportText, failed: ExportText) => {
     try {
       await action();
       setMessage({ text: done, error: false });
@@ -52,14 +58,14 @@ export function ExportDialog(props: {
         const blob = format === "svg" ? new Blob([image.svg], { type: "image/svg+xml" }) : await toPng(image);
         download(blob, `${baseName(props.fileName)}.${format}`);
       },
-      "ファイルに保存しました",
-      "PNG を作れませんでした。形式を SVG に変えてください",
+      "export.saved",
+      "export.pngFailed",
     );
   const copy = () =>
     run(
       () => navigator.clipboard.write([new ClipboardItem({ "image/png": toPng(image) })]),
-      "画像をコピーしました",
-      "コピーできませんでした。「ファイルに保存」を使ってください",
+      "export.copied",
+      "export.copyFailed",
     );
 
   const radio = (name: string, label: string, checked: boolean, choose: () => void, disabled = false) => (
@@ -79,18 +85,18 @@ export function ExportDialog(props: {
   );
 
   return (
-    <Dialog title="図を書き出す" onClose={props.onClose}>
+    <Dialog title={t("export.title")} onClose={props.onClose}>
       <fieldset className="choices">
-        <legend>形式</legend>
+        <legend>{t("export.format")}</legend>
         {radio("format", "SVG", format === "svg", () => setFormat("svg"))}
         {radio("format", "PNG", format === "png", () => setFormat("png"))}
       </fieldset>
       <fieldset className="choices">
-        <legend>範囲</legend>
-        {radio("part", "全体", !part, () => setPart(false))}
+        <legend>{t("export.part")}</legend>
+        {radio("part", t("export.all"), !part, () => setPart(false))}
         {radio(
           "part",
-          `選んだテーブル(${selected.length})`,
+          t("export.selected", { count: selected.length }),
           part,
           () => setPart(true),
           selected.length === 0,
@@ -98,29 +104,26 @@ export function ExportDialog(props: {
       </fieldset>
       <label className="choices">
         <input type="checkbox" checked={captioned} onChange={(e) => setCaptioned(e.target.checked)} />
-        モデルの名前と日付を入れる
+        {t("export.caption")}
       </label>
-      <p className="hint">
-        名前の表示と細かさは、今の図と同じになります。
-        {props.hidden && "ビューは、図に出していないので入りません。"}
-      </p>
+      <p className="hint">{t(props.hidden ? "export.hintNoViews" : "export.hint")}</p>
       {tooLarge && (
         <p className="problem" role="alert">
-          図が大きすぎて、PNG にできません({image.width}×{image.height})。
+          {t("export.tooLarge", { width: String(image.width), height: String(image.height) })}
           <button type="button" onClick={() => setFormat("svg")}>
-            SVG に切り替える
+            {t("export.useSvg")}
           </button>
         </p>
       )}
       <div className="actions">
-        <span role={message?.error ? "alert" : "status"}>{message?.text}</span>
+        <span role={message?.error ? "alert" : "status"}>{message && t(message.text)}</span>
         {format === "png" && (
           <button type="button" disabled={tooLarge} onClick={() => void copy()}>
-            画像をコピー
+            {t("export.copyImage")}
           </button>
         )}
         <button type="button" className="primary" disabled={tooLarge} onClick={() => void save()}>
-          ファイルに保存
+          {t("common.saveToFile")}
         </button>
       </div>
     </Dialog>

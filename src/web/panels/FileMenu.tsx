@@ -1,8 +1,10 @@
 // 左上のファイル名のメニュー。開く、別名で保存、最近使ったファイル。
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { visible } from "../../core/compare/safe-text.ts";
+import { type Message, message } from "../../i18n/message.ts";
 import { clearRecent, loadRecent, type Recent } from "../api.ts";
 import { openTab, urlOf } from "../tabs.ts";
+import { reasonOf, useText } from "../text.tsx";
 
 export function FileMenu(props: {
   /** このタブで開いているモデル。最近使ったファイルには出さない */
@@ -13,9 +15,10 @@ export function FileMenu(props: {
   /** back なら、フォーカスをファイル名のボタンに戻す。外を押して閉じたときは、押したところのまま */
   onClose(back: boolean): void;
 }) {
+  const t = useText();
   const menu = useRef<HTMLDivElement>(null);
   const [found, setFound] = useState<Recent>();
-  const [problem, setProblem] = useState<string>();
+  const [problem, setProblem] = useState<Message>();
   const { onClose } = props;
   useEffect(() => {
     const element = menu.current;
@@ -46,7 +49,7 @@ export function FileMenu(props: {
       ref={menu}
       popover="auto"
       role="menu"
-      aria-label="ファイル"
+      aria-label={t("open.menu")}
       tabIndex={-1}
       onKeyDown={onKeyDown}
       // 外を押すと、ブラウザが閉じる
@@ -55,15 +58,16 @@ export function FileMenu(props: {
       }}
     >
       <button type="button" role="menuitem" onClick={() => props.onOpen()}>
-        開く、新しく作る…<kbd>{props.openKey}</kbd>
+        {t("open.menuOpen")}
+        <kbd>{props.openKey}</kbd>
       </button>
       <button type="button" role="menuitem" onClick={props.onSaveAs}>
-        別名で保存…
+        {t("open.menuSaveAs")}
       </button>
       {found?.any && (
         // biome-ignore lint/a11y/useSemanticElements: メニューの中のまとまり
-        <div role="group" aria-label="最近使ったファイル">
-          <p aria-hidden="true">最近使ったファイル</p>
+        <div role="group" aria-label={t("open.recent")}>
+          <p aria-hidden="true">{t("open.recent")}</p>
           {recent.map((r) => (
             <a
               key={r.id}
@@ -83,7 +87,7 @@ export function FileMenu(props: {
               </small>
             </a>
           ))}
-          {recent.length === 0 && <p>今開けるものは、ほかにありません</p>}
+          {recent.length === 0 && <p>{t("open.noOtherRecent")}</p>}
           <button
             type="button"
             role="menuitem"
@@ -94,17 +98,17 @@ export function FileMenu(props: {
                   setFound(now);
                   menu.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus();
                 },
-                (e: Error) => setProblem(`一覧を消せませんでした: ${e.message}`),
+                (e) => setProblem(message("open.clearFailed", { reason: reasonOf(e) })),
               )
             }
           >
-            一覧を消す
+            {t("open.clearRecent")}
           </button>
         </div>
       )}
       {problem && (
         <p className="problem" role="alert">
-          {problem}
+          {t.say(problem)}
         </p>
       )}
     </div>

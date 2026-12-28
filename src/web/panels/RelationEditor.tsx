@@ -9,23 +9,25 @@ import {
   type Relation,
   relationKey,
 } from "../../core/model.ts";
+import type { Key } from "../../i18n/message.ts";
+import { Rich, useText } from "../text.tsx";
 import type { Editing } from "../useDocument.ts";
 import { Labeled, TextField } from "./fields.tsx";
 
-const CARDINALITY_LABELS: Record<Cardinality, string> = {
-  "0..1": "0 または 1 件",
-  "1": "必ず 1 件",
-  "0..n": "0 件以上",
-  "1..n": "1 件以上",
-};
+const CARDINALITY_LABELS = {
+  "0..1": "relationship.zeroOrOne",
+  "1": "relationship.one",
+  "0..n": "relationship.zeroOrMore",
+  "1..n": "relationship.oneOrMore",
+} as const satisfies Record<Cardinality, Key>;
 
-const ACTION_LABELS: Record<ReferentialAction, string> = {
-  noAction: "NO ACTION(既定。子があれば失敗)",
-  restrict: "RESTRICT(子があれば、すぐに失敗)",
-  cascade: "CASCADE(子にも及ぼす)",
-  setNull: "SET NULL(子の値を NULL にする)",
-  setDefault: "SET DEFAULT(子の値をデフォルトにする)",
-};
+const ACTION_LABELS = {
+  noAction: "relationship.noAction",
+  restrict: "relationship.restrict",
+  cascade: "relationship.cascade",
+  setNull: "relationship.setNull",
+  setDefault: "relationship.setDefault",
+} as const satisfies Record<ReferentialAction, Key>;
 
 /** 選べる動作。今の値が選べないものでも、見えるように加える */
 function actionsOf(model: Model, field: "onDelete" | "onUpdate", now: ReferentialAction | undefined) {
@@ -44,6 +46,7 @@ export function RelationEditor(
   },
 ) {
   const { model, relation, apply, attempt } = props;
+  const t = useText();
   const key = relationKey(relation);
   const rename = (name: string) => {
     let next = key;
@@ -69,7 +72,7 @@ export function RelationEditor(
         >
           {actions.map((a) => (
             <option key={a} value={a}>
-              {ACTION_LABELS[a]}
+              {t(ACTION_LABELS[a])}
             </option>
           ))}
         </select>
@@ -77,28 +80,28 @@ export function RelationEditor(
     );
   };
   return (
-    <section className="editor" aria-label="リレーションの編集">
+    <section className="editor" aria-label={t("relationship.label")}>
       <div className="editor-head">
-        <Labeled label="制約の名前">
-          <TextField label="制約の名前" value={relation.name} onCommit={rename} />
+        <Labeled label={t("relationship.name")}>
+          <TextField label={t("relationship.name")} value={relation.name} onCommit={rename} />
         </Labeled>
-        <Labeled label="親 1 件に対する子の件数">
+        <Labeled label={t("relationship.cardinalityPerParent")}>
           <select
-            aria-label="子の件数"
+            aria-label={t("relationship.cardinality")}
             value={relation.childCardinality}
             onChange={(e) => update({ childCardinality: e.target.value as Cardinality })}
           >
             {CARDINALITIES.map((c) => (
               <option key={c} value={c}>
-                {CARDINALITY_LABELS[c]}
+                {t(CARDINALITY_LABELS[c])}
               </option>
             ))}
           </select>
         </Labeled>
-        {action("親を削除したとき", "onDelete")}
-        {action("親のキーを変えたとき", "onUpdate")}
+        {action(t("relationship.onDelete"), "onDelete")}
+        {action(t("relationship.onUpdate"), "onUpdate")}
         <button type="button" className="danger" onClick={() => apply((m) => edit.deleteRelation(m, key))}>
-          リレーションを削除
+          {t("relationship.delete")}
         </button>
       </div>
       <div className="editor-body">
@@ -107,14 +110,18 @@ export function RelationEditor(
             <tr>
               {(["parent", "child"] as const).map((side) => (
                 <th key={side}>
-                  {side === "parent" ? "親: " : "子: "}
-                  <button
-                    type="button"
-                    aria-label={`${relation[side].table} へ移る`}
-                    onClick={() => props.onGo(relation[side].table)}
-                  >
-                    {relation[side].table}
-                  </button>
+                  <Rich
+                    text={side === "parent" ? "relationship.parentSide" : "relationship.childSide"}
+                    table={
+                      <button
+                        type="button"
+                        aria-label={t("common.goTo", { name: relation[side].table })}
+                        onClick={() => props.onGo(relation[side].table)}
+                      >
+                        {relation[side].table}
+                      </button>
+                    }
+                  />
                 </th>
               ))}
             </tr>
@@ -129,8 +136,7 @@ export function RelationEditor(
           </tbody>
         </table>
         <p className="hint">
-          子 1 件に対する親は{CARDINALITY_LABELS[parentCardinality(model, relation)]}
-          (子のカラムの「必須」から決まります)。カラムの対応を変えるときは、作り直してください。
+          {t("relationship.parents", { parents: t(CARDINALITY_LABELS[parentCardinality(model, relation)]) })}
         </p>
       </div>
     </section>

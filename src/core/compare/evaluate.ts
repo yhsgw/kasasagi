@@ -1,4 +1,5 @@
 // 比べた結果から、出すもの、除くもの、全体の判定を決める。画面とコマンドが同じ結果になるように、ここだけで決める。
+import { type Message, message } from "../../i18n/message.ts";
 import type { Skipped } from "../dialects/dialect.ts";
 import type { NoteCode } from "../dialects/notes.ts";
 import { compare, type Database, itemsOf, type Model } from "../model.ts";
@@ -64,9 +65,9 @@ export const isHistory = ({ kind }: Pick<Target, "kind">): boolean => kind === "
 const fromDatabase = ({ kind }: Target): boolean => kind === "database" || kind === "file";
 
 /** 比べても意味のない相手なら、その理由 */
-export function refusal(other: Other): string | undefined {
+export function refusal(other: Other): Message | undefined {
   if (!fromDatabase(other.theirs) || itemsOf(other.model).length > 0) return undefined;
-  return "相手に、見えるテーブルが 1 つもありません。接続先やファイルの指定と、DB の利用者の権限を確認してください(MySQL と MariaDB では、有効でないロールの権限は使えません)";
+  return message("compare.nothingVisible");
 }
 
 export const compareWith = (mine: Model, other: Other, renames: Renames): Comparison =>

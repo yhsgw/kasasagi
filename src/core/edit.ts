@@ -1,6 +1,7 @@
 // モデルの編集操作。どれも元のモデルを変えず、新しいモデルを返す。
 // 名前で参照しているので、改名と削除のときの参照の書き換えは、ここだけで行う。
 
+import { TextError } from "../i18n/message.ts";
 import { dialectOf } from "./dialects/index.ts";
 import {
   type Column,
@@ -29,7 +30,7 @@ import {
 import { queryOf } from "./views.ts";
 
 /** 利用者に見せる理由つきで、編集を断る */
-export class EditError extends Error {
+export class EditError extends TextError {
   override name = "EditError";
 }
 

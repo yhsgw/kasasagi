@@ -2,8 +2,9 @@
 
 import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
-import { parseModel } from "../../src/core/file.ts";
+import { parseModel, serializeModel } from "../../src/core/file.ts";
 import { type NameMode, tableSize } from "../../src/core/geometry.ts";
+import { emptyModel } from "../../src/core/model.ts";
 import { exampleText, expect, test, type Workspace } from "./fixture.ts";
 
 const library = await readFile("examples/library.kasasagi.json", "utf8");
@@ -37,12 +38,24 @@ function overlaps(text: string, mode: NameMode): string[] {
   );
 }
 
-test("10 テーブルを続けて作り、カラムを入れても、重ならない", async ({ workspace, page }) => {
-  // 200 回ほど続けて入力するので、描画が遅い環境では時間がかかる
-  test.slow();
-  await workspace.open();
-  await expect(page.locator(".react-flow")).toBeFocused();
-  for (let t = 1; t <= 10; t++) {
+/** 続けて作ったときにできるはずのファイル。テーブルごとに、id のほかに 9 カラムある */
+function entities(count: number): string {
+  const names = Array.from({ length: count }, (_, i) => `entity_${i + 1}`);
+  const columns = Array.from({ length: 9 }, (_, i) => ({ name: `attribute_${i + 1}`, type: "text" }));
+  return serializeModel({
+    ...emptyModel("shop"),
+    schema: "public",
+    tables: names.map((name) => ({
+      name,
+      columns: [{ name: "id", type: "bigint", notNull: true, identity: "always" }, ...columns],
+      primaryKey: { columns: ["id"] },
+    })),
+    layout: Object.fromEntries(names.map((name, i) => [name, { x: 354 + 400 * i, y: 213 }])),
+  });
+}
+
+async function addEntities(workspace: Workspace, page: Page, from: number, to: number): Promise<void> {
+  for (let t = from; t <= to; t++) {
     await page.keyboard.press("n");
     await expect(field(page, "テーブルの物理名")).toBeFocused();
     await page.keyboard.type(`entity_${t}`);
@@ -59,6 +72,26 @@ test("10 テーブルを続けて作り、カラムを入れても、重なら�
   for (const mode of ["logical", "physical", "both"] as const) {
     expect(overlaps(await workspace.read(), mode)).toEqual([]);
   }
+}
+
+// 続けて入力する量が多く、描画が遅い環境では時間がかかるので、2 つに分ける。
+// 前半の結果と後半のはじまりは、同じモデルなので、合わせると 10 テーブルを続けて作ったことになる
+test("10 テーブルを続けて作り、カラムを入れても、重ならない: 1〜5", async ({ workspace, page }) => {
+  test.slow();
+  await workspace.open();
+  await expect(page.locator(".react-flow")).toBeFocused();
+  await addEntities(workspace, page, 1, 5);
+  expect(await workspace.read()).toBe(entities(5));
+});
+
+test("10 テーブルを続けて作り、カラムを入れても、重ならない: 6〜10", async ({ workspace, page }) => {
+  test.slow();
+  await workspace.open(entities(5));
+  // 次のテーブルは、選んでいるテーブルの隣に置く
+  await workspace.table("entity_5").click();
+  await expect(selected(page)).toHaveCount(1);
+  await addEntities(workspace, page, 6, 10);
+  expect(await workspace.read()).toBe(entities(10));
 });
 
 test("続けてドラッグしても、図の位置と高さが変わらず、編集欄も開かない", async ({ workspace, page }) => {

@@ -49,6 +49,7 @@ ENV NODE_ENV=production KASASAGI_IN_CONTAINER=1
 COPY package.json package-lock.json .npmrc ./
 RUN npm ci --omit=dev --ignore-scripts && rm -rf /tmp/npm-cache
 COPY src/core ./src/core
+COPY src/i18n ./src/i18n
 COPY src/server ./src/server
 USER node
 
