@@ -2,7 +2,9 @@ import { useState } from "react";
 import { dialectOf } from "../../core/dialects/index.ts";
 import { detailText, NOTE_NAMES, targetText } from "../../core/dialects/note-text.ts";
 import type { Model } from "../../core/model.ts";
-import { type ApiError, type Imported, importFiles, importModel } from "../api.ts";
+import { message, type Text } from "../../i18n/message.ts";
+import { type Imported, importFiles, importModel } from "../api.ts";
+import { reasonOf, useText } from "../text.tsx";
 import { Dialog } from "./fields.tsx";
 import { ConnectionFields, FileFields, WayToRead } from "./SourceFields.tsx";
 
@@ -17,11 +19,12 @@ export function ImportDialog(props: {
   onCompare(kind: "database" | "file"): void;
   onClose(): void;
 }) {
+  const t = useText();
   const { label, importing } = dialectOf(props.model);
   const { connection, file } = importing;
   const [fromFile, setFromFile] = useState(connection === undefined);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<Text>();
   const [result, setResult] = useState<Imported>();
 
   if (result)
@@ -31,13 +34,13 @@ export function ImportDialog(props: {
 
   const run: Run = async (load) => {
     setBusy(true);
-    setError("");
+    setError(undefined);
     try {
       const { model, skipped } = await load();
       props.onImported(model);
       setResult({ model, skipped });
     } catch (e) {
-      setError((e as ApiError).message);
+      setError(reasonOf(e));
     } finally {
       setBusy(false);
     }
@@ -45,53 +48,53 @@ export function ImportDialog(props: {
 
   const { tables, views } = props.model;
   const replacing = tables.length + views.length > 0;
-  const size = `${tables.length} テーブル${views.length > 0 ? `、${views.length} ビュー` : ""}`;
+  const size = [
+    message("common.tables", { count: tables.length }),
+    ...(views.length > 0 ? [message("common.views", { count: views.length })] : []),
+  ];
   const footer = (
     <>
-      {replacing && <p className="problem">今の図({size})を置き換えます。「元に戻す」で戻せます。</p>}
-      {error !== "" && (
+      {replacing && <p className="problem">{t("import.replaces", { size })}</p>}
+      {error !== undefined && (
         <p className="problem" role="alert">
-          {error}
+          {t.say(error)}
         </p>
       )}
       <div className="actions">
         <button type="submit" className={replacing ? "" : "primary"} disabled={busy}>
-          {busy ? "読んでいます…" : replacing ? "置き換えて取り込む" : "取り込む"}
+          {t(busy ? "common.reading" : replacing ? "import.replace" : "import.run")}
         </button>
       </div>
     </>
   );
   const choose = (value: boolean) => {
-    setError("");
+    setError(undefined);
     setFromFile(value);
   };
   return (
-    <Dialog title={`${label} から取り込む`} onClose={props.onClose}>
+    <Dialog title={t("import.title", { database: label })} onClose={props.onClose}>
       {replacing && (
         <section className="recommend">
-          <p>
-            今の図には {size}
-            があります。今のモデルと比べれば、配置や論理名を残したまま、選んだ違いだけを取り入れられます。
-          </p>
+          <p>{t("import.recommend", { size })}</p>
           <button
             type="button"
             className="primary"
             onClick={() => props.onCompare(fromFile ? "file" : "database")}
           >
-            今のモデルと比べて取り入れる
+            {t("import.compare")}
           </button>
-          <h3>すべてを置き換えて取り込む</h3>
+          <h3>{t("import.replaceAll")}</h3>
         </section>
       )}
       {connection && file && (
-        <fieldset className="choices" aria-label="取り込み方">
+        <fieldset className="choices" aria-label={t("import.way")}>
           <label>
             <input type="radio" checked={!fromFile} onChange={() => choose(false)} />
-            DB に接続する
+            {t("import.connect")}
           </label>
           <label>
             <input type="radio" checked={fromFile} onChange={() => choose(true)} />
-            ファイルから読む
+            {t("import.fromFile")}
           </label>
         </fieldset>
       )}
@@ -119,31 +122,28 @@ export function ImportDialog(props: {
 }
 
 function ImportResult(props: Imported & { rewrites: boolean | undefined; onClose(): void }) {
+  const t = useText();
   const { tables, relations, views } = props.model;
+  const counts = [
+    message("import.tables", { count: tables.length }),
+    message("import.relationships", { count: relations.length }),
+    ...(views.length > 0 ? [message("import.views", { count: views.length })] : []),
+  ];
   const groups = [...Map.groupBy(props.skipped, (s) => s.code)];
   return (
-    <Dialog title="取り込みの結果" onClose={props.onClose} wide>
-      <p>
-        テーブル {tables.length} 件、リレーション {relations.length} 件
-        {views.length > 0 && `、ビュー ${views.length} 件`}を取り込みました。まだ保存していません。
-      </p>
-      {props.rewrites && views.length > 0 && (
-        <p className="hint">
-          ビューの SELECT 文は、DB が書き直したものです。書いたときの改行とコメントは残っていません。
-        </p>
-      )}
+    <Dialog title={t("import.result")} onClose={props.onClose} wide>
+      <p>{t("import.done", { counts })}</p>
+      {props.rewrites && views.length > 0 && <p className="hint">{t("import.rewritten")}</p>}
       {groups.length === 0 ? (
-        <p className="hint">取り込めなかったものはありません。</p>
+        <p className="hint">{t("import.nothingSkipped")}</p>
       ) : (
-        <section aria-label="取り込めなかったもの">
-          <h3>取り込めなかったもの({props.skipped.length} 件)</h3>
-          <p className="hint">この図から作る DDL には、次のものが含まれません。</p>
+        <section aria-label={t("import.skipped")}>
+          <h3>{t("import.skippedCount", { count: props.skipped.length })}</h3>
+          <p className="hint">{t("import.skippedHint")}</p>
           <div className="skipped">
             {groups.map(([code, items]) => (
               <details key={code} open={items.length <= 20}>
-                <summary>
-                  {NOTE_NAMES[code]}({items.length} 件)
-                </summary>
+                <summary>{t("import.group", { kind: NOTE_NAMES[code], count: items.length })}</summary>
                 <ul>
                   {items.map((s, i) => (
                     <li key={i}>

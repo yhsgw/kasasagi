@@ -1,5 +1,6 @@
 import { Fragment, type ReactNode, useMemo, useState } from "react";
-import { type Item, VIEW_LABELS, viewKind } from "../../core/model.ts";
+import { type Item, viewKind } from "../../core/model.ts";
+import { useText } from "../text.tsx";
 import { isComposing } from "./fields.tsx";
 
 export function Sidebar(props: {
@@ -12,6 +13,7 @@ export function Sidebar(props: {
   /** 一覧の下に置くもの */
   children: ReactNode;
 }) {
+  const t = useText();
   const [query, setQuery] = useState("");
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -30,7 +32,7 @@ export function Sidebar(props: {
   return (
     <nav
       className="sidebar"
-      aria-label="テーブル一覧"
+      aria-label={t("sidebar.label")}
       onKeyDown={(e) => {
         if (isComposing(e) || e.altKey || e.ctrlKey || e.metaKey) return;
         const items = [...e.currentTarget.querySelectorAll<HTMLElement>("ul button")];
@@ -48,16 +50,16 @@ export function Sidebar(props: {
       <div className="sidebar-head">
         <div className="add">
           <button type="button" className="primary" onClick={props.onAdd}>
-            テーブルを追加
+            {t("sidebar.addTable")}
           </button>
           <button type="button" onClick={props.onAddView}>
-            ビューを追加
+            {t("sidebar.addView")}
           </button>
         </div>
         <input
           type="search"
-          aria-label="テーブルを探す"
-          placeholder="名前で絞り込む"
+          aria-label={t("sidebar.find")}
+          placeholder={t("sidebar.filter")}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
@@ -65,7 +67,7 @@ export function Sidebar(props: {
       <ul>
         {shown.map(({ kind, items }) => (
           <Fragment key={kind ?? ""}>
-            {kind !== undefined && items.length > 0 && <li className="group">{VIEW_LABELS[kind]}</li>}
+            {kind !== undefined && items.length > 0 && <li className="group">{t(`sidebar.${kind}`)}</li>}
             {items.map((t) => (
               <li key={t.name}>
                 <button
@@ -82,7 +84,7 @@ export function Sidebar(props: {
         ))}
       </ul>
       {props.items.length > 0 && shown.every((g) => g.items.length === 0) && (
-        <p className="hint">見つかりません</p>
+        <p className="hint">{t("sidebar.notFound")}</p>
       )}
       {props.children}
     </nav>

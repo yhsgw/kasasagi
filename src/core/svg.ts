@@ -1,4 +1,7 @@
 // 図を、1 つの SVG にする。外部のファイルを参照せず、見えている内容だけを入れる。
+
+import type { Language } from "../i18n/languages.ts";
+import { translator } from "../i18n/message.ts";
 import {
   arrow,
   columnOffset,
@@ -19,12 +22,14 @@ import {
   tableSize,
   textWidth,
 } from "./geometry.ts";
-import { isView, itemsOf, type Model, own, parentCardinality, viewLabel } from "./model.ts";
+import { isView, itemsOf, type Model, own, parentCardinality, viewKind } from "./model.ts";
 import { viewLinks } from "./views.ts";
 
 export interface SvgOptions {
   mode: NameMode;
   detail: Detail;
+  /** 図に書く、ビューの種類の言語 */
+  language: Language;
   /** 書き出すテーブル。省くと全体 */
   tables?: readonly string[] | undefined;
   /** 左上に書く文。省くと、図の内容だけにする */
@@ -140,14 +145,15 @@ export function renderSvg(model: Model, options: SvgOptions): { svg: string; wid
       );
     });
     // 入れ子の svg は枠の外を描かないので、文字の幅の見積もりが外れても、隣にはみ出さない
-    const kind = viewLabel(table);
+    const kind = viewKind(table);
+    const label = kind && translator(options.language)(`term.${kind}`);
     const doubled = isView(table) && table.materialized === true;
     const [name, color, radius] = !isView(table)
       ? ["table", TABLE, 5]
       : doubled
         ? ["view materialized", MATERIALIZED, 11]
         : ["view", VIEW, 11];
-    const aside = kind === undefined ? 0 : textWidth(kind) * KIND_SCALE + 10;
+    const aside = label === undefined ? 0 : textWidth(label) * KIND_SCALE + 10;
     const plain = color === TABLE;
     return (
       `<svg class="${name}" x="${x}" y="${y}" width="${width}" height="${height}">` +
@@ -162,9 +168,9 @@ export function renderSvg(model: Model, options: SvgOptions): { svg: string; wid
         fit(displayName(table, mode), width - 20 - aside),
         ` font-weight="600"${plain ? "" : ` fill="${color.text}"`}`,
       ) +
-      (kind === undefined
+      (label === undefined
         ? ""
-        : text(width - 10, 19.5, kind, ` font-size="10.5" text-anchor="end" fill="${color.text}"`)) +
+        : text(width - 10, 19.5, label, ` font-size="10.5" text-anchor="end" fill="${color.text}"`)) +
       `${rows.join("")}</svg>`
     );
   });

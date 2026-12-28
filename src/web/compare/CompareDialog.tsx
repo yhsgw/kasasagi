@@ -2,9 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { type Other, refusal } from "../../core/compare/evaluate.ts";
 import { dialectOf } from "../../core/dialects/index.ts";
 import type { Model } from "../../core/model.ts";
-import { type ApiError, importModel, readOther } from "../api.ts";
+import type { Text } from "../../i18n/message.ts";
+import { ApiError, importModel, readOther } from "../api.ts";
 import { Dialog } from "../panels/fields.tsx";
 import { ConnectionFields, FileFields, WayToRead } from "../panels/SourceFields.tsx";
+import { reasonOf, TextError, useText } from "../text.tsx";
 import type { Source } from "./source.ts";
 
 type Kind = Source["kind"];
@@ -17,11 +19,12 @@ export function CompareDialog(props: {
   onClose(): void;
 }) {
   const { model } = props;
+  const t = useText();
   const { database, name } = model;
   const { importing } = dialectOf(model);
   const [kind, setKind] = useState<Kind>(props.initial);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<ApiError>();
+  const [error, setError] = useState<{ text: Text; issues: ApiError["issues"] }>();
 
   /** 読んでいる間に閉じたら、比べない */
   const open = useRef(true);
@@ -39,13 +42,13 @@ export function CompareDialog(props: {
       const other = await read();
       if (!open.current) return;
       const refused = refusal(other);
-      if (refused !== undefined) throw new Error(refused);
+      if (refused !== undefined) throw new TextError(refused);
       props.onCompare({
         ...{ kind, other, readAt: new Date() },
         ...(kind === "database" ? { reload: read } : {}),
       });
     } catch (e) {
-      setError(e as ApiError);
+      setError({ text: reasonOf(e), issues: e instanceof ApiError ? e.issues : [] });
       setBusy(false);
     }
   };
@@ -54,8 +57,8 @@ export function CompareDialog(props: {
     <>
       {error && (
         <div className="problem" role="alert">
-          {error.message}
-          {error.issues?.slice(0, 5).map((i) => (
+          {t.say(error.text)}
+          {error.issues.slice(0, 5).map((i) => (
             <div key={`${i.path}:${i.message}`}>
               <code>{i.path}</code>: {i.message}
             </div>
@@ -64,7 +67,7 @@ export function CompareDialog(props: {
       )}
       <div className="actions">
         <button type="submit" className="primary" disabled={busy}>
-          {busy ? "読んでいます…" : "比べる"}
+          {t(busy ? "common.reading" : "app.compare")}
         </button>
       </div>
     </>
@@ -89,17 +92,12 @@ export function CompareDialog(props: {
     </label>
   );
   return (
-    <Dialog title="比べる" onClose={props.onClose}>
-      <fieldset className="databases plain" aria-label="比べる相手">
-        {choice("opened", "開いたときから変えたところ")}
-        {choice("saved", "最後に保存してから変えたところ")}
-        {importing.connection && choice("database", "DB(接続する)")}
-        {choice(
-          "file",
-          importing.file
-            ? "ファイル(別の .kasasagi.json か、DB から書き出した定義)"
-            : "ファイル(別の .kasasagi.json)",
-        )}
+    <Dialog title={t("app.compare")} onClose={props.onClose}>
+      <fieldset className="databases plain" aria-label={t("compare.with")}>
+        {choice("opened", t("compare.opened"))}
+        {choice("saved", t("compare.saved"))}
+        {importing.connection && choice("database", t("compare.database"))}
+        {choice("file", t(importing.file ? "compare.fileOrDump" : "compare.file"))}
       </fieldset>
       {(kind === "opened" || kind === "saved") && (
         <form
@@ -133,10 +131,10 @@ export function CompareDialog(props: {
           onSubmit={(files) => void load("file", () => readOther(database, files, name))}
           footer={footer}
         >
-          <p className="hint">同じ種類の DB のモデル(.kasasagi.json)と比べられます。</p>
+          <p className="hint">{t("compare.fileHint")}</p>
           {importing.file && (
             <details>
-              <summary>DB から書き出した定義と比べるとき</summary>
+              <summary>{t("compare.dumpHint")}</summary>
               <WayToRead file={importing.file} />
             </details>
           )}

@@ -6,6 +6,7 @@ import { type ApiError, loadStart, onEnter, type Start } from "./api.ts";
 import { OpenFailure } from "./panels/OpenFailure.tsx";
 import { StartPage } from "./panels/StartPage.tsx";
 import { nameTab } from "./tabs.ts";
+import { useText } from "./text.tsx";
 
 type State = { model: string } | { start: Start; turn: number } | { error: ApiError } | undefined;
 
@@ -19,6 +20,7 @@ nameTab(wanted ?? undefined);
 let turn = 0;
 
 export function Root() {
+  const t = useText();
   const [state, setState] = useState<State>(wanted ? { model: wanted } : undefined);
   const decide = useCallback(() => {
     loadStart().then(
@@ -37,7 +39,7 @@ export function Root() {
     return onEnter(decide);
   }, [settled, decide]);
 
-  if (!state) return <main className="message">読み込んでいます…</main>;
+  if (!state) return <main className="message">{t("common.loading")}</main>;
   if ("model" in state) return <App id={state.model} />;
   if ("start" in state) return <StartPage key={state.turn} start={state.start} />;
   return <OpenFailure error={state.error} onRetry={decide} />;

@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { Model } from "../../core/model.ts";
 import { saveNew } from "../api.ts";
 import { openTabAfter } from "../tabs.ts";
+import { useText } from "../text.tsx";
 import type { Doc } from "../useDocument.ts";
 import { Dialog } from "./fields.tsx";
 import { ModelPicker } from "./ModelPicker.tsx";
@@ -20,13 +21,14 @@ export function SaveAsDialog(props: {
 }) {
   const { current, model, onClose, onSaved } = props;
   const { start, problem } = useStart();
+  const t = useText();
   /** 保存はできたが、ブラウザが新しいタブを止めたモデル */
   const [blocked, setBlocked] = useState<{ id: string; fileName: string }>();
   return (
     <Dialog title={props.title} onClose={onClose}>
       {blocked ? (
         <>
-          <p>{blocked.fileName} に保存しました。</p>
+          <p>{t("open.savedTo", { file: blocked.fileName })}</p>
           <Blocked id={blocked.id} onOpened={onClose} />
         </>
       ) : (
@@ -39,12 +41,12 @@ export function SaveAsDialog(props: {
               from={folderOf(current.place)}
               naming={{
                 saving: true,
-                label: "新しいファイルの名前",
-                button: "ここに保存して開く",
+                label: t("open.newFile"),
+                button: t("open.saveHere"),
                 initial: props.initial,
                 onName: async (folder, name) => {
                   let fileName = "";
-                  const opened = await openTabAfter(async () => {
+                  const opened = await openTabAfter(t("api.preparing"), async () => {
                     const made = await saveNew(folder, name, model);
                     fileName = made.fileName;
                     return made.id;

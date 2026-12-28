@@ -1,79 +1,82 @@
+import type { Key } from "../../i18n/message.ts";
+import { useText } from "../text.tsx";
 import { Dialog } from "./fields.tsx";
 
-const KEYS: [string, [string, string][]][] = [
+const KEYS = [
   [
-    "どこでも",
+    "shortcuts.anywhere",
     [
-      ["Ctrl+K", "テーブルとカラムを探す"],
-      ["Alt+← / Alt+→", "見ていたテーブルへ戻る / 進む(文字の欄を除く)"],
-      ["Ctrl+Z / Ctrl+Shift+Z", "元に戻す / やり直す"],
-      ["Ctrl+S", "保存する"],
-      ["Ctrl+O", "別のモデルを開く、新しく作る"],
-      ["Esc", "1 段ずつ戻る(打ちかけの文字、編集欄、選択)"],
-      ["Alt+Shift+↑ / ↓", "編集欄を高くする / 低くする"],
+      ["Ctrl+K", "shortcuts.find"],
+      ["Alt+← / Alt+→", "shortcuts.visited"],
+      ["Ctrl+Z / Ctrl+Shift+Z", "shortcuts.undo"],
+      ["Ctrl+S", "shortcuts.save"],
+      ["Ctrl+O", "shortcuts.open"],
+      ["Esc", "shortcuts.escape"],
+      ["Alt+Shift+↑ / ↓", "shortcuts.height"],
     ],
   ],
   [
-    "図",
+    "shortcuts.diagram",
     [
-      ["N", "テーブルを追加する"],
-      ["V", "ビューを追加する"],
-      ["Enter", "選んだテーブルかビューの編集欄に入る"],
-      ["Delete", "選んだものを削除する"],
-      ["Shift+1 / Shift+2", "全体 / 選んだテーブルを表示する"],
-      ["Ctrl+A", "すべてのテーブルとビューを選ぶ"],
-      ["?", "この一覧を出す"],
+      ["N", "shortcuts.addTable"],
+      ["V", "shortcuts.addView"],
+      ["Enter", "shortcuts.edit"],
+      ["Delete", "shortcuts.delete"],
+      ["Shift+1 / Shift+2", "shortcuts.show"],
+      ["Ctrl+A", "shortcuts.selectAll"],
+      ["?", "shortcuts.help"],
     ],
   ],
   [
-    "カラムの表",
+    "shortcuts.columns",
     [
-      ["Enter / Shift+Enter", "確定して、下 / 上の行へ移る"],
-      ["↑ / ↓", "上 / 下の行へ移る"],
-      ["Alt+↑ / Alt+↓", "行を動かす"],
-      ["Ctrl+Enter", "今の行の下に差し込む"],
+      ["Enter / Shift+Enter", "shortcuts.nextRow"],
+      ["↑ / ↓", "shortcuts.moveRow"],
+      ["Alt+↑ / Alt+↓", "shortcuts.dragRow"],
+      ["Ctrl+Enter", "shortcuts.insertRow"],
     ],
   ],
   [
-    "比べた結果の一覧",
+    "shortcuts.compare",
     [
-      ["↑ / ↓", "違いを選び、図で見せる"],
-      ["Space", "取り入れるものに選ぶ / 外す(DB やファイルと比べたとき)"],
-      ["Home / End / PageUp / PageDown", "最初 / 最後 / 1 画面前 / 1 画面後の違いを選ぶ"],
-      ["Enter", "図のテーブルへ移る"],
-      ["Esc", "一覧を開いたまま、図へ戻る"],
+      ["↑ / ↓", "shortcuts.pick"],
+      ["Space", "shortcuts.choose"],
+      ["Home / End / PageUp / PageDown", "shortcuts.jump"],
+      ["Enter", "shortcuts.toTable"],
+      ["Esc", "shortcuts.toDiagram"],
     ],
   ],
   [
-    "モデルを開く画面",
+    "shortcuts.opening",
     [
-      ["↑ / ↓ / Home / End", "前 / 次 / 最初 / 最後のものを選ぶ"],
-      ["Enter", "フォルダの中を見る、モデルを開く"],
-      ["Backspace", "上のフォルダへ移る"],
+      ["↑ / ↓ / Home / End", "shortcuts.openItems"],
+      ["Enter", "shortcuts.openItem"],
+      ["Backspace", "shortcuts.openParent"],
     ],
   ],
-  ["ビューの SELECT 文", [["Ctrl+Enter", "欄に残ったまま、書いた文を確定する"]]],
-];
+  ["shortcuts.viewSql", [["Ctrl+Enter", "shortcuts.confirmSql"]]],
+] as const satisfies [Key, [string, Key][]][];
 
 export function KeysDialog({ onClose }: { onClose(): void }) {
+  const t = useText();
   return (
-    <Dialog title="キーの一覧" onClose={onClose}>
+    <Dialog title={t("app.keys")} onClose={onClose}>
       {KEYS.map(([place, keys]) => (
         <section key={place}>
-          <h3>{place}</h3>
+          <h3>{t(place)}</h3>
           <dl className="keys">
             {keys.map(([key, what]) => (
               <div key={key}>
                 <dt>
                   <kbd>{key}</kbd>
                 </dt>
-                <dd>{what}</dd>
+                <dd>{t(what)}</dd>
               </div>
             ))}
           </dl>
         </section>
       ))}
-      <p className="hint">macOS では、Ctrl を Cmd、Alt を Option に読み替えてください。</p>
+      <p className="hint">{t("shortcuts.mac")}</p>
     </Dialog>
   );
 }

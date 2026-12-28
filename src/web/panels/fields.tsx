@@ -1,13 +1,15 @@
 // 編集パネルで共通に使う部品。
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import type { Text } from "../../i18n/message.ts";
+import { useText } from "../text.tsx";
 
 interface TextFieldProps {
   label: string;
   value: string | undefined;
   /** 入力欄を離れたとき、または Enter で呼ぶ。1 文字ごとには呼ばない。断るときは理由を返す */
-  onCommit(value: string): string | undefined;
+  onCommit(value: string): Text | undefined;
   /** 確定した値にある誤り。値は変えずに、欄のそばに示す */
-  problem?: string | undefined;
+  problem?: Text | undefined;
   placeholder?: string;
   list?: string;
   multiline?: boolean;
@@ -26,11 +28,12 @@ interface Draft {
   /** 打ち始めたときの値。元に戻すなどで値が変わったら、打ちかけの文字は捨てる */
   base: string;
   /** 断られた理由。直すか Esc で取り消すまで、打った文字と一緒に残す */
-  rejected?: string | undefined;
+  rejected?: Text | undefined;
 }
 
 /** 確定するまで元の値を変えない入力欄。Esc で入力を取り消す */
 export function TextField(props: TextFieldProps) {
+  const t = useText();
   const value = props.value ?? "";
   const [kept, setDraft] = useState<Draft>();
   const draft = kept?.base === value ? kept : undefined;
@@ -52,7 +55,7 @@ export function TextField(props: TextFieldProps) {
     "aria-invalid": problem !== undefined,
     "aria-describedby": problem === undefined ? undefined : id,
     "data-unfinished": draft !== undefined && draft.text !== value,
-    "data-rejected": draft?.rejected,
+    "data-rejected": draft?.rejected === undefined ? undefined : t.say(draft.rejected),
     "data-cell": props.cell,
     placeholder: props.placeholder,
     disabled: props.disabled,
@@ -85,7 +88,7 @@ export function TextField(props: TextFieldProps) {
       )}
       {problem !== undefined && (
         <span className="field-problem" id={id} role="alert">
-          {problem}
+          {t.say(problem)}
         </span>
       )}
     </>
@@ -103,6 +106,7 @@ export function Labeled({ label, children }: { label: string; children: ReactNod
 
 /** 閉じ込め、Esc、フォーカスの扱いをブラウザに任せるモーダル */
 export function Dialog(props: { title: string; onClose(): void; wide?: boolean; children: ReactNode }) {
+  const t = useText();
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
   useEffect(() => {
@@ -130,7 +134,7 @@ export function Dialog(props: { title: string; onClose(): void; wide?: boolean; 
       <div className="dialog-head">
         <h2 id={id}>{props.title}</h2>
         <button type="button" onClick={props.onClose}>
-          閉じる
+          {t("common.close")}
         </button>
       </div>
       {props.children}

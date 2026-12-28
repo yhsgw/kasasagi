@@ -3,6 +3,7 @@ import { checkDesign, dialectOf, generateDdl } from "../../core/dialects/index.t
 import type { DesignIssue } from "../../core/issue.ts";
 import type { Model } from "../../core/model.ts";
 import { baseName, download } from "../image.ts";
+import { useText } from "../text.tsx";
 import { Dialog } from "./fields.tsx";
 
 export function DdlDialog(props: {
@@ -12,64 +13,59 @@ export function DdlDialog(props: {
   onClose(): void;
 }) {
   const { model } = props;
+  const t = useText();
   const dialect = dialectOf(model);
   const ddl = useMemo(() => generateDdl(model), [model]);
   const issues = useMemo(() => checkDesign(model), [model]);
-  const [copied, setCopied] = useState("");
+  const [copied, setCopied] = useState<"common.copied" | "ddl.copyFailed">();
   const errors = issues.filter((i) => i.severity === "error").length;
 
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(ddl);
-      setCopied("コピーしました");
+      setCopied("common.copied");
     } catch {
-      setCopied("コピーできませんでした。下の文を選んでコピーしてください");
+      setCopied("ddl.copyFailed");
     }
   };
   const save = () =>
     download(new Blob([ddl], { type: "application/sql" }), `${baseName(props.fileName)}.sql`);
 
   return (
-    <Dialog title={`DDL(${dialect.label})`} onClose={props.onClose} wide>
+    <Dialog title={t("ddl.title", { database: dialect.label })} onClose={props.onClose} wide>
       {dialect.ddlNote !== undefined && <p className="hint">{dialect.ddlNote}</p>}
-      {model.views.length > 0 && (
-        <p className="hint">
-          ビューの SELECT 文の中身は、ほとんど確かめていません。テスト用の DB で流して、確かめてください。
-        </p>
-      )}
+      {model.views.length > 0 && <p className="hint">{t("ddl.viewsHint")}</p>}
       {issues.length === 0 ? (
-        <p className="hint">設計の誤りは見つかりませんでした。</p>
+        <p className="hint">{t("ddl.noIssues")}</p>
       ) : (
-        <section aria-label="設計の指摘">
-          <h3>
-            設計の指摘(エラー {errors} 件、注意 {issues.length - errors} 件)
-          </h3>
-          {errors > 0 && <p className="problem">エラーを直すまで、この DDL は途中で失敗します。</p>}
+        <section aria-label={t("ddl.issues")}>
+          <h3>{t("ddl.issuesCount", { errors, warnings: issues.length - errors })}</h3>
+          {errors > 0 && <p className="problem">{t("ddl.fails")}</p>}
           <ul className="issues">
             {issues.slice(0, 200).map((i) => (
               <li key={i.severity + i.message}>
-                <b className={i.severity}>{i.severity === "error" ? "エラー" : "注意"}</b>
+                <b className={i.severity}>{t(i.severity === "error" ? "common.error" : "common.warning")}</b>
                 {i.table === undefined && i.relation === undefined ? (
                   i.message
                 ) : (
-                  <button type="button" title="この場所を開く" onClick={() => props.onPick(i)}>
+                  <button type="button" title={t("ddl.open")} onClick={() => props.onPick(i)}>
                     {i.message}
                   </button>
                 )}
               </li>
             ))}
-            {issues.length > 200 && <li>ほか {issues.length - 200} 件</li>}
+            {issues.length > 200 && <li>{t("common.more", { count: issues.length - 200 })}</li>}
           </ul>
         </section>
       )}
       <textarea className="ddl" aria-label="DDL" readOnly value={ddl} spellCheck={false} />
       <div className="actions">
-        <span role="status">{copied}</span>
+        <span role="status">{copied && t(copied)}</span>
         <button type="button" onClick={() => void copy()}>
-          コピー
+          {t("common.copy")}
         </button>
         <button type="button" className="primary" onClick={save}>
-          ファイルに保存
+          {t("common.saveToFile")}
         </button>
       </div>
     </Dialog>

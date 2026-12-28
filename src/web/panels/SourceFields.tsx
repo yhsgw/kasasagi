@@ -2,6 +2,7 @@
 import { type ReactNode, useState } from "react";
 import type { ConnectionForm, Importing } from "../../core/dialects/dialect.ts";
 import type { Model } from "../../core/model.ts";
+import { useText } from "../text.tsx";
 
 const EMPTY: ConnectionForm = { host: "", port: "", database: "", user: "", password: "", tls: "" };
 
@@ -11,16 +12,14 @@ export function ConnectionFields(props: {
   onSubmit(form: ConnectionForm, schema: string): void;
   footer: ReactNode;
 }) {
+  const t = useText();
   const { model, connection } = props;
   // 接続情報はこの画面の中だけで持ち、閉じると消える
   const [form, setForm] = useState(EMPTY);
   const [schema, setSchema] = useState(model.schema ?? "");
   return (
     <>
-      <p className="hint">
-        テーブルの定義だけを読み取り専用で読みます。接続情報は保存しません。空欄の項目には、
-        {connection.fallback}を使います。
-      </p>
+      <p className="hint">{t("source.hint", { fallback: connection.fallback })}</p>
       <form
         className="connection"
         autoComplete="off"
@@ -43,7 +42,7 @@ export function ConnectionFields(props: {
           </label>
         ))}
         <label className="labeled">
-          <span>通信の暗号化(TLS)</span>
+          <span>{t("source.tls")}</span>
           <select
             value={form.tls}
             onChange={(e) => setForm({ ...form, tls: e.target.value as ConnectionForm["tls"] })}
@@ -57,7 +56,7 @@ export function ConnectionFields(props: {
         </label>
         {connection.schema && (
           <label className="labeled">
-            <span>スキーマ</span>
+            <span>{t("source.schema")}</span>
             <input type="text" required value={schema} onChange={(e) => setSchema(e.target.value)} />
           </label>
         )}
@@ -74,6 +73,7 @@ export function FileFields(props: {
   children: ReactNode;
   footer: ReactNode;
 }) {
+  const t = useText();
   const [files, setFiles] = useState<File[]>([]);
   return (
     <form
@@ -85,7 +85,7 @@ export function FileFields(props: {
     >
       {props.children}
       <label className="labeled">
-        <span>読むファイル</span>
+        <span>{t("source.files")}</span>
         <input
           type="file"
           required
@@ -100,28 +100,29 @@ export function FileFields(props: {
 
 /** DB の定義を、ファイルに書き出す方法 */
 export function WayToRead({ file }: { file: NonNullable<Importing["file"]> }) {
-  const [copied, setCopied] = useState("");
+  const t = useText();
+  const [copied, setCopied] = useState<"common.copied" | "source.copyFailed">();
   const { query } = file;
   const copy = (text: string) =>
     navigator.clipboard.writeText(text).then(
-      () => setCopied("コピーしました"),
-      () => setCopied("コピーできませんでした。文を選んでコピーしてください"),
+      () => setCopied("common.copied"),
+      () => setCopied("source.copyFailed"),
     );
   return (
     <>
       <p className="hint">{file.hint}</p>
       {query !== undefined && (
         <>
-          <textarea aria-label="定義を読む SQL" readOnly value={query} spellCheck={false} />
+          <textarea aria-label={t("source.query")} readOnly value={query} spellCheck={false} />
           <div className="actions">
-            <span role="status">{copied}</span>
+            <span role="status">{copied && t(copied)}</span>
             <button type="button" onClick={() => void copy(query)}>
-              SQL をコピー
+              {t("source.copySql")}
             </button>
           </div>
         </>
       )}
-      <p className="hint">コマンドの例</p>
+      <p className="hint">{t("source.example")}</p>
       <pre className="command">{file.command}</pre>
     </>
   );

@@ -12,7 +12,7 @@ export function pngScale(width: number, height: number): number | undefined {
 
 export async function toPng(image: { svg: string; width: number; height: number }): Promise<Blob> {
   const scale = pngScale(image.width, image.height);
-  if (scale === undefined) throw new Error("図が大きすぎます");
+  if (scale === undefined) throw new Error("image too large");
   const source = new Image();
   source.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(image.svg)}`;
   await source.decode();
@@ -21,10 +21,7 @@ export async function toPng(image: { svg: string; width: number; height: number 
   canvas.height = Math.floor(image.height * scale);
   canvas.getContext("2d")?.drawImage(source, 0, 0, canvas.width, canvas.height);
   return new Promise((resolve, reject) => {
-    canvas.toBlob(
-      (blob) => (blob ? resolve(blob) : reject(new Error("画像を作れませんでした"))),
-      "image/png",
-    );
+    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("no image"))), "image/png");
   });
 }
 

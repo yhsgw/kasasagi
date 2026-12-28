@@ -16,7 +16,9 @@ import { renamesBetween } from "../../core/compare/lineage.ts";
 import { candidateKey } from "../../core/compare/listing.ts";
 import { type Pairing, pairingsOf, renamesFrom } from "../../core/compare/renames.ts";
 import type { Model } from "../../core/model.ts";
+import { message, type Text } from "../../i18n/message.ts";
 import { ApiError, loadReviews, putReview, type Reviews, type Target } from "../api.ts";
+import { reasonOf, TextError } from "../text.tsx";
 import { fingerprint } from "./fingerprint.ts";
 
 /** 続けて編集している間は、比べ直さない */
@@ -36,7 +38,7 @@ interface Compared {
 export interface ComparisonState {
   report: Report | undefined;
   /** 比べるのに失敗した理由 */
-  problem: string | undefined;
+  problem: Text | undefined;
   /** 編集や読み直しのあとで、まだ比べ直していない。report は前のもの */
   stale: boolean;
   /** 選んで取り入れるための表。取り入れられない相手なら undefined */
@@ -50,7 +52,7 @@ export interface ComparisonState {
   dismiss(key: string): void;
   /** 確認済みの記録を使える相手で、読めているか */
   canRecord: boolean;
-  reviewProblem: string | undefined;
+  reviewProblem: Text | undefined;
   /** 確認済みにする。できたら true */
   review(item: Item): Promise<boolean>;
   /** 確認済みの記録から外す */
@@ -74,9 +76,9 @@ export function useComparison(
   const [pairings, setPairings] = useState<readonly Pairing[]>([]);
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set());
   const [reviews, setReviews] = useState<Reviews>();
-  const [reviewProblem, setReviewProblem] = useState<string>();
+  const [reviewProblem, setReviewProblem] = useState<Text>();
   const [compared, setCompared] = useState<Compared>();
-  const [problem, setProblem] = useState<string>();
+  const [problem, setProblem] = useState<Text>();
   const kind = other?.theirs.kind;
   const recording = kind === "database" || kind === "file" || kind === "model";
 
@@ -86,9 +88,9 @@ export function useComparison(
         setReviews(found);
         setReviewProblem(undefined);
       },
-      (e: ApiError) => {
+      (e) => {
         setReviews(NOT_RECORDED);
-        setReviewProblem(`${e.message}。確認済みのものも、除かずに出しています`);
+        setReviewProblem(message("compare.reviewsUnread", { reason: reasonOf(e) }));
       },
     );
   }, [target]);
@@ -104,8 +106,7 @@ export function useComparison(
     let stopped = false;
     const run = async () => {
       try {
-        if (other.model.database !== mine.database)
-          throw new Error("DB の種類が変わったので、比べられません");
+        if (other.model.database !== mine.database) throw new TextError(message("compare.databaseChanged"));
         const known = baseline ? pairingsOf(renamesBetween(mine, baseline)) : [];
         const renames = isHistory(other.theirs)
           ? renamesBetween(mine, other.model)
@@ -122,7 +123,7 @@ export function useComparison(
       } catch (e) {
         if (stopped) return;
         setCompared(undefined);
-        setProblem((e as Error).message);
+        setProblem(reasonOf(e));
       }
     };
     const timer = setTimeout(() => void run(), editing ? WAIT : 0);
@@ -183,10 +184,8 @@ export function useComparison(
       } catch (e) {
         if (e instanceof ApiError && e.status === 409) {
           setReviews(await loadReviews(target).catch(() => reviews));
-          setReviewProblem(
-            "確認済みの記録が、ほかで変更されていました。読み直したので、確かめてから、もう一度押してください",
-          );
-        } else setReviewProblem(`確認済みの記録を変えられませんでした: ${(e as Error).message}`);
+          setReviewProblem(message("compare.reviewsChanged"));
+        } else setReviewProblem(message("compare.reviewsFailed", { reason: reasonOf(e) }));
         return false;
       }
     },

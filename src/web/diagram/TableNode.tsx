@@ -9,7 +9,8 @@ import {
   type Row,
   textWidth,
 } from "../../core/geometry.ts";
-import { type Domain, type Item, isView, viewLabel } from "../../core/model.ts";
+import { type Domain, type Item, isView, viewKind } from "../../core/model.ts";
+import { useText } from "../text.tsx";
 
 export type TableNodeType = Node<
   {
@@ -78,9 +79,10 @@ export const TableNode = memo(function TableNode({
   height = 0,
 }: NodeProps<TableNodeType>) {
   const { table, columns, domains, foreignKeys, mode, marked, differing, room } = data;
+  const t = useText();
   const detailed = useViewportStore((s) => s.transform[2] >= DETAIL_ZOOM);
   const view = isView(table);
-  const kind = viewLabel(table);
+  const kind = viewKind(table);
   const key = new Set(view ? undefined : table.primaryKey?.columns);
   const name = displayName(table, detailed || mode !== "both" ? mode : "logical");
   const look = view ? (table.materialized ? " view materialized" : " view") : "";
@@ -110,7 +112,7 @@ export const TableNode = memo(function TableNode({
         {kind !== undefined && detailed ? (
           <div className="table-title">
             <span>{name}</span>
-            <small>{kind}</small>
+            <small>{t(`term.${kind}`)}</small>
           </div>
         ) : (
           <div className="table-title">{name}</div>
@@ -140,7 +142,7 @@ export const TableNode = memo(function TableNode({
           position={Position.Right}
           isConnectable={!view}
           className={view ? "anchor" : "link-handle"}
-          title={view ? undefined : "ここから子のテーブルへドラッグして、リレーションを作る"}
+          title={view ? undefined : t("diagram.connect")}
         />
       </div>
     </>

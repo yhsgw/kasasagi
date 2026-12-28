@@ -1,13 +1,15 @@
 import { useState } from "react";
 import { choiceLabel } from "../../core/dialects/index.ts";
 import { DATABASES, type Database } from "../../core/model.ts";
+import { useText } from "../text.tsx";
 import { Dialog } from "./fields.tsx";
 
 /** 新しいモデルの DB の種類を選ぶ。閉じたときは、はじめの値のまま進む */
 export function DatabaseDialog(props: { initial: Database; onDecide(database: Database): void }) {
+  const t = useText();
   const [database, setDatabase] = useState(props.initial);
   return (
-    <Dialog title="どの DB のモデルを作りますか" onClose={() => props.onDecide(props.initial)}>
+    <Dialog title={t("database.title")} onClose={() => props.onDecide(props.initial)}>
       <form
         className="databases"
         onSubmit={(e) => {
@@ -28,12 +30,10 @@ export function DatabaseDialog(props: { initial: Database; onDecide(database: Da
             {choiceLabel(d)}
           </label>
         ))}
-        <p className="hint">
-          使える型と DDL が決まります。テーブルを作るまでは、「モデルの設定」で変えられます。
-        </p>
+        <p className="hint">{t("database.hint")}</p>
         <div className="actions">
           <button type="submit" className="primary">
-            始める
+            {t("database.start")}
           </button>
         </div>
       </form>

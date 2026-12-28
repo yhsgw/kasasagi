@@ -4,7 +4,7 @@ import { type Choice, choose, everything, type Plan, settle, unchoose } from "..
 import { type Difference, idFor } from "../../core/compare/diff.ts";
 import { contentOf, type Report } from "../../core/compare/evaluate.ts";
 import { ownerOf } from "../../core/compare/listing.ts";
-import { describeChosen, describeRefusal, type Message } from "./adoption-text.ts";
+import { describeChosen, describeRefusal, type Reply } from "./adoption-text.ts";
 
 export interface Adoption {
   plan: Plan;
@@ -13,7 +13,7 @@ export interface Adoption {
   /** 選んだあとで内容が変わったので、外したものの数 */
   outdated: number;
   /** 選ぶか外す。一緒に変わったものか、選べない理由を、知らせにして返す */
-  toggle(ids: readonly string[], on: boolean): Message;
+  toggle(ids: readonly string[], on: boolean): Reply;
   /** 同じテーブルかビューの、選べる違い */
   siblings(owner: string): readonly string[];
   all(): void;
@@ -73,7 +73,7 @@ export function useAdoption(plan: Plan | undefined, report: Report | undefined):
         const others = changed
           .filter((id) => !asked.has(id))
           .map((id) => plan.differences.get(id) as Difference);
-        return { text: describeChosen(others, on, report) };
+        return describeChosen(others, on, report);
       },
       all: () => decide(everything(plan), () => true),
       none: () => decide(new Set([...chosen, ...plan.initial]), () => false),

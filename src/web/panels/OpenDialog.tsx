@@ -1,7 +1,9 @@
 // 編集中に、ほかのモデルを開くか、新しく作る。別のタブで開くので、このタブの編集は残る。
 import { useEffect, useState } from "react";
+import type { Text } from "../../i18n/message.ts";
 import { createModel, loadStart, type Start } from "../api.ts";
 import { openTab, openTabAfter, urlOf } from "../tabs.ts";
+import { reasonOf, useText } from "../text.tsx";
 import type { Doc } from "../useDocument.ts";
 import { Dialog } from "./fields.tsx";
 import { ModelPicker } from "./ModelPicker.tsx";
@@ -9,31 +11,35 @@ import { ModelPicker } from "./ModelPicker.tsx";
 export const folderOf = (place: string): string => place.slice(0, place.lastIndexOf("/")) || "/";
 
 /** 起動のときに渡されたもの。読めなければ、理由を返す */
-export function useStart(): { start?: Start; problem?: string } {
-  const [state, setState] = useState<{ start?: Start; problem?: string }>({});
+export function useStart(): { start?: Start; problem?: Text } {
+  const [state, setState] = useState<{ start?: Start; problem?: Text }>({});
   useEffect(() => {
     loadStart().then(
       (start) => setState({ start }),
-      (e: Error) => setState({ problem: e.message }),
+      (e) => setState({ problem: reasonOf(e) }),
     );
   }, []);
   return state;
 }
 
-export const Problem = ({ text }: { text: string | undefined }) =>
-  text === undefined ? null : (
+export function Problem({ text }: { text: Text | undefined }) {
+  const t = useText();
+  if (text === undefined) return null;
+  return (
     <p className="problem" role="alert">
-      {text}
+      {t.say(text)}
     </p>
   );
+}
 
 /** ブラウザが新しいタブを止めたときの、代わりのリンク */
 export function Blocked({ id, onOpened }: { id: string; onOpened(): void }) {
+  const t = useText();
   return (
     <p className="problem" role="alert">
-      ブラウザが、新しいタブを止めました。
+      {t("open.blocked")}
       <a href={urlOf(id)} target="_blank" rel="noreferrer" onClick={onOpened}>
-        ここを押して開いてください
+        {t("open.blockedLink")}
       </a>
     </p>
   );
@@ -47,10 +53,11 @@ export function OpenDialog(props: {
 }) {
   const { current, onClose } = props;
   const { start, problem } = useStart();
+  const t = useText();
   const [blocked, setBlocked] = useState(props.blocked);
   return (
-    <Dialog title="モデルを開く" onClose={onClose}>
-      <p className="hint">選んだモデルは、別のタブで開きます。このタブの編集は残ります。</p>
+    <Dialog title={t("open.title")} onClose={onClose}>
+      <p className="hint">{t("open.hint")}</p>
       <Problem text={problem} />
       {blocked !== undefined && <Blocked id={blocked} onOpened={onClose} />}
       {start && (
@@ -63,10 +70,13 @@ export function OpenDialog(props: {
             else setBlocked(id);
           }}
           naming={{
-            label: "新しいモデルの名前",
-            button: "ここに作る",
+            label: t("open.newName"),
+            button: t("open.createHere"),
             onName: async (folder, name) => {
-              const made = await openTabAfter(async () => (await createModel(folder, name)).id);
+              const made = await openTabAfter(
+                t("api.preparing"),
+                async () => (await createModel(folder, name)).id,
+              );
               if (made.blocked) setBlocked(made.id);
               else onClose();
             },

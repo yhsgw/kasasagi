@@ -1,10 +1,12 @@
 import * as edit from "../../core/edit.ts";
 import type { Index, IndexColumn, Item, Table, Unique } from "../../core/model.ts";
+import { useText } from "../text.tsx";
 import type { Editing } from "../useDocument.ts";
 import { TextField } from "./fields.tsx";
 
 // 行のキーには位置を使う。改名しても入力欄を作り直さないようにするため
 export function KeysEditor({ table, apply, attempt }: Editing & { table: Table }) {
+  const t = useText();
   const uniques = table.uniques ?? [];
   const first = table.columns[0]?.name;
 
@@ -13,12 +15,12 @@ export function KeysEditor({ table, apply, attempt }: Editing & { table: Table }
 
   return (
     <div className="keys">
-      <section aria-label="ユニーク制約">
-        <h3>ユニーク制約</h3>
+      <section aria-label={t("term.uniques")}>
+        <h3>{t("term.uniques")}</h3>
         {uniques.map((u, i) => (
           <div className="key-row" key={i}>
             <TextField
-              label={`ユニーク制約 ${u.name} の名前`}
+              label={t("keys.uniqueName", { name: u.name })}
               value={u.name}
               onCommit={(name) => attempt((m) => edit.putUnique(m, table.name, i, { ...u, name }))}
             />
@@ -31,10 +33,10 @@ export function KeysEditor({ table, apply, attempt }: Editing & { table: Table }
             <button
               type="button"
               className="danger"
-              aria-label={`${u.name} を削除`}
+              aria-label={t("keys.delete", { name: u.name })}
               onClick={() => putUnique(i, undefined)}
             >
-              削除
+              {t("common.delete")}
             </button>
           </div>
         ))}
@@ -50,7 +52,7 @@ export function KeysEditor({ table, apply, attempt }: Editing & { table: Table }
             )
           }
         >
-          ユニーク制約を追加
+          {t("keys.addUnique")}
         </button>
       </section>
       <IndexEditor table={table} apply={apply} attempt={attempt} />
@@ -60,28 +62,29 @@ export function KeysEditor({ table, apply, attempt }: Editing & { table: Table }
 
 /** テーブルかマテリアライズドビューの、インデックス */
 export function IndexEditor({ table, apply, attempt }: Pick<Editing, "apply" | "attempt"> & { table: Item }) {
+  const t = useText();
   const indexes = table.indexes ?? [];
   const first = table.columns[0]?.name;
   const putIndex = (at: number, value: Index | undefined) =>
     apply((m) => edit.putIndex(m, table.name, at, value));
   return (
-    <section aria-label="インデックス">
-      <h3>インデックス</h3>
+    <section aria-label={t("term.indexes")}>
+      <h3>{t("term.indexes")}</h3>
       {indexes.map((x, i) => (
         <div className="key-row" key={i}>
           <TextField
-            label={`インデックス ${x.name} の名前`}
+            label={t("keys.indexName", { name: x.name })}
             value={x.name}
             onCommit={(name) => attempt((m) => edit.putIndex(m, table.name, i, { ...x, name }))}
           />
           <label className="check">
             <input
               type="checkbox"
-              aria-label={`${x.name} をユニークにする`}
+              aria-label={t("keys.makeUnique", { name: x.name })}
               checked={x.unique === true}
               onChange={(e) => putIndex(i, { ...x, unique: e.target.checked || undefined })}
             />
-            ユニーク
+            {t("term.unique")}
           </label>
           <ColumnPicker
             label={x.name}
@@ -93,10 +96,10 @@ export function IndexEditor({ table, apply, attempt }: Pick<Editing, "apply" | "
           <button
             type="button"
             className="danger"
-            aria-label={`${x.name} を削除`}
+            aria-label={t("keys.delete", { name: x.name })}
             onClick={() => putIndex(i, undefined)}
           >
-            削除
+            {t("common.delete")}
           </button>
         </div>
       ))}
@@ -112,7 +115,7 @@ export function IndexEditor({ table, apply, attempt }: Pick<Editing, "apply" | "
           )
         }
       >
-        インデックスを追加
+        {t("keys.addIndex")}
       </button>
     </section>
   );
@@ -130,6 +133,7 @@ export function ColumnPicker(props: {
   optional?: boolean;
   onChange(columns: IndexColumn[]): void;
 }) {
+  const t = useText();
   const { columns, table, onChange, label } = props;
   const used = new Set(columns.map((c) => c.name));
   const free = table.columns.filter((c) => !used.has(c.name));
@@ -139,7 +143,7 @@ export function ColumnPicker(props: {
       {columns.map((c, i) => (
         <span className="picked" key={c.name}>
           <select
-            aria-label={`${label} の ${i + 1} 番目のカラム`}
+            aria-label={t("keys.column", { name: label, place: i + 1 })}
             value={c.name}
             onChange={(e) => put(i, { ...c, name: e.target.value })}
           >
@@ -153,18 +157,18 @@ export function ColumnPicker(props: {
           </select>
           {props.ordered && (
             <select
-              aria-label={`${label} の ${i + 1} 番目の順序`}
+              aria-label={t("keys.order", { name: label, place: i + 1 })}
               value={c.order ?? "asc"}
               onChange={(e) => put(i, { ...c, order: e.target.value === "desc" ? "desc" : undefined })}
             >
-              <option value="asc">昇順</option>
-              <option value="desc">降順</option>
+              <option value="asc">{t("keys.ascending")}</option>
+              <option value="desc">{t("keys.descending")}</option>
             </select>
           )}
           {(columns.length > 1 || props.optional) && (
             <button
               type="button"
-              aria-label={`${label} から ${c.name} を外す`}
+              aria-label={t("keys.removeColumn", { name: label, column: c.name })}
               onClick={() => onChange(columns.filter((x) => x !== c))}
             >
               ×
@@ -174,12 +178,12 @@ export function ColumnPicker(props: {
       ))}
       {free.length > 0 && columns.length < (props.max ?? Number.POSITIVE_INFINITY) && (
         <select
-          aria-label={`${label} にカラムを足す`}
+          aria-label={t("keys.addColumnTo", { name: label })}
           value=""
           onChange={(e) => onChange([...columns, { name: e.target.value }])}
         >
           <option value="" disabled>
-            カラムを足す…
+            {t("keys.addColumn")}
           </option>
           {free.map((c) => (
             <option key={c.name} value={c.name}>

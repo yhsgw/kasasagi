@@ -7,7 +7,9 @@ import { visible } from "../../core/compare/safe-text.ts";
 import { EditError } from "../../core/edit.ts";
 import { placeAdded } from "../../core/layout.ts";
 import type { Model } from "../../core/model.ts";
+import { type Message, message, type Text } from "../../i18n/message.ts";
 import { Dialog } from "../panels/fields.tsx";
+import { useText } from "../text.tsx";
 import { describeEffect, EFFECTS } from "./adoption-text.ts";
 import type { Adoption } from "./useAdoption.ts";
 
@@ -16,7 +18,7 @@ interface Ready {
   chosen: ReadonlySet<string>;
   effects: Adopted["effects"];
 }
-const CHANGED = "一覧が変わったので、取り入れていません。選んだものを確かめてから、もう一度押してください";
+const CHANGED = message("apply.changed");
 
 export function AdoptBar(props: {
   howId: string;
@@ -25,16 +27,17 @@ export function AdoptBar(props: {
   mine: Model;
   /** 読み直しているか、比べ直している。終わるまで、取り入れられない */
   waiting: boolean;
-  onAdopt(name: string, change: (model: Model) => Model): string | undefined;
+  onAdopt(name: Message, done: Message, change: (model: Model) => Model): Text | undefined;
   /** 取り入れた。tables は、改名したテーブルとビュー */
   onDone(tables: ReadonlyMap<string, string>): void;
   /** 取り入れて、確認の画面も閉じた */
   onClosed(): void;
 }) {
+  const t = useText();
   const { adoption, report, waiting } = props;
   const { plan, chosen } = adoption;
   const [asking, setAsking] = useState<Ready>();
-  const [problem, setProblem] = useState<string>();
+  const [problem, setProblem] = useState<Text>();
   const [done, setDone] = useState(0);
   const closed = useRef(props.onClosed);
   closed.current = props.onClosed;
@@ -51,11 +54,12 @@ export function AdoptBar(props: {
       setProblem(CHANGED);
       return;
     }
-    const from = report.theirs.kind === "database" ? "DB " : "ファイル";
-    const refused = props.onAdopt(
-      `${from}から ${ids.size} 件を取り入れ`,
-      (m) => adopt(plan, m, ids, placeAdded).model,
-    );
+    const count = ids.size;
+    const [name, done] =
+      report.theirs.kind === "database"
+        ? [message("apply.fromDatabase", { count }), message("apply.databaseDone", { count })]
+        : [message("apply.fromFile", { count }), message("apply.fileDone", { count })];
+    const refused = props.onAdopt(name, done, (m) => adopt(plan, m, ids, placeAdded).model);
     setProblem(refused);
     if (refused !== undefined) return;
     const tables = new Map(
@@ -85,45 +89,42 @@ export function AdoptBar(props: {
 
   const { renameCandidates, notCompared } = report;
   return (
-    <section className="adopt-bar" aria-label="取り入れる">
+    <section className="adopt-bar" aria-label={t("apply.label")}>
       {chosen.size > 0 ? (
         <button type="button" className="primary" disabled={waiting} onClick={start}>
-          選んだ {chosen.size} 件を取り入れる
+          {t("apply.chosen", { count: chosen.size })}
         </button>
       ) : (
-        <p>取り入れるものを選んでください。</p>
+        <p>{t("apply.choose")}</p>
       )}
       <div>
         <button type="button" onClick={adoption.reset}>
-          初めの選択に戻す
+          {t("apply.reset")}
         </button>
         <button type="button" onClick={adoption.all}>
-          すべて選ぶ
+          {t("apply.all")}
         </button>
         <button type="button" onClick={adoption.none}>
-          すべて外す
+          {t("apply.none")}
         </button>
       </div>
       <p className="hint" id={props.howId}>
-        印を押すか Space
-        キーで、取り入れるものを選びます。モデルだけにあるものと、要確認のものは、初めは選んでいません。
+        {t("apply.how")}
       </p>
       {adoption.outdated > 0 && (
         <p className="problem" role="status">
-          選んだあとで内容が変わった {adoption.outdated} 件は、外しました。確かめて、選び直してください。
+          {t("apply.outdated", { count: adoption.outdated })}
         </p>
       )}
       {renameCandidates.length > 0 && (
-        <p className="hint">
-          改名かもしれない {renameCandidates.length} 組は、改名かどうかを決めるまで取り入れません。
-        </p>
+        <p className="hint">{t("apply.undecided", { count: renameCandidates.length })}</p>
       )}
       {notCompared.length > 0 && (
-        <p className="hint">図にできない定義 {notCompared.length} 件は、取り入れられません。</p>
+        <p className="hint">{t("apply.notCompared", { count: notCompared.length })}</p>
       )}
       {problem !== undefined && (
         <p className="problem" role="alert">
-          {visible(problem)}
+          {visible(t.say(problem))}
         </p>
       )}
       {asking && <EffectsDialog {...asking} onRun={() => run(asking)} onClose={() => setAsking(undefined)} />}
@@ -136,27 +137,23 @@ const SHOWN = 100;
 
 /** 選んだもののほかに起きることと、消えるものを、適用の前に出す */
 function EffectsDialog(props: Ready & { onRun(): void; onClose(): void }) {
+  const t = useText();
   const groups = Map.groupBy(props.effects, (e) => e.kind);
   return (
-    <Dialog title="取り入れる前の確認" onClose={props.onClose}>
-      <p>
-        {props.chosen.size} 件を取り入れます。「元に戻す」1
-        回で、すべて戻せます。ファイルは、保存するまで変わりません。
-      </p>
+    <Dialog title={t("apply.confirm")} onClose={props.onClose}>
+      <p>{t("apply.confirmHint", { count: props.chosen.size })}</p>
       <div className="effects">
         {(Object.keys(EFFECTS) as (keyof typeof EFFECTS)[]).map((kind) => {
           const found = groups.get(kind);
           return (
             found && (
-              <section key={kind} aria-label={EFFECTS[kind]}>
-                <h3>
-                  {EFFECTS[kind]} {found.length} 件
-                </h3>
+              <section key={kind} aria-label={t(EFFECTS[kind])}>
+                <h3>{t("apply.effect", { title: t(EFFECTS[kind]), count: found.length })}</h3>
                 <ul>
                   {found.slice(0, SHOWN).map((e, i) => (
                     <li key={i}>{describeEffect(e)}</li>
                   ))}
-                  {found.length > SHOWN && <li>ほか {found.length - SHOWN} 件</li>}
+                  {found.length > SHOWN && <li>{t("common.more", { count: found.length - SHOWN })}</li>}
                 </ul>
               </section>
             )
@@ -165,10 +162,10 @@ function EffectsDialog(props: Ready & { onRun(): void; onClose(): void }) {
       </div>
       <div className="actions">
         <button type="button" onClick={props.onClose}>
-          やめる
+          {t("apply.cancel")}
         </button>
         <button type="button" className="primary" onClick={props.onRun}>
-          取り入れる
+          {t("apply.label")}
         </button>
       </div>
     </Dialog>

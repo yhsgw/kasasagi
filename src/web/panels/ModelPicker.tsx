@@ -2,8 +2,10 @@
 // 起動の直後の画面、「開く」、「別名で保存」で使う。
 import { type MouseEvent, type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 import { visible } from "../../core/compare/safe-text.ts";
+import { message, type Text } from "../../i18n/message.ts";
 import { ApiError, browse, type Listed, type Start } from "../api.ts";
 import { refreshTabs, urlOf, useOpenModels } from "../tabs.ts";
+import { Rich, reasonOf, useText } from "../text.tsx";
 
 export function ModelPicker(props: {
   start: Start;
@@ -18,9 +20,10 @@ export function ModelPicker(props: {
   /** 最近使ったファイルなど、一覧の前に出すもの */
   children?: ReactNode;
 }) {
+  const t = useText();
   const { start, from, current, naming } = props;
   const [listed, setListed] = useState<Listed>();
-  const [problem, setProblem] = useState<string>();
+  const [problem, setProblem] = useState<Text>();
   /** 次に一覧を出したときに、フォーカスを置くもの */
   const target = useRef<string>(undefined);
   const list = useRef<HTMLDivElement>(null);
@@ -38,7 +41,7 @@ export function ModelPicker(props: {
     } catch (e) {
       if (turn !== latest.current) return;
       if (e instanceof ApiError && e.code === "place" && next?.instead) return load(next.instead);
-      setProblem((e as Error).message);
+      setProblem(reasonOf(e));
     }
   }, []);
 
@@ -88,9 +91,9 @@ export function ModelPicker(props: {
   );
   const model = (id: string, name: string, isNew = false) => {
     const note = [
-      isNew && "新規",
-      id === current ? "このタブ" : openModels.has(id) && "別のタブで開いています",
-    ].filter(Boolean);
+      isNew && message("open.isNew"),
+      id === current ? message("open.thisTab") : openModels.has(id) && message("open.otherTab"),
+    ].filter((x) => x !== false);
     if (naming.saving)
       return (
         <span className="taken">
@@ -110,7 +113,7 @@ export function ModelPicker(props: {
         }}
       >
         <bdi>{visible(name)}</bdi>
-        {note.length > 0 && <small>{note.join("、")}</small>}
+        {note.length > 0 && <small>{t.list(note.map(t.say))}</small>}
       </a>
     );
   };
@@ -139,8 +142,8 @@ export function ModelPicker(props: {
     >
       {props.children}
       {start.given.length > 0 && !naming.saving && (
-        <section aria-label="渡したもの">
-          <h3>渡したもの</h3>
+        <section aria-label={t("open.given")}>
+          <h3>{t("open.given")}</h3>
           <ul>
             {start.given.map((g) => (
               <li key={g.place}>
@@ -152,24 +155,26 @@ export function ModelPicker(props: {
       )}
       {problem && (
         <p className="problem" role="alert">
-          {problem}
+          {t.say(problem)}
         </p>
       )}
       {listed && (
-        <section className="places" aria-label="フォルダの中">
+        <section className="places" aria-label={t("open.folder")}>
           <div className="place">
             <h3 tabIndex={-1}>
               <bdi>{visible(listed.label)}</bdi>
             </h3>
             {listed.parent !== null && (
-              <button type="button" title="上のフォルダ(Backspace)" onClick={up}>
-                上のフォルダ
+              <button type="button" title={t("open.parentHint")} onClick={up}>
+                {t("open.parent")}
               </button>
             )}
           </div>
           <p className="hint" role="status">
-            フォルダ {listed.folders.length}、モデル {listed.models.length}
-            {listed.more && "。多すぎて、全部は出していません"}
+            {t(listed.more ? "open.countsMore" : "open.counts", {
+              folders: listed.folders.length,
+              models: listed.models.length,
+            })}
           </p>
           <ul>
             {listed.folders.map((f) => (
@@ -179,17 +184,17 @@ export function ModelPicker(props: {
               <li key={m.name}>{model(m.id, m.name)}</li>
             ))}
           </ul>
-          {listed.models.length === 0 && <p className="hint">このフォルダに、モデルはありません。</p>}
+          {listed.models.length === 0 && <p className="hint">{t("open.noModels")}</p>}
           {listed.writable ? (
             <NameForm {...naming} folder={listed.place} />
           ) : (
-            <p className="hint">このフォルダには書き込めないので、ここにモデルを作ることはできません。</p>
+            <p className="hint">{t("open.notWritable")}</p>
           )}
         </section>
       )}
       {start.container && (
         <p className="hint">
-          ここにないフォルダを開くには、端末で <code>./kasasagi &lt;フォルダ&gt;</code> を実行してください。
+          <Rich text="open.otherFolder" command={<code>{t("open.command")}</code>} />
         </p>
       )}
     </div>
@@ -206,9 +211,10 @@ export interface Naming {
 
 /** フォルダを移っても、打った名前は残る */
 function NameForm(props: Naming & { folder: string }) {
+  const t = useText();
   const [name, setName] = useState(props.initial ?? "");
   const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string>();
+  const [problem, setProblem] = useState<Text>();
   const id = useId();
   const field = useRef<HTMLInputElement>(null);
   // 断られた理由は、そのフォルダと名前だけのもの
@@ -224,8 +230,8 @@ function NameForm(props: Naming & { folder: string }) {
         setProblem(undefined);
         props
           .onName(props.folder, name)
-          .catch((e: Error) => {
-            setProblem(visible(e.message));
+          .catch((e) => {
+            setProblem(reasonOf(e));
             field.current?.focus();
           })
           .finally(() => setBusy(false));
@@ -254,7 +260,7 @@ function NameForm(props: Naming & { folder: string }) {
       </div>
       {problem !== undefined && (
         <p className="problem" role="alert" id={`${id}-problem`}>
-          {problem}
+          {visible(t.say(problem))}
         </p>
       )}
     </form>

@@ -18,15 +18,16 @@ import {
 } from "../../core/compare/report.ts";
 import { visible } from "../../core/compare/safe-text.ts";
 import { itemsOf, type Model } from "../../core/model.ts";
+import { type Key, message as say, type Text } from "../../i18n/message.ts";
 import { Dialog } from "../panels/fields.tsx";
-import { describeRefusal, isShown, type Message } from "./adoption-text.ts";
+import { Rich, useText } from "../text.tsx";
+import { describeRefusal, isShown, type Reply } from "./adoption-text.ts";
 import { type ListRow, RowList } from "./RowList.tsx";
 import type { Adoption } from "./useAdoption.ts";
 import type { ComparisonState } from "./useComparison.ts";
 
 type Shown = Row & ListRow;
-const NOTHING: Message = { text: "" };
-const NOT_ADOPTABLE = "図にできない定義なので、取り入れられません。";
+const NOTHING: Reply = {};
 
 /** 値を、見えない文字も見える形にして 1 行で書く */
 const plain = (parts: readonly Part[]): string =>
@@ -41,18 +42,16 @@ function Parts({ parts }: { parts: readonly Part[] }) {
 const SIGNS = { add: "+", remove: "−", change: "~", rename: "→" } as const;
 
 /** 印と、その読み方 */
-function signOf(d: Difference, past: boolean): [sign: string, name: string] {
-  if (d.certainty === "review") return ["!", "要確認"];
-  if (d.certainty === "unreadable") return ["?", "比べられない"];
+function signOf(d: Difference, past: boolean): [sign: string, name: Key & `compare.kind.${string}`] {
+  if (d.certainty === "review") return ["!", "compare.kind.review"];
+  if (d.certainty === "unreadable") return ["?", "compare.kind.unreadable"];
   // 前の内容にだけあるものは、消したもの
-  if (past && d.op === "add") return [SIGNS.remove, "削除"];
-  if (past && d.op === "remove") return [SIGNS.add, "追加"];
+  if (past && d.op === "add") return [SIGNS.remove, "compare.kind.removed"];
+  if (past && d.op === "remove") return [SIGNS.add, "compare.kind.added"];
   // 向きの分かる矢印は、前の内容から変えた名前だけに使う
-  if (!past && d.op === "rename") return ["↔", "改名"];
-  return [SIGNS[d.op], d.op === "rename" ? "改名" : "違い"];
+  if (!past && d.op === "rename") return ["↔", "compare.kind.renamed"];
+  return [SIGNS[d.op], d.op === "rename" ? "compare.kind.renamed" : "compare.kind.different"];
 }
-
-const OBJECT = { table: "テーブル", column: "カラム" } as const;
 
 export function CompareResult(props: {
   report: Report;
@@ -71,10 +70,11 @@ export function CompareResult(props: {
   /** 一覧の下に出す、取り入れるための欄 */
   footer?: ((listId: string, focus: () => void) => ReactNode) | undefined;
 }) {
+  const t = useText();
   const { report, mine, ignore, adoption } = props;
   const [showsReviewed, setShowsReviewed] = useState(false);
   const [chosen, setChosen] = useState<{ key: string; at: number }>();
-  const [message, setMessage] = useState<Message>(NOTHING);
+  const [message, setMessage] = useState<Reply>(NOTHING);
   const [sql, setSql] = useState<Difference>();
   const box = useRef<HTMLDivElement>(null);
   const id = useId();
@@ -127,9 +127,9 @@ export function CompareResult(props: {
     if (found) props.onGo?.(...found);
   };
   /** 押したボタンが消えても、続けて操作できるように、一覧へ戻す */
-  const done = (message: string | Message) => {
+  const done = (reply: Reply) => {
     if (row) setChosen({ key: row.key, at });
-    setMessage(typeof message === "string" ? { text: message } : message);
+    setMessage(reply);
     box.current?.focus({ preventScroll: true });
   };
 
@@ -140,8 +140,8 @@ export function CompareResult(props: {
     // 印を押したときも、行を選んだときと同じように、図で見せる
     if (chosen?.key !== r.key) move(i);
     if (r.type === "difference") setMessage(adoption.toggle([r.item.id], !adoption.chosen.has(r.item.id)));
-    else if (r.type === "note") setMessage({ text: NOT_ADOPTABLE, refusal: "note" });
-    else if (r.type === "candidate") setMessage({ text: "改名として扱うかどうかを、先に決めてください" });
+    else if (r.type === "note") setMessage({ text: say("refusal.note"), refusal: "note" });
+    else if (r.type === "candidate") setMessage({ text: say("apply.decideFirst") });
   };
   const checkedOf = (r: Shown): boolean | undefined =>
     !adoption || r.type !== "difference" || adoption.plan.blocked.has(r.item.id)
@@ -163,12 +163,15 @@ export function CompareResult(props: {
       };
     }
     if (r.type === "unused")
-      return { label: `使っていない記録 ${visible(r.id)}`, content: <span>{visible(r.id)}</span> };
-    if (r.type === "candidate") {
-      const { object, mine, theirs } = r.candidate;
-      const text = `${mine} と ${theirs} は、同じ${OBJECT[object]}かもしれません`;
       return {
-        label: `改名かもしれない: ${visible(r.candidate.table ? `${r.candidate.table}. ${text}` : text)}`,
+        label: t("compare.unusedReview", { id: visible(r.id) }),
+        content: <span>{visible(r.id)}</span>,
+      };
+    if (r.type === "candidate") {
+      const { object, table, mine, theirs } = r.candidate;
+      const text = t(object === "table" ? "compare.sameTable" : "compare.sameColumn", { mine, theirs });
+      return {
+        label: t("compare.possibleRename", { what: visible(table ? `${table}. ${text}` : text) }),
         className: "candidate",
         content: (
           <>
@@ -179,16 +182,19 @@ export function CompareResult(props: {
       };
     }
     const [sign, name] =
-      r.type === "note" ? ["・", "比べていない"] : signOf(r.item, isHistory(report.theirs));
+      r.type === "note"
+        ? ([t("compare.sign.notCompared"), "compare.kind.notCompared"] as const)
+        : signOf(r.item, isHistory(report.theirs));
     const { place, what, body } =
       r.type === "note" ? describeNote(r.item, report) : describeDifference(r.item, report);
     // テーブルの名前は見出しにあるので、画面ではカラムなどの名前だけを出す
     const short = r.type === "difference" && r.item.table !== undefined ? r.item.name : "";
     const shown = r.type === "note" ? place : short;
     const checked = checkedOf(r);
-    const refused = adoption && checked === undefined ? "(取り入れられません)" : "";
+    const reads = say("compare.row", { kind: say(name), place: visible(place), what, body: plain(body) });
+    const read = r.reviewed ? say("compare.reviewedRow", { row: reads }) : reads;
     return {
-      label: `${r.reviewed ? "確認済み " : ""}${name}: ${visible(place)} ${what}: ${plain(body)}${refused}`,
+      label: t.say(adoption && checked === undefined ? say("compare.lockedRow", { row: read }) : read),
       ...(checked === undefined ? {} : { checked }),
       className: r.reviewed ? "reviewed" : r.type === "note" ? "note" : r.item.certainty,
       content: (
@@ -205,7 +211,7 @@ export function CompareResult(props: {
 
   const counts = countsOf(report);
   const ignored = (group: Ignored) => report.ignored[group];
-  const toggle = (group: Ignored, label: string) => (
+  const toggle = (group: Ignored, label: Key & `compare.show.${Ignored}`) => (
     <label>
       <input
         type="checkbox"
@@ -214,8 +220,8 @@ export function CompareResult(props: {
           props.onIgnore(e.target.checked ? ignore.filter((g) => g !== group) : [...ignore, group])
         }
       />
-      {label}
-      {ignored(group) !== undefined && <small>(出していない {ignored(group)} 件)</small>}
+      {t(label)}
+      {ignored(group) !== undefined && <small>{t("compare.notShown", { count: ignored(group) ?? 0 })}</small>}
     </label>
   );
   const notices = [
@@ -223,29 +229,29 @@ export function CompareResult(props: {
       const { kind, name, detail } = noteText(n);
       return [kind, visible(name), visible(detail)].filter((x) => x !== "").join(" ");
     }),
-    ...(report.moved > 0 ? [`図の位置だけが違うものが ${report.moved} 件あります(違いには数えません)`] : []),
+    ...(report.moved > 0 ? [t("compare.moved", { count: report.moved })] : []),
   ];
   const quiet = headline(report);
   return (
     <div className="compare-result">
       <div className="summary">
-        <ul className="counts" aria-label="件数">
-          <li>違い {counts.sure}</li>
-          {!isHistory(report.theirs) && <li>改名かもしれない {counts.candidates}</li>}
-          <li>要確認 {counts.review}</li>
-          {counts.unreadable > 0 && <li>比べられない {counts.unreadable}</li>}
-          <li>比べていない {counts.notCompared}</li>
+        <ul className="counts" aria-label={t("compare.counts")}>
+          <li>{t("compare.count.different", { count: counts.sure })}</li>
+          {!isHistory(report.theirs) && <li>{t("compare.count.renames", { count: counts.candidates })}</li>}
+          <li>{t("compare.count.review", { count: counts.review })}</li>
+          {counts.unreadable > 0 && <li>{t("compare.count.unreadable", { count: counts.unreadable })}</li>}
+          <li>{t("compare.count.notCompared", { count: counts.notCompared })}</li>
         </ul>
         {quiet !== undefined && <p className="headline">{quiet}</p>}
         {report.theirs.partial && <p className="problem">{PARTIAL.join("")}</p>}
         {notCompared(report.theirs).map((text) => (
           <p className="hint" key={text}>
-            {text}。
+            {t("common.sentence", { sentence: text })}
           </p>
         ))}
         {notices.length > 0 && (
           <details open={notices.length <= 3}>
-            <summary>お知らせ {notices.length} 件</summary>
+            <summary>{t("compare.notices", { count: notices.length })}</summary>
             <ul>
               {notices.map((text) => (
                 <li key={text}>{text}</li>
@@ -253,10 +259,10 @@ export function CompareResult(props: {
             </ul>
           </details>
         )}
-        <fieldset className="choices" aria-label="一覧に出すもの">
-          {toggle("definition", "定義")}
-          {toggle("description", "説明")}
-          {toggle("order", "カラムの順")}
+        <fieldset className="choices" aria-label={t("compare.shown")}>
+          {toggle("definition", "compare.show.definition")}
+          {toggle("description", "compare.show.description")}
+          {toggle("order", "compare.show.order")}
           {report.reviewed.length + report.unusedReviews.length > 0 && (
             <label>
               <input
@@ -264,9 +270,9 @@ export function CompareResult(props: {
                 checked={showsReviewed}
                 onChange={(e) => setShowsReviewed(e.target.checked)}
               />
-              確認済み {report.reviewed.length}
+              {t("compare.show.reviewed", { count: report.reviewed.length })}
               {report.unusedReviews.length > 0 && (
-                <small>(使っていない記録 {report.unusedReviews.length})</small>
+                <small>{t("compare.unused", { count: report.unusedReviews.length })}</small>
               )}
             </label>
           )}
@@ -280,7 +286,7 @@ export function CompareResult(props: {
           onOpen={go}
           onToggle={adoption && choose}
           describedBy={adoption && `${id}-how`}
-          label="違いの一覧"
+          label={t("compare.list")}
           id={id}
           box={box}
         >
@@ -292,7 +298,7 @@ export function CompareResult(props: {
         box.current?.focus({ preventScroll: true });
       })}
       <p className="message-line" role="status">
-        {message.text}
+        {message.text && t.say(message.text)}
       </p>
       {row && !row.heading && (
         <Detail
@@ -319,15 +325,16 @@ function Detail(props: {
   target: (() => void) | undefined;
   adoption?: Adoption | undefined;
   /** すぐ上に出している知らせ。同じことを重ねて出さない */
-  message: Message;
+  message: Reply;
   onSql(d: Difference): void;
-  onDone(message: string | Message): void;
+  onDone(reply: Reply): void;
 }) {
+  const t = useText();
   const { row, report, state, adoption, onDone } = props;
   const [busy, setBusy] = useState(false);
   const sides = sidesOf(report.theirs);
 
-  const act = (label: string, run: () => Promise<boolean>, text: string) => (
+  const act = (label: string, run: () => Promise<boolean>, text: Text) => (
     <button
       type="button"
       disabled={busy}
@@ -335,7 +342,7 @@ function Detail(props: {
         setBusy(true);
         void run().then((ok) => {
           setBusy(false);
-          if (ok) onDone(text);
+          if (ok) onDone({ text });
         });
       }}
     >
@@ -344,11 +351,11 @@ function Detail(props: {
   );
   const show = props.target && (
     <button type="button" onClick={props.target}>
-      図で見る
+      {t("compare.showInDiagram")}
     </button>
   );
   const frame = (title: string, body: ReactNode, buttons: ReactNode) => (
-    <section className="detail" aria-label="選んだ違い">
+    <section className="detail" aria-label={t("compare.chosen")}>
       <h3>{title}</h3>
       {body}
       <div className="actions">
@@ -362,35 +369,39 @@ function Detail(props: {
   if (row.type === "unused")
     return frame(
       row.id,
-      <p>この記録に当てはまる違いは、今はありません。</p>,
-      state.canRecord && act("記録を消す", () => state.forget(row.id), "記録を消しました"),
+      <p>{t("compare.noMatch")}</p>,
+      state.canRecord && act(t("compare.forget"), () => state.forget(row.id), say("compare.forgotten")),
     );
   if (row.type === "candidate") {
     const { candidate: c } = row;
     return frame(
-      visible(c.table === undefined ? c.mine : `${c.table} のカラム`),
+      visible(c.table === undefined ? c.mine : t("compare.columnsOf", { table: c.table })),
       <p>
-        <code>{visible(c.mine)}</code> と <code>{visible(c.theirs)}</code> は、同じ{OBJECT[c.object]}ですか(
-        {describeReasons(c)})
+        <Rich
+          text={c.object === "table" ? "compare.askSameTable" : "compare.askSameColumn"}
+          mine={<code>{visible(c.mine)}</code>}
+          theirs={<code>{visible(c.theirs)}</code>}
+          reasons={describeReasons(c)}
+        />
       </p>,
       <>
         <button
           type="button"
           onClick={() => {
             state.pair(c);
-            onDone("改名として比べ直しました");
+            onDone({ text: say("compare.paired") });
           }}
         >
-          改名として扱う
+          {t("compare.pair")}
         </button>
         <button
           type="button"
           onClick={() => {
             state.dismiss(candidateKey(c));
-            onDone("別のものとして扱います");
+            onDone({ text: say("compare.dismissed") });
           }}
         >
-          別のものとして扱う
+          {t("compare.dismiss")}
         </button>
       </>,
     );
@@ -405,8 +416,12 @@ function Detail(props: {
     state.canRecord &&
     canReview(item) &&
     (row.reviewed
-      ? act("確認済みを取り消す", () => state.forget(item.id), "確認済みを取り消しました")
-      : act("確認済みにする", () => state.review(item), `確認済みにしました(${report.reviewedFile})`));
+      ? act(t("compare.unreview"), () => state.forget(item.id), say("compare.unreviewed"))
+      : act(
+          t("compare.review"),
+          () => state.review(item),
+          say("compare.reviewed", { file: report.reviewedFile }),
+        ));
   const reasons = text.why.map((w, i) => (
     <p className="hint" key={i}>
       <Parts parts={w} />
@@ -419,7 +434,7 @@ function Detail(props: {
       <>
         <pre>{lines(noteText(row.item).detail || plain(text.body))}</pre>
         {reasons}
-        {adoption && !isShown(props.message, "note") && <p className="hint">{NOT_ADOPTABLE}</p>}
+        {adoption && !isShown(props.message, "note") && <p className="hint">{t("refusal.note")}</p>}
       </>,
       record,
     );
@@ -457,29 +472,29 @@ function Detail(props: {
           ).map(([side, value]) => (
             <div key={side}>
               <dt>{side}</dt>
-              <dd>{value === undefined ? "なし" : <pre>{lines(value)}</pre>}</dd>
+              <dd>{value === undefined ? t("common.none") : <pre>{lines(value)}</pre>}</dd>
             </div>
           ))}
         </dl>
       )}
       {reasons}
-      {d.hidden && <p className="hint">見えていないかもしれないものは、確認済みにできません。</p>}
+      {d.hidden && <p className="hint">{t("compare.cannotReview")}</p>}
       {blocked && !isShown(props.message, blocked) && (
-        <p className="hint">{describeRefusal(blocked, report)}</p>
+        <p className="hint">{t.say(describeRefusal(blocked, report))}</p>
       )}
       <PairPicker {...props} item={d} />
     </>,
     <>
-      {!blocked && toggle([d.id], !on, on ? "取り入れるものから外す" : "取り入れるものに選ぶ")}
+      {!blocked && toggle([d.id], !on, t(on ? "apply.clear" : "apply.select"))}
       {siblings.length > 1 &&
         toggle(
           siblings,
           !allOn,
-          allOn ? `ここの ${siblings.length} 件をすべて外す` : `ここの ${siblings.length} 件をすべて選ぶ`,
+          t(allOn ? "apply.clearHere" : "apply.selectHere", { count: siblings.length }),
         )}
       {d.field === "sql" && (
         <button type="button" onClick={() => props.onSql(d)}>
-          並べて見る
+          {t("compare.sideBySide")}
         </button>
       )}
       {d.op === "rename" && isPaired(state, d) && (
@@ -487,10 +502,10 @@ function Detail(props: {
           type="button"
           onClick={() => {
             state.unpair(pairOf(d));
-            onDone("改名として扱うのをやめました");
+            onDone({ text: say("compare.unpaired") });
           }}
         >
-          改名をやめる
+          {t("compare.unpair")}
         </button>
       )}
       {record}
@@ -513,8 +528,9 @@ function PairPicker(props: {
   item: Difference;
   report: Report;
   state: ComparisonState;
-  onDone(message: string): void;
+  onDone(reply: Reply): void;
 }) {
+  const t = useText();
   const { item, report } = props;
   const [other, setOther] = useState("");
   const id = useId();
@@ -533,14 +549,14 @@ function PairPicker(props: {
         e.preventDefault();
         const [mine, theirs] = item.op === "remove" ? [item.name, other] : [other, item.name];
         props.state.pair({ object, mine, theirs, ...(table === undefined ? {} : { table }) });
-        props.onDone("改名として比べ直しました");
+        props.onDone({ text: say("compare.paired") });
       }}
     >
       <label htmlFor={id}>
-        名前が変わったものなら、{sidesOf(report.theirs)[item.op === "add" ? 0 : 1]}での名前
+        {t("compare.otherName", { side: sidesOf(report.theirs)[item.op === "add" ? 0 : 1] })}
       </label>
       <select id={id} required value={other} onChange={(e) => setOther(e.target.value)}>
-        <option value="">(選ぶ)</option>
+        <option value="">{t("compare.pick")}</option>
         {names.map((n) => (
           <option key={n} value={n}>
             {visible(n)}
@@ -548,16 +564,17 @@ function PairPicker(props: {
         ))}
       </select>
       <button type="submit" disabled={other === ""}>
-        改名として扱う
+        {t("compare.pair")}
       </button>
     </form>
   );
 }
 
 function SqlDialog(props: { item: Difference; sides: readonly [string, string]; onClose(): void }) {
+  const t = useText();
   const { item, sides } = props;
   return (
-    <Dialog title={`${visible(item.name)} の SELECT 文`} onClose={props.onClose} wide>
+    <Dialog title={t("compare.sqlOf", { name: visible(item.name) })} onClose={props.onClose} wide>
       <div className="side-by-side">
         {(["mine", "theirs"] as const).map((side, i) => (
           <section key={side}>
@@ -565,7 +582,7 @@ function SqlDialog(props: { item: Difference; sides: readonly [string, string]; 
             <textarea
               className="sql"
               readOnly
-              aria-label={`${sides[i]}の SELECT 文`}
+              aria-label={t("compare.sqlOn", { side: sides[i] ?? "" })}
               value={lines(fullText(item, side) ?? "")}
             />
           </section>

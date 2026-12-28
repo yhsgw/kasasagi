@@ -7,8 +7,10 @@ import { chooseDatabase, EditError } from "../core/edit.ts";
 import { type History, record, redo, startHistory, undo } from "../core/history.ts";
 import { fillLayout } from "../core/layout.ts";
 import type { Database, Model } from "../core/model.ts";
+import { type Message, message, sentences, type Text } from "../i18n/message.ts";
 import { ApiError, onEnter, openModel, recallPlace, rememberPlace, saveModel } from "./api.ts";
 import { nameTab, urlOf } from "./tabs.ts";
+import { reasonOf } from "./text.tsx";
 
 export interface Doc {
   /** サーバーがファイルの場所から決めた番号。開いてから閉じるまで変わらない */
@@ -29,7 +31,7 @@ export interface Doc {
 }
 
 export interface Notice {
-  text: string;
+  text: Text;
   error: boolean;
   /** 「元に戻す」のボタンを付ける。次の編集をすると消える */
   undoable?: boolean;
@@ -38,9 +40,9 @@ export interface Notice {
 /** 編集を適用する。断られたら理由を通知し、false を返す。group が同じ編集が続くと、1 回で戻せる */
 export type Apply = (change: (model: Model) => Model, group?: string) => boolean;
 /** 編集を適用する。断られたら理由を返す。理由を入力欄のそばに出すときに使う */
-export type Attempt = (change: (model: Model) => Model, group?: string) => string | undefined;
-/** 削除を適用する。ほかのものも一緒に消えたら、done の言葉に続けて知らせる */
-export type Remove = (what: string, change: (model: Model) => Model, done?: string) => void;
+export type Attempt = (change: (model: Model) => Model, group?: string) => Text | undefined;
+/** 削除を適用する。ほかのものも一緒に消えたら、done に続けて知らせる */
+export type Remove = (done: Message, change: (model: Model) => Model) => void;
 
 /** 編集欄に渡す操作 */
 export interface Editing {
@@ -88,24 +90,17 @@ const rejectedField = () => document.querySelector<HTMLElement>("[data-rejected]
 export type Saved = "saved" | "changed" | "failed";
 
 /** 1 回の編集でまとめて取り入れたあとのモデルと、その名前。元に戻したときとやり直したときに出す */
-const names = new WeakMap<Model, string>();
+const names = new WeakMap<Model, Message>();
 
 /** 保存できなかった理由に、次にすることを添える。編集はタブに残っている */
-function explain(e: Error): string {
+function explain(e: unknown): Text {
   const code = e instanceof ApiError ? e.code : undefined;
-  if (code === "token") {
-    return "kasasagi が起動し直されています。起動した端末に出ている、#token= の付いた URL を別のタブで開いてから、このタブで、もう一度保存してください。編集は、このタブに残っています";
-  }
-  if (code === "place") {
-    return `今動いている kasasagi では、このモデルの場所を開けません。編集は、このタブに残っています。動いている kasasagi を止め、このモデルかそのフォルダを指定し、--port ${location.port} を付けて起動してから、もう一度保存してください。今開ける場所に「別名で保存」することもできます`;
-  }
+  const { port } = location;
+  if (code === "token") return message("file.restarted");
+  if (code === "place") return message("file.outside", { port });
   // つながらないと、別名で保存も同じ理由で失敗する
-  if (e instanceof ApiError && e.status === 0) {
-    return `kasasagi につながりません。編集は、このタブに残っています。止まっていたら、このモデルかそのフォルダを指定し、--port ${location.port} を付けて起動し直してください。端末に出た URL を別のタブで開いてから、このタブで、もう一度保存できます`;
-  }
-  const other =
-    "編集は、このタブに残っています。左上のファイル名を押し、「別名で保存」で別の場所に残すこともできます";
-  return `${e.message}。${other}`;
+  if (e instanceof ApiError && e.status === 0) return message("file.offline", { port });
+  return sentences(reasonOf(e), message("file.editsRemain"));
 }
 
 export function useDocument(id: string) {
@@ -127,7 +122,7 @@ export function useDocument(id: string) {
     setNotice(undefined);
     try {
       const file = await openModel({ id, place: recallPlace(id) }, false);
-      if (file.gone) throw new ApiError(404, `ファイルがなくなっています: ${file.fileName}`);
+      if (file.gone) throw new ApiError(404, message("file.gone", { file: file.fileName }));
       // 同じファイルの番号は 1 つ。違う番号で開いたら、URL も合わせる
       history.replaceState(null, "", urlOf(file.id));
       nameTab(file.id);
@@ -179,7 +174,7 @@ export function useDocument(id: string) {
   const attempt: Attempt = useCallback(
     (change, group) => {
       const present = latest.current?.history.present;
-      if (!present) return "ファイルが開かれていません";
+      if (!present) return message("file.notOpen");
       try {
         const next = follow(present, change);
         dispatch({ type: "edit", model: next, group });
@@ -195,20 +190,23 @@ export function useDocument(id: string) {
     [dispatch],
   );
 
-  /** 比べて選んだ違いを、1 回の編集で取り入れ、変わったところを返す。断られたら、何も変えずに理由を返す */
+  /**
+   * 比べて選んだ違いを、1 回の編集で取り入れ、変わったところを返す。断られたら、何も変えずに理由を返す。
+   * name は、元に戻したときに出す、したことの名前。done は、終わったという知らせ
+   */
   const adopt = useCallback(
-    (name: string, change: (model: Model) => Model): Change | string => {
+    (name: Message, done: Message, change: (model: Model) => Model): Change | { refused: Text } => {
       const present = latest.current?.history.present;
-      if (!present) return "ファイルが開かれていません";
+      if (!present) return { refused: message("file.notOpen") };
       try {
         const next = follow(present, change);
         names.set(next, name);
         dispatch({ type: "edit", model: next });
-        setNotice({ text: `${name}ました。まだ保存していません`, error: false, undoable: true });
+        setNotice({ text: done, error: false, undoable: true });
         return describeChange(present, next, false);
       } catch (e) {
         if (!(e instanceof EditError)) throw e;
-        return e.message;
+        return { refused: e.message };
       }
     },
     [dispatch],
@@ -224,16 +222,16 @@ export function useDocument(id: string) {
   );
 
   const remove: Remove = useCallback(
-    (what, change, done = "を削除しました") => {
+    (done, change) => {
       const before = latest.current?.history.present;
       if (!before || !apply(change)) return;
       const after = latest.current?.history.present ?? before;
       const lost = lostByRemoval(before, after);
       const impact = describeImpact(before, after);
       if (lost || impact) {
-        const and = [`${what} ${done}`, lost && `${lost}も消えました`, impact];
+        const more = [lost === undefined ? undefined : message("file.alsoLost", { what: lost }), impact];
         setNotice({
-          text: and.filter(Boolean).join("。"),
+          text: sentences(done, ...more.filter((x) => x !== undefined)),
           error: false,
           undoable: true,
         });
@@ -250,9 +248,9 @@ export function useDocument(id: string) {
       const after = latest.current?.history.present;
       if (!before || !after || before === after) return undefined;
       const change = describeChange(before, after, type === "undo");
-      const done = type === "undo" ? "元に戻しました" : "やり直しました";
-      const text = names.get(type === "undo" ? before : after) ?? change.text;
-      setNotice({ text: `${done}: ${text}`, error: false });
+      const what = names.get(type === "undo" ? before : after) ?? change.text;
+      const done = type === "undo" ? "file.undone" : "file.redone";
+      setNotice({ text: message(done, { what }), error: false });
       return change;
     },
     [dispatch],
@@ -274,7 +272,10 @@ export function useDocument(id: string) {
       const rejected = rejectedField();
       if (rejected) {
         rejected.focus();
-        setNotice({ text: `保存していません。${rejected.dataset.rejected}`, error: true });
+        setNotice({
+          text: message("file.notSaved", { reason: rejected.dataset.rejected ?? "" }),
+          error: true,
+        });
         return "failed";
       }
       busy.current = true;
@@ -290,14 +291,14 @@ export function useDocument(id: string) {
         const { revision } = await saveModel(current, model, base);
         dispatch({ type: "saved", model, revision });
         setConflict(false);
-        setNotice({ text: "保存しました", error: false });
+        setNotice({ text: message("file.saved"), error: false });
         return "saved";
       } catch (e) {
         if (e instanceof ApiError && e.status === 409) {
           setConflict(true);
           return "changed";
         }
-        setNotice({ text: `保存できませんでした: ${explain(e as Error)}`, error: true });
+        setNotice({ text: message("file.saveFailed", { reason: explain(e) }), error: true });
         return "failed";
       } finally {
         busy.current = false;

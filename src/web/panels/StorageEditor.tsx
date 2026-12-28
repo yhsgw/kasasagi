@@ -1,24 +1,24 @@
 import { dialectOf } from "../../core/dialects/index.ts";
 import * as edit from "../../core/edit.ts";
 import type { Item, Model } from "../../core/model.ts";
+import { useText } from "../text.tsx";
 import type { Editing } from "../useDocument.ts";
 import { Labeled, optional, TextField } from "./fields.tsx";
 import { ColumnPicker } from "./KeysEditor.tsx";
 
 /** データの分け方(パーティション)と並べ方(クラスタリング) */
 export function StorageEditor({ model, table, apply, attempt }: Editing & { model: Model; table: Item }) {
+  const t = useText();
   const { storage } = dialectOf(model);
   if (!storage) return null;
   return (
     <div className="keys">
-      <section aria-label="パーティション">
-        <h3>パーティション</h3>
-        <p className="hint">
-          日付や番号でデータを分けます。問い合わせで絞り込むと、読む量と費用が減ります。空欄なら分けません。
-        </p>
-        <Labeled label="PARTITION BY の式">
+      <section aria-label={t("term.partitioning")}>
+        <h3>{t("term.partitioning")}</h3>
+        <p className="hint">{t("storage.partitionHint")}</p>
+        <Labeled label={t("storage.partitionBy")}>
           <TextField
-            label="PARTITION BY の式"
+            label={t("storage.partitionBy")}
             value={table.partitionBy}
             list="partitions"
             placeholder="DATE(created_at)"
@@ -33,14 +33,12 @@ export function StorageEditor({ model, table, apply, attempt }: Editing & { mode
           ))}
         </datalist>
       </section>
-      <section aria-label="クラスタリング">
-        <h3>クラスタリング</h3>
-        <p className="hint">
-          よく絞り込むカラムから順に、{storage.maxCluster} つまで選べます。並び順に意味があります。
-        </p>
+      <section aria-label={t("term.clustering")}>
+        <h3>{t("term.clustering")}</h3>
+        <p className="hint">{t("storage.clusterHint", { max: storage.maxCluster })}</p>
         <div className="key-row">
           <ColumnPicker
-            label="クラスタリング"
+            label={t("term.clustering")}
             table={table}
             columns={(table.clusterBy ?? []).map((name) => ({ name }))}
             max={storage.maxCluster}

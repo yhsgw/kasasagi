@@ -6,6 +6,7 @@ import { emptyModel, type Model, type View } from "../../src/core/model.ts";
 import { buildIndex, search } from "../../src/core/search.ts";
 import { renderSvg } from "../../src/core/svg.ts";
 import { viewLinks } from "../../src/core/views.ts";
+import { translator } from "../../src/i18n/message.ts";
 import { generateModel, withViews } from "../generate.ts";
 
 const id = { name: "id", type: "bigint", notNull: true };
@@ -149,7 +150,7 @@ test("ビューのカラムには主キーも外部キーもないので、「�
 test("画像に、ビューの種類の文字と、元からビューへの線を描く", () => {
   const model = sales();
   const placed = { ...model, layout: autoLayout(model) };
-  const { svg } = renderSvg(placed, { mode: "logical", detail: "all" });
+  const { svg } = renderSvg(placed, { mode: "logical", detail: "all", language: "ja" });
   expect(svg.match(/class="table"/g)).toHaveLength(2);
   expect(svg.match(/class="view"/g)).toHaveLength(2);
   expect(svg.match(/class="view materialized"/g)).toHaveLength(1);
@@ -160,18 +161,26 @@ test("画像に、ビューの種類の文字と、元からビューへの線�
   expect(svg).toContain(">有効な顧客<");
   expect(svg).toContain(">氏名<");
 
-  const part = renderSvg(placed, { mode: "logical", detail: "all", tables: ["orders", "monthly"] }).svg;
+  const part = renderSvg(placed, {
+    mode: "logical",
+    detail: "all",
+    language: "ja",
+    tables: ["orders", "monthly"],
+  }).svg;
   expect(part.match(/class="view-line"/g)).toHaveLength(1);
   // 画面で隠すときと同じく、ビューを除いたモデルを渡せば、テーブルだけになる
-  expect(renderSvg({ ...placed, views: [] }, { mode: "logical", detail: "all" }).svg).not.toMatch(
-    /ビュー|"view/,
-  );
+  expect(
+    renderSvg({ ...placed, views: [] }, { mode: "logical", detail: "all", language: "ja" }).svg,
+  ).not.toMatch(/ビュー|"view/);
 });
 
 test("ビューとそのカラムも、名前とコメントで見つかる", () => {
   const index = buildIndex(sales());
   const find = (query: string) =>
-    search(index, query, []).map((h) => [h.column ? `${h.table}.${h.column}` : h.table, h.view]);
+    search(index, query, []).map((h) => [
+      h.column ? `${h.table}.${h.column}` : h.table,
+      h.kind && translator("ja")(`term.${h.kind}`),
+    ]);
   expect(find("active")).toEqual([["active_customers", "ビュー"]]);
   expect(find("monthly")).toEqual([["monthly", "マテリアライズドビュー"]]);
   expect(find("customers")).toEqual([

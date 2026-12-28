@@ -3,6 +3,8 @@ import { dialectOf } from "../../core/dialects/index.ts";
 import * as edit from "../../core/edit.ts";
 import { type Model, type Relation, relationKey, type Table } from "../../core/model.ts";
 import { usersOf } from "../../core/views.ts";
+import { message, type PlainKey } from "../../i18n/message.ts";
+import { useText } from "../text.tsx";
 import type { Editing } from "../useDocument.ts";
 import { ColumnsEditor } from "./ColumnsEditor.tsx";
 import { isComposing, Labeled, optional, TextField } from "./fields.tsx";
@@ -12,15 +14,15 @@ import { StorageEditor } from "./StorageEditor.tsx";
 type Tab = "columns" | "keys" | "storage" | "relations" | "views";
 
 /** 使う DB にないものは出さない。すでに書いてあるときは、消せるように出す */
-function tabsOf(model: Model, table: Table): [Tab, string][] {
+function tabsOf(model: Model, table: Table): (readonly [Tab, PlainKey])[] {
   const { noIndexes, storage } = dialectOf(model);
   const keys = !noIndexes || table.uniques !== undefined || table.indexes !== undefined;
   return [
-    ["columns", "カラム"],
-    ...(keys ? [["keys", "ユニーク制約・インデックス"] as [Tab, string]] : []),
-    ...(storage ? [["storage", "パーティション・クラスタリング"] as [Tab, string]] : []),
-    ["relations", "リレーション"],
-    ...(model.views.length > 0 ? [["views", "使っているビュー"] as [Tab, string]] : []),
+    ["columns", "term.columns"],
+    ...(keys ? [["keys", "table.keys"] as const] : []),
+    ...(storage ? [["storage", "term.storage"] as const] : []),
+    ["relations", "term.relationships"],
+    ...(model.views.length > 0 ? [["views", "table.views"] as const] : []),
   ];
 }
 
@@ -37,13 +39,14 @@ export function TableEditor(
   },
 ) {
   const { model, table, attempt } = props;
+  const t = useText();
   const [chosen, setTab] = useState<Tab>("columns");
   const tabs = tabsOf(model, table);
   const tab = tabs.some(([id]) => id === chosen) ? chosen : "columns";
   /** カラムの入力用の空の行へ、フォーカスを移すところか */
   const [toBlank, setToBlank] = useState(false);
   return (
-    <section className="editor" aria-label="テーブルの編集">
+    <section className="editor" aria-label={t("table.label")}>
       <div
         className="editor-head"
         role="none"
@@ -53,9 +56,9 @@ export function TableEditor(
           setToBlank(true);
         }}
       >
-        <Labeled label="物理名">
+        <Labeled label={t("term.name")}>
           <TextField
-            label="テーブルの物理名"
+            label={t("table.name")}
             value={table.name}
             onCommit={(v) => {
               const problem = attempt((m) => edit.renameTable(m, table.name, v));
@@ -64,16 +67,16 @@ export function TableEditor(
             }}
           />
         </Labeled>
-        <Labeled label="論理名">
+        <Labeled label={t("term.displayName")}>
           <TextField
-            label="テーブルの論理名"
+            label={t("table.displayName")}
             value={table.logicalName}
             onCommit={(v) => attempt((m) => edit.updateTable(m, table.name, { logicalName: optional(v) }))}
           />
         </Labeled>
-        <Labeled label="コメント">
+        <Labeled label={t("term.comment")}>
           <TextField
-            label="テーブルのコメント"
+            label={t("table.comment")}
             multiline
             value={table.comment}
             onCommit={(v) => attempt((m) => edit.updateTable(m, table.name, { comment: optional(v) }))}
@@ -82,15 +85,19 @@ export function TableEditor(
         <button
           type="button"
           className="danger"
-          onClick={() => props.remove(table.name, (m) => edit.deleteTable(m, table.name))}
+          onClick={() =>
+            props.remove(message("file.deleted", { what: table.name }), (m) =>
+              edit.deleteTable(m, table.name),
+            )
+          }
         >
-          テーブルを削除
+          {t("table.delete")}
         </button>
       </div>
       <div className="tabs" role="tablist">
         {tabs.map(([id, label]) => (
           <button type="button" role="tab" key={id} aria-selected={tab === id} onClick={() => setTab(id)}>
-            {label}
+            {t(label)}
           </button>
         ))}
       </div>
@@ -111,16 +118,17 @@ export function TableEditor(
 
 /** このテーブルを変えると影響を受けるビュー */
 function ViewUsers(props: { model: Model; table: Table; onGo(name: string): void }) {
+  const t = useText();
   const users = usersOf(props.model, props.table.name);
-  if (users.length === 0) return <p className="hint">このテーブルを使っているビューはありません。</p>;
+  if (users.length === 0) return <p className="hint">{t("table.noViews")}</p>;
   return (
     <ul className="relation-list">
       {users.map(({ name, direct }) => (
         <li key={name}>
-          <button type="button" aria-label={`${name} へ移る`} onClick={() => props.onGo(name)}>
+          <button type="button" aria-label={t("common.goTo", { name })} onClick={() => props.onGo(name)}>
             {name}
           </button>
-          {!direct && "(ほかのビューを通して使っています)"}
+          {!direct && t("table.indirect")}
         </li>
       ))}
     </ul>
@@ -133,21 +141,22 @@ function RelationList(props: {
   onPick(key: string): void;
   onGo(table: string): void;
 }) {
+  const t = useText();
   const { name } = props.table;
   const related = props.model.relations.filter((r) => r.parent.table === name || r.child.table === name);
   if (related.length === 0) {
-    return (
-      <p className="hint">
-        リレーションはありません。親のテーブルの右上にある丸を、子のテーブルへドラッグすると作れます。
-      </p>
-    );
+    return <p className="hint">{t("table.noRelationships")}</p>;
   }
   const end = (e: Relation["parent"]) => {
     const columns = `(${e.columns.join(", ")})`;
     if (e.table === name) return e.table + columns;
     return (
       <>
-        <button type="button" aria-label={`${e.table} へ移る`} onClick={() => props.onGo(e.table)}>
+        <button
+          type="button"
+          aria-label={t("common.goTo", { name: e.table })}
+          onClick={() => props.onGo(e.table)}
+        >
           {e.table}
         </button>
         {columns}
@@ -162,7 +171,7 @@ function RelationList(props: {
             {end(r.parent)} → {end(r.child)}
           </span>
           <button type="button" onClick={() => props.onPick(relationKey(r))}>
-            この行を編集
+            {t("table.editRelationship")}
           </button>
         </li>
       ))}

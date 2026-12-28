@@ -5,6 +5,8 @@ import { type Mark, marksOf } from "../../core/compare/listing.ts";
 import { describeTarget } from "../../core/compare/report.ts";
 import { visible } from "../../core/compare/safe-text.ts";
 import type { Model } from "../../core/model.ts";
+import { type Message, message as say, type Text } from "../../i18n/message.ts";
+import { Rich, reasonOf, TextError, useText } from "../text.tsx";
 import type { Doc } from "../useDocument.ts";
 import { AdoptBar } from "./AdoptBar.tsx";
 import { CompareResult, copyReport } from "./CompareResult.tsx";
@@ -26,9 +28,10 @@ export function ComparePanel(props: {
   onPick(table: string, column: string | undefined): void;
   onGo(table: string, column: string | undefined): void;
   /** 選んだ違いを、1 回の編集で取り入れる。断られたら、理由を返す */
-  onAdopt(name: string, change: (model: Model) => Model): string | undefined;
+  onAdopt(name: Message, done: Message, change: (model: Model) => Model): Text | undefined;
   onClose(): void;
 }) {
+  const t = useText();
   const { doc, source, onMarks } = props;
   const mine: Model = doc.history.present;
   const past = source.kind === "opened" ? doc.opened : source.kind === "saved" ? doc.saved : undefined;
@@ -42,7 +45,7 @@ export function ComparePanel(props: {
   const { report } = state;
   const adoption = useAdoption(state.plan, report);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ text: string; error: boolean }>();
+  const [message, setMessage] = useState<{ text: Message; error: boolean }>();
 
   const marks = useMemo(() => report && marksOf(report, mine), [report, mine]);
   useEffect(() => onMarks(marks), [marks, onMarks]);
@@ -59,13 +62,13 @@ export function ComparePanel(props: {
     try {
       const other = await read();
       const refused = refusal(other);
-      if (refused !== undefined) throw new Error(refused);
+      if (refused !== undefined) throw new TextError(refused);
       state.reloadReviews();
       props.onSource({ kind: "database", other, readAt: new Date(), reload: read });
-      setMessage({ text: "読み直しました", error: false });
+      setMessage({ text: say("compare.reloaded"), error: false });
     } catch (e) {
       setMessage({
-        text: `読み直せませんでした。前の結果を出しています: ${(e as Error).message}`,
+        text: say("compare.reloadFailed", { reason: reasonOf(e) }),
         error: true,
       });
     } finally {
@@ -77,60 +80,62 @@ export function ComparePanel(props: {
     .join("");
   const reread = "reload" in source ? source.reload : undefined;
   return (
-    <aside className="compare" aria-label="比べた結果" aria-busy={busy || state.stale}>
+    <aside className="compare" aria-label={t("compare.result")} aria-busy={busy || state.stale}>
       <div className="compare-head">
-        <h2>{target} と比べる</h2>
+        <h2>{t("compare.title", { target })}</h2>
         <button
           type="button"
-          aria-label="比べた結果を閉じる"
-          title="比べるのをやめる"
+          aria-label={t("compare.closeResult")}
+          title={t("compare.stop")}
           onClick={props.onClose}
         >
-          閉じる
+          {t("common.close")}
         </button>
       </div>
       <div className="compare-tools">
         {"readAt" in source && (
           <span className="hint">
-            読んだ時刻{" "}
-            <time dateTime={source.readAt.toISOString()}>{source.readAt.toLocaleTimeString("ja-JP")}</time>
+            <Rich
+              text="compare.readAt"
+              time={<time dateTime={source.readAt.toISOString()}>{t.time(source.readAt)}</time>}
+            />
           </span>
         )}
         {reread && (
           <button type="button" disabled={busy} onClick={() => void reload(reread)}>
-            {busy ? "読んでいます…" : "読み直す"}
+            {t(busy ? "common.reading" : "compare.reload")}
           </button>
         )}
         {source.kind === "file" && (
           <button type="button" onClick={() => props.onChoose("file")}>
-            読み直す(ファイルを選ぶ)
+            {t("compare.reloadFile")}
           </button>
         )}
         <button
           type="button"
-          title="一覧を、コメントなどに貼れる markdown でコピーする"
+          title={t("compare.copyHint")}
           disabled={!report || state.stale}
           onClick={() => {
             if (!report) return;
             copyReport(report).then(
-              () => setMessage({ text: "コピーしました", error: false }),
-              () => setMessage({ text: "コピーできませんでした", error: true }),
+              () => setMessage({ text: say("common.copied"), error: false }),
+              () => setMessage({ text: say("compare.copyFailed"), error: true }),
             );
           }}
         >
-          コピー
+          {t("common.copy")}
         </button>
       </div>
       {message && (
         <p className={message.error ? "problem" : "hint"} role={message.error ? "alert" : "status"}>
-          {message.text}
+          {t.say(message.text)}
         </p>
       )}
       {[state.problem, state.reviewProblem].map(
         (text) =>
           text !== undefined && (
-            <p className="problem" role="alert" key={text}>
-              {text}
+            <p className="problem" role="alert" key={t.say(text)}>
+              {t.say(text)}
             </p>
           ),
       )}
@@ -162,7 +167,7 @@ export function ComparePanel(props: {
           autoFocus
         />
       ) : (
-        state.problem === undefined && <p className="hint">比べています…</p>
+        state.problem === undefined && <p className="hint">{t("compare.running")}</p>
       )}
     </aside>
   );
