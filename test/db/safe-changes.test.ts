@@ -391,7 +391,7 @@ test.each(HOSTS)("長く止めない書き方は、読み書きを止めずに�
 function optionsIn(heading: string): string[] {
   const [, section = ""] = guide.split(new RegExp(`^#+ ${heading}$`, "m"));
   const [, line = ""] =
-    section.match(/^```sh\n\.\/kasasagi alter \S+ --db --output \S+((?: |\\\n)[^`]*)```$/m) ?? [];
+    section.match(/^```sh\nkasasagi alter \S+ --db --output \S+((?: |\\\n)[^`]*)```$/m) ?? [];
   const found = line.replaceAll("\\\n", " ").split(/\s+/).filter(Boolean);
   if (found.length === 0) throw new Error(`手引きの「${heading}」に、alter の例がない`);
   return found;

@@ -6,10 +6,12 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { build, type Plugin } from "vite";
 import { completed, type Library, licensesOf, type Used } from "./licenses.ts";
+import { packagedReadme } from "./readme.ts";
 
 const [out = "out"] = process.argv.slice(2);
 const root = resolve(import.meta.dirname, "..");
 const LICENSES = "licenses.json";
+const REPOSITORY = "https://github.com/yhsgw/kasasagi";
 /** lib/ に置くもの。1 行を 1 回でまとめる。DB につなぐ部品は、使うときに読み込む別のファイルになる */
 const ENTRIES: Record<string, string>[] = [
   { server: "src/server/cli.ts", command: "src/cli/main.ts" },
@@ -27,7 +29,9 @@ try {
   const libraries = [...(await bundleWeb(join(folder, "web"))), ...(await bundleLib(join(folder, "lib")))];
   cpSync(join(root, "packaging"), folder, { recursive: true });
   chmodSync(join(folder, "bin/kasasagi.js"), 0o755);
-  for (const name of ["LICENSE", "README.md"]) cpSync(join(root, name), join(folder, name));
+  cpSync(join(root, "LICENSE"), join(folder, "LICENSE"));
+  const readme = readFileSync(join(root, "README.md"), "utf8");
+  writeFileSync(join(folder, "README.md"), packagedReadme(readme, REPOSITORY, manifest().version));
   writeFileSync(join(folder, "THIRD-PARTY-LICENSES.md"), licensesOf(libraries));
   writeFileSync(join(folder, "package.json"), `${JSON.stringify(manifest(), null, 2)}\n`);
   mkdirSync(out, { recursive: true });
@@ -49,16 +53,15 @@ function manifest() {
   const { name, version, description, license } = JSON.parse(
     readFileSync(join(root, "package.json"), "utf8"),
   );
-  const repository = "https://github.com/yhsgw/kasasagi";
   return {
     name,
     version,
     description,
     license,
     keywords: ["er-diagram", "database", "schema", "ddl", "postgresql", "mysql", "mariadb", "sqlite"],
-    homepage: `${repository}#readme`,
-    bugs: `${repository}/issues`,
-    repository: { type: "git", url: `git+${repository}.git` },
+    homepage: `${REPOSITORY}#readme`,
+    bugs: `${REPOSITORY}/issues`,
+    repository: { type: "git", url: `git+${REPOSITORY}.git` },
     // bin/kasasagi.js も、同じ版を確かめる
     engines: { node: "^24.15.0 || ^26.0.0" },
     bin: { kasasagi: "bin/kasasagi.js" },

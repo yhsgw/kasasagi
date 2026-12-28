@@ -132,3 +132,14 @@ test("ライセンスの一覧に、画面とサーバーの両方のライブ�
   const kinds = new Set(listed.map((m) => m[2]));
   assert.deepEqual([...kinds].sort(), ["Apache-2.0", "BSD-3-Clause", "ISC", "MIT"]);
 });
+
+test("README のリンクと画像は、npm のページでも切れない、この版のタグの URL になっている", () => {
+  const links = [...text("README.md").matchAll(/\]\(([^)\s]+)\)/g)].map(([, to]) => to as string);
+  const own = links.filter((to) => !to.startsWith("#") && to.includes(`/v${manifest.version}/`));
+  assert.ok(own.some((to) => to.endsWith("/docs/images/diagram.png") && to.includes("/raw/")));
+  assert.ok(own.some((to) => to.endsWith("/docs/usage.md") && to.includes("/blob/")));
+  assert.deepEqual(
+    links.filter((to) => !/^(https:\/\/|#)/.test(to)),
+    [],
+  );
+});

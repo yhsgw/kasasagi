@@ -17,7 +17,7 @@ PostgreSQL の例です。リポジトリに、次のファイルがあるもの
 | `db/myapp.kasasagi.json` | モデル |
 | `db/migrations/*.sql` | 移行の SQL。`0001_….sql`、`0002_….sql` のように、名前の順に流します |
 
-次の内容を `.github/workflows/schema.yml` に置き、`<固定するコミット>` を[書き換えます](#版を固定する)。
+次の内容を `.github/workflows/schema.yml` に置きます。kasasagi は npm のパッケージを使い、[版を決めて](#版を固定する)動かします。
 
 ```yaml
 name: schema
@@ -56,28 +56,24 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: kasasagi を取り出す
-        env:
-          KASASAGI_COMMIT: <固定するコミット>
-        run: |
-          git init --quiet .kasasagi
-          git -C .kasasagi fetch --quiet --depth 1 https://github.com/yhsgw/kasasagi.git "$KASASAGI_COMMIT"
-          git -C .kasasagi checkout --quiet FETCH_HEAD
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
       - name: 設計を検査する
-        run: .kasasagi/kasasagi check db/myapp.kasasagi.json
+        run: npx --yes kasasagi@0.1.0 check db/myapp.kasasagi.json
       - name: 移行の SQL を流す
         run: |
           for file in db/migrations/*.sql; do
             psql --no-psqlrc --quiet --set ON_ERROR_STOP=1 --file "$file"
           done
       - name: モデルと比べる
-        run: .kasasagi/kasasagi compare db/myapp.kasasagi.json --db --local-db
+        run: npx --yes kasasagi@0.1.0 compare db/myapp.kasasagi.json --db
 ```
 
+- `--yes` は、パッケージを入れてよいかを聞かずに進める指定です。
 - 移行のツールを使っているときは、「移行の SQL を流す」の中を、そのツールのコマンドに置き換えます。
-- モデルが 2 つ以上あるときは、`check` と `compare` を、モデルごとに書きます。`check` は、`for model in db/*.kasasagi.json; do .kasasagi/kasasagi check "$model"; done` のように、まとめて動かせます。1 つでもエラーがあれば、そこで止まります。
+- モデルが 2 つ以上あるときは、`check` と `compare` を、モデルごとに書きます。`check` は、`for model in db/*.kasasagi.json; do npx --yes kasasagi@0.1.0 check "$model"; done` のように、まとめて動かせます。1 つでもエラーがあれば、そこで止まります。
 - `public` 以外のスキーマは、モデルに書いたスキーマの名前で比べます。`--schema <名前>` で変えられます。
-- コマンド用のイメージをジョブのたびに作るので、比べる時間のほかに、その時間がかかります。
 
 ### MySQL、MariaDB
 
@@ -137,10 +133,32 @@ MariaDB では、さらに `services` を次のようにします。
             sqlite3 -bail "$RUNNER_TEMP/myapp.db" < "$file"
           done
       - name: モデルと比べる
-        run: .kasasagi/kasasagi compare db/myapp.kasasagi.json --with "$RUNNER_TEMP/myapp.db"
+        run: npx --yes kasasagi@0.1.0 compare db/myapp.kasasagi.json --with "$RUNNER_TEMP/myapp.db"
 ```
 
 BigQuery には、CI の中で動かせる DB がないので、この手順は使えません。
+
+### コンテナで動かす
+
+npm のパッケージの代わりに、[コンテナ](container.md)でも動かせます。`actions/setup-node` のステップの代わりに kasasagi を取り出し、`<固定するコミット>` を[書き換えます](#版を固定する)。
+
+```yaml
+    steps:
+      - name: kasasagi を取り出す
+        env:
+          KASASAGI_COMMIT: <固定するコミット>
+        run: |
+          git init --quiet .kasasagi
+          git -C .kasasagi fetch --quiet --depth 1 https://github.com/yhsgw/kasasagi.git "$KASASAGI_COMMIT"
+          git -C .kasasagi checkout --quiet FETCH_HEAD
+      - name: 設計を検査する
+        run: .kasasagi/kasasagi check db/myapp.kasasagi.json
+      - name: モデルと比べる
+        run: .kasasagi/kasasagi compare db/myapp.kasasagi.json --db --local-db
+```
+
+- ジョブの中の DB につなぐために、`--local-db` を付けます。SQLite の DB のファイルと比べるときは要りません。
+- コマンド用のイメージをジョブのたびに作るので、その時間がかかります。
 
 ## 結果の扱い
 
@@ -157,7 +175,7 @@ BigQuery には、CI の中で動かせる DB がないので、この手順は�
 
 ```sh
 status=0
-.kasasagi/kasasagi compare db/myapp.kasasagi.json --db --local-db || status=$?
+npx --yes kasasagi@0.1.0 compare db/myapp.kasasagi.json --db || status=$?
 [ "$status" = 3 ] || exit "$status"
 ```
 
@@ -165,12 +183,12 @@ status=0
 
 ビューの SELECT 文やデフォルト値の式は、DB が書き直して保存するので、同じかどうかを言い切れないことがあります。ビューがあると、初めの 1 回は要確認が出ると考えてください。
 
-1. 開発に使う PC に、CI と同じ版の空の DB を用意して、移行の SQL を流し、CI と同じように比べます。macOS では `--local-db` を付けずに、ホストに `host.docker.internal` を指定します。
+1. 開発に使う PC に、CI と同じ版の空の DB を用意して、移行の SQL を流し、CI と同じように比べます。
 2. モデルと DB の値を見比べます。本当に違っていれば、モデルか移行の SQL を直します。
 3. 書き方だけの違いなら、結果に出た `id=` の値を指定して、確認済みにします。
 
    ```sh
-   ./kasasagi compare db/myapp.kasasagi.json --db --local-db --accept view:monthly_sales:sql
+   npx kasasagi@0.1.0 compare db/myapp.kasasagi.json --db --accept view:monthly_sales:sql
    ```
 
 4. モデルの隣にできた `db/myapp.kasasagi-reviewed.json` を、リポジトリに入れます。CI は、このファイルを自動で読みます。
@@ -184,7 +202,7 @@ status=0
 `schema_migrations` のような、移行のツールが自分のために作るテーブルは、「DB だけにあるもの」として違いになります。モデルに入れないなら、同じように確認済みにします。
 
 ```sh
-./kasasagi compare db/myapp.kasasagi.json --db --local-db --accept table:schema_migrations
+npx kasasagi@0.1.0 compare db/myapp.kasasagi.json --db --accept table:schema_migrations
 ```
 
 ### 名前を変えたとき
@@ -192,7 +210,7 @@ status=0
 移行で名前を変え、モデルを直していないと、片方だけにある 2 つのものとして出ます。改名かもしれない組には、`--rename` の指定が一緒に出ます。付けて比べ直すと、改名のほかに違いがないかを確かめられます。
 
 ```sh
-./kasasagi compare db/myapp.kasasagi.json --db --local-db --rename customers.tel=customers.phone
+npx kasasagi@0.1.0 compare db/myapp.kasasagi.json --db --rename customers.tel=customers.phone
 ```
 
 確かめたら、モデルの名前も変えてください。`--rename` を付けても、名前の違いは残るので、終了コードは 1 のままです。CI の設定に書き足しても、ずれは消えません。
@@ -203,21 +221,27 @@ status=0
 
 ## 版を固定する
 
-CI で動かすものは、名前やタグではなく、コミットのハッシュ(40 桁)で固定します。タグやブランチの中身は、あとから変わることがあるからです。
+CI で動かすものは、版を決めておきます。知らないうちに中身が変わることを防ぎ、結果が変わったときに、理由を切り分けられます。
 
-**kasasagi**: 使うコミットは、必ず `main` にあるものから選びます。次のコマンドで、`main` の最新のコミットが分かります。
+**kasasagi**: 例のように `kasasagi@0.1.0` と、版の番号を最後まで書きます。`kasasagi@latest` や、番号のない書き方は使わないでください。npm では、一度公開された版の中身は変わりません。使うライブラリもパッケージに含まれているので、版を決めれば、動くものがすべて決まります。
+
+上げるときは、次のようにします。
+
+1. [変更履歴](../CHANGELOG.md)で、変わったところを確かめます。
+2. 番号だけを変えたプルリクエストを作り、CI を動かします。
+3. 新しい版で検査や比べ方が変わると、モデルも DB も変えていないのに、結果が変わることがあります。ほかの変更と混ぜないでください。
+
+ワークフローに書いた版は、Dependabot の対象にならないので、手で上げてください。`package.json` のあるリポジトリなら、`npm install --save-dev --save-exact kasasagi@0.1.0` で開発用の依存に加えると、中身のハッシュも `package-lock.json` に残り、Dependabot で新しい版を知らせるプルリクエストを受け取れます。ワークフローでは、`npm ci` のあとに `npx kasasagi check …` と書きます。
+
+**コンテナで動かすとき**: コミットのハッシュ(40 桁)で固定します。タグやブランチの中身は、あとから変わることがあるからです。使うコミットは、必ず `main` にあるものから選びます。次のコマンドで、`main` の最新のコミットが分かります。
 
 ```sh
 git ls-remote https://github.com/yhsgw/kasasagi.git refs/heads/main
 ```
 
-上げるときは、次のようにします。
+上げるときは、`https://github.com/yhsgw/kasasagi/compare/<今のコミット>...main` で変わったところを確かめ、`KASASAGI_COMMIT` を手で書き換えます。
 
-1. `https://github.com/yhsgw/kasasagi/compare/<今のコミット>...main` で、変わったところを確かめます。
-2. ハッシュだけを変えたプルリクエストを作り、CI を動かします。
-3. 新しい版で検査や比べ方が変わると、モデルも DB も変えていないのに、結果が変わることがあります。ほかの変更と混ぜないでください。
-
-**アクション**: `uses:` のハッシュは、そのアクションのリリースのページで確かめます。Dependabot の `github-actions` で、新しい版を知らせるプルリクエストを受け取れます。`KASASAGI_COMMIT` に書いた kasasagi のハッシュは対象にならないので、手で上げてください。
+**アクション**: `uses:` のハッシュは、そのアクションのリリースのページで確かめます。アクションもハッシュ(40 桁)で固定します。Dependabot の `github-actions` で、新しい版を知らせるプルリクエストを受け取れます。
 
 **DB のイメージ**: 本番と同じメジャー版にします。DB の版が違うと、SELECT 文や式の書き直し方が変わり、要確認が増えることがあります。
 

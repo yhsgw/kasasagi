@@ -30,29 +30,47 @@ ER 図を描きながら PostgreSQL、MySQL、MariaDB、SQLite、BigQuery のテ
 
 ## 始め方
 
-必要なのは git と Docker だけです。Linux では Docker Engine、macOS では Docker Desktop などを使います。
+必要なのは [Node.js](https://nodejs.org/ja/download) だけです。24.15 以上の 24 系か、26 系を使います。版は `node --version` で確かめられます。
 
 ```sh
-git clone https://github.com/yhsgw/kasasagi.git
-cd kasasagi
-./kasasagi examples/library-views.kasasagi.json
+npx kasasagi ~/myapp.kasasagi.json
 ```
 
-ブラウザが開き、上の画像の例が表示されます。初回はイメージを作るため、数分かかることがあります。ブラウザが開かないときは、ターミナルに出た URL(`http://127.0.0.1:5178/#token=…`)を開いてください。終了するには `Ctrl+C` を押します。
+最初の 1 回は、パッケージを入れてよいか聞かれるので、`y` を押します。名前が `kasasagi` であることを確かめてください。似た名前の別のパッケージは、このツールではありません。
 
-新しく設計を始めるときは、作りたいファイルの名前を指定します。DB の種類は、開いた画面で選びます。ファイルは、最初に保存したときに作られます。
+ブラウザが開いたら、DB の種類を選んで設計を始めます。ファイルは、最初に保存したときに作られます。ブラウザが開かないときは、ターミナルに出た URL(`http://127.0.0.1:5178/#token=…`)を開いてください。終了するには `Ctrl+C` を押します。
+
+上の画像の例を開くには、例のファイルをダウンロードして渡します。
 
 ```sh
-./kasasagi ~/myapp.kasasagi.json
+curl -fsSLO https://github.com/yhsgw/kasasagi/raw/main/examples/library-views.kasasagi.json
+npx kasasagi library-views.kasasagi.json
 ```
 
 フォルダを渡すと、その中のモデルから選ぶか、名前を付けて新しく作れます。フォルダとファイルは、いくつでも渡せます。
 
 ```sh
-./kasasagi ~/proj-a/db ~/proj-b/db
+npx kasasagi ~/proj-a/db ~/proj-b/db
 ```
 
-どのフォルダからでも `kasasagi` と打って使いたいときは、[PATH にリンクを置きます](docs/usage.md#どこからでも起動する)。
+よく使うなら、パッケージを入れておくと、どのフォルダからでも `kasasagi` で起動できます。更新と削除のしかたは、[使い方](docs/usage.md#入れる更新する削除する)にあります。
+
+```sh
+npm install -g kasasagi
+kasasagi ~/myapp.kasasagi.json
+```
+
+### コンテナで動かす
+
+npm のパッケージは、起動した人の権限で動くので、その人が読めるファイルはプログラムからも読めます。渡したフォルダだけが見えるように切り離したいときは、Docker のコンテナで動かしてください。必要なのは git と Docker です。
+
+```sh
+git clone https://github.com/yhsgw/kasasagi.git
+cd kasasagi
+./kasasagi ~/myapp.kasasagi.json
+```
+
+同じ PC の DB につなぐ方法など、使い方の違いは[コンテナで動かす](docs/container.md)に、守れるものの違いは[設計と安全性](docs/design.md#npm-とコンテナの違い)にあります。
 
 ## 基本の操作
 
@@ -68,34 +86,36 @@ cd kasasagi
 | 既存の DB を図にする | 「DB から取り込む」を押し、接続先を入力するか、ファイルを選ぶ |
 | DB や前の内容との違いを見る | 「比べる」を押し、相手を選ぶ |
 | DB の変更をモデルに反映する | DB と比べ、一覧で選んで「選んだ N 件を取り入れる」を押す |
-| 別のモデルを開く、新しく作る | `Ctrl+O`(macOS は `Cmd+O`)を押し、[渡したフォルダの中](docs/usage.md#開ける範囲)から選ぶか、名前を付ける。別のタブで開く |
+| 別のモデルを開く、新しく作る | `Ctrl+O`(macOS は `Cmd+O`)を押し、[開ける範囲](docs/usage.md#開ける範囲)から選ぶか、名前を付ける。別のタブで開く |
 | 別名で保存する | 左上のファイル名を押し、「別名で保存…」を選ぶ |
 | 保存する | `Ctrl+S`(macOS は `Cmd+S`)。自動保存はしません |
 
 キーの一覧は、図で `?` を押すと表示されます。詳しくは[使い方](docs/usage.md)を見てください。
 
-### localhost の DB から取り込む
-
-kasasagi と同じ PC で動いている DB に接続するときの手順です。kasasagi はコンテナの中で動くので、そのままでは `localhost` に接続できません。
-
-- **Linux**: `./kasasagi ~/myapp.kasasagi.json --local-db` で起動し、ホストに `localhost` と入力します。
-- **macOS**: オプションを付けずに起動し、ホストに `host.docker.internal` と入力します。
-
 ## 対応環境と制限
 
 | | 確認済み | 未確認 |
 |---|---|---|
-| OS | Linux(x86-64)、macOS(Apple Silicon) | Linux(arm64)、macOS(Intel) |
+| OS(npm のパッケージ) | Linux(x86-64)、macOS(Apple Silicon) | Linux(arm64)、macOS(Intel)、Windows |
+| OS(コンテナ) | Linux(x86-64)、macOS(Apple Silicon) | Linux(arm64)、macOS(Intel) |
+| Node.js(npm のパッケージ) | 24.15 以上の 24 系(Linux)、26 系(Linux、macOS) | 24 系(macOS) |
 | ブラウザ | Chromium、Chrome | Safari、Firefox |
 | [PostgreSQL](docs/databases/postgresql.md) | 19、18、15 | その他の版、Cloud SQL、Aurora |
 | [MySQL](docs/databases/mysql.md) | 9.7、8.4 | その他の新しい版、Cloud SQL、Aurora |
 | [MariaDB](docs/databases/mariadb.md) | 12.3、11.8、11.4 | 10.11、その他の新しい版、Amazon RDS |
-| [SQLite](docs/databases/sqlite.md) | 3.54 | その他の版、Cloudflare D1 |
+| [SQLite](docs/databases/sqlite.md) | 3.54、3.51(Node.js に含まれるもの) | その他の版、Cloudflare D1 |
 | [BigQuery](docs/databases/bigquery.md)(試験的) | – | 本物の BigQuery |
 
-自動テストは Linux と Chromium で動かしています。macOS では、起動、図の編集、保存を Chrome で確認しました。macOS での DB からの取り込みは、まだ確認できていません。
+自動テストは Linux と Chromium で動かしています。macOS では、次の範囲を Chrome で、手作業で確認しました。
 
-Windows 用の起動スクリプトはありません。動いた、動かなかったという報告を [Issue](https://github.com/yhsgw/kasasagi/issues/new/choose) で歓迎します。
+- **npm のパッケージ**(Node.js 26 系): 起動と終了、図の編集、保存、別名で保存、最近使ったファイル、SQLite のファイルの取り込み、`check` コマンド
+- **コンテナ**: 起動、図の編集、保存
+
+macOS では、24 系の Node.js と、PostgreSQL、MySQL、MariaDB への接続は、まだ確認できていません。コンテナでは、SQLite のファイルの取り込みも未確認です。
+
+Windows では、npm のパッケージも確認できていません。コンテナの起動スクリプトは、Windows に対応していません。動いた、動かなかったという報告を [Issue](https://github.com/yhsgw/kasasagi/issues/new/choose) で歓迎します。
+
+**macOS では、ほかの利用者が書き込めるフォルダ(共有フォルダや `/tmp` など)に、モデルを置かないでください。** 自分だけが書き込めるフォルダで使ってください。
 
 次のことには対応していません。
 
@@ -111,7 +131,8 @@ Windows 用の起動スクリプトはありません。動いた、動かなか
 
 ## 文書
 
-- [使い方](docs/usage.md): 複数のモデルを開く、新しく作る、別名で保存、編集、キーの一覧、DDL、図の書き出し、DB からの取り込み、比較、起動オプション
+- [使い方](docs/usage.md): 複数のモデルを開く、新しく作る、別名で保存、編集、キーの一覧、DDL、図の書き出し、DB からの取り込み、比較、起動オプション、更新と削除
+- [コンテナで動かす](docs/container.md): Docker で切り離して動かすときの始め方と、使い方の違い
 - [コマンド](docs/commands.md): 設計の検査、DDL の出力、DB や別のファイルとの比較、DB をモデルに合わせる SQL
 - [止めずに、安全に変える手順](docs/safe-changes.md): 動いている PostgreSQL の表を変えるときの流れと、落とし穴
 - [CI の手引き](docs/ci.md): プルリクエストのたびに、モデルと移行の SQL のずれを見つける
@@ -119,7 +140,8 @@ Windows 用の起動スクリプトはありません。動いた、動かなか
 - [保存形式](docs/file-format.md): `.kasasagi.json` の仕様
 - [設計と安全性](docs/design.md): 全体の構成と、データや接続情報の扱い
 - [性能](docs/performance.md): 大きなモデルでの測定結果
-- [開発のしかた](docs/development.md): 開発環境、テスト、コードの構成
+- [開発のしかた](docs/development.md): 開発環境、テスト、版の公開
+- [変更履歴](CHANGELOG.md): 版ごとに変わったこと
 
 ## 貢献と脆弱性の報告
 
@@ -127,4 +149,4 @@ Windows 用の起動スクリプトはありません。動いた、動かなか
 
 ## ライセンス
 
-[MIT License](LICENSE) です。依存ライブラリには、それぞれのライセンスが適用されます。
+[MIT License](LICENSE) です。依存ライブラリには、それぞれのライセンスが適用されます。npm のパッケージに含めたものの一覧は、パッケージの中の `THIRD-PARTY-LICENSES.md` にあります。
