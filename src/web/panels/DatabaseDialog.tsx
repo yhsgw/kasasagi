@@ -27,7 +27,7 @@ export function DatabaseDialog(props: { initial: Database; onDecide(database: Da
               autoFocus={d === props.initial}
               onChange={() => setDatabase(d)}
             />
-            {choiceLabel(d)}
+            {t.say(choiceLabel(d))}
           </label>
         ))}
         <p className="hint">{t("database.hint")}</p>

@@ -6,6 +6,7 @@ import { bodyLimit } from "hono/body-limit";
 import * as z from "zod";
 import { ModelFileError, parseModel, serializeModel, validateModel } from "../core/file.ts";
 import { DATABASES, emptyModel } from "../core/model.ts";
+import type { Text } from "../i18n/message.ts";
 import { ImportError, withoutConnection } from "./import/connection.ts";
 import { importFiles, importModel } from "./import/index.ts";
 import { readOther } from "./import/other.ts";
@@ -81,7 +82,7 @@ const CSP = [
   "frame-ancestors 'none'",
 ].join("; ");
 
-const fail = (c: Context, status: 400 | 403 | 404 | 409 | 413 | 422 | 500 | 502, error: string, more = {}) =>
+const fail = (c: Context, status: 400 | 403 | 404 | 409 | 413 | 422 | 500 | 502, error: Text, more = {}) =>
   c.json({ error, ...more }, status);
 
 const limitTo = (maxSize: number, message: string) =>
@@ -95,7 +96,7 @@ export function createApp(options: AppOptions): Hono {
 
   app.onError((error, c) => {
     if (error instanceof ConflictError) return fail(c, 409, error.message);
-    if (error instanceof ModelFileError) return fail(c, 422, error.message, { issues: error.issues });
+    if (error instanceof ModelFileError) return fail(c, 422, error.text, { issues: error.issues });
     if (error instanceof PlaceError) return fail(c, 422, error.message, { code: "place" });
     if (error instanceof NameError) return fail(c, 422, error.message, { code: "name" });
     if (error instanceof ImportError) return fail(c, 502, error.message);

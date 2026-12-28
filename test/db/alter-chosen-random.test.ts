@@ -5,12 +5,13 @@ import { expect, test } from "vitest";
 import type { Difference, Renames } from "../../src/core/compare/diff.ts";
 import { NO_RENAMES } from "../../src/core/compare/evaluate.ts";
 import type { Pairing } from "../../src/core/compare/renames.ts";
-import { checkDesign, generateDdl } from "../../src/core/dialects/index.ts";
+import { generateDdl } from "../../src/core/dialects/index.ts";
 import * as edit from "../../src/core/edit.ts";
 import { parseModel } from "../../src/core/file.ts";
 import type { Model } from "../../src/core/model.ts";
 import { scramble, withPlainViews, withSeeds } from "../adopt-samples.ts";
 import { decorate, fill, narrowed, roughen, withoutTable } from "../alter-samples.ts";
+import { checkDesign } from "../texts.ts";
 import { applyChosen, offered, planFor } from "./alter-run.ts";
 import { HOSTS, withDatabase } from "./server.ts";
 

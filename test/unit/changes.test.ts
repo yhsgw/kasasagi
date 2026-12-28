@@ -1,7 +1,14 @@
 import { expect, test } from "vitest";
-import { describeChange, lostByRemoval } from "../../src/core/changes.ts";
+import * as changes from "../../src/core/changes.ts";
 import * as edit from "../../src/core/edit.ts";
 import { emptyModel, type Model } from "../../src/core/model.ts";
+import { say, sayAll } from "../texts.ts";
+
+const lostByRemoval = (before: Model, after: Model) => sayAll(changes.lostByRemoval(before, after));
+const describeChange = (from: Model, to: Model) => {
+  const change = changes.describeChange(from, to);
+  return { ...change, text: say(change.text) };
+};
 
 function sample(): Model {
   let m = emptyModel("t");

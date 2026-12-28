@@ -3,11 +3,12 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import type { Alteration } from "../../src/core/alter/plan.ts";
-import { checkDesign, generateDdl } from "../../src/core/dialects/index.ts";
+import { generateDdl } from "../../src/core/dialects/index.ts";
 import { parseModel } from "../../src/core/file.ts";
 import type { Model } from "../../src/core/model.ts";
 import { scramble, withPlainViews, withSeeds } from "../adopt-samples.ts";
 import { decorate, fill, narrowed, withoutTable } from "../alter-samples.ts";
+import { checkDesign } from "../texts.ts";
 import { applyAlter } from "./alter-run.ts";
 import { HOSTS, withDatabase } from "./server.ts";
 

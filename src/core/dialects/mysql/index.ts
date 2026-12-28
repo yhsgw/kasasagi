@@ -1,4 +1,5 @@
 // MySQL と MariaDB の部品を、画面とサーバーが使う形にまとめる。
+import { message } from "../../../i18n/message.ts";
 import { MYSQL_QUERY } from "../../sql/syntaxes.ts";
 import type { Dialect } from "../dialect.ts";
 import { checkDesign } from "./check.ts";
@@ -48,39 +49,43 @@ export const familyDialect = (
   defaultType: "varchar(255)",
   domainExample: "decimal(12,0)",
   keyColumn: { type: "bigint", notNull: true, identity: "byDefault" },
-  identities: [["byDefault", "自動採番する"]],
+  identities: [["byDefault", message("identity.autoIncrement")]],
   // SET DEFAULT は、書けても働かないので選べないようにする
   onDelete: ["noAction", "restrict", "cascade", "setNull"],
   onUpdate: ["noAction", "restrict", "cascade", "setNull"],
   schema: {
-    label: "データベース(省略できます)",
-    noun: "データベース",
-    description: `${product.label} のデータベース名。省略すると、DDL は接続中のデータベースに作る`,
+    label: message("schema.mysql"),
+    noun: message("connection.database"),
+    description: message("schema.mysqlName", { product: product.label }),
     required: false,
   },
-  ddlNote: `${product.label} では、途中で失敗しても、それまでに作ったテーブルが残ります。空のデータベースで試してから使ってください。`,
+  ddlNote: message("note.mysqlDdl", { product: product.label }),
   importing: {
     connection: {
-      fallback: "kasasagi を起動したときの環境変数の値",
+      fallback: message("connection.environment"),
       fields: [
-        ["host", "ホスト", "MYSQL_HOST"],
-        ["port", "ポート", "MYSQL_TCP_PORT(既定 3306)"],
-        ["database", "データベース", "MYSQL_DATABASE"],
-        ["user", "ユーザー", "MYSQL_USER"],
-        ["password", "パスワード", "MYSQL_PWD"],
+        ["host", message("connection.host"), "MYSQL_HOST"],
+        [
+          "port",
+          message("connection.port"),
+          message("connection.withDefault", { name: "MYSQL_TCP_PORT", value: "3306" }),
+        ],
+        ["database", message("connection.database"), "MYSQL_DATABASE"],
+        ["user", message("connection.user"), "MYSQL_USER"],
+        ["password", message("connection.password"), "MYSQL_PWD"],
       ],
       tls: [
-        ["", "暗号化する(証明書は確かめない)"],
-        ["verify", "暗号化し、サーバーの証明書も確かめる"],
-        ["off", "暗号化しない"],
+        ["", message("tls.encrypt")],
+        ["verify", message("tls.verify")],
+        ["off", message("tls.off")],
       ],
       schema: false,
     },
     file: {
-      hint: "次の SQL を DB で実行し、結果をそのままファイルに保存して選んでください。SQL は定義だけを読み、データは読みません。",
+      hint: message("export.mysqlHint"),
       multiple: false,
       query,
-      command: `${client} --default-character-set=utf8mb4 --batch --raw --skip-column-names -h ホスト -u ユーザー -p データベース < query.sql > schema.json`,
+      command: [message("export.mysqlCommand", { client })],
     },
   },
   indexScope: "table",

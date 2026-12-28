@@ -5,6 +5,7 @@ import { generateDdl } from "../../src/core/dialects/index.ts";
 import { type QuerySyntax, readQuery } from "../../src/core/sql/query.ts";
 import { BIGQUERY_QUERY, MYSQL_QUERY, POSTGRESQL_QUERY, SQLITE_QUERY } from "../../src/core/sql/syntaxes.ts";
 import { forSqlite } from "../sqlite-samples.ts";
+import { say } from "../texts.ts";
 import { BIGQUERY, COMMON, SQLITE, shopTables } from "../view-samples.ts";
 
 const SYNTAXES: [string, QuerySyntax][] = [
@@ -15,7 +16,7 @@ const SYNTAXES: [string, QuerySyntax][] = [
 ];
 const tablesOf = (sql: string, syntax: QuerySyntax) =>
   [...new Set(readQuery(sql, syntax).sources.map((s) => s.path.at(-1)?.text.toLowerCase() ?? ""))].sort();
-const problem = (sql: string, syntax = POSTGRESQL_QUERY) => readQuery(sql, syntax).problem?.text;
+const problem = (sql: string, syntax = POSTGRESQL_QUERY) => say(readQuery(sql, syntax).problem?.text);
 const names = (sql: string, syntax = POSTGRESQL_QUERY) =>
   readQuery(sql, syntax).outputs?.map((o) => (o.star ? "*" : o.name));
 
@@ -166,7 +167,9 @@ describe.each(SYNTAXES)("長い入力でも止まらない: %s", (_name, syntax)
     expect(performance.now() - started).toBeLessThan(5_000);
   });
   test("100 万文字を超えるものと、深すぎる括弧は、読まずに断る", () => {
-    expect(readQuery(fill(" ", "select", 1_000_100), syntax).problem?.text).toMatch(/1,000,000 文字/);
-    expect(readQuery(`select ${"(".repeat(300)}1${")".repeat(300)}`, syntax).problem?.text).toMatch(/深すぎ/);
+    expect(say(readQuery(fill(" ", "select", 1_000_100), syntax).problem?.text)).toMatch(/1,000,000 文字/);
+    expect(say(readQuery(`select ${"(".repeat(300)}1${")".repeat(300)}`, syntax).problem?.text)).toMatch(
+      /深すぎ/,
+    );
   });
 });

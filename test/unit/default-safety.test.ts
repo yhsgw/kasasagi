@@ -1,7 +1,8 @@
 // カラムのデフォルトの式に、別の文や、psql などの命令を仕込んだモデルから、危ない DDL を作らないこと。
 import { expect, test } from "vitest";
-import { checkDesign, dialectOf, generateDdl } from "../../src/core/dialects/index.ts";
+import { dialectOf, generateDdl } from "../../src/core/dialects/index.ts";
 import { DATABASES, type Database, emptyModel, type Model } from "../../src/core/model.ts";
+import { checkDesign } from "../texts.ts";
 
 const model = (database: Database, value: string): Model => ({
   ...emptyModel("x", database),

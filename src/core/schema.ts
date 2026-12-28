@@ -1,6 +1,9 @@
 // ファイルの形の定義。型、検証、JSON Schema は、すべてここから作る。DB の種類によって、少しずつ違う。
 // Zod を画面に含めないため、画面から使うもの(関数と定数)は model.ts に置く。
+
 import * as z from "zod";
+import type { Language } from "../i18n/languages.ts";
+import { type Message, message, translator } from "../i18n/message.ts";
 import type { Dialect } from "./dialects/dialect.ts";
 import { dialectOf } from "./dialects/index.ts";
 import {
@@ -15,12 +18,16 @@ import {
   VIEW_SECURITIES,
 } from "./model.ts";
 
-z.config(z.locales.ja());
+/** zod の文。言語を全体の設定にすると、言語の違う画面の文が混ざるので、読むたびに渡す */
+export const ZOD_TEXTS: Record<Language, z.core.$ZodErrorMap> = {
+  ja: z.locales.ja().localeError,
+  en: z.locales.en().localeError,
+};
 
-const checked = (problem: (s: string) => string | undefined) =>
+const checked = (problem: (s: string) => Message | undefined) =>
   z.string().check((ctx) => {
-    const message = problem(ctx.value);
-    if (message) ctx.issues.push({ code: "custom", message, input: ctx.value });
+    const found = problem(ctx.value);
+    if (found) ctx.issues.push({ code: "custom", params: { found }, input: ctx.value });
   });
 
 const Name = checked(nameProblem).describe("物理名");
@@ -62,7 +69,7 @@ const Position = z.strictObject({ x: z.int(), y: z.int() });
 
 /** 有無と、必須かどうかは DB の種類で違うが、型の上では省けるものとして扱う */
 function schemaField(schema: Dialect["schema"]) {
-  const field = schema && Name.describe(schema.description);
+  const field = schema && Name.describe(translator("ja").say(schema.description));
   return (field ? { schema: schema.required ? field : field.optional() } : {}) as {
     schema: z.ZodOptional<typeof Name>;
   };
@@ -82,7 +89,7 @@ function storageFields(storage: Dialect["storage"]) {
   return (storage ? fields : {}) as typeof fields;
 }
 
-const Line = checked((s) => (/[\r\n]/.test(s) ? "1 行ずつに分けて書いてください" : undefined));
+const Line = checked((s) => (/[\r\n]/.test(s) ? message("file.oneLine") : undefined));
 const Minutes = z.number().positive();
 
 /** ビューの指定。DB によって、使えるものだけがある。型の上では、どの DB にもある省ける項目として扱う */

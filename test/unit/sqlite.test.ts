@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, test } from "vitest";
-import { checkDesign, generateDdl } from "../../src/core/dialects/index.ts";
+import { generateDdl } from "../../src/core/dialects/index.ts";
 import { NOTE_NAMES } from "../../src/core/dialects/note-text.ts";
 import { ident } from "../../src/core/dialects/sqlite/ddl.ts";
 import { parseCreateTable, splitStatements } from "../../src/core/dialects/sqlite/parse.ts";
@@ -12,6 +12,7 @@ import { emptyModel, type Model } from "../../src/core/model.ts";
 import { generateModel } from "../generate.ts";
 import { builtinNamesModel, cyclicModel } from "../samples.ts";
 import { ACCEPTED, forSqlite, REJECTED, trickySqlite } from "../sqlite-samples.ts";
+import { checkDesign } from "../texts.ts";
 
 const example = (name: string) =>
   forSqlite(

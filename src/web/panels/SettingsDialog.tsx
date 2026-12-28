@@ -34,7 +34,7 @@ export function SettingsDialog(props: Editing & { model: Model; onConvert(): voi
           >
             {DATABASES.map((d) => (
               <option key={d} value={d}>
-                {choiceLabel(d)}
+                {t.say(choiceLabel(d))}
               </option>
             ))}
           </select>
@@ -45,9 +45,9 @@ export function SettingsDialog(props: Editing & { model: Model; onConvert(): voi
           </button>
         )}
         {schema && (
-          <Labeled label={schema.label}>
+          <Labeled label={t.say(schema.label)}>
             <TextField
-              label={schema.label}
+              label={t.say(schema.label)}
               value={model.schema}
               onCommit={(v) =>
                 attempt((m) => edit.updateModelInfo(m, { schema: schema.required ? v : optional(v) }))

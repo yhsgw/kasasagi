@@ -1,7 +1,7 @@
 // 生成した DDL を、実際の MySQL と MariaDB で流す。
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { checkDesign, generateDdl } from "../../../src/core/dialects/index.ts";
+import { generateDdl } from "../../../src/core/dialects/index.ts";
 import { relationsInOrder } from "../../../src/core/dialects/mysql/ddl.ts";
 import { ALIAS_NAMES, canonicalType } from "../../../src/core/dialects/mysql/types.ts";
 import { parseModel } from "../../../src/core/file.ts";
@@ -9,6 +9,7 @@ import { emptyModel, type Model, relationKey } from "../../../src/core/model.ts"
 import { generateModel } from "../../generate.ts";
 import { compositeReference, type ParentKeys } from "../../mysql-samples.ts";
 import { builtinNamesModel, cyclicModel } from "../../samples.ts";
+import { checkDesign } from "../../texts.ts";
 import { withDatabase } from "./server.ts";
 import type { Target } from "./target.ts";
 

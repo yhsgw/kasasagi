@@ -2,7 +2,7 @@
 // 出力を意図して変えるとき以外は、test/frozen のファイルを書き換えない。
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { checkDesign, generateDdl } from "../../src/core/dialects/index.ts";
+import { generateDdl } from "../../src/core/dialects/index.ts";
 import {
   canonicalType,
   comparable,
@@ -16,6 +16,7 @@ import { emptyModel, type Model } from "../../src/core/model.ts";
 import { brokenModel } from "../broken.ts";
 import { generateModel } from "../generate.ts";
 import { builtinNamesModel, cyclicModel, trickyModel } from "../samples.ts";
+import { checkDesign, say } from "../texts.ts";
 
 const example = (name: string) =>
   parseModel(readFileSync(new URL(`../../examples/${name}.kasasagi.json`, import.meta.url), "utf8"));
@@ -63,7 +64,9 @@ test("型の扱い", async () => {
     ...["text(1)", "varchar(0)", "varchar(a)", "numeric(1,)", "timestamp(7)", "integer[", "x)"],
   ];
   await expect(
-    lines(types.map((t) => [t, canonicalType(t), isBuiltin(t), typeMistake(t) ?? null, referenceType(t)])),
+    lines(
+      types.map((t) => [t, canonicalType(t), isBuiltin(t), say(typeMistake(t)) ?? null, referenceType(t)]),
+    ),
   ).toMatchFileSnapshot(file("types.jsonl"));
   await expect(
     lines(types.flatMap((a) => types.map((b) => [a, b, comparable(a, b)])).filter(([, , r]) => r !== "same")),

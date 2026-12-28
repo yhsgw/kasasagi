@@ -1,5 +1,7 @@
 // BigQuery の型。入れ子の型(STRUCT、ARRAY)も、書いた文字列のまま持つ。
 
+import { type Message, message } from "../../../i18n/message.ts";
+
 /** 別名と、本来の名前 */
 const ALIASES: Record<string, string | undefined> = {
   BOOLEAN: "BOOL",
@@ -35,16 +37,22 @@ export interface ParsedType {
 }
 
 /** 型の書き方として受け付けられないときに理由を返す */
-export function typeProblem(type: string): string | undefined {
-  if (type.trim() === "") return "型を入力してください";
-  if (type !== type.trim()) return "型の前後に空白は使えません";
+export function typeProblem(type: string): Message | undefined {
+  if (type.trim() === "") return message("type.empty");
+  if (type !== type.trim()) return message("type.spaces");
   if (!/^[\p{L}\p{M}\p{N}_ <>(),`-]+$/u.test(type) || type.includes("--")) {
-    return "型に使えない文字が含まれています";
+    return message("type.characters");
   }
   return undefined;
 }
 
-class TypeProblem extends Error {}
+class TypeProblem extends Error {
+  readonly reason: Message;
+  constructor(reason: Message) {
+    super(reason.key);
+    this.reason = reason;
+  }
+}
 
 const TOKEN = /\s*(`[^`]+`|[\p{L}_][\p{L}\p{M}\p{N}_]*|\d+|[<>(),])/uy;
 
@@ -54,7 +62,7 @@ function tokenize(type: string): string[] {
   while (at < type.length) {
     TOKEN.lastIndex = at;
     const m = TOKEN.exec(type);
-    if (!m) throw new TypeProblem("書き方が正しくありません");
+    if (!m) throw new TypeProblem(message("type.syntax"));
     tokens.push(m[1] as string);
     at = TOKEN.lastIndex;
   }
@@ -62,16 +70,16 @@ function tokenize(type: string): string[] {
 }
 
 /** 型を読む。誤りがあれば、理由の文を返す */
-export function parseType(type: string): ParsedType | string {
+export function parseType(type: string): ParsedType | Message {
   try {
     const tokens = tokenize(type);
     const reader = new Reader(tokens);
     const parsed = reader.type();
-    if (!reader.done) throw new TypeProblem("書き方が正しくありません");
+    if (!reader.done) throw new TypeProblem(message("type.syntax"));
     return parsed;
   } catch (e) {
     if (!(e instanceof TypeProblem)) throw e;
-    return `型 ${type} は使えません。${e.message}`;
+    return message("type.unusable", { type, reason: e.reason });
   }
 }
 
@@ -100,17 +108,17 @@ class Reader {
   }
 
   private expect(token: string): void {
-    if (!this.take(token)) throw new TypeProblem("書き方が正しくありません");
+    if (!this.take(token)) throw new TypeProblem(message("type.syntax"));
   }
 
   type(depth = 0): ParsedType {
-    if (depth > MAX_DEPTH) throw new TypeProblem(`入れ子は ${MAX_DEPTH} 段までです`);
+    if (depth > MAX_DEPTH) throw new TypeProblem(message("type.depth", { max: MAX_DEPTH }));
     const word = this.next();
     const base = ALIASES[word.toUpperCase()] ?? word.toUpperCase();
     if (base === "ARRAY") {
       this.expect("<");
       const element = this.type(depth);
-      if (element.base === "ARRAY") throw new TypeProblem("ARRAY の中に ARRAY を直接は入れられません");
+      if (element.base === "ARRAY") throw new TypeProblem(message("type.arrayOfArray"));
       // 要素はいつも NULL にならないので、書いてあっても意味は同じ
       if (this.take("NOT")) this.expect("NULL");
       this.expect(">");
@@ -120,12 +128,11 @@ class Reader {
     if (base === "RANGE") {
       this.expect("<");
       const element = this.next().toUpperCase();
-      if (!RANGES.includes(element))
-        throw new TypeProblem(`RANGE に入れられるのは ${RANGES.join("、")} です`);
+      if (!RANGES.includes(element)) throw new TypeProblem(message("type.rangeOf", { types: RANGES }));
       this.expect(">");
       return { base, text: `RANGE<${element}>` };
     }
-    if (!SIMPLE.has(base)) throw new TypeProblem("BigQuery にない型です");
+    if (!SIMPLE.has(base)) throw new TypeProblem(message("type.notBigquery"));
     return { base, text: base + this.parameters(base) };
   }
 
@@ -140,14 +147,15 @@ class Reader {
         !/^[\p{L}\p{M}\p{N}\p{Pc} -]+$/u.test(plain) ||
         [",", ">", "<"].includes(this.tokens[this.at] ?? ",")
       ) {
-        throw new TypeProblem("STRUCT の中は、STRUCT<a INT64, b STRING> のように名前と型を書いてください");
+        throw new TypeProblem(message("type.structField"));
       }
-      if (names.has(plain.toLowerCase())) throw new TypeProblem(`STRUCT の中の ${plain} が重複しています`);
+      if (names.has(plain.toLowerCase()))
+        throw new TypeProblem(message("type.structDuplicate", { field: plain }));
       names.add(plain.toLowerCase());
       const { text, base } = this.type(depth);
       const required = this.take("NOT");
       if (required) this.expect("NULL");
-      if (required && base === "ARRAY") throw new TypeProblem("ARRAY に NOT NULL は付けられません");
+      if (required && base === "ARRAY") throw new TypeProblem(message("type.arrayNotNull"));
       fields.push(`${name} ${text}${required ? " NOT NULL" : ""}`);
     } while (this.take(","));
     this.expect(">");
@@ -160,37 +168,36 @@ class Reader {
     const values = [Number(this.next())];
     if (this.take(",")) values.push(Number(this.next()));
     this.expect(")");
-    if (values.some((v) => !Number.isInteger(v))) throw new TypeProblem("括弧の中には数値を書いてください");
+    if (values.some((v) => !Number.isInteger(v))) throw new TypeProblem(message("type.numbersOnly"));
     const [p = 0, s = 0] = values;
     if (base === "STRING" || base === "BYTES") {
-      if (values.length > 1 || p < 1) throw new TypeProblem("長さは 1 以上の数値 1 つで書いてください");
+      if (values.length > 1 || p < 1) throw new TypeProblem(message("type.oneLength"));
       return `(${p})`;
     }
-    if (base !== "NUMERIC" && base !== "BIGNUMERIC") throw new TypeProblem(`${base} に括弧は付けられません`);
+    if (base !== "NUMERIC" && base !== "BIGNUMERIC")
+      throw new TypeProblem(message("type.noParentheses", { type: base }));
     const [digits, scale] = base === "NUMERIC" ? [29, 9] : [38, 38];
-    if (s > scale) throw new TypeProblem(`小数の桁数は ${scale} までです`);
+    if (s > scale) throw new TypeProblem(message("type.scaleMax", { max: scale }));
     if (p < Math.max(1, s) || p > s + digits) {
-      throw new TypeProblem(
-        `全体の桁数は、小数の桁数が ${s} なら ${Math.max(1, s)} から ${s + digits} までです`,
-      );
+      throw new TypeProblem(message("type.precision", { scale: s, min: Math.max(1, s), max: s + digits }));
     }
     return s === 0 ? `(${p})` : `(${p}, ${s})`;
   }
 }
 
-export function typeError(type: string): string | undefined {
+export function typeError(type: string): Message | undefined {
   const parsed = parseType(type);
-  return typeof parsed === "string" ? parsed : undefined;
+  return "key" in parsed ? parsed : undefined;
 }
 
 /** 書き方の違いをなくした型。読めない型は、そのまま返す */
 export function canonicalType(type: string): string {
   const parsed = parseType(type);
-  return typeof parsed === "string" ? type : parsed.text;
+  return "key" in parsed ? type : parsed.text;
 }
 
 /** 括弧の前の名前。読めない型なら undefined */
 export function baseType(type: string): string | undefined {
   const parsed = parseType(type);
-  return typeof parsed === "string" ? undefined : parsed.base;
+  return "key" in parsed ? undefined : parsed.base;
 }

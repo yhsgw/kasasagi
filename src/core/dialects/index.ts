@@ -1,5 +1,7 @@
 // モデルの database の値から、使う部品を選ぶ。
-import { adder, type DesignIssue, type FoundIssue, type Problem } from "../issue.ts";
+import type { Language } from "../../i18n/languages.ts";
+import { message, type Text, translator } from "../../i18n/message.ts";
+import { adder, type DesignIssue, type FoundIssue, type Problem, writeIssue } from "../issue.ts";
 import type { Column, Database, Model } from "../model.ts";
 import { expressionProblem } from "../sql/query.ts";
 import { bigquery } from "./bigquery/index.ts";
@@ -37,7 +39,7 @@ export function generateDdl(model: Model): string {
   }));
   const notes = [...unsafe].map(
     ([c, { table, problem }]) =>
-      `-- ${table}.${c.name} のデフォルトは書いていません。式を直してください(${problem.text})\n`,
+      `-- ${table}.${c.name} のデフォルトは書いていません。式を直してください(${translator("ja").say(problem.text)})\n`,
   );
   return `${notes.join("")}${generateDdl({ ...model, tables })}`;
 }
@@ -46,18 +48,18 @@ export function generateDdl(model: Model): string {
 export function findIssues(model: Model): FoundIssue[] {
   const issues = dialectOf(model).findIssues(model);
   for (const [c, { table, problem }] of unsafeDefaults(model)) {
-    const text = `デフォルトの式を DDL に書けません。${problem.text}`;
+    const text = message("check.unsafeDefault", { reason: problem.text });
     adder(issues, { table }, table)("error", text, ["unsafeDefault", ...problem.id], [c.name]);
   }
   return issues;
 }
 
-/** 画面とコマンドの結果に出す形 */
-export const checkDesign = (model: Model): DesignIssue[] =>
-  findIssues(model).map(({ path: _, text: _t, id: _i, ...issue }) => issue);
+/** コマンドの結果に出す形 */
+export const checkDesign = (model: Model, language: Language): DesignIssue[] =>
+  findIssues(model).map((issue) => writeIssue(issue, language));
 
 /** DB の種類を選ぶところに出す名前 */
-export function choiceLabel(database: Database): string {
+export function choiceLabel(database: Database): Text {
   const { label, experimental } = DIALECTS[database];
-  return experimental ? `${label}(試験的)` : label;
+  return experimental ? message("common.experimental", { name: label }) : label;
 }

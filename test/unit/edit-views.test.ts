@@ -1,12 +1,19 @@
 // ビューの編集: 追加、改名、削除、SELECT 文からのカラムの読み取り、影響の知らせ。
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
-import { describeChange, describeImpact } from "../../src/core/changes.ts";
-import { checkDesign } from "../../src/core/dialects/index.ts";
+import * as changes from "../../src/core/changes.ts";
+
 import * as edit from "../../src/core/edit.ts";
 import { parseModel, serializeModel } from "../../src/core/file.ts";
 import { type Database, emptyModel, type Model, type View } from "../../src/core/model.ts";
 import { planColumns } from "../../src/core/view-columns.ts";
+import { checkDesign, say } from "../texts.ts";
+
+const describeImpact = (before: Model, after: Model) => say(changes.describeImpact(before, after));
+const describeChange = (from: Model, to: Model) => {
+  const change = changes.describeChange(from, to);
+  return { ...change, text: say(change.text) };
+};
 
 const id = { name: "id", type: "bigint", notNull: true };
 
@@ -53,7 +60,7 @@ const view = (m: Model, name: string) => m.views.find((v) => v.name === name) as
 const plan = (m: Model, name: string, sql?: string) => {
   const next = sql === undefined ? m : edit.updateView(m, name, { sql: sql.split("\n") });
   const found = planColumns(next, view(next, name));
-  if ("problem" in found) return found.problem;
+  if ("problem" in found) return say(found.problem);
   return found.columns.map(({ column: c }) => [c.name, c.type, c.logicalName]);
 };
 
@@ -192,7 +199,7 @@ test("例のファイルのビューは、正しい設計で、SELECT 文から�
   expect(checkDesign(m)).toEqual([]);
   for (const v of m.views) {
     const found = planColumns(m, v);
-    if ("problem" in found) throw new Error(found.problem);
+    if ("problem" in found) throw new Error(say(found.problem));
     expect(found.removed).toEqual([]);
     expect(found.columns.map((c) => c.column)).toEqual(v.columns);
   }
@@ -223,7 +230,7 @@ test("利用者が書いた論理名とコメントを残す", () => {
   });
   m = edit.updateView(m, "active_customers", { sql: ["SELECT name, status, id FROM customers"] });
   const found = planColumns(m, view(m, "active_customers"));
-  if ("problem" in found) throw new Error(found.problem);
+  if ("problem" in found) throw new Error(say(found.problem));
   expect(found.columns.map((c) => c.column)).toEqual([
     { name: "name", logicalName: "お名前", type: "text", comment: "画面用" },
     { name: "status", type: "text" },

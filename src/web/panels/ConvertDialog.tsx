@@ -50,7 +50,7 @@ export function ConvertDialog(props: {
         >
           {choices.map((d) => (
             <option key={d} value={d}>
-              {choiceLabel(d)}
+              {t.say(choiceLabel(d))}
             </option>
           ))}
         </select>

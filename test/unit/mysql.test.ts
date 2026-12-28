@@ -1,13 +1,14 @@
 // MySQL の DDL、検査、型の扱い。DDL は、保存しておいた結果と比べる(本物の MySQL で通ることは test/db で確かめる)。
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { checkDesign, generateDdl } from "../../src/core/dialects/index.ts";
+import { generateDdl } from "../../src/core/dialects/index.ts";
 import { ident } from "../../src/core/dialects/mysql/ddl.ts";
 import { MYSQL } from "../../src/core/dialects/mysql/product.ts";
 import { canonicalType, comparable, typeError, typeProblem } from "../../src/core/dialects/mysql/types.ts";
 import { parseModel, serializeModel } from "../../src/core/file.ts";
 import { emptyModel, type Model } from "../../src/core/model.ts";
 import { ACCEPTED, forMysql, REJECTED, trickyMysql } from "../mysql-samples.ts";
+import { checkDesign, say } from "../texts.ts";
 
 const file = (name: string) => `../frozen/mysql/${name}`;
 
@@ -84,8 +85,8 @@ describe("型", () => {
     expect(good.map(typeProblem)).toEqual(good.map(() => undefined));
   });
   test("ほかの DB の型には、代わりを示す", () => {
-    expect(typeError("uuid", MYSQL)).toMatch(/char\(36\)/);
-    expect(typeError("jsonb", MYSQL)).toMatch(/json/);
+    expect(say(typeError("uuid", MYSQL))).toMatch(/char\(36\)/);
+    expect(say(typeError("jsonb", MYSQL))).toMatch(/json/);
   });
   test("参照できる組み合わせ", () => {
     expect(comparable("bigint unsigned", "bigint")).toBe("impossible");

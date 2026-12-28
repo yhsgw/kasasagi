@@ -2,6 +2,7 @@
 import { type KeyboardEvent, useMemo, useRef, useState } from "react";
 import { dialectOf } from "../../core/dialects/index.ts";
 import * as edit from "../../core/edit.ts";
+import { placed } from "../../core/issue.ts";
 import type { Model, View } from "../../core/model.ts";
 import { type ColumnPlan, planColumns } from "../../core/view-columns.ts";
 import { sourcesOf, usersOf } from "../../core/views.ts";
@@ -226,9 +227,9 @@ function Definition(props: Props) {
         {issues.length > 0 && (
           <ul className="issues" aria-label={t("view.issues")}>
             {issues.map((i) => (
-              <li key={i.severity + i.message}>
+              <li key={i.severity + t.say(placed(i.path, i.text))}>
                 <b className={i.severity}>{t(i.severity === "error" ? "common.error" : "common.warning")}</b>
-                {[...i.path.slice(1), i.text].join(": ")}
+                {t.say(placed(i.path.slice(1), i.text))}
               </li>
             ))}
           </ul>

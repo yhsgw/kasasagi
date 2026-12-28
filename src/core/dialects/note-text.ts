@@ -1,5 +1,6 @@
 // 取り込みの一覧に出す種類と説明の、人が読む文。
 // 文を直しても、確認済みの記録の指紋は変わらない(compare/fingerprint-text.ts)。
+import { translator } from "../../i18n/message.ts";
 import { NAME_PROBLEMS } from "../model.ts";
 import type { Skipped } from "./dialect.ts";
 import { type DetailTexts, detailWriter, type NoteCode } from "./notes.ts";
@@ -64,7 +65,8 @@ const withDefinition = (reason: string, definition: string | undefined): string 
   definition === undefined ? reason : `${reason}: ${definition}`;
 
 const TEXTS: DetailTexts = {
-  badName: ({ problem }) => `名前を扱えません${problem ? `(${NAME_PROBLEMS[problem]})` : ""}`,
+  badName: ({ problem }) =>
+    `名前を扱えません${problem ? `(${translator("ja").say(NAME_PROBLEMS[problem])})` : ""}`,
   badType: ({ column }) => `カラム ${column} の型を扱えません`,
   parentMissing: ({ parent }) => `参照先の ${parent} が、取り込みの対象にありません`,
   parentColumnMissing: ({ parent }) => `参照先のカラムが ${parent} にありません`,

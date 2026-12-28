@@ -3,6 +3,7 @@ import { describe, expect, test } from "vitest";
 import { ModelFileError, parseModel, serializeModel } from "../../src/core/file.ts";
 import { jsonSchemaText } from "../../src/core/json-schema.ts";
 import { emptyModel, type Model } from "../../src/core/model.ts";
+import { say } from "../texts.ts";
 
 const exampleText = readFileSync(new URL("../../examples/shop.kasasagi.json", import.meta.url), "utf8");
 const example = () => JSON.parse(exampleText);
@@ -12,7 +13,7 @@ function issuesOf(raw: unknown): string {
     parseModel(typeof raw === "string" ? raw : JSON.stringify(raw));
   } catch (e) {
     if (!(e instanceof ModelFileError)) throw e;
-    return [e.message, ...e.issues.map((i) => `${i.path}: ${i.message}`)].join("\n");
+    return [e.message, ...e.issues.map((i) => `${say(i.path)}: ${say(i.message)}`)].join("\n");
   }
   throw new Error("エラーになるはずが、読み込めた");
 }

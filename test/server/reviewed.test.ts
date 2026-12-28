@@ -3,10 +3,12 @@ import { chmod, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { receivedText } from "../../src/i18n/received.ts";
 import type { createApp } from "../../src/server/app.ts";
 import { withoutConnection } from "../../src/server/import/connection.ts";
 import type { Imported } from "../../src/server/import/index.ts";
 import { written } from "../notes.ts";
+import { say } from "../texts.ts";
 import { openApp } from "./opened.ts";
 
 const example = await readFile(new URL("../../examples/shop.kasasagi.json", import.meta.url), "utf8");
@@ -245,6 +247,6 @@ describe("比べる相手のファイル", () => {
   ])("%s は断る", async (_title, database, files, status, message) => {
     const res = await send(database, ...files);
     expect(res.status).toBe(status);
-    expect(((await res.json()) as { error: string }).error).toMatch(message);
+    expect(say(receivedText(((await res.json()) as { error: unknown }).error))).toMatch(message);
   });
 });

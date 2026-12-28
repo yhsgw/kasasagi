@@ -1,4 +1,5 @@
 // ビューのカラムの候補を、SELECT 文から作る。入れるかどうかは、利用者が決める。
+import { type Message, message } from "../i18n/message.ts";
 import { dialectOf } from "./dialects/index.ts";
 import { type Model, resolveType, type View, type ViewColumn } from "./model.ts";
 import type { Output, Query, Source } from "./sql/query.ts";
@@ -17,13 +18,13 @@ export interface ColumnPlan {
   removed: string[];
 }
 
-const UNKNOWN_STAR = "SELECT * の中身が分からないので、読み取れません。カラムを直接書いてください";
+const UNKNOWN_STAR = message("read.unknownStar");
 
 /** 読み取れなければ、理由を返す */
-export function planColumns(model: Model, view: View): ColumnPlan | { problem: string } {
+export function planColumns(model: Model, view: View): ColumnPlan | { problem: Message } {
   const query = queryOf(model.database, view.sql);
   if (query.problem !== undefined) return { problem: query.problem.text };
-  if (!query.outputs?.length) return { problem: "カラムの並びを読み取れません。カラムを直接書いてください" };
+  if (!query.outputs?.length) return { problem: message("read.unknownColumns") };
 
   const find = targetFinder(model);
   const items = new Map<string, readonly ViewColumn[]>(model.views.map((v) => [v.name, v.columns]));

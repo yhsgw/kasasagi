@@ -1,7 +1,7 @@
 // モデルの編集操作。どれも元のモデルを変えず、新しいモデルを返す。
 // 名前で参照しているので、改名と削除のときの参照の書き換えは、ここだけで行う。
 
-import { TextError } from "../i18n/message.ts";
+import { type Key, message, TextError } from "../i18n/message.ts";
 import { dialectOf } from "./dialects/index.ts";
 import {
   type Column,
@@ -53,10 +53,12 @@ export function logRenames<T>(run: () => T): { result: T; renamed: Renamed[] } {
   }
 }
 
-function assertName(name: string, taken: readonly string[], what: string): void {
+type Exists = Extract<Key, `edit.exists.${string}`>;
+/** taken は、もう使われている名前。exists は、その中にあったときの文 */
+function assertName(name: string, taken: readonly string[] = [], exists: Exists = "edit.exists.table"): void {
   const problem = nameProblem(name);
   if (problem) throw new EditError(problem);
-  if (taken.includes(name)) throw new EditError(`${what}「${name}」は、すでにあります`);
+  if (taken.includes(name)) throw new EditError(message(exists, { name }));
 }
 
 function assertType(model: Model, type: string): void {
@@ -71,7 +73,7 @@ const nonEmpty = <T>(items: T[]): T[] | undefined => (items.length > 0 ? items :
 
 export function findTable(model: Model, name: string): Table {
   const table = model.tables.find((t) => t.name === name);
-  if (!table) throw new EditError(`テーブル「${name}」がありません`);
+  if (!table) throw new EditError(message("edit.noTable", { name }));
   return table;
 }
 
@@ -82,7 +84,7 @@ function mapTable(model: Model, name: string, change: (t: Table) => Table): Mode
 
 export function findView(model: Model, name: string): View {
   const view = model.views.find((v) => v.name === name);
-  if (!view) throw new EditError(`ビュー「${name}」がありません`);
+  if (!view) throw new EditError(message("edit.noView", { name }));
   return view;
 }
 
@@ -111,12 +113,12 @@ function assertItemName(model: Model, name: string): void {
   assertName(
     name,
     model.views.map((v) => v.name),
-    "ビュー",
+    "edit.exists.view",
   );
   assertName(
     name,
     model.tables.map((t) => t.name),
-    "テーブル",
+    "edit.exists.table",
   );
 }
 
@@ -128,8 +130,8 @@ const withoutKey = (layout: Model["layout"], name: string): Model["layout"] =>
 // ---- モデル ----
 
 export function updateModelInfo(model: Model, patch: { name?: string; schema?: string | undefined }): Model {
-  if (patch.name !== undefined) assertName(patch.name, [], "");
-  if (patch.schema !== undefined) assertName(patch.schema, [], "");
+  if (patch.name !== undefined) assertName(patch.name);
+  if (patch.schema !== undefined) assertName(patch.schema);
   return { ...model, ...patch };
 }
 
@@ -137,7 +139,7 @@ export function updateModelInfo(model: Model, patch: { name?: string; schema?: s
 export function chooseDatabase(model: Model, database: Database): Model {
   if (model.database === database) return model;
   if (itemsOf(model).length > 0 || model.domains.length > 0) {
-    throw new EditError("DB の種類は、テーブル、ビュー、型ドメインがないときだけ変えられます");
+    throw new EditError(message("edit.databaseFixed"));
   }
   return emptyModel(model.name, database);
 }
@@ -165,7 +167,7 @@ export function updateTable(
   name: string,
   patch: { logicalName?: string | undefined; comment?: string | undefined },
 ): Model {
-  if (patch.logicalName !== undefined) assertName(patch.logicalName, [], "");
+  if (patch.logicalName !== undefined) assertName(patch.logicalName);
   return mapTable(model, name, (t) => ({ ...t, ...patch }));
 }
 
@@ -205,7 +207,7 @@ export function deleteTable(model: Model, name: string): Model {
 export function moveTables(model: Model, positions: Record<string, Position>): Model {
   const layout = { ...model.layout };
   for (const [name, p] of Object.entries(positions)) {
-    if (!itemsOf(model).some((t) => t.name === name)) throw new EditError(`「${name}」がありません`);
+    if (!itemsOf(model).some((t) => t.name === name)) throw new EditError(message("edit.noItem", { name }));
     layout[name] = { x: Math.round(p.x), y: Math.round(p.y) };
   }
   return { ...model, layout };
@@ -247,10 +249,10 @@ export function deleteView(model: Model, name: string): Model {
 export type ViewPatch = Partial<Omit<View, "name" | "columns" | "materialized" | "indexes">>;
 
 export function updateView(model: Model, name: string, patch: ViewPatch): Model {
-  if (patch.logicalName !== undefined) assertName(patch.logicalName, [], "");
+  if (patch.logicalName !== undefined) assertName(patch.logicalName);
   for (const minutes of [patch.refreshMinutes, patch.stalenessMinutes]) {
     if (minutes !== undefined && !(Number.isInteger(minutes) && minutes > 0))
-      throw new EditError("1 以上の整数で入力してください");
+      throw new EditError(message("edit.positiveInteger"));
   }
   return mapView(model, name, (v) => ({ ...v, ...patch }));
 }
@@ -270,8 +272,7 @@ export function setViewSql(model: Model, name: string, text: string): Model {
 /** 普通のビューと、マテリアライズドビューを切り替える。変えたあとの種類で使えない指定は外す */
 export function setMaterialized(model: Model, name: string, on: boolean): Model {
   if ((findView(model, name).materialized === true) === on) return model;
-  if (on && !dialectOf(model).views.materialized)
-    throw new EditError("この DB では、マテリアライズドビューを使えません");
+  if (on && !dialectOf(model).views.materialized) throw new EditError(message("edit.noMaterialized"));
   const unusable: readonly string[] = on ? PLAIN_ONLY : [...MATERIALIZED_ONLY, "materialized"];
   return mapView(model, name, (v) => {
     const left = Object.fromEntries(Object.entries(v).filter(([key]) => !unusable.includes(key)));
@@ -296,7 +297,7 @@ export function updateViewColumn(
   column: string,
   patch: Partial<Omit<ViewColumn, "name">>,
 ): Model {
-  if (patch.logicalName !== undefined) assertName(patch.logicalName, [], "");
+  if (patch.logicalName !== undefined) assertName(patch.logicalName);
   if (patch.type !== undefined) assertType(model, patch.type);
   return mapView(model, view, (v) => ({
     ...v,
@@ -309,7 +310,7 @@ export function renameViewColumn(model: Model, view: string, from: string, to: s
   assertName(
     to,
     findView(model, view).columns.map((c) => c.name),
-    "カラム",
+    "edit.exists.column",
   );
   log?.push({ item: view, from, to });
   return mapView(model, view, (v) => ({
@@ -336,7 +337,7 @@ export function moveViewColumn(model: Model, view: string, column: string, by: n
 export function setViewColumns(model: Model, view: string, columns: readonly ViewColumn[]): Model {
   const names: string[] = [];
   for (const c of columns) {
-    assertName(c.name, names, "カラム");
+    assertName(c.name, names, "edit.exists.column");
     names.push(c.name);
   }
   return mapView(model, view, (v) => {
@@ -365,10 +366,10 @@ export function addColumn(model: Model, table: string, at?: number): Model {
 export type ColumnPatch = Partial<Omit<Column, "name">>;
 
 export function updateColumn(model: Model, table: string, column: string, patch: ColumnPatch): Model {
-  if (patch.logicalName !== undefined) assertName(patch.logicalName, [], "");
+  if (patch.logicalName !== undefined) assertName(patch.logicalName);
   if (patch.type !== undefined) assertType(model, patch.type);
   if (patch.domain !== undefined && !model.domains.some((d) => d.name === patch.domain)) {
-    throw new EditError(`型ドメイン「${patch.domain}」がありません`);
+    throw new EditError(message("edit.noDomain", { name: patch.domain }));
   }
   return mapTable(model, table, (t) => ({
     ...t,
@@ -426,7 +427,7 @@ export function renameColumn(model: Model, table: string, from: string, to: stri
   assertName(
     to,
     target.columns.map((c) => c.name),
-    "カラム",
+    "edit.exists.column",
   );
   log?.push({ item: table, from, to });
   const re = swap(from, to);
@@ -504,10 +505,10 @@ export function setPrimaryKey(model: Model, table: string, column: string, on: b
 // ---- ユニーク制約とインデックス ----
 
 function assertColumns(t: Item, columns: readonly string[]): void {
-  if (columns.length === 0) throw new EditError("カラムを 1 つ以上選んでください");
-  if (new Set(columns).size !== columns.length) throw new EditError("同じカラムを 2 回は選べません");
+  if (columns.length === 0) throw new EditError(message("edit.chooseColumns"));
+  if (new Set(columns).size !== columns.length) throw new EditError(message("edit.sameColumnTwice"));
   for (const c of columns) {
-    if (!t.columns.some((x) => x.name === c)) throw new EditError(`カラム「${c}」がありません`);
+    if (!t.columns.some((x) => x.name === c)) throw new EditError(message("edit.noColumn", { name: c }));
   }
 }
 
@@ -536,7 +537,7 @@ export function putUnique(model: Model, table: string, at: number, value: Unique
     assertName(
       value.name,
       objectNames(model, table).filter((n) => n !== own),
-      "制約、索引、またはテーブル",
+      "edit.exists.object",
     );
     assertColumns(t, value.columns);
   }
@@ -550,7 +551,7 @@ export function putIndex(model: Model, table: string, at: number, value: Index |
     assertName(
       value.name,
       objectNames(model, table).filter((n) => n !== own),
-      "制約、索引、またはテーブル",
+      "edit.exists.object",
     );
     assertColumns(
       t,
@@ -568,13 +569,13 @@ export function updateStorage(
   patch: Partial<Pick<Table, "partitionBy" | "clusterBy">>,
 ): Model {
   const { storage } = dialectOf(model);
-  if (!storage) throw new EditError("この DB では、パーティションとクラスタリングを決められません");
+  if (!storage) throw new EditError(message("edit.noStorage"));
   const problem = patch.partitionBy === undefined ? undefined : storage.problem(patch.partitionBy);
   if (problem) throw new EditError(problem);
   if (patch.clusterBy) {
     assertColumns(findItem(model, table), patch.clusterBy);
     if (patch.clusterBy.length > storage.maxCluster) {
-      throw new EditError(`クラスタリングのカラムは ${storage.maxCluster} 個までです`);
+      throw new EditError(message("edit.clusterColumns", { max: storage.maxCluster }));
     }
   }
   return patchItem(model, table, () => patch);
@@ -586,7 +587,7 @@ export function addDomain(model: Model, domain: Domain): Model {
   assertName(
     domain.name,
     model.domains.map((d) => d.name),
-    "型ドメイン",
+    "edit.exists.domain",
   );
   assertType(model, domain.type);
   return { ...model, domains: [...model.domains, domain] };
@@ -596,7 +597,7 @@ export function updateDomain(model: Model, name: string, next: Domain): Model {
   assertName(
     next.name,
     model.domains.map((d) => d.name).filter((n) => n !== name),
-    "型ドメイン",
+    "edit.exists.domain",
   );
   assertType(model, next.type);
   const domains = model.domains.map((d) => (d.name === name ? next : d));
@@ -641,16 +642,16 @@ export function foreignKeyColumnName(parentTable: string, parentColumn: string):
 export function addRelation(model: Model, input: RelationInput): { model: Model; key: string } {
   const parent = findTable(model, input.parent);
   const child = findTable(model, input.child);
-  if (input.pairs.length === 0) throw new EditError("カラムの対応を 1 つ以上決めてください");
+  if (input.pairs.length === 0) throw new EditError(message("edit.choosePairs"));
   const created: Column[] = [];
   for (const pair of input.pairs) {
     if (!pair.create) continue;
     const from = parent.columns.find((c) => c.name === pair.parent);
-    if (!from) throw new EditError(`カラム「${pair.parent}」がありません`);
+    if (!from) throw new EditError(message("edit.noColumn", { name: pair.parent }));
     assertName(
       pair.child,
       [...child.columns, ...created].map((c) => c.name),
-      "カラム",
+      "edit.exists.column",
     );
     created.push({
       name: pair.child,
@@ -690,13 +691,13 @@ export function updateRelation(
   patch: RelationPatch,
 ): { model: Model; key: string } {
   const target = model.relations.find((r) => relationKey(r) === key);
-  if (!target) throw new EditError("リレーションがありません");
+  if (!target) throw new EditError(message("edit.noRelationship"));
   if (patch.name !== undefined) {
     const siblings = model.relations.filter((r) => r !== target && r.child.table === target.child.table);
     assertName(
       patch.name,
       siblings.map((r) => r.name),
-      "リレーション",
+      "edit.exists.relationship",
     );
   }
   const next = { ...target, ...patch };

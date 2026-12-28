@@ -109,8 +109,9 @@ export async function run(args: string[], output: Output): Promise<ExitCode> {
 }
 
 function explain(e: unknown): string {
+  const { say } = translator(LANGUAGE);
   if (e instanceof ModelFileError) {
-    const issues = e.issues.slice(0, 20).map((i) => `  ${visible(i.path)}: ${visible(i.message)}`);
+    const issues = e.issues.slice(0, 20).map((i) => `  ${visible(say(i.path))}: ${visible(say(i.message))}`);
     const more = e.issues.length > issues.length ? [`  ほか ${e.issues.length - issues.length} 件`] : [];
     return [visible(e.message), ...issues, ...more].join("\n");
   }
@@ -178,7 +179,7 @@ async function check(args: string[], output: Output): Promise<ExitCode> {
     format: { type: "string", default: "text" },
   });
   const format = choice("--format", values.format, ["text", "json"]);
-  const issues = checkDesign(await readModel(file));
+  const issues = checkDesign(await readModel(file), LANGUAGE);
   const [errors, warnings] = (["error", "warning"] as const).map((s) =>
     issues.filter((i) => i.severity === s),
   );
@@ -220,7 +221,7 @@ async function ddl(args: string[], output: Output): Promise<ExitCode> {
 
 /** 設計にエラーがあれば、理由を出して true を返す */
 function hasErrors(model: Model, what: string, output: Output): boolean {
-  const errors = checkDesign(model).filter((i) => i.severity === "error");
+  const errors = checkDesign(model, LANGUAGE).filter((i) => i.severity === "error");
   if (errors.length === 0) return false;
   const lines = [
     `設計にエラーが ${errors.length} 件あるので、${what} を出しません`,

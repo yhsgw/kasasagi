@@ -1,4 +1,5 @@
 // MySQL と、そこから分かれた MariaDB の違い。型、DDL、検査の部品は、これを受け取って両方で働く。
+import { type Message, message, type Text } from "../../../i18n/message.ts";
 import type { DesignIssue } from "../../issue.ts";
 
 export interface Product {
@@ -15,9 +16,9 @@ export interface Product {
   /** 長さを省けない型(varchar と varbinary のほかに) */
   needsLength: ReadonlySet<string>;
   /** ほかの DB の型を書いたときの、代わりの案 */
-  hints: ReadonlyMap<string, string>;
+  hints: ReadonlyMap<string, Text>;
   /** 対応する版の一部にしかない型と、その注意 */
-  recentTypes: ReadonlyMap<string, string>;
+  recentTypes: ReadonlyMap<string, Message>;
   /** decimal の小数の桁数の上限 */
   maxScale: number;
   maxKeyColumns: number;
@@ -32,7 +33,7 @@ export interface Product {
   /** 外部キーの参照先に、ユニークでないインデックスも使うか。並びは、どちらの DB でも同じでなければならない */
   referencesAnyIndex: boolean;
   /** 別のテーブルの外部キーと、名前が重なったとき */
-  duplicateRelation: { severity: DesignIssue["severity"]; message: string };
+  duplicateRelation: { severity: DesignIssue["severity"]; text: Message };
 }
 
 export const words = (text: string): ReadonlySet<string> => new Set(text.trim().split(/\s+/));
@@ -44,7 +45,7 @@ export const COMMON_TYPES =
   "tinytext text mediumtext longtext tinyblob blob mediumblob longblob enum set json vector " +
   "geometry point linestring polygon multipoint multilinestring multipolygon geomcollection";
 
-export const COMMON_HINTS: readonly [string, string][] = Object.entries({
+export const COMMON_HINTS: readonly [string, Text][] = Object.entries<Text>({
   timestamptz: "timestamp",
   "timestamp with time zone": "timestamp",
   timetz: "time",
@@ -52,8 +53,8 @@ export const COMMON_HINTS: readonly [string, string][] = Object.entries({
   bytea: "longblob",
   clob: "longtext",
   money: "decimal(19,4)",
-  bigserial: "bigint と自動採番",
-  smallserial: "smallint と自動採番",
+  bigserial: message("type.hint.bigserial"),
+  smallserial: message("type.hint.smallserial"),
   string: "varchar",
   int64: "bigint",
 });
@@ -90,10 +91,8 @@ export const MYSQL: Product = {
   types: words(COMMON_TYPES),
   typeNames: new Map(),
   needsLength: new Set(),
-  hints: new Map([...COMMON_HINTS, ["uuid", "char(36)"], ["inet", "varchar(45)"]]),
-  recentTypes: new Map([
-    ["vector", "VECTOR 型は MySQL 9.0 以降の型です。Aurora MySQL などの 8.4 では使えません"],
-  ]),
+  hints: new Map<string, Text>([...COMMON_HINTS, ["uuid", "char(36)"], ["inet", "varchar(45)"]]),
+  recentTypes: new Map([["vector", message("check.recentVectorMysql")]]),
   maxScale: 30,
   maxKeyColumns: 16,
   strictNowDigits: true,
@@ -103,6 +102,6 @@ export const MYSQL: Product = {
   referencesAnyIndex: false,
   duplicateRelation: {
     severity: "error",
-    message: "外部キーの名前が重複しています。MySQL では、データベースの中で重複できません",
+    text: message("check.sameRelationMysql"),
   },
 };

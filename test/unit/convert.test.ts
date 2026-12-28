@@ -6,7 +6,7 @@ import { convertDefault } from "../../src/core/convert/defaults.ts";
 import { SQLITE_FUNCTIONS } from "../../src/core/convert/functions.ts";
 import { type Conversion, convertModel } from "../../src/core/convert/index.ts";
 import { readType, writeType } from "../../src/core/convert/types.ts";
-import { checkDesign, dialectOf, generateDdl } from "../../src/core/dialects/index.ts";
+import { dialectOf, generateDdl } from "../../src/core/dialects/index.ts";
 import { parseModel, serializeModel } from "../../src/core/file.ts";
 import {
   type Column,
@@ -22,6 +22,7 @@ import { trickyMariadb } from "../mariadb-samples.ts";
 import { trickyMysql } from "../mysql-samples.ts";
 import { trickyModel } from "../samples.ts";
 import { trickySqlite } from "../sqlite-samples.ts";
+import { checkDesign } from "../texts.ts";
 
 const example = (name: string) =>
   parseModel(readFileSync(new URL(`../../examples/${name}.kasasagi.json`, import.meta.url), "utf8"));

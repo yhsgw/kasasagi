@@ -1,4 +1,5 @@
 // 設計の誤りを、DDL を流す前に見つける。
+import { type Message, message } from "../../../i18n/message.ts";
 import { type AddWithId, adder, type FoundIssue, within } from "../../issue.ts";
 import {
   type Column,
@@ -40,10 +41,7 @@ export function checkDesign(model: Model): FoundIssue[] {
   const issues: FoundIssue[] = [];
   if (model.schema?.startsWith("pg_")) {
     const add: AddWithId = adder(issues, {});
-    add("error", `スキーマ名「${model.schema}」は、PostgreSQL が予約しています`, [
-      "reservedSchema",
-      model.schema,
-    ]);
+    add("error", message("check.reservedSchema", { name: model.schema }), ["reservedSchema", model.schema]);
   }
   const tables = [...model.tables].sort((a, b) => compare(a.name, b.name));
   checkObjectNames(model, tables, issues);
@@ -76,11 +74,7 @@ function checkView({ view, query, find, add }: ViewContext, empty: ReadonlyMap<s
   checkUpdatable({ view, query, find, add });
   const from = empty.get(view.name);
   if (view.materialized && !view.noData && from !== undefined) {
-    add(
-      "error",
-      `中身を入れずに作る ${from} を読むので、作るときに失敗します。このビューも、中身を入れずに作ってください`,
-      ["readsEmptyView", from],
-    );
+    add("error", message("check.readsEmptyView", { view: from }), ["readsEmptyView", from]);
   }
 }
 
@@ -96,7 +90,7 @@ function checkObjectNames(model: Model, tables: Table[], issues: FoundIssue[]): 
     }
     const add: AddWithId = adder(issues, { table });
     const [a, b] = [OWNERS[kind](table), OWNERS[other.kind](other.table)];
-    add("error", `${a}と${b}の名前「${name}」が重複しています`, [
+    add("error", message("check.duplicateName", { first: a, second: b, name }), [
       "duplicateName",
       ...[name, kind, table, other.kind, other.table],
     ]);
@@ -112,11 +106,11 @@ function checkObjectNames(model: Model, tables: Table[], issues: FoundIssue[]): 
 }
 /** 名前の持ち主の、文の中での書き方 */
 const OWNERS = {
-  table: (name: string) => `テーブル ${name} `,
-  view: (name: string) => `ビュー ${name} `,
-  primaryKey: (table: string) => `${table} の主キー`,
-  unique: (table: string) => `${table} のユニーク制約`,
-  index: (table: string) => `${table} のインデックス`,
+  table: (name: string) => message("owner.table", { name }),
+  view: (name: string) => message("owner.view", { name }),
+  primaryKey: (table: string) => message("owner.primaryKey", { name: table }),
+  unique: (table: string) => message("owner.unique", { name: table }),
+  index: (table: string) => message("owner.index", { name: table }),
 };
 
 function checkTable(model: Model, t: Table, issues: FoundIssue[]): void {
@@ -127,23 +121,20 @@ function checkTable(model: Model, t: Table, issues: FoundIssue[]): void {
   names.push(...(t.uniques ?? []).map((u) => u.name), ...(t.indexes ?? []).map((i) => i.name));
   if (t.primaryKey?.name) names.push(t.primaryKey.name);
   checkLength(names, add);
-  if (t.columns.length === 0) add("warning", "カラムがありません", ["noColumns"]);
-  else if (!t.primaryKey) add("warning", "主キーがありません", ["noPrimaryKey"]);
+  if (t.columns.length === 0) add("warning", message("check.noColumns"), ["noColumns"]);
+  else if (!t.primaryKey) add("warning", message("check.noPrimaryKey"), ["noPrimaryKey"]);
   for (const c of t.columns) checkColumn(resolveType(model, c), c, within(found, c.name));
 }
 
 function checkLength(names: readonly string[], add: AddWithId): void {
   for (const n of names) {
     if (byteLength(n) > MAX_IDENTIFIER)
-      add("warning", `名前「${n}」は ${MAX_IDENTIFIER} バイトを超えるので、途中で切られます`, [
-        "longName",
-        n,
-      ]);
+      add("warning", message("check.truncatedName", { name: n, max: MAX_IDENTIFIER }), ["longName", n]);
   }
 }
 
 /** DDL が失敗する型の誤り */
-export function typeError(type: string): string | undefined {
+export function typeError(type: string): Message | undefined {
   // 時刻の精度が大きすぎるときは、PostgreSQL は警告を出して上限に直すだけで、失敗はしない
   const adjusted = isBuiltin(type) && /^(time|interval)/.test(canonicalType(type));
   return adjusted ? undefined : typeMistake(type);
@@ -152,18 +143,14 @@ export function typeError(type: string): string | undefined {
 function checkColumn(type: string, c: Column, add: AddWithId): void {
   const mistake = findTypeMistake(type);
   if (mistake) add(typeError(type) ? "error" : "warning", mistake.text, mistake.id);
-  else if (!isBuiltin(type))
-    add("warning", `型 ${type} は組み込みの型ではありません。DB に用意しておいてください`, [
-      "customType",
-      type,
-    ]);
+  else if (!isBuiltin(type)) add("warning", message("check.customType", { type }), ["customType", type]);
   if (c.identity !== undefined && !isInteger(type)) {
-    add("error", "自動採番にできるのは smallint、integer、bigint だけです", ["identityType"]);
+    add("error", message("check.identityInteger"), ["identityType"]);
   }
   if (c.identity !== undefined && c.default !== undefined)
-    add("error", "自動採番とデフォルトは一緒に使えません", ["identityWithDefault"]);
+    add("error", message("check.identityWithDefault"), ["identityWithDefault"]);
   if (isSerial(type) && c.default !== undefined)
-    add("error", `${type} とデフォルトは一緒に使えません`, ["serialWithDefault", type]);
+    add("error", message("check.serialWithDefault", { type }), ["serialWithDefault", type]);
 }
 
 function checkRelation(model: Model, r: Relation, issues: FoundIssue[]): void {
@@ -173,16 +160,16 @@ function checkRelation(model: Model, r: Relation, issues: FoundIssue[]): void {
   if (!parent || !child) return;
 
   if (byteLength(r.name) > MAX_IDENTIFIER)
-    add("warning", `名前が ${MAX_IDENTIFIER} バイトを超えるので、途中で切られます`, [
-      "longRelationName",
-      r.name,
-    ]);
+    add("warning", message("check.truncatedRelation", { max: MAX_IDENTIFIER }), ["longRelationName", r.name]);
   const own = [
     child.primaryKey?.name ?? defaultPrimaryKeyName(child.name),
     ...(child.uniques ?? []).map((u) => u.name),
   ];
   if (own.includes(r.name))
-    add("error", `${child.name} の別の制約と名前が重複しています`, ["duplicateConstraint", child.name]);
+    add("error", message("check.duplicateConstraint", { table: child.name }), [
+      "duplicateConstraint",
+      child.name,
+    ]);
 
   const wanted = [...r.parent.columns].sort().join("\n");
   const keys = [
@@ -191,11 +178,11 @@ function checkRelation(model: Model, r: Relation, issues: FoundIssue[]): void {
     ...(parent.indexes ?? []).filter((i) => i.unique).map((i) => i.columns.map((c) => c.name)),
   ];
   if (!keys.some((k) => [...k].sort().join("\n") === wanted)) {
-    add(
-      "error",
-      `参照先の ${parent.name}(${r.parent.columns.join(", ")}) が、主キーでもユニークでもありません`,
-      ["notUnique", parent.name, ...r.parent.columns],
-    );
+    add("error", message("check.notKey", { table: parent.name, columns: r.parent.columns.join(", ") }), [
+      "notUnique",
+      parent.name,
+      ...r.parent.columns,
+    ]);
   }
 
   r.parent.columns.forEach((name, i) => {
@@ -205,16 +192,15 @@ function checkRelation(model: Model, r: Relation, issues: FoundIssue[]): void {
     const [a, b] = [referenceType(resolveType(model, from)), referenceType(resolveType(model, to))];
     const result = comparable(a, b);
     const pair = [parent.name, name, a, child.name, to.name, b];
-    const detail = `${parent.name}.${name}(${a})と ${child.name}.${to.name}(${b})`;
+    const both = {
+      ...{ parent: `${parent.name}.${name}`, parentType: a },
+      ...{ child: `${child.name}.${to.name}`, childType: b },
+    };
     if (isWiderNumber(a, b)) {
-      add(
-        "error",
-        `${detail}は参照できません。子の数値の型が親より広いので、外部キーを作るときに失敗します。子を ${a} にするか、親を ${b} にして、型をそろえてください`,
-        ["widerChild", ...pair],
-      );
+      add("error", message("check.widerChild", both), ["widerChild", ...pair]);
     } else if (result === "impossible")
-      add("error", `${detail}は型が合わず、参照できません`, ["typesDoNotFit", ...pair]);
-    if (result === "different") add("warning", `${detail}の型が違います`, ["typesDiffer", ...pair]);
+      add("error", message("check.typesDoNotFit", both), ["typesDoNotFit", ...pair]);
+    if (result === "different") add("warning", message("check.typesDiffer", both), ["typesDiffer", ...pair]);
   });
 
   const actions = [r.onDelete, r.onUpdate];
@@ -222,13 +208,11 @@ function checkRelation(model: Model, r: Relation, issues: FoundIssue[]): void {
     (n) => child.primaryKey?.columns.includes(n) || child.columns.find((c) => c.name === n)?.notNull,
   );
   if (actions.includes("setNull") && required)
-    add("warning", "SET NULL ですが、子のカラムが必須なので、実行時に失敗します", ["setNullRequired"]);
+    add("warning", message("check.setNullRequired"), ["setNullRequired"]);
   const noDefault = r.child.columns.some(
     (n) => child.columns.find((c) => c.name === n)?.default === undefined,
   );
   if (actions.includes("setDefault") && noDefault && parentCardinality(model, r) === "1") {
-    add("warning", "SET DEFAULT ですが、子のカラムにデフォルトがないので、実行時に失敗します", [
-      "setDefaultMissing",
-    ]);
+    add("warning", message("check.setDefaultMissing"), ["setDefaultMissing"]);
   }
 }

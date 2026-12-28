@@ -20,7 +20,7 @@ export interface Code {
   readonly code: Text;
 }
 /** 並びは、言語に合わせて「A、B、C」や "A, B, and C" にする */
-export type Value = string | number | Message | Code | readonly (string | Message | Code)[];
+export type Value = string | number | Message | Each | Code | readonly (string | Message | Each | Code)[];
 export type Params<K extends Key> = { readonly [N in NamesOf<K>]: N extends "count" ? number : Value };
 /** 値の要らない文。見出しや項目の名前に使う */
 export type PlainKey = { [K in Key]: [NamesOf<K>] extends [never] ? K : never }[Key];
@@ -33,8 +33,12 @@ export type Message = {
     readonly params?: [NamesOf<K>] extends [never] ? undefined : Params<K>;
   };
 }[Key];
-/** string は、まだ鍵で返さないところから来た、できあがった文 */
-export type Text = string | Message;
+/** 言語ごとに、できあがった文。訳をほかの部品が持っているときに使う */
+export interface Each {
+  readonly each: Readonly<Partial<Record<Language, string>>>;
+}
+/** string は、DB や OS が返した文など、訳さない文 */
+export type Text = string | Message | Each;
 
 export const message = <K extends Key>(key: K, ...[params]: Args<K>): Message =>
   (params === undefined ? { key } : { key, params }) as Message;
@@ -71,6 +75,9 @@ export function pieces(language: Language, key: Key, count = 0): string[] {
   return text.split(/\{(\w+)\}/);
 }
 
+/** その文に要る値の名前 */
+export const namesOf = (key: Key): string[] => [...new Set(pieces("ja", key).filter((_, i) => i % 2 === 1))];
+
 /** できあがった地の文と値。値は、画面でも端末でも、文字としてだけ出す */
 export type Part = string | { readonly code: string };
 
@@ -94,6 +101,7 @@ function createTranslator(language: Language): Translator {
     if (typeof value === "string") return value === "" ? [] : [value];
     if (typeof value === "number") return [numbers.format(value)];
     if ("code" in value) return [{ code: say(value.code) }];
+    if ("each" in value) return partsOf(value.each[language] ?? value.each.en ?? "");
     if (!("key" in value)) {
       const items = value.map(partsOf);
       let at = 0;

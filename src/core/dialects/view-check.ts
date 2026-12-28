@@ -1,4 +1,5 @@
 // ビューの設計の誤りのうち、どの DB でも同じ調べ方のもの。SELECT 文の字句だけで分かることに限る。
+import { message } from "../../i18n/message.ts";
 import { type Add, type AddWithId, adder, type FoundIssue } from "../issue.ts";
 import { compare, type Model, type View } from "../model.ts";
 import type { Output, Query, Source } from "../sql/query.ts";
@@ -39,7 +40,7 @@ export function checkViews(model: Model, issues: FoundIssue[], own: (context: Vi
     if (query.problem !== undefined) add("error", query.problem.text, query.problem.id);
     if (cyclic.has(view.name)) {
       const others = (sources.get(view.name) ?? []).filter((n) => cyclic.has(n));
-      add("error", `ビューが循環しています(${view.name} → ${others.join("、")})`, ["viewCycle", ...others]);
+      add("error", message("check.viewCycle", { view: view.name, others }), ["viewCycle", ...others]);
     }
     checkNames(query, find, columnsOf, add);
     checkOutputs(model, view, query, add);
@@ -55,13 +56,9 @@ function checkNames(
 ): void {
   const missing = new Set(query.sources.filter((s) => find(s.path) === "missing").map((s) => label(s.path)));
   for (const name of missing) {
-    add(
-      "warning",
-      `SELECT 文にある ${name} が、モデルにありません。DB に用意しておくか、名前を直してください`,
-      ["unknownSource", name],
-    );
+    add("warning", message("check.unknownSource", { name }), ["unknownSource", name]);
   }
-  const wrong = new Map<string, string>();
+  const wrong = new Map<string, string[]>();
   for (const { qualifier, column, sources } of query.references) {
     if (HIDDEN_COLUMN.test(column)) continue;
     const targets = sources.map((s) => find(s.path));
@@ -70,12 +67,12 @@ function checkNames(
     // カラムを書いていないビューは、何があるか分からない
     const known = names.map((n) => columnsOf.get(n));
     if (known.some((c) => !c || c.size === 0 || c.has(column.toLowerCase()))) continue;
-    wrong.set(`${qualifier}.${column}`, [...new Set(names)].join("、"));
+    wrong.set(`${qualifier}.${column}`, [...new Set(names)]);
   }
-  for (const [reference, table] of wrong) {
-    add("warning", `SELECT 文にある ${reference} のカラムが、${table} にありません`, [
+  for (const [reference, tables] of wrong) {
+    add("warning", message("check.unknownColumn", { column: reference, tables }), [
       "unknownColumn",
-      ...[reference, table],
+      ...[reference, ...tables],
     ]);
   }
 }
@@ -86,19 +83,12 @@ function checkOutputs(model: Model, view: View, { outputs }: Query, add: AddWith
   for (const c of view.columns) {
     const key = views.names === "fold" ? c.name : c.name.toLowerCase();
     if (seen.has(key))
-      add("error", `カラム ${c.name} の名前が、大文字と小文字だけの違いで重複しています`, [
-        "duplicateColumn",
-        c.name,
-      ]);
+      add("error", message("check.columnCase", { column: c.name }), ["duplicateColumn", c.name]);
     seen.add(key);
   }
   if (!outputs) return;
   if (outputs.some((o) => o.star)) {
-    add(
-      "warning",
-      "SELECT * を使っています。元のテーブルのカラムを変えると、ビューと合わなくなることがあります",
-      ["selectStar"],
-    );
+    add("warning", message("check.selectStar"), ["selectStar"]);
     return;
   }
   const [listed, written] = [view.columns.length, outputs.length];
@@ -109,10 +99,9 @@ function checkOutputs(model: Model, view: View, { outputs }: Query, add: AddWith
   }
   if (listed > 0 && listed !== written) {
     const fewer = views.names === "fold" && listed < written;
-    const detail = fewer ? "。残りのカラムは、SELECT 文の名前で作られます" : "";
     add(
       fewer ? "warning" : "error",
-      `カラムは ${listed} 個ですが、SELECT 文が出力するのは ${written} 個です${detail}`,
+      message(fewer ? "check.fewerColumns" : "check.columnCount", { listed, written }),
       [fewer ? "fewerColumns" : "columnCount", listed, written],
     );
   }
@@ -122,7 +111,7 @@ function checkOutputs(model: Model, view: View, { outputs }: Query, add: AddWith
   for (const { name } of outputs) {
     if (name === undefined) continue;
     if (names.has(name.toLowerCase()))
-      add("error", `SELECT 文が出力するカラム ${name} が重複しています`, ["duplicateOutput", name]);
+      add("error", message("check.duplicateOutput", { column: name }), ["duplicateOutput", name]);
     names.add(name.toLowerCase());
   }
 }
@@ -131,7 +120,7 @@ function checkOutputNames(view: View, outputs: readonly Output[], add: AddWithId
   if (view.columns.length > 0 && view.columns.length !== outputs.length) {
     add(
       "warning",
-      `カラムは ${view.columns.length} 個ですが、SELECT 文が出力するのは ${outputs.length} 個です。作られるのは SELECT 文のものです`,
+      message("check.otherColumnCount", { listed: view.columns.length, written: outputs.length }),
       ["otherColumnCount", view.columns.length, outputs.length],
     );
     return;
@@ -139,7 +128,7 @@ function checkOutputNames(view: View, outputs: readonly Output[], add: AddWithId
   view.columns.forEach((c, i) => {
     const name = outputs[i]?.name;
     if (name === undefined || name.toLowerCase() === c.name.toLowerCase()) return;
-    add("warning", `カラム ${c.name} は、SELECT 文では ${name} です。作られるのは SELECT 文の名前です`, [
+    add("warning", message("check.otherColumnName", { column: c.name, name }), [
       "otherColumnName",
       c.name,
       name,
@@ -161,9 +150,5 @@ export function isGrouped({ tokens, close }: Query): string | undefined {
 export function checkUpdatable({ view, query, add }: ViewContext): void {
   if (!view.checkOption || query.problem !== undefined) return;
   const word = isGrouped(query);
-  if (word)
-    add("error", `${word} のあるビューは更新できないので、更新の検査(WITH CHECK OPTION)を付けられません`, [
-      "notUpdatable",
-      word,
-    ]);
+  if (word) add("error", message("check.notUpdatable", { word }), ["notUpdatable", word]);
 }

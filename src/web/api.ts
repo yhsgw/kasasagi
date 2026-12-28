@@ -4,6 +4,7 @@ import type { ConnectionForm, Skipped } from "../core/dialects/dialect.ts";
 import type { FileIssue } from "../core/file.ts";
 import type { Database, Model } from "../core/model.ts";
 import { message, type Text, TextError } from "../i18n/message.ts";
+import { receivedText } from "../i18n/received.ts";
 import { askToken, offerToken } from "./tabs.ts";
 
 export class ApiError extends TextError {
@@ -129,22 +130,26 @@ async function send<T>(method: string, path: string, body?: unknown, key = token
     throw new ApiError(0, message("api.offline"));
   }
   const data = (await res.json().catch(() => ({}))) as {
-    error?: string;
-    issues?: FileIssue[];
-    code?: string;
+    error?: unknown;
+    issues?: unknown;
+    code?: unknown;
   };
   if (!res.ok) {
-    if (data.code === "token" && key === token) accepted = false;
-    throw new ApiError(
-      res.status,
-      data.error ?? message("api.failed", { status: res.status }),
-      data.issues,
-      data.code,
-    );
+    const code = typeof data.code === "string" ? data.code : undefined;
+    if (code === "token" && key === token) accepted = false;
+    const text =
+      data.error === undefined ? message("api.failed", { status: res.status }) : receivedText(data.error);
+    throw new ApiError(res.status, text, receivedIssues(data.issues), code);
   }
   if (key === token && path !== "api/enter") accepted = true;
   return data as T;
 }
+
+const receivedIssues = (raw: unknown): FileIssue[] =>
+  (Array.isArray(raw) ? raw : []).map((issue) => ({
+    path: receivedText(issue?.path),
+    message: receivedText(issue?.message),
+  }));
 
 /** 起動のときに渡されたもの */
 export interface Start {

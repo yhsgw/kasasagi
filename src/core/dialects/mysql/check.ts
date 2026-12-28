@@ -1,4 +1,5 @@
 // 設計の誤りを、DDL を流す前に見つける。
+import { type Message, message } from "../../../i18n/message.ts";
 import { type Add, adder, type FoundIssue, within } from "../../issue.ts";
 import {
   type Column,
@@ -56,10 +57,7 @@ export function checkDesign(model: Model, product: Product): FoundIssue[] {
     const add = adder(issues, { table: t.name }, t.name);
     const other = seen.get(sameName(t.name));
     if (other !== undefined) {
-      add(
-        "warning",
-        `テーブル ${other} と、大文字と小文字だけが違います。DB の設定によっては、同じ名前とみなされます`,
-      );
+      add("warning", message("check.tableCase", { table: other }));
     }
     seen.set(sameName(t.name), t.name);
     checkTable(model, t, product, add);
@@ -69,8 +67,8 @@ export function checkDesign(model: Model, product: Product): FoundIssue[] {
     const add = adder(issues, { relation: relationKey(r) }, r.name);
     const users = names.get(sameName(r.name)) ?? [];
     if (users.includes(r.child.table) && product.duplicateRelation.severity !== "error") {
-      add("error", "外部キーの名前が、テーブルの中で重複しています");
-    } else if (users.length > 0) add(product.duplicateRelation.severity, product.duplicateRelation.message);
+      add("error", message("check.sameRelationInTable"));
+    } else if (users.length > 0) add(product.duplicateRelation.severity, product.duplicateRelation.text);
     names.set(sameName(r.name), [...users, r.child.table]);
     checkName(r.name, add);
     checkRelation(model, r, product, add);
@@ -78,12 +76,9 @@ export function checkDesign(model: Model, product: Product): FoundIssue[] {
   checkViews(model, issues, (context) => {
     const { view, add } = context;
     const other = seen.get(sameName(view.name));
-    if (other === view.name) add("error", "同じ名前のテーブルがあります");
+    if (other === view.name) add("error", message("check.sameAsTable"));
     else if (other !== undefined) {
-      add(
-        "warning",
-        `${other} と、大文字と小文字だけが違います。DB の設定によっては、同じ名前とみなされます`,
-      );
+      add("warning", message("check.itemCase", { name: other }));
     }
     seen.set(sameName(view.name), view.name);
     for (const name of [view.name, ...view.columns.map((c) => c.name)]) checkName(name, add);
@@ -94,35 +89,31 @@ export function checkDesign(model: Model, product: Product): FoundIssue[] {
 
 function checkName(name: string, add: Add): void {
   const length = [...name].length;
-  if (length > MAX_IDENTIFIER) add("error", `名前「${name}」は ${MAX_IDENTIFIER} 文字を超えるので使えません`);
-  if (/[\u{10000}-\u{10ffff}]/u.test(name))
-    add("error", `名前「${name}」に、絵文字などの使えない文字があります`);
+  if (length > MAX_IDENTIFIER) add("error", message("check.longName", { name, max: MAX_IDENTIFIER }));
+  if (/[\u{10000}-\u{10ffff}]/u.test(name)) add("error", message("check.badCharacter", { name }));
 }
 
 function checkTable(model: Model, t: Table, product: Product, add: Add): void {
   checkName(t.name, add);
   if ([...t.name].length <= MAX_IDENTIFIER && fileNameLength(t.name) > MAX_FILE_NAME) {
-    add("error", "テーブル名が長すぎます。日本語だけの名前は 50 文字までです");
+    add("error", message("check.longTableName"));
   }
-  if (t.columns.length === 0)
-    add("error", `カラムがありません。${product.label} では、カラムのないテーブルを作れません`);
-  else if (!t.primaryKey) add("warning", "主キーがありません");
-  if (t.columns.length > MAX_COLUMNS) add("error", `カラムが ${MAX_COLUMNS} 個を超えています`);
+  if (t.columns.length === 0) add("error", message("check.noColumnsRefused", { product: product.label }));
+  else if (!t.primaryKey) add("warning", message("check.noPrimaryKey"));
+  if (t.columns.length > MAX_COLUMNS) add("error", message("check.tooManyColumns", { max: MAX_COLUMNS }));
   if ([...(commentText(t) ?? "")].length > MAX_COMMENT.table) {
-    add("error", `論理名とコメントが、合わせて ${MAX_COMMENT.table} 文字を超えています`);
+    add("error", message("check.longComment", { max: MAX_COMMENT.table }));
   }
 
   const columns = new Set<string>();
   for (const c of t.columns) {
-    if (columns.has(sameName(c.name)))
-      add("error", `カラム ${c.name} の名前が、大文字と小文字だけの違いで重複しています`);
+    if (columns.has(sameName(c.name))) add("error", message("check.columnCase", { column: c.name }));
     columns.add(sameName(c.name));
     checkName(c.name, add);
     checkColumn(resolveType(model, c), c, product, within(add, c.name));
   }
   const row = t.columns.reduce((sum, c) => sum + byteSize(resolveType(model, c)), 0);
-  if (row > MAX_ROW)
-    add("error", `1 行の大きさが ${MAX_ROW} バイトを超えます。長い文字列は text にしてください`);
+  if (row > MAX_ROW) add("error", message("check.longRow", { max: MAX_ROW }));
 
   checkKeys(model, t, product, add);
 }
@@ -133,36 +124,37 @@ function checkColumn(type: string, c: Column, product: Product, add: Add): void 
   const { base, modifier } = parseType(type);
   const recent = product.recentTypes.get(base);
   if (recent) add("warning", recent);
-  if (c.identity !== undefined && !isInteger(type)) add("error", "自動採番にできるのは整数の型だけです");
+  if (c.identity !== undefined && !isInteger(type)) add("error", message("check.identityAnyInteger"));
   if (c.default !== undefined) {
-    if (c.identity !== undefined) add("error", "自動採番とデフォルトは一緒に使えません");
-    if (isSerial(type)) add("error", `${type} とデフォルトは一緒に使えません`);
+    if (c.identity !== undefined) add("error", message("check.identityWithDefault"));
+    if (isSerial(type)) add("error", message("check.serialWithDefault", { type }));
     const { onUpdate } = parseDefault(c.default);
     if (onUpdate !== undefined) {
-      if (!/^(datetime|timestamp)$/.test(base))
-        add("error", "ON UPDATE を使えるのは datetime と timestamp だけです");
+      if (!/^(datetime|timestamp)$/.test(base)) add("error", message("check.onUpdateType"));
       else if (product.strictNowDigits && nowPrecision(onUpdate) !== Number(modifier ?? 0)) {
-        add("error", "ON UPDATE の現在時刻の桁数を、型の桁数と同じにしてください");
+        add("error", message("check.onUpdateDigits"));
       }
     }
   }
   if ([...(commentText(c) ?? "")].length > MAX_COMMENT.column) {
-    add("error", `論理名とコメントが、合わせて ${MAX_COMMENT.column} 文字を超えています`);
+    add("error", message("check.longComment", { max: MAX_COMMENT.column }));
   }
 }
 
 function checkKeys(model: Model, t: Table, product: Product, add: Add): void {
   const keys: Key[] = [
-    ...(t.primaryKey ? [{ kind: "primary" as const, name: "主キー", columns: t.primaryKey.columns }] : []),
+    ...(t.primaryKey
+      ? [{ kind: "primary" as const, name: message("check.key.primary"), columns: t.primaryKey.columns }]
+      : []),
     ...(t.uniques ?? []).map((u) => ({
       kind: "unique" as const,
-      name: `ユニーク制約 ${u.name}`,
+      name: message("check.key.unique", { name: u.name }),
       id: u.name,
       columns: u.columns,
     })),
     ...(t.indexes ?? []).map((i) => ({
       kind: i.unique ? ("unique" as const) : ("index" as const),
-      name: `インデックス ${i.name}`,
+      name: message("check.key.index", { name: i.name }),
       id: i.name,
       columns: i.columns.map((c) => c.name),
     })),
@@ -171,9 +163,8 @@ function checkKeys(model: Model, t: Table, product: Product, add: Add): void {
   for (const key of keys) {
     if (key.id !== undefined) {
       checkName(key.id, add);
-      if (sameName(key.id) === "primary")
-        add("error", `${key.name} の名前 PRIMARY は、主キーのために予約されています`);
-      if (names.has(sameName(key.id))) add("error", `制約とインデックスの名前「${key.id}」が重複しています`);
+      if (sameName(key.id) === "primary") add("error", message("check.keyNamedPrimary", { key: key.name }));
+      if (names.has(sameName(key.id))) add("error", message("check.duplicateKeyName", { name: key.id }));
       names.add(sameName(key.id));
     }
     const types = key.columns.map((n) => {
@@ -183,19 +174,26 @@ function checkKeys(model: Model, t: Table, product: Product, add: Add): void {
     const large = types.findIndex(isLarge);
     if (product.allowsLongKeys && key.kind !== "primary") checkLongKey(key, types, add);
     else if (large >= 0 && !(product.allowsLongKeys && parseType(types[large] ?? "").base === "vector"))
-      add("error", `${key.name}に、${types[large]} 型のカラム ${key.columns[large]} は使えません`);
+      add(
+        "error",
+        message("check.keyColumnType", {
+          key: key.name,
+          type: types[large] ?? "",
+          column: key.columns[large] ?? "",
+        }),
+      );
     else if (types.reduce((sum, type) => sum + keySize(type), 0) > MAX_KEY) {
-      add("error", `${key.name} の大きさが、上限の ${MAX_KEY} バイトを超えます(1 文字を 4 バイトで計算)`);
+      add("error", message("check.longKey", { key: key.name, max: MAX_KEY }));
     }
     if (key.columns.length > product.maxKeyColumns)
-      add("error", `${key.name} のカラムは ${product.maxKeyColumns} 個までです`);
+      add("error", message("check.keyColumns", { key: key.name, max: product.maxKeyColumns }));
   }
 
   const numbered = t.columns.filter((c) => c.identity !== undefined || isSerial(resolveType(model, c)));
-  if (numbered.length > 1) add("error", "自動採番のカラムは、テーブルに 1 つだけ作れます");
+  if (numbered.length > 1) add("error", message("check.identityOnce"));
   for (const c of numbered) {
     if (!isSerial(resolveType(model, c)) && !keys.some((key) => key.columns[0] === c.name)) {
-      within(add, c.name)("error", "自動採番のカラムは、主キーかインデックスの先頭に置いてください");
+      within(add, c.name)("error", message("check.identityNeedsKey"));
     }
   }
 }
@@ -203,7 +201,7 @@ function checkKeys(model: Model, t: Table, product: Product, add: Add): void {
 interface Key {
   kind: "primary" | "unique" | "index";
   /** 画面に出す名前 */
-  name: string;
+  name: Message;
   /** 制約とインデックスの名前。主キーにはない */
   id?: string;
   columns: string[];
@@ -217,15 +215,12 @@ interface Key {
 function checkLongKey(key: Key, types: string[], add: Add): void {
   if (key.kind === "unique") return;
   if (types.reduce((sum, type) => sum + Math.min(partSize(type), MAX_KEY), 0) > MAX_KEY) {
-    add("error", `${key.name} の大きさが、上限の ${MAX_KEY} バイトを超えます(1 文字を 4 バイトで計算)`);
+    add("error", message("check.longKey", { key: key.name, max: MAX_KEY }));
     return;
   }
   types.forEach((type, i) => {
     if (isShortened(type)) {
-      add(
-        "warning",
-        `${key.name} は、${type} 型のカラム ${key.columns[i]} の、先頭の部分だけのものになります`,
-      );
+      add("warning", message("check.prefixIndex", { key: key.name, type, column: key.columns[i] ?? "" }));
     }
   });
 }
@@ -313,7 +308,7 @@ function hasSameOrder(model: Model, parent: Table, r: Relation, product: Product
 }
 
 /** 画面で作るリレーションは、主キーかユニーク制約の並びになる。ユニークなインデックスは選べないので、並びを変えてもらう */
-function wrongOrder(parent: Table, r: Relation, product: Product): string {
+function wrongOrder(parent: Table, r: Relation, product: Product): Message {
   const wanted = r.parent.columns;
   const isSameSet = (k: readonly string[]) =>
     k.length === wanted.length && k.every((c) => wanted.includes(c));
@@ -323,9 +318,15 @@ function wrongOrder(parent: Table, r: Relation, product: Product): string {
   const index = parent.indexes?.find((i) => i.unique && isSameSet(i.columns.map((c) => c.name)));
   const order = (key ?? index?.columns.map((c) => c.name) ?? []).join(", ");
   const fix = key
-    ? "このリレーションを削除して作り直すと、キーと同じ並びになります。名前、子の件数、親を変えたときの動作は、決め直してください"
-    : `インデックス ${index?.name} のカラムを外して足し直し、(${wanted.join(", ")}) の並びにしてください`;
-  return `参照先の ${parent.name}(${wanted.join(", ")}) は、カラムの並びがキーの (${order}) と違います。${product.label} では外部キーを作るときに失敗します。${fix}`;
+    ? message("check.keyOrder.recreate")
+    : message("check.keyOrder.index", { index: index?.name ?? "", columns: wanted.join(", ") });
+  return message("check.keyOrder", {
+    table: parent.name,
+    columns: wanted.join(", "),
+    order,
+    product: product.label,
+    fix,
+  });
 }
 
 function checkRelation(model: Model, r: Relation, product: Product, add: Add): void {
@@ -333,17 +334,18 @@ function checkRelation(model: Model, r: Relation, product: Product, add: Add): v
   if (!parent || !child) return;
   const pointsHere = product.refusesSelfReference && pointsToItself(parent, child, r);
   if (!isReferable(parent, r.parent.columns)) {
-    add(
-      "error",
-      `参照先の ${parent.name}(${r.parent.columns.join(", ")}) が、主キーでもユニークでもありません`,
-    );
+    add("error", message("check.notKey", { table: parent.name, columns: r.parent.columns.join(", ") }));
   } else if (!pointsHere && !hasSameOrder(model, parent, r, product)) {
     add("error", wrongOrder(parent, r, product));
   }
   if (pointsHere) {
     add(
       "error",
-      `${child.name}(${r.child.columns.join(", ")}) が、自分自身を参照しています。いつも成り立つので意味がなく、${product.label} では外部キーを作るときに失敗します。参照する側に別のカラムを選ぶか、このリレーションを削除してください`,
+      message("check.selfReference", {
+        table: child.name,
+        columns: r.child.columns.join(", "),
+        product: product.label,
+      }),
     );
   }
   if (product.allowsLongKeys) {
@@ -353,7 +355,7 @@ function checkRelation(model: Model, r: Relation, product: Product, add: Add): v
       [child, r.child.columns],
     ] as const) {
       if (isTooLong(model, t, names)) {
-        add("error", `${t.name}(${names.join(", ")}) が長すぎて、外部キーに使えません`);
+        add("error", message("check.longForeignKey", { table: t.name, columns: names.join(", ") }));
       }
     }
   }
@@ -363,25 +365,23 @@ function checkRelation(model: Model, r: Relation, product: Product, add: Add): v
     if (!from || !to) return;
     const [a, b] = [referenceType(resolveType(model, from)), referenceType(resolveType(model, to))];
     if (typeError(a, product) || typeError(b, product) || isLarge(a) || isLarge(b)) return;
+    const both = {
+      ...{ parent: `${parent.name}.${name}`, parentType: a },
+      ...{ child: `${child.name}.${to.name}`, childType: b },
+    };
     const result = comparable(a, b);
     if (result === "differs") {
-      const what = parseType(a).base === parseType(b).base ? "桁数か符号" : "型";
-      add("warning", `${parent.name}.${name}(${a})と ${child.name}.${to.name}(${b})は、${what}が違います`);
+      const same = parseType(a).base === parseType(b).base;
+      add("warning", message(same ? "check.sizeDiffers" : "check.typeDiffers", both));
     }
     if (result !== "impossible") return;
-    add(
-      "error",
-      `${parent.name}.${name}(${a})と ${child.name}.${to.name}(${b})は型が合わず、参照できません。数値は、大きさと符号も同じにしてください`,
-    );
+    add("error", message("check.typesDoNotFitMysql", both));
   });
 
   const actions = [r.onDelete, r.onUpdate];
   if (actions.includes("setNull") && hasRequired(child, r))
-    add("error", "SET NULL ですが、子のカラムが必須です");
+    add("error", message("check.setNullRequiredMysql"));
   if (actions.includes("setDefault")) {
-    add(
-      "warning",
-      `SET DEFAULT は、${product.label} では働きません。親を変えると、外部キーの違反で失敗します`,
-    );
+    add("warning", message("check.setDefaultIgnored", { product: product.label }));
   }
 }

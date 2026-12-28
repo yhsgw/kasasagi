@@ -1,7 +1,7 @@
 // ビューの保存形式、元になるものとの関係、検査、DDL。
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, test } from "vitest";
-import { checkDesign, generateDdl } from "../../src/core/dialects/index.ts";
+import { generateDdl } from "../../src/core/dialects/index.ts";
 import { ModelFileError, parseModel, serializeModel } from "../../src/core/file.ts";
 import type { Model, View } from "../../src/core/model.ts";
 import { orderViews, usersOf, viewSources } from "../../src/core/views.ts";
@@ -9,6 +9,7 @@ import { forBigQuery } from "../bigquery-samples.ts";
 import { forMariadb } from "../mariadb-samples.ts";
 import { forMysql } from "../mysql-samples.ts";
 import { forSqlite } from "../sqlite-samples.ts";
+import { checkDesign, say } from "../texts.ts";
 import {
   bigqueryViews,
   mysqlViews,
@@ -35,7 +36,7 @@ const issuesOf = (change: (m: ReturnType<typeof JSON.parse>) => void, model = po
   try {
     parseModel(JSON.stringify(raw));
   } catch (e) {
-    if (e instanceof ModelFileError) return [e.message, ...e.issues.map((i) => i.message)].join("\n");
+    if (e instanceof ModelFileError) return [e.message, ...e.issues.map((i) => say(i.message))].join("\n");
     throw e;
   }
   return "";

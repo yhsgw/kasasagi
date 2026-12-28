@@ -1,7 +1,9 @@
 // モデルを、別の DB のモデルに変換する。元のモデルは変えない。
 // 変換だけで移行が終わることはないので、直したものと直せなかったものを、必ず一緒に返す。
+import { translator } from "../../i18n/message.ts";
 import { dialectOf, findIssues } from "../dialects/index.ts";
 import { isPlainDefault } from "../dialects/mysql/ddl.ts";
+import { placed } from "../issue.ts";
 import {
   type Column,
   compare,
@@ -45,7 +47,7 @@ export function convertModel(source: Model, to: Database): Conversion {
   const notes: ConversionNote[] = [];
   const note: Note = (status, target, message) => notes.push({ status, target, message });
   if (source.schema !== undefined && source.schema !== "public") {
-    const noun = dialectOf(source).schema?.noun ?? "スキーマ";
+    const noun = translator("ja").say(dialectOf(source).schema?.noun ?? "スキーマ");
     note("dropped", source.schema, `${noun}の名前。必要なら「モデルの設定」で決めてください`);
   }
   const keyed = keyColumns(source);
@@ -293,6 +295,6 @@ function addProblems(model: Model, notes: ConversionNote[], stuck: ReadonlySet<s
     // 型を直せなかったカラムは、もう示している
     if (first !== undefined && rest[0] !== undefined && stuck.has(columnKey(first, rest[0]))) continue;
     const target = table ?? relations.get(relation ?? "") ?? model.name;
-    notes.push({ status: "stuck", target, message: [...rest, text].join(": ") });
+    notes.push({ status: "stuck", target, message: translator("ja").say(placed(rest, text)) });
   }
 }
