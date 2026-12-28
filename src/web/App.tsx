@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type Change, countItems } from "../core/changes.ts";
 import type { Mark } from "../core/compare/listing.ts";
 import { visible } from "../core/compare/safe-text.ts";
@@ -274,7 +274,8 @@ export function App({ id }: { id: string }) {
     else diagram.current?.showChange({ tables: [...names], relations: [] });
   }, [apply, selection.tables]);
 
-  useEffect(() => {
+  // 画面に出た時点で、見えている内容に合うキーを受け付ける。描画のあとに回すと、その間のキーが前の内容で扱われる
+  useLayoutEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const typing = isTyping(e.target);
       const within = (area: string) => e.target instanceof Element && e.target.closest(area) !== null;
@@ -296,6 +297,8 @@ export function App({ id }: { id: string }) {
         if (doc && free && !document.conflict && !within(".compare dialog")) {
           // メニューが消える前に、戻る先を決めておく
           if (popup) fileButton.current?.focus();
+          // 開いた直後は、まだ図にフォーカスがない。閉じたあとに、図のキーを使えるようにする
+          else if (window.document.activeElement === window.document.body) diagram.current?.focus();
           setPopup({ type: "open" });
         }
       } else if (within(".compare dialog")) {
