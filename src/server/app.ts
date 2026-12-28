@@ -35,6 +35,8 @@ export interface AppOptions {
   publicPort: number;
   /** ビルド済みの画面の場所。開発時は Vite が配信するので省略する */
   webRoot?: string;
+  /** 思わぬ失敗の記録。端末に出す言語は、起動した側が決める */
+  log: (text: Text) => void;
 }
 
 const ImportRequest = z.strictObject({
@@ -89,7 +91,7 @@ const limitTo = (maxSize: number, text: Message) =>
   bodyLimit({ maxSize, onError: (c) => fail(c, 413, text) });
 
 export function createApp(options: AppOptions): Hono {
-  const { places, token, publicPort, webRoot } = options;
+  const { places, token, publicPort, webRoot, log } = options;
   const hosts = new Set([`127.0.0.1:${publicPort}`, `localhost:${publicPort}`, `[::1]:${publicPort}`]);
   const origins = new Set([...hosts].map((h) => `http://${h}`));
   const app = new Hono();
@@ -105,7 +107,8 @@ export function createApp(options: AppOptions): Hono {
     if (reason !== undefined)
       return fail(c, 422, message("server.fileFailed", { reason, code: code as string }));
     // 詳しい内容は返さず、種類だけを記録する(要求の中身を記録に残さないため)
-    console.error(`エラー: ${error.name}${code ? ` (${code})` : ""}`);
+    const { name } = error;
+    log(code ? message("start.loggedCode", { name, code }) : message("start.logged", { name }));
     return fail(c, 500, code ? message("server.failedCode", { code }) : message("server.failed"));
   });
 

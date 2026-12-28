@@ -5,6 +5,7 @@ import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeF
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { build, type Plugin } from "vite";
+import { REPOSITORY as repository } from "../src/server/program.ts";
 import { completed, type Library, licensesOf, type Used } from "./licenses.ts";
 import { packagedReadme } from "./readme.ts";
 

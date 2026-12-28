@@ -3,7 +3,6 @@ import type pg from "pg";
 import { expect } from "vitest";
 import { type Alteration, type Choices, NOTHING_CHOSEN, planAlter } from "../../src/core/alter/plan.ts";
 import { stepsOf } from "../../src/core/alter/steps.ts";
-import { writeAlteration } from "../../src/core/alter/write.ts";
 import type { Other } from "../../src/core/compare/evaluate.ts";
 import { modelFromCatalog } from "../../src/core/dialects/postgresql/catalog.ts";
 import { ident } from "../../src/core/dialects/postgresql/ddl.ts";
@@ -11,6 +10,7 @@ import { referenceType } from "../../src/core/dialects/postgresql/types.ts";
 import { compare, type Model } from "../../src/core/model.ts";
 import { readForAlter } from "../../src/server/import/postgresql.ts";
 import { dataOf, definitionsOf } from "../alter-samples.ts";
+import { say, writeAlteration } from "../texts.ts";
 
 export async function planFor(
   mine: Model,
@@ -130,7 +130,7 @@ export async function applyChosen(
     for (const c of s.checks?.counts ?? []) {
       expect(sql).toContain(`\n--   ${c.sql}\n`);
       const found = await db.query<{ count: string }>(c.sql).catch((e: Error) => {
-        if (!s.checks?.beyond.some((b) => b.startsWith("この文が失敗するなら")))
+        if (!s.checks?.beyond.some((b) => say(b).startsWith("この文が失敗するなら")))
           throw new Error(`${e.message}\n${c.sql}\n${sql}`);
         unread.push(c.sql);
       });

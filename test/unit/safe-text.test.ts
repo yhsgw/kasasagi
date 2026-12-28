@@ -1,6 +1,6 @@
 // 出力に、端末や CI への命令が残らないこと。
 import { expect, test } from "vitest";
-import { hasCommands, safeJson, safeLine, safeLines, visible } from "../../src/core/compare/safe-text.ts";
+import { hasCommands, safeJson, safeLine, visible } from "../../src/core/compare/safe-text.ts";
 
 test.each([
   ["::error::x", "\\u003a:error::x"],
@@ -15,7 +15,7 @@ test.each([
 });
 
 test("行に分けてから直す", () => {
-  expect(safeLines("a\n::b\r\n c")).toBe("a\n\\u003a:b\\r\n c");
+  expect(["a", "::b\r", " c"].map(safeLine).join("\n")).toBe("a\n\\u003a:b\\r\n c");
   expect(visible("a\u2028b")).toBe("a\\u2028b");
 });
 

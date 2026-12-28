@@ -1,5 +1,6 @@
 // 動かし方による違い。ソースのまま動かすとき(コンテナと開発)と、配布用のパッケージとで、
 // ファイルの置き場所が変わる。パッケージでは、このコードは lib/ の .mjs にまとめられている。
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 export const PACKAGED = !import.meta.url.endsWith(".ts");
@@ -7,6 +8,15 @@ const at = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
 /** 案内に書くコマンド。そのまま打てる形にする。コンテナでは、起動スクリプトを通して動かす */
 export const COMMAND = process.env.KASASAGI_IN_CONTAINER === undefined ? "kasasagi" : "./kasasagi";
+
+export const REPOSITORY = "https://github.com/yhsgw/kasasagi";
+/** この版の文書の URL。配布物には文書が入らないので、動いているものと同じ版のものへ案内する */
+export function documentUrl(path: string): string {
+  const { version } = JSON.parse(
+    readFileSync(at(PACKAGED ? "../package.json" : "../../package.json"), "utf8"),
+  );
+  return `${REPOSITORY}/blob/v${version}/${path}`;
+}
 
 /** ビルド済みの画面 */
 export const WEB_ROOT = at(PACKAGED ? "../web" : "../../dist");

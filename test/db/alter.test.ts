@@ -1,8 +1,8 @@
 // DB を変える SQL を、データのある本物の PostgreSQL に流す。
 // 流した違いは 0 になり、流さなかった違い、データ、図にできない定義は、そのまま残る。
 import { describe, expect, test } from "vitest";
-import { writeAlteration } from "../../src/core/alter/write.ts";
 import { emptyModel, type Model, type Relation, type Table } from "../../src/core/model.ts";
+import { omittedOf, writeAlteration } from "../texts.ts";
 import { applyAlter as apply, idsOf } from "./alter-run.ts";
 import { HOSTS, withDatabase } from "./server.ts";
 
@@ -325,7 +325,11 @@ test.each(HOSTS.flatMap((host) => HELD.map(([name, ...rest]) => [host, name, ...
       await db.query(`${T}${ROWS}${setup}`);
       const a = await apply(mine, db, host, name);
       expect(a.omitted.length).toBeGreaterThan(0);
-      expect(a.omitted.map((o) => o.reason).join("\n")).toMatch(reason);
+      expect(
+        omittedOf(a)
+          .map((o) => o.reason)
+          .join("\n"),
+      ).toMatch(reason);
     });
   },
 );
@@ -363,7 +367,7 @@ test.each(HOSTS.flatMap((host) => UNREFERABLE.map((c) => [host, ...c] as const))
       );
       const a = await apply(mine, db, host, name);
       expect(idsOf(a).included).toEqual(["table:c"]);
-      const held = a.omitted.find((o) => o.difference.object === "relation");
+      const held = omittedOf(a).find((o) => o.difference.object === "relation");
       expect(held?.reason).toMatch(reason);
     });
   },
@@ -401,7 +405,7 @@ test.each(HOSTS)("広げた後の型にだけ入るデフォルトは、もう�
     const mine = model([table("t", column("s", "varchar(9)", { default: "'opened'" }))]);
     const first = await apply(mine, db, host, name);
     expect(idsOf(first)).toEqual({ included: ["column:t.s:type"], omitted: ["column:t.s:default"] });
-    expect(first.omitted[0]?.reason).toBe(
+    expect(omittedOf(first)[0]?.reason).toBe(
       "今の型 varchar(5) に入るかを確かめられません。型を varchar(9) に変えた後に、もう一度作ると SQL になります",
     );
     expect(idsOf(await apply(mine, db, host, name))).toEqual({

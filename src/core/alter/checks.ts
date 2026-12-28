@@ -1,5 +1,6 @@
 // 危険な変更を流す前に、人が確かめる SELECT 文。kasasagi は流さない。
 // どの文も、0 件なら、その変更は失敗せず、値も変わらない。そう言えないときは、言えない理由を書く。
+import { type Message, message } from "../../i18n/message.ts";
 import { idName } from "../compare/diff.ts";
 import { visible } from "../compare/safe-text.ts";
 import { ident } from "../dialects/postgresql/ddl.ts";
@@ -10,13 +11,13 @@ import { isConstant, isKnownCall, isSorted, keySize, MAX_KEY, widening } from ".
 
 export interface Check {
   /** 何を数えているか */
-  text: string;
+  text: Message;
   sql: string;
 }
 export interface Checks {
   counts: Check[];
   /** 件数では確かめられないこと */
-  beyond: string[];
+  beyond: Message[];
   /** どの行でも、失敗せず、値も変わらない */
   fine?: true;
 }
@@ -67,7 +68,7 @@ export class Checker {
     const before = this.from.before(table);
     return `${lineIdent(this.from.schema)}.${lineIdent(before?.name ?? table)}`;
   }
-  private select(text: string, table: string, where?: string): Check {
+  private select(text: Message, table: string, where?: string): Check {
     return { text, sql: `SELECT count(*) FROM ${this.tableName(table)}${where ? ` WHERE ${where}` : ""};` };
   }
   private readonly nothing: Checks = { counts: [], beyond: [] };
@@ -75,9 +76,7 @@ export class Checker {
   private noted(checks: Checks, values: readonly Value[]): Checks {
     if (checks.counts.length === 0 || !values.some((v) => v.kind === "expression" && v.converted))
       return checks;
-    const text =
-      "この文が失敗するなら、型を変えられない値があります。先に、型の変更の SELECT 文で確かめてください";
-    return { ...checks, beyond: [...checks.beyond, text] };
+    return { ...checks, beyond: [...checks.beyond, message("beyond.convertedFirst")] };
   }
 
   /** 流した後の値を、流す前のカラムで書く */
@@ -102,24 +101,27 @@ export class Checker {
     return { kind: "expression", sql: `CAST(${c.default} AS ${type})`, type, constant: true };
   }
 
-  rows(table: string, text: string): Checks {
+  rows(table: string, text: Message): Checks {
     return { counts: [this.select(text, table)], beyond: [] };
   }
   lostValues(table: string, column: string): Checks {
     const old = this.from.before(table)?.column(column);
     if (!old) return this.nothing;
-    return { counts: [this.select("消える値の数", table, `${lineIdent(old.name)} IS NOT NULL`)], beyond: [] };
+    return {
+      counts: [this.select(message("count.lostValues"), table, `${lineIdent(old.name)} IS NOT NULL`)],
+      beyond: [],
+    };
   }
 
   newColumn(table: string, c: Column): Checks {
     const type = this.from.type(c);
-    if (c.identity !== undefined || isSerial(type)) return this.rows(table, "番号が付く行の数");
-    if (c.default === undefined) return this.rows(table, "今ある行の数。1 行でもあれば失敗します");
+    if (c.identity !== undefined || isSerial(type)) return this.rows(table, message("count.numbered"));
+    if (c.default === undefined) return this.rows(table, message("count.failingRows"));
     if (isConstant(c.default, type)) return this.nothing;
-    if (isKnownCall(c.default, type)) return this.rows(table, "値が入る、今ある行の数");
+    if (isKnownCall(c.default, type)) return this.rows(table, message("count.filled"));
     return {
       counts: [],
-      beyond: ["デフォルトの式がこの型に合うかは、件数では確かめられません。合わなければ失敗します"],
+      beyond: [message("beyond.defaultType")],
     };
   }
 
@@ -127,7 +129,7 @@ export class Checker {
     const old = this.from.before(table)?.column(column);
     if (!old) return this.nothing;
     return {
-      counts: [this.select("空の値がある行の数", table, `${lineIdent(old.name)} IS NULL`)],
+      counts: [this.select(message("count.empty"), table, `${lineIdent(old.name)} IS NULL`)],
       beyond: [],
     };
   }
@@ -142,20 +144,18 @@ export class Checker {
     const to = this.from.type(this.from.after(table).columns.find((x) => x.name === column) as Column);
     const loss = lossOf(lineIdent(old.name), old.type, to);
     const counts =
-      loss.where === true
-        ? []
-        : [this.select(loss.inexact ?? "入らない値か、変わる値がある行の数", table, loss.where)];
+      loss.where === true ? [] : [this.select(loss.inexact ?? message("count.changed"), table, loss.where)];
     const limit = { smallint: "32767", integer: "2147483647" }[parsed(to).base];
     if (sequence !== undefined && limit !== undefined)
       counts.push({
-        text: "番号が、新しい型の上限を超えている採番の数",
+        text: message("count.sequence"),
         sql: `SELECT count(*) FROM ${lineIdent(this.from.schema)}.${lineIdent(sequence)} WHERE last_value > ${limit};`,
       });
     if (parsed(old.type).base !== parsed(to).base && parsed(to).base === "numeric")
       for (const key of keys) {
         const values = key.map((c) => this.value(table, c));
         const same = this.duplicates(table, values);
-        if (same) counts.push({ ...same, text: "型を変えると重なる値の組の数" });
+        if (same) counts.push({ ...same, text: message("count.newDuplicates") });
       }
     const checks: Checks = { counts, beyond: [], ...(counts.length === 0 ? { fine: true as const } : {}) };
     return counts.length > 1 ? this.noted(checks, [this.value(table, column)]) : checks;
@@ -168,7 +168,7 @@ export class Checker {
     const most = { smallint: "32767", integer: "2147483647", bigint: "9223372036854775807" }[parsed(to).base];
     const v = this.value(table, column);
     if (!old || most === undefined || v.kind !== "expression") return this.nothing;
-    const text = "上限の値がある行の数。あると、次の番号を決められず失敗します";
+    const text = message("count.highest");
     return this.noted({ counts: [this.select(text, table, `${v.sql} = ${most}`)], beyond: [] }, [v]);
   }
 
@@ -181,10 +181,9 @@ export class Checker {
     const beyond = this.unusable(table, columns);
     if (primary) {
       const empty = found.map((v) => `${v.sql} IS NULL`);
-      if (empty.length > 0) counts.push(this.select("空の値がある行の数", table, empty.join(" OR ")));
+      if (empty.length > 0) counts.push(this.select(message("count.empty"), table, empty.join(" OR ")));
     }
-    if (values.some((v) => v.kind === "unknown"))
-      beyond.push("新しく足すカラムの値が分からないので、重なるかを件数では確かめられません");
+    if (values.some((v) => v.kind === "unknown")) beyond.push(message("beyond.newValues"));
     const same = this.duplicates(table, values);
     if (same) counts.push(same);
     const long = this.lengths(table, columns);
@@ -198,25 +197,20 @@ export class Checker {
     const where = found.map((v) => `${v.sql} IS NOT NULL`).join(" AND ");
     const keys = found.filter((v) => !v.constant).map((v) => v.sql);
     return {
-      text: "重なっている値の組の数",
+      text: message("count.duplicates"),
       sql: `SELECT count(*) FROM (SELECT 1 FROM ${this.tableName(table)} WHERE ${where}${keys.length > 0 ? ` GROUP BY ${keys.join(", ")}` : ""} HAVING count(*) > 1) AS d;`,
     };
   }
 
   /** 値に関係なく、キーやインデックスに使えないかもしれないカラム */
-  private unusable(table: string, columns: readonly string[]): string[] {
-    const beyond: string[] = [];
+  private unusable(table: string, columns: readonly string[]): Message[] {
+    const beyond: Message[] = [];
     for (const name of columns) {
       const c = this.from.after(table).columns.find((x) => x.name === name) as Column;
       const type = this.from.type(c);
-      if (!isSorted(type))
-        beyond.push(
-          `${idName(name)} の型 ${type} を、キーやインデックスに使えるかは、件数では確かめられません。使えなければ失敗します`,
-        );
+      if (!isSorted(type)) beyond.push(message("beyond.keyType", { name: idName(name), type }));
       if (this.from.generated(table, name))
-        beyond.push(
-          `生成列 ${idName(name)} を、キーやインデックスに使えるかは、件数では確かめられません。仮想(VIRTUAL)の生成列なら失敗します`,
-        );
+        beyond.push(message("beyond.keyGenerated", { name: idName(name) }));
     }
     return beyond;
   }
@@ -246,19 +240,12 @@ export class Checker {
     if (unknown)
       return {
         counts: [],
-        beyond: ["長い値(2,700 バイトほど)があると失敗しますが、件数では確かめられません"],
+        beyond: [message("beyond.long")],
       };
     if (sizes.length === 0 && fixed <= MAX_KEY) return this.nothing;
-    if (sizes.length === 0)
-      return { counts: [], beyond: ["カラムの長さの合計が大きいので、長い値があると失敗します"] };
+    if (sizes.length === 0) return { counts: [], beyond: [message("beyond.longColumns")] };
     return {
-      counts: [
-        this.select(
-          "長くて失敗するかもしれない値がある行の数",
-          table,
-          `${sizes.join(" + ")} > ${MAX_KEY - fixed}`,
-        ),
-      ],
+      counts: [this.select(message("count.long"), table, `${sizes.join(" + ")} > ${MAX_KEY - fixed}`)],
       beyond: [],
     };
   }
@@ -274,21 +261,15 @@ export class Checker {
     );
     const own = values.flatMap((v) => (v.kind === "expression" ? [v.sql] : []));
     const beyond = r.child.columns.flatMap((c) => [
-      ...(this.from.loose(r.child.table, c)
-        ? [
-            `${idName(c)} は、違う文字を同じとみなす照合順序です。参照先と照合順序が違うと、PostgreSQL 18 以降では失敗します。件数では確かめられません`,
-          ]
-        : []),
+      ...(this.from.loose(r.child.table, c) ? [message("beyond.looseCollation", { name: idName(c) })] : []),
       ...(this.from.generated(r.child.table, c)
-        ? [
-            `生成列 ${idName(c)} から参照できるかは、件数では確かめられません。仮想(VIRTUAL)の生成列か、生成列を書き換える ON DELETE、ON UPDATE なら失敗します`,
-          ]
+        ? [message("beyond.generatedReference", { name: idName(c) })]
         : []),
     ]);
     if (own.length < values.length || (parent && parents.some((p) => p.kind !== "expression")))
       return {
         counts: [],
-        beyond: [...beyond, "新しく足すカラムの値が分からないので、親のない行を件数では確かめられません"],
+        beyond: [...beyond, message("beyond.newParents")],
       };
     const filled = own.map((x) => `${x} IS NOT NULL`).join(" AND ");
     const pairs = parents.map((p, i) => {
@@ -303,7 +284,7 @@ export class Checker {
     const checks = {
       counts: [
         {
-          text: parent ? "親のない行の数" : "親のない行の数。参照先は、この SQL で作る空のテーブルです",
+          text: message(parent ? "count.orphans" : "count.orphansNew"),
           sql: `SELECT count(*) FROM ${this.tableName(r.child.table)} AS c WHERE ${filled}${missing};`,
         },
       ],

@@ -1,6 +1,7 @@
 // 変更を選び、SQL と要約にするところ。DB の代わりに、読んだ結果を手で作る。
 
 import { execFileSync } from "node:child_process";
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { lineIdent } from "../../src/core/alter/checks.ts";
 import { castKey, type Facts } from "../../src/core/alter/facts.ts";
@@ -8,11 +9,15 @@ import { includeOption, normalId, renameOption } from "../../src/core/alter/opti
 import { type Choices, NOTHING_CHOSEN, planAlter } from "../../src/core/alter/plan.ts";
 import { inOrder } from "../../src/core/alter/renames.ts";
 import { sequenceName } from "../../src/core/alter/sequences.ts";
-import { alterationJson, writeAlteration } from "../../src/core/alter/write.ts";
 import { idFor } from "../../src/core/compare/diff.ts";
 import type { Other } from "../../src/core/compare/evaluate.ts";
+import { renamesFrom } from "../../src/core/compare/renames.ts";
 import { hasCommands, safeJson } from "../../src/core/compare/safe-text.ts";
+import { parseModel } from "../../src/core/file.ts";
 import { emptyModel, type Model, type Table } from "../../src/core/model.ts";
+import { scramble } from "../adopt-samples.ts";
+import { random } from "../generate.ts";
+import { alterationJson, omittedOf, problemsOf, writeAlteration } from "../texts.ts";
 
 const NOTHING: Facts = {
   names: new Set(),
@@ -128,7 +133,7 @@ test("権限が足りずに見えないかもしれないものからは、作�
   const { plan } = written(mine, now);
   expect(plan.included).toEqual([]);
   expect(plan.omitted.map((o) => [o.risk, o.difference.id])).toEqual([["unsure", "table:u"]]);
-  expect(plan.omitted[0]?.reason).toContain("権限が足りず");
+  expect(omittedOf(plan)[0]?.reason).toContain("権限が足りず");
 });
 
 test("型ドメインのカラムは、もとの型で書く。使っているものがあれば、型は変えない", () => {
@@ -277,7 +282,7 @@ describe("指定した変更", () => {
     },
   );
   const problems = (mine: Model, ...include: string[]) =>
-    planAlter(mine, now, NOTHING, { ...NOTHING_CHOSEN, include: new Set(include) }).problems;
+    problemsOf(planAlter(mine, now, NOTHING, { ...NOTHING_CHOSEN, include: new Set(include) }));
 
   test("ない id、作れない id は、理由を付けて返す", () => {
     expect(problems(model(table("t")), "column:t.y")).toEqual([
@@ -294,7 +299,9 @@ describe("指定した変更", () => {
     const mine = model(table("t", { name: "x", type: "text" }, { name: "y", type: "text" }));
     const plan = planAlter(mine, partial, NOTHING, { ...NOTHING_CHOSEN, include: new Set(["column:t.y"]) });
     expect(plan.included).toEqual([]);
-    expect(plan.problems).toEqual([{ id: "column:t.y", reason: expect.stringContaining("権限"), needs: [] }]);
+    expect(problemsOf(plan)).toEqual([
+      { id: "column:t.y", reason: expect.stringContaining("権限"), needs: [] },
+    ]);
   });
 
   test("何も指定しなくても入る変更を指定しても、同じ SQL になる", () => {
@@ -321,7 +328,7 @@ describe("指定した変更", () => {
     };
     const plan = (...include: string[]) =>
       planAlter(model(p, table("c", code)), before, facts, { ...NOTHING_CHOSEN, include: new Set(include) });
-    expect(plan("unique:p.k").problems).toEqual([
+    expect(problemsOf(plan("unique:p.k"))).toEqual([
       { id: "unique:p.k", reason: expect.any(String), needs: ["relation:c.fk"] },
     ]);
     expect(plan("unique:p.k").included).toEqual([]);
@@ -438,7 +445,7 @@ describe("自動採番のあるカラムに、デフォルトを付けるとき"
   });
   test("自動採番を外すと指定すれば、デフォルトも、ほかの安全な変更も入る", () => {
     const plan = planned("column:t.v:identity");
-    expect(plan.problems).toEqual([]);
+    expect(problemsOf(plan)).toEqual([]);
     expect(plan.omitted).toEqual([]);
   });
 });
@@ -468,4 +475,32 @@ test("使っているものがある型の変更では、件数で分からな�
   const plain = written(mine, now, {}, true, { include });
   expect(plain.sql).toContain("-- 確かめる(0 件ならよい): ");
   expect(plain.sql).not.toContain("注意: CHECK");
+});
+
+test.each(readdirSync("examples"))("例のモデルでも、日英で同じ SQL になる: %s", (file) => {
+  const example = parseModel(readFileSync(`examples/${file}`, "utf8"));
+  let changes = 0;
+  for (let seed = 1; seed <= 15; seed++) {
+    const { mine, theirs } = scramble(example, random(seed), 6);
+    for (const [to, from] of [
+      [mine, theirs],
+      [theirs, mine],
+    ] as const) {
+      const first = planAlter(to, other(from), NOTHING, NOTHING_CHOSEN);
+      const include = new Set(first.omitted.flatMap((o) => o.include ?? []));
+      const renames = renamesFrom(first.candidates, to, from);
+      for (const choices of [
+        NOTHING_CHOSEN,
+        { ...NOTHING_CHOSEN, include },
+        { ...NOTHING_CHOSEN, renames },
+      ]) {
+        const plan = planAlter(to, other(from), NOTHING, choices);
+        // 同じことは、書く関数の中で確かめる
+        for (const transaction of [true, false])
+          alterationJson(plan, writeAlteration(plan, { transaction }).sql, file);
+        changes += plan.included.length;
+      }
+    }
+  }
+  expect(changes).toBeGreaterThan(50);
 });

@@ -103,17 +103,21 @@ describe("API の応答", () => {
   });
 
   const send = async (database: string, connection: object) => {
-    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const logs: unknown[] = [];
     const body = { database, name: "x", schema: "public", connection: { ...SECRET, ...connection } };
     const headers = { host: "127.0.0.1:5178", "x-kasasagi-token": "t", origin: "http://127.0.0.1:5178" };
-    const app = createApp({ places: new Places(), token: "t", publicPort: 5178 });
+    const app = createApp({
+      places: new Places(),
+      token: "t",
+      publicPort: 5178,
+      log: (text) => logs.push(text),
+    });
     const res = await app.request("http://127.0.0.1:5178/api/import", {
       method: "POST",
       headers: { ...headers, "content-type": "application/json" },
       body: JSON.stringify(body),
     });
-    const logged = JSON.stringify(log.mock.calls);
-    log.mockRestore();
+    const logged = JSON.stringify(logs);
     return { status: res.status, body: (await res.json()) as { error: unknown }, logged };
   };
 
@@ -132,5 +136,20 @@ describe("API の応答", () => {
     expect(found.status).toBe(502);
     expect(found.body.error).toEqual({ key: expect.stringMatching(/^source\./) });
     expect(found.logged).toBe("[]");
+  });
+
+  test("思わぬ失敗の記録には、種類だけを残す", async () => {
+    const logs: Text[] = [];
+    const places = new Places();
+    const error = Object.assign(new Error(raw), { code: "EWHAT", path: SECRET.host });
+    vi.spyOn(places, "listRecent").mockRejectedValue(error);
+    const app = createApp({ places, token: "t", publicPort: 5178, log: (text) => logs.push(text) });
+    const headers = { host: "127.0.0.1:5178", "x-kasasagi-token": "t", origin: "http://127.0.0.1:5178" };
+    const res = await app.request("http://127.0.0.1:5178/api/recent", { headers });
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: { key: "server.failedCode", params: { code: "EWHAT" } } });
+    expect(logs.map((text) => LANGUAGES.map((l) => translator(l).say(text)))).toEqual([
+      ["エラー: Error (EWHAT)", "Error: Error (EWHAT)"],
+    ]);
   });
 });

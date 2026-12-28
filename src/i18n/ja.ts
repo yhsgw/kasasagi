@@ -1357,4 +1357,360 @@ export const ja = {
   "newName.reserved": "「{name}」は、Windows で使えない名前です",
   "newName.long": "名前が長すぎます。日本語なら 70 文字、英数字なら 210 文字までにしてください",
   "newName.taken": "同じ名前のファイルがあります: {name}",
+  // 変更用の SQL。危険の分類。[ ] に入れるか、件数の前に置く
+  "risk.loses": "失う",
+  "risk.mayFail": "失敗しうる",
+  "risk.cannot": "作れない",
+  "risk.rename": "改名かもしれない",
+  "risk.unsure": "言い切れない",
+  "risk.outside": "対象外",
+  // 変更用の SQL。DB に対してすること
+  "action.add": "{object}を足す",
+  "action.drop": "{object}を消す",
+  "action.name": "{object}の名前",
+  "action.change": "{what}を変える",
+  "action.values": "{what}を {from} から {to} に変える",
+  "action.setNotNull": "必須を なし から あり に変える",
+  "action.dropNotNull": "必須を あり から なし に変える",
+  "action.renameKey": "主キーの名前も {from} から {to} に変える",
+  "action.rename": "{from} を {to} に改名する",
+  "action.renameTemporary": "仮の名前 {from} を {to} に変える",
+  "action.recreate": "新しい定義で付け直す",
+  "action.detach": "外部キーをいったん外す(あとで付け直す)",
+  "action.reattach": "外した外部キーを付け直す",
+  "action.reattachAs": "外した外部キーを付け直す。名前は {name} にする",
+  // 変更用の SQL。変更の影響を受けるもの
+  "use.named": "{kind} {name}",
+  "use.unique": "ユニーク制約",
+  "use.generatedColumn": "生成列",
+  "use.function": "関数",
+  "use.publication": "パブリケーション",
+  "use.otherDefinition": "ほかの定義",
+  "use.privileges": "付けた権限",
+  // 変更用の SQL。安全でない理由と、SQL にしない理由
+  "hold.unreadable": "DB から読めないので、比べられません",
+  "hold.unreadableBecause": "DB から読めないので、比べられません({kind})",
+  "hold.unsure": "同じとも違うとも言い切れません",
+  "hold.description": "論理名とコメントの違いは、対象にしていません",
+  "hold.order": "PostgreSQL では、カラムの順番を変えられません",
+  "hold.view": "ビューの SQL は作りません",
+  "hold.renameView": "ビューの改名の SQL は作りません",
+  "hold.noSql": "この違いを直す SQL は作れません",
+  "hold.losesPrimaryKey": "主キーがなくなります",
+  "hold.losesUnique": "重なる値を防ぐ制約がなくなります",
+  "hold.losesForeignKey": "親のない行を防ぐ制約がなくなります",
+  "hold.losesIndex": "インデックスがなくなり、遅くなることがあります",
+  "hold.losesData": "中のデータが消えます",
+  "hold.keyValues": "重なる値か空の値があると失敗します",
+  "hold.duplicates": "重なる値があると失敗します",
+  "hold.orphans": "親のない行があると失敗します",
+  "hold.longValues": "長い値(2,700 バイトほど)があると失敗します",
+  "hold.onlyInModel": "モデルだけにある {names} と、名前だけが違うのかもしれません",
+  "hold.onlyInDatabase": "DB だけにある {names} と、名前だけが違うのかもしれません",
+  "hold.optionsLost": "付け直すので、図にできない指定({options})は消えます",
+  "hold.alsoDropped": "一緒に消えるもの: {items}",
+  "hold.triggerColumn": "{triggers} の関数がこのカラムを使っていれば、流したあとの書き込みが失敗します",
+  "hold.blocked":
+    "使っているものがあるので、このままでは失敗します: {uses}。先に、それを消すか、使わないように直してください",
+  "hold.longName": "名前 {name} が長く、DB で途中までになります",
+  "hold.longConstraint": "名前が長く、DB で途中までになります",
+  "hold.nameTaken": "名前 {name} が、DB のほかのもので使われています",
+  "hold.constraintTaken": "名前 {name} が、このテーブルのほかの制約で使われています",
+  "hold.systemName": "{name} は、PostgreSQL が使う名前です",
+  "hold.keyRenamed": "この名前を使う SQL があると、動かなくなります",
+  "hold.unsortable": "型 {type} を、キーやインデックスに使えるかを確かめられません",
+  "hold.unknownType": "型 {type} が DB で使えるかを、確かめられません",
+  "hold.sameKeys":
+    "主キーとユニーク制約に、同じカラムのものがあります。PostgreSQL は 1 つにまとめるので、モデルのとおりになりません",
+  "hold.unknownDefault": "{name} のデフォルトが DB で使えるかを、確かめられません",
+  "hold.generated": "生成列です。モデルでは、式を扱えません",
+  "hold.notNull": "空の値があると失敗します。確かめる間は、表を読み書きできません",
+  "hold.replicaIdentity": "レプリケーションで行を見分けるカラムなら、失敗します",
+  "hold.identityLost": "採番が止まり、値を書かない INSERT が失敗します",
+  "hold.identityAdded": "値を書いた INSERT の動きが変わります。番号は、今ある最大の値の次から始めます",
+  "hold.identityMode": "値を書いた INSERT の動きが変わります",
+  "hold.numbered": "今ある行にも番号が付き、表の全部の行を書き直します",
+  "hold.filled":
+    "定数だと確かめられないデフォルトです。今ある行にも値が入り、表の全部の行を書き直すことがあります",
+  "hold.required": "必須でデフォルトがないので、行があると失敗します",
+  "hold.withPrimaryKey": "主キーと一緒に付けるカラムです",
+  "hold.domain": "DB の型 {name} は、条件の付いた独自の型(DOMAIN)です",
+  "hold.collation": "型を変えると、カラムの照合順序の指定が消えます",
+  "hold.identityOptions": "開始値や増分などを指定した採番のカラムです",
+  "hold.typeValues": "値が変わるか、今の値によって失敗することがあります",
+  "hold.typeUses":
+    "失敗するか、図にできない定義が変わるおそれがあります。使っているか、使っているかもしれないもの: {uses}",
+  "hold.typeBlocked": "残っていると失敗するもの: {uses}。先に消し、型を変えたあとに作り直してください",
+  "hold.oldDefault": "今のデフォルトを、新しい型に直せるかを確かめられません",
+  "hold.unknownSequence": "採番に使っているシーケンスが分かりません",
+  "hold.serial":
+    "serial の採番を作り直す必要があります。自動採番(IDENTITY)への変更も含めて、SQL を作りません",
+  "hold.noCast": "{from} から {to} への変換がありません。新しいカラムを作って、値を移してください",
+  "hold.defaultStays": "今のデフォルトを、新しい型に直せません。先にデフォルトを外してください",
+  "hold.nextval": "採番が止まるか、番号が変わります",
+  "hold.domainRules": "DB の型 {name} の条件に合うかを、確かめられません",
+  "hold.defaultType": "このデフォルトが、カラムの型に合うかを確かめられません",
+  "hold.defaultLater":
+    "今の型 {before} に入るかを確かめられません。型を {after} に変えた後に、もう一度作ると SQL になります",
+  "hold.rebuildIndex": "今のインデックスを消して、作り直す必要があります",
+  "hold.unlogged": "参照先の {name} は UNLOGGED のテーブルなので、普通のテーブルからは参照できません",
+  "hold.looseCollation":
+    "参照先の {name} は、違う文字を同じとみなす照合順序です。参照する側も同じ照合順序でないと、DB が断ることがあります",
+  "hold.unusableKey": "参照先のキーに、図にできない指定があります",
+  "hold.noChild": "子のテーブルがありません",
+  "hold.notKeyYet": "参照先のカラムが、DB ではまだ主キーでもユニークでもありません",
+  "hold.referenceType": "参照先の DB の型と、合わないことがあります",
+  "hold.partition": "パーティションに分けたテーブルです。変更が、ほかのテーブルにも及びます",
+  "hold.inheritance": "継承で、ほかのテーブルとつながっています。変更が、ほかのテーブルにも及びます",
+  "hold.typed": "型から作ったテーブルです。変更が、ほかのテーブルにも及びます",
+  "hold.rowType": "このテーブルの行の型を、ほかで使っています。変更が、ほかのテーブルにも及びます",
+  "hold.renamed": "前の名前を使うプログラムの SQL と関数は、流した瞬間から失敗します。一緒に直してください",
+  "hold.resetDefault": "型と一緒に、モデルのデフォルトを付け直します",
+  // 変更用の SQL。変更どうしの関係で、SQL にしない理由
+  "hold.together": "ほかの変更と一緒でないと、成り立たない設計になります",
+  "hold.notDrawn": "図にできない定義なので、SQL を作れません",
+  "hold.unknownId": "今の違いの中に、この id はありません",
+  "hold.unknownIdRenamed":
+    "今の違いの中に、この id はありません。改名したものは、モデルの名前で書いてください",
+  "hold.missingChoices": "先に要る変更が、指定されていません",
+  "hold.again": "この SQL を流したあとに、もう一度作ってください",
+  "hold.sequenceName":
+    "{column} の採番の名前が、一緒に足す {name} とぶつかります。{name} を足したあとに、もう一度作ると SQL になります",
+  "hold.reattachOptions":
+    "外部キー {name} を外して付け直す必要がありますが、図にできない指定({options})があります",
+  "hold.linkedType": "外部キーでつながる {column} の型を、一緒に変えられません",
+  "hold.inUse": "ほかの定義が使っているので、これだけを変えると失敗します",
+  "hold.needsFirst": "先に要る {name} の変更を、SQL に含めていません",
+  // 変更用の SQL。表が止まる時間
+  "time.checksRows": "表の全部の行を確かめます。終わるまで、この表は読み書きできません",
+  "time.rewrites": "表の全部の行を書き直します。終わるまで、この表は読み書きできません",
+  "time.mayRewrite": "表の全部の行を書き直すことがあります。終わるまで、この表は読み書きできません",
+  "time.foreignKeys": "外部キーを確かめ直すことがあります",
+  "time.linked": "外部キーでつながる {tables} も止まります",
+  "time.buildsKey": "作り終わるまで、この表は読み書きできません",
+  "time.buildsIndex": "作り終わるまで、この表に書き込めません(読むことはできます)",
+  "time.buildsIndexLocked":
+    "作り終わるまで、この表に書き込めません。同じトランザクションで表も変えるので、読むこともできません",
+  "time.waitsParent":
+    "{table} に書き込んでいる処理が終わるのを待ち、その間は {table} への書き込みも止まります",
+  "time.untilCommit":
+    "1 つのトランザクションで流すので、先に変えた表も、最後の COMMIT まで止まったままになります",
+  // 変更用の SQL。流す前に確かめる SELECT 文が、数えているもの
+  "count.lostRows": "消える行の数",
+  "count.lostValues": "消える値の数",
+  "count.numbered": "番号が付く行の数",
+  "count.failingRows": "今ある行の数。1 行でもあれば失敗します",
+  "count.filled": "値が入る、今ある行の数",
+  "count.empty": "空の値がある行の数",
+  "count.changed": "入らない値か、変わる値がある行の数",
+  "count.converted": "変換される値の数です。変わる値だけを数えることはできません",
+  "count.unreadable": "変換される値の数です。読めない値が 1 つでもあれば失敗しますが、件数では分かりません",
+  "count.zoned":
+    "読み替えられる値の数です。どう変わるかは、流すときの接続の時間帯で決まります。SHOW TimeZone で確かめてください",
+  "count.inexact": "大きいので、正確に表せないかもしれない値がある行の数",
+  "count.sequence": "番号が、新しい型の上限を超えている採番の数",
+  "count.newDuplicates": "型を変えると重なる値の組の数",
+  "count.duplicates": "重なっている値の組の数",
+  "count.highest": "上限の値がある行の数。あると、次の番号を決められず失敗します",
+  "count.long": "長くて失敗するかもしれない値がある行の数",
+  "count.orphans": "親のない行の数",
+  "count.orphansNew": "親のない行の数。参照先は、この SQL で作る空のテーブルです",
+  // 変更用の SQL。型を変えると、エラーにならずに起きること
+  "silent.rounded": "入りきらない小数は、エラーにならずに丸められます",
+  "silent.trailingSpaces": "末尾の空白は、エラーにならずに消えることがあります",
+  "silent.format": "日時や小数の書き方は、エラーにならずに、流すときの接続の設定で変わります",
+  "silent.zeros": "前の 0 や空白は、エラーにならずに消えます",
+  "silent.boolean": "t、yes、1 などは、エラーにならずに true か false になります",
+  "silent.lowercase": "大文字は、エラーにならずに小文字になります",
+  "silent.rewritten": "読めた値も、書き方が、エラーにならずに変わることがあります",
+  "silent.nearest": "正確に表せない値は、エラーにならずに近い値になります",
+  "silent.times": "細かい時刻は、エラーにならずに丸められます",
+  "silent.timeLost": "時刻は、エラーにならずに消えます",
+  "silent.zoned": "値は、エラーにならずに、流すときの接続の時間帯で読み替えられます",
+  "silent.jsonKeys": "重なったキーは最後の 1 つだけが残り、項目の順番と空白も、エラーにならずに変わります",
+  "silent.lost": "値の一部が、エラーにならずに失われることがあります",
+  // 変更用の SQL。件数では確かめられないこと。前に「注意: 」が付く
+  "beyond.default":
+    "デフォルトが型に合わないと、流すときか、次の INSERT で失敗します。件数では確かめられません",
+  "beyond.identityLost":
+    "行の数では確かめられません。値を書かない INSERT がないかを、プログラムで確かめてください",
+  "beyond.identityMode":
+    "行の数では確かめられません。採番のカラムに値を書く INSERT がないかを、プログラムで確かめてください",
+  "beyond.users":
+    "{uses} が、新しい型で使えるかは、件数では確かめられません。使えなければ失敗します。写しの DB で一度流して確かめてください",
+  "beyond.triggers":
+    "{triggers} の関数が、新しい型で動くかは、件数では確かめられません。動かなければ、流したあとの書き込みが失敗します",
+  "beyond.newDefault":
+    "デフォルトが、新しい型に入るかは、件数では確かめられません。入らなければ、流したあとの、値を書かない INSERT が失敗します",
+  "beyond.convertedFirst":
+    "この文が失敗するなら、型を変えられない値があります。先に、型の変更の SELECT 文で確かめてください",
+  "beyond.defaultType": "デフォルトの式がこの型に合うかは、件数では確かめられません。合わなければ失敗します",
+  "beyond.newValues": "新しく足すカラムの値が分からないので、重なるかを件数では確かめられません",
+  "beyond.newParents": "新しく足すカラムの値が分からないので、親のない行を件数では確かめられません",
+  "beyond.keyType":
+    "{name} の型 {type} を、キーやインデックスに使えるかは、件数では確かめられません。使えなければ失敗します",
+  "beyond.keyGenerated":
+    "生成列 {name} を、キーやインデックスに使えるかは、件数では確かめられません。仮想(VIRTUAL)の生成列なら失敗します",
+  "beyond.long": "長い値(2,700 バイトほど)があると失敗しますが、件数では確かめられません",
+  "beyond.longColumns": "カラムの長さの合計が大きいので、長い値があると失敗します",
+  "beyond.looseCollation":
+    "{name} は、違う文字を同じとみなす照合順序です。参照先と照合順序が違うと、PostgreSQL 18 以降では失敗します。件数では確かめられません",
+  "beyond.generatedReference":
+    "生成列 {name} から参照できるかは、件数では確かめられません。仮想(VIRTUAL)の生成列か、生成列を書き換える ON DELETE、ON UPDATE なら失敗します",
+  // 変更用の SQL。流したあとに、人がすること
+  "after.views": "{views} は動き続けますが、ビューのカラムの名前は前のままです",
+  "after.triggers": "{triggers} の関数の本文は変わりません。前の名前が書いてあれば、直してください",
+  // 変更用の SQL の中のコメント
+  "sql.title": "DB を、モデル {name} に合わせる SQL(PostgreSQL、スキーマ {schema})",
+  "sql.notRun":
+    "kasasagi は、この SQL を DB に流していません。読んで確かめ、写しを取ってから流してください。",
+  "sql.stale": "作ったあとに DB が変わっていれば、作り直してください。",
+  "sql.locks":
+    "どの変更も、ほかの処理が終わるのを待つ間、表への読み書きを止めます。先に lock_timeout を設定してください。",
+  "sql.left": "注意: 含めていない変更が {count} 件あります。流しても、その違いは残ります(末尾に一覧)。",
+  "sql.risky": "注意: 指定して含めた、データを失うか失敗しうる変更が {count} 件あります。",
+  "sql.riskyCheck":
+    "SELECT 文があれば、流す前に確かめてください。確かめたあとの書き込みで、結果が変わることもあります。",
+  "sql.riskyBeyond": "「注意」と書いたことは、件数が 0 でも確かめられていません。",
+  "sql.guide": "止めずに変える手順: {url}",
+  "sql.labeled": "[{risk}] {text}",
+  "sql.time": "[時間] {text}",
+  "sql.empty": "SQL にした変更はありません。",
+  "sql.hidden": "{table}: この表には、図にできない定義があります: {items}",
+  "sql.hiddenKind": "{kind} {count} 件",
+  "sql.check": "確かめる(0 件ならよい): {text}",
+  "sql.checkPartly": "確かめる(0 件でも、下の注意が残ります): {text}",
+  "sql.fine": "この型の組では、どの行の値も変わらず、値のために失敗することもありません",
+  "sql.beyond": "注意: {text}",
+  "sql.noCount": "行の数では確かめられません",
+  "sql.rowSecurity":
+    "行レベルセキュリティのある表です。見えない行は数えられないので、先に SET row_security = off; を流してください",
+  "sql.leftList": "含めていない変更 {count} 件",
+  "sql.isRename": "改名なら {option}",
+  "sql.isOther": "別のものなら {options}",
+  "sql.isOtherEither": "別のものなら {options}(片方だけでもよい)",
+  "sql.decide": "どちらかを決めて、指定を足してください。まとめて付けられます",
+  // 変更用の SQL の要約。端末に出す
+  "summary.included": "SQL にした変更 {count} 件",
+  "summary.none": "SQL にした変更はありません",
+  "summary.checks": "流す前に確かめる SELECT 文を、SQL の中のコメントに書いています",
+  "summary.beyond": "件数では確かめられないことも、SQL の中に「注意」と書いています",
+  "summary.left": "SQL に含めていない変更 {count} 件(流しても、この違いは残ります)",
+  "summary.group": "{risk} {count} 件",
+  "summary.include": "含めるには {options}",
+  "summary.same": "比べた範囲では、ほかに違いはありません",
+  "summary.notDrawn": "図にできないので、比べていない定義 {count} 件",
+  // コマンド
+  "cli.unexpected": "思わぬ失敗で終わりました({code})",
+  "cli.unknownCommand": "check、ddl、compare、alter のどれかを指定してください",
+  "cli.localDbAlone": "--local-db は --db と一緒に使ってください",
+  "cli.noFile": "モデルのファイルを指定してください",
+  "cli.manyFiles": "モデルのファイルは 1 つだけ指定してください",
+  "cli.choices": "{option} に使える値は {values} です",
+  "cli.cannotOpen": "ファイルを開けません: {file}",
+  "cli.tooLarge": "ファイルが大きすぎます({limit}MB まで): {file}",
+  "cli.modelName": "モデルのファイルの名前は .kasasagi.json で終わるようにしてください",
+  "cli.noIssues": "{file}: 誤りはありません",
+  "cli.issues": "{file}: エラー {errors} 件、注意 {warnings} 件",
+  "cli.error": "エラー {text}",
+  "cli.warning": "注意 {text}",
+  "cli.written": "{file} に書きました",
+  "cli.designErrors": "設計にエラーが {count} 件あるので、{what} を出しません",
+  "cli.unsafeOutput":
+    "コメントなどに、端末や CI への命令として読まれる文字(:: で始まる行、##[、制御文字)があるので、画面には出しません。--output でファイルに書いてください",
+  "cli.outputIsModel": "--output に、モデルのファイルは指定できません",
+  "cli.outputFailed": "--output のファイルに書けません({code})",
+  "cli.alterDatabase":
+    "alter を使えるのは、PostgreSQL のモデルだけです。このモデルは {database} 用です。違いは compare で確かめられます",
+  "cli.alterNeedsDb": "alter には --db を指定してください。環境変数で指定した DB の定義を読みます",
+  "cli.alterEmpty":
+    "DB に、見えるテーブルが 1 つもありません。接続先、スキーマ、利用者の権限を確認してください。空の DB に初めて作るときは、ddl を使ってください",
+  "cli.includeNotNeeded": "{id} は、--include で指定しなくても SQL に入ります",
+  "cli.alterShown": "DB を、モデル {name} に合わせる SQL です。DB には流していません。",
+  "cli.alterWritten": "DB を、モデル {name} に合わせる SQL を {file} に書きました。DB には流していません。",
+  "cli.alterProblems": "指定された変更に、SQL にできないものがあるので、SQL を出しません",
+  "cli.includeTogether": "一緒に指定するもの: {options}",
+  "cli.oneSource": "--db か --with のどちらか 1 つを指定してください",
+  "cli.schemaAlone": "--schema は --db と一緒に使ってください",
+  "cli.unknownAccept": "--accept の id が、今の違いの中にありません: {id}",
+  "cli.hiddenAccept": "権限が足りずに見えていないものは、確認済みにできません: {id}",
+  "cli.reviewsNotWritten": "確認済みの記録を書けません({code})",
+  "cli.reviewsAdded": "{file} に {count} 件を足しました",
+  "cli.reviewsNotOpened": "確認済みの記録を開けません({code})",
+  "cli.reviewsMissing": "確認済みの記録がありません: {file}",
+  "cli.useWith": "{database} のモデルは、DB から書き出したファイルを --with で指定して比べてください",
+  "cli.schemaDatabase":
+    "--schema は PostgreSQL だけの指定です。データベースは、環境変数 MYSQL_DATABASE で指定してください",
+  "cli.renameForm":
+    "--rename は、モデルの名前=相手の名前 の形で書いてください。カラムは 表.カラム=表.カラム です: {text}",
+  "cli.renameNotMine": "--rename の = の前の名前が、モデルにありません: {text}",
+  "cli.renameNotTheirs": "--rename の = の後ろの名前が、相手にありません: {text}",
+  "cli.renameTwice": "--rename の同じ名前を 2 回使っています: {text}",
+  "cli.renameKept": "{name} は相手にもあるので、改名として扱えません",
+  "cli.renameTables": "--rename の 2 つのテーブルが違います: {text}",
+  // 引数。画面の起動とコマンドで同じもの
+  "cli.secretRefused":
+    "パスワードと接続先の URL は、引数では受け取りません。環境変数(PGPASSWORD、MYSQL_PWD など)か ~/.pgpass で渡してください",
+  "cli.localDbIgnored": "この起動方法では、--local-db は不要です。そのままで localhost の DB に接続できます",
+  "cli.wrongOption": "指定が正しくありません",
+  "cli.wrongOptionName": "指定が正しくありません: {option}",
+  // 画面の起動
+  "start.badPort": "ポート番号が正しくありません: {port}",
+  "start.modelName": "モデルのファイルの名前は {suffix} で終わるようにしてください: {place}",
+  "start.noFolder": "フォルダがありません: {place}",
+  "start.noFolderOrFile":
+    "フォルダがありません: {place}(モデルのファイルなら、名前を {suffix} で終わるようにしてください)",
+  "start.linkName": "リンクの先のファイルの名前も {suffix} で終わるようにしてください: {place}",
+  "start.cannotOpen": "開けません({code}): {place}",
+  "start.unknownReason": "理由は不明",
+  "start.notBuilt": "画面がビルドされていません。先にビルドしてください",
+  "start.root":
+    "root で動いています。ほかの利用者のファイルも読み書きできるので、普段の利用者で起動することを勧めます",
+  "start.portUsed": "ポート {port} は使われています(EADDRINUSE)。--port で変えてください",
+  "start.portsUsed":
+    "ポート {first} から {last} まで、すべて使われています。--port で、空いている番号を指定してください",
+  "start.opening": "ブラウザを開きます。開かないときは、この URL を開いてください: {url}",
+  "start.open": "ブラウザで開いてください: {url}",
+  "start.ssh":
+    "SSH でつないでいるときは、接続元の PC で先に ssh -L {port}:127.0.0.1:{port} <接続先> を実行します",
+  "start.stop": "終了するには Ctrl+C を押します",
+  "start.logged": "エラー: {name}",
+  "start.loggedCode": "エラー: {name} ({code})",
+  // 使い方。何行もある文は、` ` で囲んで、そのまま書く
+  "cli.usage": `使い方:
+  {command} check   <モデル> [--strict] [--format text|json]
+  {command} ddl     <モデル> [--output <ファイル>]
+  {command} compare <モデル> --db [--schema <名前>]
+  {command} compare <モデル> --with <別の .kasasagi.json か、DB から書き出したファイル>
+    compare に付けられる指定:
+      --rename <名前>=<名前>   モデルと相手の名前の組を、改名として扱う(繰り返し可)
+      --ignore description|order  論理名とコメント、カラムの順番の違いを見ない(繰り返し可)
+      --reviewed <ファイル>     確認済みの記録(既定は、モデルの隣の <名前>.kasasagi-reviewed.json)
+      --accept <id>             その違いを、確認済みの記録に足す(繰り返し可)
+      --format text|json|markdown
+  {command} alter   <モデル> --db [--schema <名前>] [--output <ファイル>] [--no-transaction]
+    alter に付けられる指定:
+      --rename <名前>=<名前>   モデルと DB の名前の組を、改名の SQL にする(繰り返し可)
+      --include <id>           データを失うか、失敗しうる変更を、SQL に含める(繰り返し可)
+      --format text|json
+
+終了コード: 0 違いなし、1 違いがある(check、ddl、alter では設計のエラー)、2 実行できなかった、3 要確認だけ
+alter では、0 は違いのすべてを SQL にした、3 は SQL に含めていない違いが残る`,
+  "start.usage": `使い方: {command} [<ファイル.kasasagi.json か、フォルダ> …] [オプション]
+
+  いくつでも渡せる。省くと、今いるフォルダを使う
+  ファイルがなければ、空のモデルから始める(保存したときに作る)
+
+  --database <種類>  新しいモデルの DB({databases})。省くと画面で選ぶ
+  --port <番号>      使うポート。省くと、{port} から順に、空いている番号を使う
+  --no-open          ブラウザを自動で開かない`,
+  "start.usageVersion": "  --version          版を出す",
+  "start.usageCommands": `  -h, --help         この説明
+
+画面を開かずに使うコマンド:
+  {command} check <ファイル>      設計の誤りを調べる
+  {command} ddl <ファイル>        DDL を出す
+  {command} compare <ファイル> …  DB や別のファイルと比べる
+  {command} alter <ファイル> …    DB をモデルに合わせる SQL を出す(DB には流さない)
+  くわしくは {command} compare --help`,
 } as const satisfies Record<string, string>;

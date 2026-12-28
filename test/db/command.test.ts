@@ -8,6 +8,7 @@ import { run } from "../../src/cli/command.ts";
 import { generateDdl } from "../../src/core/dialects/index.ts";
 import { parseModel, serializeModel } from "../../src/core/file.ts";
 import { emptyModel, type Model } from "../../src/core/model.ts";
+import { LANGUAGES, type Language } from "../../src/i18n/languages.ts";
 import { MARIADB_HOSTS, HOSTS as MYSQL_HOSTS, withDatabase as withMysql } from "./mysql/server.ts";
 import { HOSTS, withDatabase } from "./server.ts";
 
@@ -18,22 +19,26 @@ beforeEach(async () => {
   path = join(dir, "x.kasasagi.json");
 });
 afterEach(async () => {
+  language = "ja";
   vi.unstubAllEnvs();
   await rm(dir, { recursive: true });
 });
 
 const compare = (env: Record<string, string>, ...args: string[]) => command("compare", env, ...args);
+/** コマンドの言語 */
+let language: Language = "ja";
 async function command(name: string, env: Record<string, string>, ...args: string[]) {
   for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
   let [out, err] = ["", ""];
-  const code = await run([name, path, "--db", ...args], {
-    stdout: (t) => {
+  const output = {
+    stdout: (t: string) => {
       out += t;
     },
-    stderr: (t) => {
+    stderr: (t: string) => {
       err += t;
     },
-  });
+  };
+  const code = await run([name, path, "--db", ...args], output, language);
   return { code, out, err };
 }
 const secret = () => randomBytes(12).toString("hex");
@@ -119,7 +124,18 @@ test("alter: 読み取りだけの利用者で SQL を作り、流すと違い�
       const left = await command("alter", env, ...args);
       expect(left.code).toBe(3);
       expect(left.err).toContain("t.gone: カラムを消す");
-      for (const text of [made.out, made.err, file.err, left.out, left.err])
+      // 英語でも、終了コードと、流す SQL の行の数が同じ
+      language = "en";
+      const [english, json, report] = [
+        await command("alter", env, ...args),
+        await command("alter", env, ...args, "--format", "json"),
+        await compare(env, ...args),
+      ];
+      expect([english.code, json.code, report.code]).toEqual([3, 3, 1]);
+      expect(english.err).toContain("t.gone: ");
+      expect(english.out.split("\n").length).toBe(left.out.split("\n").length);
+      const more = [english, json, report].flatMap((x) => [x.out, x.err]);
+      for (const text of [made.out, made.err, file.err, left.out, left.err, ...more])
         for (const word of [env.PGHOST, user, name]) expect(text).not.toContain(word);
     } finally {
       await db.query(`drop role ${user}`);
@@ -203,7 +219,8 @@ test("alter: 案内された指定を、そのまま足していける。終了�
   });
 });
 
-test("つながらないときも、パスワード、利用者の名前、ホストを出さない", async () => {
+test.each(LANGUAGES)("つながらないときも、パスワード、利用者の名前、ホストを出さない: %s", async (given) => {
+  language = given;
   const [host, mysql, mariadb] = [HOSTS[0], MYSQL_HOSTS[0], MARIADB_HOSTS[0]] as [string, string, string];
   const password = secret();
   const login = { user: "dare_no_user", password };

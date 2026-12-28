@@ -45,6 +45,7 @@ describe("一度だけ使える合言葉", () => {
       token: TOKEN,
       ticket,
       publicPort: 5178,
+      log: (text) => console.error(JSON.stringify(text)),
     });
   });
   const enter = (body: unknown = { code: CODE }, headers: Record<string, string> = {}) =>
@@ -99,7 +100,12 @@ describe("一度だけ使える合言葉", () => {
     log.mockRestore();
   });
   test("合言葉を作らなかった起動では、何を送っても断る", async () => {
-    app = createApp({ places: new Places(), token: TOKEN, publicPort: 5178 });
+    app = createApp({
+      places: new Places(),
+      token: TOKEN,
+      publicPort: 5178,
+      log: (text) => console.error(JSON.stringify(text)),
+    });
     for (const code of ["", "undefined", CODE]) expect((await enter({ code })).status).toBe(403);
   });
 });

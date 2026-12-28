@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { parseSync } from "vite";
 import { expect, test } from "vitest";
 import { renderSvg } from "../../src/core/svg.ts";
 import { type Language, TEXTS } from "../../src/i18n/languages.ts";
@@ -25,8 +26,8 @@ const sourceOf = (file: string) => readFileSync(`src/${file}`, "utf8");
 const placesIn = (text: string) => [...new Set([...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]))].sort();
 const literals = sourceLiterals();
 
-/** 改行を書いてよい文。1 件ずつ行を分ける、図にできないものの説明 */
-const MULTILINE: readonly string[] = ["common.lines"];
+/** 改行を書いてよい文。1 件ずつ行を分ける、図にできないものの説明と、コマンドの使い方 */
+const MULTILINE: readonly string[] = ["common.lines", "cli.usage", "start.usage", "start.usageCommands"];
 /** 見出しだけで分かる言語では、空にしておく補足 */
 const OPTIONAL: readonly string[] = ["ja term.identityHint"];
 
@@ -72,6 +73,27 @@ test("訳に、制御文字、値の場所でない波かっこ、端末や CI �
     );
   });
   expect(wrong).toEqual([]);
+});
+
+test("訳のファイルには、文字と、数で変わる文の組だけを書く", () => {
+  for (const language of LANGUAGES) {
+    const { program } = parseSync(`${language}.ts`, sourceOf(`i18n/${language}.ts`));
+    const [node] = program.body.filter((n) => n.type !== "ImportDeclaration");
+    // 書ける形は 1 つだけ: export const ja = { "鍵": 文字、または { one: 文字, other: 文字 } }
+    const read = (raw: unknown, depth: number): boolean => {
+      const n = raw as { type: string; value?: unknown; expression?: unknown; expressions?: unknown[] };
+      if (n.type === "TSSatisfiesExpression" || n.type === "TSAsExpression") return read(n.expression, depth);
+      if (n.type === "Literal") return typeof n.value === "string";
+      if (n.type === "TemplateLiteral") return n.expressions?.length === 0;
+      if (n.type !== "ObjectExpression" || depth > 1) return false;
+      const { properties } = raw as { properties: { type: string; computed: boolean; value: unknown }[] };
+      return properties.every((p) => p.type === "Property" && !p.computed && read(p.value, depth + 1));
+    };
+    expect(program.body.filter((n) => n.type !== "ImportDeclaration")).toHaveLength(1);
+    const { declaration } = node as unknown as { declaration: { declarations: { init: unknown }[] } };
+    expect(declaration.declarations).toHaveLength(1);
+    expect(read(declaration.declarations[0]?.init, 0)).toBe(true);
+  }
 });
 
 test("英語の訳に、日本語が残っていない", () => {
