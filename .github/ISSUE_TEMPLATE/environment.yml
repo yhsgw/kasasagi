@@ -1,27 +1,32 @@
-name: 動作の報告
-description: Safari やクラウドの DB など、未確認の環境で動いたかどうかを教えてください
-title: "動作の報告: "
+name: Environment report / 動作の報告
+description: Tell us whether kasasagi works in an untested environment, such as Safari or a cloud database / Safari やクラウドの DB など、未確認の環境で動いたかどうかを教えてください
+title: "Environment report / 動作の報告: "
 body:
   - type: markdown
     attributes:
-      value: 接続先や、実際の DB の定義は書かないでください。
+      value: |
+        You can write in English or Japanese. Don't include connection details or real database definitions.
+
+        日本語でも英語でも構いません。接続先や、実際の DB の定義は書かないでください。
   - type: textarea
     id: environment
     attributes:
-      label: 環境
-      description: 分かる範囲で構いません。
+      label: Environment / 環境
+      description: As much as you know. / 分かる範囲で構いません。
       placeholder: |
-        kasasagi の版(kasasagi --version。コンテナなら、コミット):
-        OS と CPU(例: Apple Silicon):
-        ブラウザ:
-        Node.js の版(コンテナなら、Docker の版):
-        DB の種類と版(取り込みや DDL の場合。例: MySQL 9.7、MariaDB 11.8、Aurora、D1):
+        kasasagi version (kasasagi --version; for a container, the commit) / 版(コンテナなら、コミット):
+        OS and CPU (e.g. Apple Silicon) / OS と CPU:
+        Browser / ブラウザ:
+        Node.js version (for a container, the Docker version) / Node.js の版(コンテナなら、Docker の版):
+        Database and version, for import or DDL (e.g. MySQL 9.7, MariaDB 11.8, Aurora, D1) / 取り込みや DDL なら、DB の種類と版:
     validations:
       required: true
   - type: textarea
     id: result
     attributes:
-      label: 試したことと、その結果
-      description: 起動、編集、保存、DDL の生成、DB からの取り込みのうち、試したものを書いてください。
+      label: What you tried, and the result / 試したことと、その結果
+      description: |
+        Tell us which of these you tried: starting, editing, saving, generating DDL, importing from a database.
+        起動、編集、保存、DDL の生成、DB からの取り込みのうち、試したものを書いてください。
     validations:
       required: true

@@ -1,33 +1,40 @@
-name: 不具合
-description: 動作がおかしいときは、こちらから知らせてください
+name: Bug report / 不具合
+description: Something doesn't work as it should / 動作がおかしいときは、こちらから知らせてください
 labels: [bug]
 body:
   - type: markdown
     attributes:
       value: |
+        You can write in English or Japanese.
+        Don't include passwords, tokens (anything after `#token=` in the URL), connection details, or real database definitions.
+        Don't report vulnerabilities here. Follow the steps in [SECURITY.md](https://github.com/yhsgw/kasasagi/blob/main/SECURITY.md) instead.
+
+        日本語でも英語でも構いません。
         パスワード、トークン(URL の `#token=` より後ろ)、接続先、実際の DB の定義は書かないでください。
         脆弱性は、ここに書かず [SECURITY.md](https://github.com/yhsgw/kasasagi/blob/main/SECURITY.md) の方法で知らせてください。
   - type: textarea
     id: problem
     attributes:
-      label: 起きたことと、期待した動作
+      label: What happened, and what you expected / 起きたことと、期待した動作
     validations:
       required: true
   - type: textarea
     id: steps
     attributes:
-      label: 再現の手順
-      description: モデルや DDL が必要なら、架空のテーブルで再現したものを貼ってください。
+      label: Steps to reproduce / 再現の手順
+      description: |
+        If a model or DDL is needed, paste one that reproduces the problem with made-up tables.
+        モデルや DDL が必要なら、架空のテーブルで再現したものを貼ってください。
     validations:
       required: true
   - type: textarea
     id: environment
     attributes:
-      label: 環境
-      description: 分かる範囲で構いません。
+      label: Environment / 環境
+      description: As much as you know. / 分かる範囲で構いません。
       placeholder: |
-        kasasagi の版(kasasagi --version。コンテナなら、コミット):
+        kasasagi version (kasasagi --version; for a container, the commit) / 版(コンテナなら、コミット):
         OS:
-        ブラウザ:
-        Node.js の版(コンテナなら、Docker の版):
-        DB の種類と版(取り込みや DDL の場合。例: MySQL 9.7、MariaDB 11.8、Aurora、D1):
+        Browser / ブラウザ:
+        Node.js version (for a container, the Docker version) / Node.js の版(コンテナなら、Docker の版):
+        Database and version, for import or DDL (e.g. MySQL 9.7, MariaDB 11.8, Aurora, D1) / 取り込みや DDL なら、DB の種類と版:
