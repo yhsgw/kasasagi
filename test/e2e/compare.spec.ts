@@ -107,7 +107,8 @@ test("何千件あっても、見えるところだけを描き、端まで動�
     })),
   };
   await compareWithFile(page, workspace, "b.kasasagi.json", serializeModel(other), { timeout: 15_000 });
-  await expect(rows(page).first()).toHaveAttribute("aria-setsize", /^\d{4}$/);
+  // 何千件も比べるので、混むと、一覧が出るまでに 7 秒を超えることがある
+  await expect(rows(page).first()).toHaveAttribute("aria-setsize", /^\d{4}$/, { timeout: 15_000 });
   const total = await rows(page).first().getAttribute("aria-setsize");
   await expect(rows(page).first()).toHaveAttribute("aria-posinset", "1");
   await page.keyboard.press("End");
