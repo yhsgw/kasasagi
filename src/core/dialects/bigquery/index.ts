@@ -1,3 +1,4 @@
+import { message } from "../../../i18n/message.ts";
 import { resolveType } from "../../model.ts";
 import { BIGQUERY_QUERY } from "../../sql/syntaxes.ts";
 import type { Dialect } from "../dialect.ts";
@@ -40,21 +41,17 @@ export const bigquery: Dialect = {
   onDelete: [],
   onUpdate: [],
   schema: {
-    label: "データセット(省略できます)",
-    noun: "データセット",
-    description: "BigQuery のデータセット名。省略すると、DDL は既定のデータセットに作る",
+    label: message("schema.bigquery"),
+    noun: message("connection.dataset"),
+    description: message("schema.bigqueryName"),
     required: false,
   },
-  ddlNote:
-    "主キーと外部キーは、BigQuery では守られません(NOT ENFORCED)。重複や参照先のない値も入り、そのまま問い合わせると結果を誤ることがあります。BigQuery への対応は試験的で、この DDL を本物の BigQuery では確かめていません。",
+  ddlNote: message("note.bigqueryDdl"),
   importing: {
     file: {
-      hint: "bq コマンドで書き出した、テーブルの定義(JSON)を選んでください。複数のファイルを一度に選べます。読むのは定義だけです。",
+      hint: message("export.bigqueryHint"),
       multiple: true,
-      command:
-        "bq show --format=prettyjson データセット.テーブル > table.json\n" +
-        "# データセットの全部\n" +
-        'for t in $(bq ls --max_results=10000 --format=csv データセット | sed 1d | cut -d, -f1); do bq show --format=prettyjson "データセット.$t"; done > tables.json',
+      command: [message("export.bqTable"), message("export.bqAll"), message("export.bqLoop")],
     },
   },
   indexScope: "table",
@@ -64,10 +61,7 @@ export const bigquery: Dialect = {
     maxCluster: MAX_CLUSTER,
     examples: (model, table) =>
       partitionExamples(table.columns.map((c) => ({ name: c.name, type: baseType(resolveType(model, c)) }))),
-    problem: (expression) =>
-      parsePartition(expression)
-        ? undefined
-        : "使えない形です。DATE(カラム)、DATE_TRUNC(カラム, MONTH) などの形で書いてください",
+    problem: (expression) => (parsePartition(expression) ? undefined : message("partition.badForm")),
     columnOf: partitionColumn,
     withColumn: withPartitionColumn,
   },

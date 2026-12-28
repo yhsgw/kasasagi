@@ -1,7 +1,9 @@
 // モデルを、別の DB のモデルに変換する。元のモデルは変えない。
 // 変換だけで移行が終わることはないので、直したものと直せなかったものを、必ず一緒に返す。
+import { message, sentences, type Text, translator } from "../../i18n/message.ts";
 import { dialectOf, findIssues } from "../dialects/index.ts";
 import { isPlainDefault } from "../dialects/mysql/ddl.ts";
+import { placed } from "../issue.ts";
 import {
   type Column,
   compare,
@@ -27,8 +29,8 @@ export interface ConversionNote {
   /** fixed は直したもの、check は確認が必要なもの、stuck は直せないもの、dropped は落としたもの */
   status: "fixed" | "check" | "stuck" | "dropped";
   /** orders.id のような場所 */
-  target: string;
-  message: string;
+  target: Text;
+  message: Text;
 }
 
 export interface Conversion {
@@ -36,17 +38,17 @@ export interface Conversion {
   notes: ConversionNote[];
 }
 
-export type Note = (status: ConversionNote["status"], target: string, message: string) => void;
+export type Note = (status: ConversionNote["status"], target: Text, message: Text) => void;
 
 /** カラムを指す鍵。名前に点が入っていても、別のものと重ならない */
 const columnKey = (table: string, column: string): string => JSON.stringify([table, column]);
 
 export function convertModel(source: Model, to: Database): Conversion {
   const notes: ConversionNote[] = [];
-  const note: Note = (status, target, message) => notes.push({ status, target, message });
+  const note: Note = (status, target, text) => notes.push({ status, target, message: text });
   if (source.schema !== undefined && source.schema !== "public") {
-    const noun = dialectOf(source).schema?.noun ?? "スキーマ";
-    note("dropped", source.schema, `${noun}の名前。必要なら「モデルの設定」で決めてください`);
+    const noun = dialectOf(source).schema?.noun ?? message("field.schema");
+    note("dropped", source.schema, message("conversion.schemaName", { noun }));
   }
   const keyed = keyColumns(source);
   const domains = source.domains.map((d) => {
@@ -54,7 +56,17 @@ export function convertModel(source: Model, to: Database): Conversion {
       t.columns.filter((c) => c.domain === d.name).map((c) => place(t, c)),
     );
     const isKey = users.some((u) => keyed.has(u));
-    return { ...d, type: convertType(d.type, source.database, to, isKey, `型ドメイン ${d.name}`, note) };
+    return {
+      ...d,
+      type: convertType(
+        d.type,
+        source.database,
+        to,
+        isKey,
+        message("conversion.domain", { name: d.name }),
+        note,
+      ),
+    };
   });
   const names = nameKeeper(source, to, note);
   /** 型を直せなかったカラム */
@@ -75,7 +87,16 @@ export function convertModel(source: Model, to: Database): Conversion {
     layout: source.layout,
   };
   addProblems(model, notes, stuck);
-  return { model, notes: notes.sort((a, b) => compare(a.message, b.message) || compare(a.target, b.target)) };
+  return { model, notes: inOrder(notes) };
+}
+
+/** 同じ内容のものを続ける。並びは、出す言語によらず同じにする */
+function inOrder(notes: ConversionNote[]): ConversionNote[] {
+  const { say } = translator("ja");
+  return notes
+    .map((note) => ({ note, message: say(note.message), target: say(note.target) }))
+    .sort((a, b) => compare(a.message, b.message) || compare(a.target, b.target))
+    .map(({ note }) => note);
 }
 
 const place = (t: Pick<Table, "name">, c: Pick<Column, "name">): string => `${t.name}.${c.name}`;
@@ -107,7 +128,7 @@ function convertType(
   from: Database,
   to: Database,
   keyed: boolean,
-  target: string,
+  target: Text,
   note: Note,
 ): string {
   // MySQL と MariaDB の間では、両方にある型をそのまま使う
@@ -119,12 +140,17 @@ function convertType(
     note(
       "stuck",
       target,
-      `型 ${type} に当たるものがありません${left === type ? "" : `。仮に ${left} と書きました`}`,
+      left === type
+        ? message("conversion.noType", { type })
+        : message("conversion.noTypeLeft", { type, left }),
     );
     return left;
   }
-  const change = written.type === type ? `型 ${type}` : `型 ${type} → ${written.type}`;
-  if (written.check) note("check", target, `${change}。${written.check}`);
+  const change =
+    written.type === type
+      ? message("conversion.type", { type })
+      : message("conversion.typeChanged", { type, next: written.type });
+  if (written.check) note("check", target, sentences(change, written.check));
   else if (written.type !== type) note("fixed", target, change);
   return written.type;
 }
@@ -134,29 +160,31 @@ function convertTable(
   t: Table,
   to: Database,
   keyed: ReadonlySet<string>,
-  names: (kind: string, table: string, name: string) => string,
+  names: KeepName,
   note: Note,
   stuck: Set<string>,
 ): Table {
   const { noIndexes, storage } = dialectOf({ database: to });
   const { partitionBy, clusterBy, uniques, indexes, ...rest } = t;
-  const drop = <T extends Unique | Index>(kind: string, items: T[] | undefined): T[] | undefined => {
+  const drop = <T extends Unique | Index>(kind: NamedKind, items: T[] | undefined): T[] | undefined => {
     if (!noIndexes) return items?.map((i) => ({ ...i, name: names(kind, t.name, i.name) }));
-    for (const i of items ?? []) note("dropped", `${t.name}.${i.name}`, kind);
+    for (const i of items ?? []) note("dropped", `${t.name}.${i.name}`, message(kind));
     return undefined;
   };
   const table: Table = {
     ...rest,
     columns: t.columns.map((c) => convertColumn(source, t, c, to, keyed.has(place(t, c)), note, stuck)),
-    uniques: drop("ユニーク制約", uniques),
-    indexes: drop("インデックス", indexes),
+    uniques: drop("term.uniques", uniques),
+    indexes: drop("term.index", indexes),
     ...(storage ? { partitionBy, clusterBy } : {}),
   };
-  if (!storage && partitionBy !== undefined) note("dropped", t.name, `パーティション(${partitionBy})`);
-  if (!storage && clusterBy !== undefined) note("dropped", t.name, `クラスタリング(${clusterBy.join(", ")})`);
+  if (!storage && partitionBy !== undefined)
+    note("dropped", t.name, message("conversion.partition", { value: partitionBy }));
+  if (!storage && clusterBy !== undefined)
+    note("dropped", t.name, message("conversion.cluster", { value: clusterBy.join(", ") }));
   // MySQL、MariaDB、BigQuery の主キーには、名前を付けられない
   if (t.primaryKey?.name !== undefined && (isMysqlFamily(to) || to === "bigquery")) {
-    note("dropped", t.name, `主キーの名前(${t.primaryKey.name})`);
+    note("dropped", t.name, message("conversion.keyName", { name: t.primaryKey.name }));
     table.primaryKey = { columns: t.primaryKey.columns };
   }
   return table;
@@ -190,13 +218,14 @@ function convertColumn(
     const changed = convertDefault(c.default, common, from, to);
     if (changed === undefined) {
       const problem = defaultProblem(c.default, from, to);
-      const left = `デフォルトの式 ${c.default} を、そのまま残しました`;
-      note(problem ? "stuck" : "check", target, problem ? `${left}。${problem}` : left);
-    } else if (changed !== c.default) note("fixed", target, `デフォルト ${c.default} → ${changed}`);
+      const left = message("conversion.defaultLeft", { value: c.default });
+      note(problem ? "stuck" : "check", target, problem ? sentences(left, problem) : left);
+    } else if (changed !== c.default)
+      note("fixed", target, message("conversion.defaultChanged", { value: c.default, next: changed }));
     next.default = changed ?? c.default;
   }
   if (to === "bigquery" && common?.kind === "array" && c.notNull) {
-    note("dropped", target, "配列の「必須」。BigQuery の配列は NULL になりません");
+    note("dropped", target, message("conversion.arrayRequired"));
     next.notNull = undefined;
   }
   return next;
@@ -220,34 +249,43 @@ function convertIdentity(
     const child = source.relations.some((r) => r.child.table === t.name && r.child.columns.includes(c.name));
     const numbered = source.database === "sqlite" && only && /^integer$/i.test(resolveType(source, c));
     if (!numbered || child || c.default !== undefined) return undefined;
-    note("check", target, "SQLite では番号が自動で入るので、自動採番を付けました");
+    note("check", target, message("conversion.identityAdded"));
     identity = "byDefault";
   }
   if (to === "sqlite" && !only) {
-    note("dropped", target, "自動採番。SQLite では、1 つのカラムだけの主キーにしか付けられません");
+    note("dropped", target, message("conversion.identityDropped"));
     return undefined;
   }
   const allowed = dialectOf({ database: to }).identities.map(([value]) => value);
   if (allowed.includes(identity)) return identity;
-  note("fixed", target, "自動採番は、値を指定した追加も受け付けるようになります");
+  note("fixed", target, message("conversion.identityByDefault"));
   return allowed[0];
 }
 
+type NamedKind = "term.uniques" | "term.index";
+type KeepName = (kind: NamedKind, table: string, name: string) => string;
+
 /** 制約と索引の名前が重複するときに、別の名前にする */
-function nameKeeper(source: Model, to: Database, note: Note) {
+function nameKeeper(source: Model, to: Database, note: Note): KeepName {
   const shared = dialectOf({ database: to }).indexScope === "schema";
   // PostgreSQL のほかは、大文字と小文字だけが違う名前も、同じとみなす
   const key = (name: string) => (to === "postgresql" ? name : name.toLowerCase());
   const primary = source.tables.map((t) => t.primaryKey?.name ?? `${t.name}_pkey`);
   const global = new Set(shared ? [...itemsOf(source).map((t) => t.name), ...primary].map(key) : []);
   const perTable = new Map(source.tables.map((t) => [t.name, new Set<string>()]));
-  return (kind: string, table: string, name: string): string => {
+  return (kind, table, name) => {
     const used = shared ? global : (perTable.get(table) ?? global);
     let next = name;
     if (used.has(key(name))) {
       next = freeName(`${table}_${name}`, []);
       for (let n = 2; used.has(key(next)); n++) next = `${table}_${name}_${n}`;
-      note("fixed", `${table}.${name}`, `重複する${kind}の名前 → ${next}`);
+      note(
+        "fixed",
+        `${table}.${name}`,
+        message(kind === "term.index" ? "conversion.duplicateIndex" : "conversion.duplicateUnique", {
+          name: next,
+        }),
+      );
     }
     used.add(key(next));
     return next;
@@ -266,18 +304,14 @@ function convertRelations(source: Model, to: Database, note: Note): Relation[] {
       if (used.has(key(r.name))) {
         next.name = `${r.child.table}_${r.name}`;
         for (let n = 2; used.has(key(next.name)); n++) next.name = `${r.child.table}_${r.name}_${n}`;
-        note("fixed", target, `重複する外部キーの名前 → ${next.name}`);
+        note("fixed", target, message("conversion.duplicateForeignKey", { name: next.name }));
       }
       used.add(key(next.name));
     }
     for (const field of ["onDelete", "onUpdate"] as const) {
       const action = r[field];
       if (action === undefined || action === "noAction" || dialect[field].includes(action)) continue;
-      note(
-        "dropped",
-        target,
-        `${field === "onDelete" ? "親を削除したとき" : "親のキーを変えたとき"}の動作(${action})`,
-      );
+      note("dropped", target, message(`conversion.${field}`, { action }));
       next[field] = undefined;
     }
     return next;
@@ -293,6 +327,6 @@ function addProblems(model: Model, notes: ConversionNote[], stuck: ReadonlySet<s
     // 型を直せなかったカラムは、もう示している
     if (first !== undefined && rest[0] !== undefined && stuck.has(columnKey(first, rest[0]))) continue;
     const target = table ?? relations.get(relation ?? "") ?? model.name;
-    notes.push({ status: "stuck", target, message: [...rest, text].join(": ") });
+    notes.push({ status: "stuck", target, message: placed(rest, text) });
   }
 }

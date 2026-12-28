@@ -1,4 +1,5 @@
 // MariaDB が MySQL と違うところ。
+import { message, type Text } from "../../../i18n/message.ts";
 import { COMMON_HINTS, COMMON_TYPES, type Product, words } from "../mysql/product.ts";
 
 export const MARIADB: Product = {
@@ -33,21 +34,25 @@ export const MARIADB: Product = {
   types: words(`${COMMON_TYPES} uuid inet4 inet6 xmltype`),
   typeNames: new Map([["geomcollection", "geometrycollection"]]),
   needsLength: new Set(["vector"]),
-  hints: new Map([...COMMON_HINTS, ["inet", "inet6"], ["number", "decimal"], ["varchar2", "varchar"]]),
+  hints: new Map<string, Text>([
+    ...COMMON_HINTS,
+    ["inet", "inet6"],
+    ["number", "decimal"],
+    ["varchar2", "varchar"],
+  ]),
   recentTypes: new Map([
-    ["vector", "VECTOR 型は MariaDB 11.7 以降の型です。11.4 では使えません"],
-    ["xmltype", "XMLTYPE 型は MariaDB 12.3 以降の型です。11.8 と 11.4 では使えません"],
+    ["vector", message("check.recentVectorMariadb")],
+    ["xmltype", message("check.recentXmltype")],
   ]),
   maxScale: 38,
   maxKeyColumns: 32,
   strictNowDigits: false,
-  timestampLimit: "11.4 では 2038 年 1 月、新しい版でも 2106 年 2 月までの時刻しか入りません",
+  timestampLimit: message("conversion.timestampMariadb"),
   allowsLongKeys: true,
   refusesSelfReference: false,
   referencesAnyIndex: true,
   duplicateRelation: {
     severity: "warning",
-    message:
-      "外部キーの名前が、別のテーブルの外部キーと重複しています。MariaDB 11.8 と 11.4 では、データベースの中で重複できず、DDL が失敗します",
+    text: message("check.sameRelationMariadb"),
   },
 };

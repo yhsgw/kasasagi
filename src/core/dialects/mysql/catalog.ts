@@ -1,5 +1,7 @@
 // information_schema から読んだ結果(query.ts の JSON)を、モデルに変換する。MariaDB の読み方は、差し替えて使う。
+
 import * as z from "zod";
+import { type Message, message } from "../../../i18n/message.ts";
 import type { Model, ReferentialAction } from "../../model.ts";
 import { compare } from "../../model.ts";
 import {
@@ -96,7 +98,7 @@ export interface Source {
   /** 定義を読む問い合わせ */
   query: string;
   /** 版が対応の範囲かどうか。対応しない版は refused に、確かめていない版は note に理由を入れる */
-  judgeVersion(version: string): { refused?: string; note?: Detail };
+  judgeVersion(version: string): { refused?: Message; note?: Detail };
   /** 共通の形にそろえる。表せないものは skip で知らせる */
   prepare(found: Definition, skip: Skip): Definition;
   defaultOf(c: Definition["columns"][number], skip: (detail: Detail) => void): string | undefined;
@@ -119,16 +121,16 @@ export function parseDefinition(text: string): Definition | undefined {
 }
 
 /** 確かめている版は、サポートの長い 8.4 と 9.7 */
-function judgeVersion(version: string): { refused?: string; note?: Detail } {
+function judgeVersion(version: string): { refused?: Message; note?: Detail } {
   if (/mariadb/i.test(version)) {
     const number = version.replace(/-.*/, "");
     return {
-      refused: `接続先は MariaDB ${number} です。DB の種類に MariaDB を選んだモデルで取り込んでください`,
+      refused: message("source.isMariadb", { version: number }),
     };
   }
   const [major = 0, minor = 0] = version.split(".").map((n) => Number.parseInt(n, 10));
   if (major < 8 || (major === 8 && minor < 4)) {
-    return { refused: `接続先は MySQL ${version} です。対応しているのは 8.4 と 9.7 です` };
+    return { refused: message("source.oldMysql", { version }) };
   }
   if ((major === 8 && minor === 4) || (major === 9 && minor === 7)) return {};
   return { note: { code: "untestedVersion", product: MYSQL.label, version } };

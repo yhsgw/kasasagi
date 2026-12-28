@@ -3,34 +3,31 @@ import type { Other } from "../../core/compare/evaluate.ts";
 import { dialectOf } from "../../core/dialects/index.ts";
 import { parseModel } from "../../core/file.ts";
 import { type Database, FORMAT } from "../../core/model.ts";
+import { message } from "../../i18n/message.ts";
 import { ImportError } from "./connection.ts";
 import { importFiles } from "./index.ts";
 
 /** name は、書き出した定義から作るモデルの名前 */
 export async function readOther(database: Database, name: string, files: File[]): Promise<Other> {
   const [first, ...rest] = files;
-  if (first === undefined) throw new ImportError("ファイルを選んでください");
+  if (first === undefined) throw new ImportError(message("source.chooseFile"));
   const file = first.name;
   const text = await modelText(first);
   if (text !== undefined) {
-    if (rest.length > 0) throw new ImportError(".kasasagi.json は 1 つだけ選んでください");
+    if (rest.length > 0) throw new ImportError(message("source.oneModel"));
     const model = parseModel(text);
     if (model.database !== database) {
-      const labels = [database, model.database].map((d) => dialectOf({ database: d }).label);
-      throw new ImportError(
-        `DB の種類が違うモデルは比べられません(${labels.join(" と ")})。画面の「別の DB の下書き」で、同じ種類にしてから比べてください`,
-      );
+      const [mine, theirs] = [dialectOf({ database }).label, dialectOf(model).label];
+      throw new ImportError(message("source.otherDatabase", { mine, theirs }));
     }
     return { model, skipped: [], theirs: { kind: "model", database, file } };
   }
   if (database === "postgresql") {
-    throw new ImportError(
-      "PostgreSQL のモデルと比べられるファイルは .kasasagi.json だけです。DB とは、つないで比べてください",
-    );
+    throw new ImportError(message("source.modelOnly"));
   }
   const found = await importFiles(database, name, files);
-  const more = rest.length > 0 ? ` ほか ${rest.length} 件` : "";
-  return { ...found, theirs: { kind: "file", database, file: `${file}${more}` } };
+  const more = rest.length > 0 ? { moreFiles: rest.length } : {};
+  return { ...found, theirs: { kind: "file", database, file, ...more } };
 }
 
 /** モデルのファイルなら、その文字を返す */

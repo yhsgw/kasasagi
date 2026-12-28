@@ -1,4 +1,5 @@
 // モデルの基本。メモリ上の形は、ファイルの形(schema.ts)と同じにしている。
+import { type Message, message } from "../i18n/message.ts";
 import type { Column, Model, Relation, Table, View } from "./schema.ts";
 
 export type {
@@ -69,11 +70,11 @@ export function hasControlChar(s: string): boolean {
 
 /** 名前として使えない理由 */
 export type NameProblem = "empty" | "spaces" | "control" | "reserved";
-export const NAME_PROBLEMS: Record<NameProblem, string> = {
-  empty: "名前を入力してください",
-  spaces: "名前の前後に空白は使えません",
-  control: "名前に改行などの制御文字は使えません",
-  reserved: "この名前は使えません",
+export const NAME_PROBLEMS: Record<NameProblem, Message> = {
+  empty: message("name.empty"),
+  spaces: message("name.spaces"),
+  control: message("name.control"),
+  reserved: message("name.reserved"),
 };
 export function nameProblemOf(name: string): NameProblem | undefined {
   if (name === "") return "empty";
@@ -84,7 +85,7 @@ export function nameProblemOf(name: string): NameProblem | undefined {
 }
 
 /** 名前として使えないときに理由を返す */
-export function nameProblem(name: string): string | undefined {
+export function nameProblem(name: string): Message | undefined {
   const problem = nameProblemOf(name);
   return problem && NAME_PROBLEMS[problem];
 }

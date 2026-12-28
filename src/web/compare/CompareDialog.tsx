@@ -59,8 +59,8 @@ export function CompareDialog(props: {
         <div className="problem" role="alert">
           {t.say(error.text)}
           {error.issues.slice(0, 5).map((i) => (
-            <div key={`${i.path}:${i.message}`}>
-              <code>{i.path}</code>: {i.message}
+            <div key={`${t.say(i.path)}:${t.say(i.message)}`}>
+              <code>{t.say(i.path)}</code>: {t.say(i.message)}
             </div>
           ))}
         </div>

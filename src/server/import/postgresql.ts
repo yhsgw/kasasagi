@@ -13,6 +13,7 @@ import type {
   CatalogView,
 } from "../../core/dialects/postgresql/catalog.ts";
 import { canonicalType } from "../../core/dialects/postgresql/types.ts";
+import { type Message, message } from "../../i18n/message.ts";
 import {
   type ConnectionInput,
   explainConnection,
@@ -81,23 +82,23 @@ async function reading<T>(input: ConnectionInput, run: (client: pg.Client) => Pr
   }
 }
 
-function explain(error: unknown, host: string | undefined): string {
+function explain(error: unknown, host: string | undefined): Message {
   // 名前から複数のアドレスが見つかったときは、まとめたエラーになる
   const e = (error instanceof AggregateError ? error.errors[0] : error) as Error & { code?: string };
-  const known: Record<string, string> = {
-    ECONNREFUSED: "接続を断られました。ホスト名とポート番号、PostgreSQL が動いているかを確認してください",
-    "28P01": "ユーザー名かパスワードが違います",
-    "3D000": "データベースがありません",
+  const known: Record<string, Message> = {
+    ECONNREFUSED: message("source.refused", { product: "PostgreSQL" }),
+    "28P01": message("source.wrongPassword"),
+    "3D000": message("source.noDatabase"),
   };
   if (e.code === "ECONNREFUSED" && process.env.KASASAGI_IN_CONTAINER && isLocal(host)) {
     return LOCAL_FROM_CONTAINER;
   }
   const reason = explainConnection(e.code, AUTHORITY) ?? (e.code && known[e.code]);
   if (reason) return reason;
-  if (/password must be a string/i.test(e.message)) return "パスワードが必要です";
-  if (/timeout/i.test(e.message)) return "時間内に終わりませんでした";
-  if (/does not support SSL/i.test(e.message)) return "サーバーが暗号化(TLS)に対応していません";
-  return `取り込めませんでした: ${e.message}`;
+  if (/password must be a string/i.test(e.message)) return message("source.passwordRequired");
+  if (/timeout/i.test(e.message)) return message("source.timeout");
+  if (/does not support SSL/i.test(e.message)) return message("source.noTls");
+  return message("source.failed", { reason: e.message });
 }
 
 /** 拡張機能が作ったものは、利用者の設計ではないので除く */
@@ -154,9 +155,7 @@ async function query(client: pg.Client, schema: string): Promise<Catalog> {
       "select nspname from pg_namespace where nspname !~ '^pg_' and nspname <> 'information_schema' order by 1",
       [],
     );
-    throw new ImportError(
-      `スキーマ「${schema}」がありません。あるのは: ${all.map((s) => s.nspname).join("、")}`,
-    );
+    throw new ImportError(message("source.noSchema", { name: schema, names: all.map((s) => s.nspname) }));
   }
   const ns = [found.oid];
 

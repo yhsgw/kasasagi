@@ -1,4 +1,5 @@
 // MySQL と MariaDB の型の名前。別名をそろえ、比較と検査ができるようにする。
+import { type Message, message } from "../../../i18n/message.ts";
 import type { Product } from "./product.ts";
 
 /** 別名 → information_schema が返す名前 */
@@ -113,58 +114,57 @@ export const isSerial = (type: string): boolean => parseType(type).base === "ser
  * 型の書き方として受け付けられないときに理由を返す。
  * 引用符は ENUM と SET の値だけに認める。文の区切りやコメントになる文字は、引用符の中でも認めない。
  */
-export function typeProblem(type: string): string | undefined {
-  if (type.trim() === "") return "型を入力してください";
-  if (type !== type.trim()) return "型の前後に空白は使えません";
+export function typeProblem(type: string): Message | undefined {
+  if (type.trim() === "") return message("type.empty");
+  if (type !== type.trim()) return message("type.spaces");
   const outside = VALUES.test(type) ? type.replace(/'(?:[^']|'')*'/g, "") : type;
   // biome-ignore lint/suspicious/noControlCharactersInRegex: 制御文字を断るため
   const unsafe = /;|--|\/\*|\\|[\u0000-\u001f\u007f]/.test(type);
-  if (unsafe || !/^[\p{L}\p{N}_$ .(),]+$/u.test(outside)) return "型に使えない文字が含まれています";
+  if (unsafe || !/^[\p{L}\p{N}_$ .(),]+$/u.test(outside)) return message("type.characters");
   return undefined;
 }
 
 /** 型の誤り。DDL を流すと失敗するものを返す */
-export function typeError(type: string, product: Product): string | undefined {
+export function typeError(type: string, product: Product): Message | undefined {
   const { base, modifier, unsigned } = parseType(type);
   const open = type.replace(/'(?:[^']|'')*'/g, "");
   if ((open.match(/\(/g)?.length ?? 0) !== (open.match(/\)/g)?.length ?? 0)) {
-    return `型 ${type} の括弧が閉じていません`;
+    return message("type.open", { type });
   }
   const renamed = product.typeNames.get(base);
   const written = type.trim().toLowerCase();
   if (!product.types.has(base) || (renamed !== undefined && written !== renamed)) {
     const hint = renamed ?? product.hints.get(base);
-    return `型 ${type} は ${product.label} にありません${hint ? `。${hint} などを使ってください` : ""}`;
+    const names = { type, product: product.label };
+    return hint ? message("type.unknownHint", { ...names, hint }) : message("type.unknown", names);
   }
   if (base === "enum" || base === "set") {
-    return VALUES.test(type.trim())
-      ? undefined
-      : `型 ${base} には、${base}('a','b') のように値を書いてください`;
+    return VALUES.test(type.trim()) ? undefined : message("type.needsValues", { type: base });
   }
   if (unsigned && !(base in INTEGERS) && !["decimal", "float", "double"].includes(base)) {
-    return `型 ${base} に、unsigned は付けられません`;
+    return message("type.unsigned", { type: base });
   }
   const rule = MODIFIERS.get(base);
   if (modifier === undefined || (product.needsLength.has(base) && !open.includes("("))) {
     return rule?.needed || product.needsLength.has(base)
-      ? `型 ${base} には、${base}(255) のように長さを書いてください`
+      ? message("type.needsLength", { type: base })
       : undefined;
   }
   // float(M,D) と double(M,D) は、非推奨だが使える
   if ((base === "float" || base === "double") && /^\d+,\d+$/.test(modifier)) return undefined;
   if (/^(text|blob)$/.test(base) && /^\d+$/.test(modifier)) return undefined;
-  if (!rule) return `型 ${base} に、括弧の指定は付けられません`;
+  if (!rule) return message("type.noModifier", { type: base });
   const parts = modifier.split(",");
   const numbers = parts.map(Number);
   if (parts.length > rule.count || parts.includes("") || !numbers.every(Number.isInteger)) {
-    return `型 ${type} の括弧の指定が正しくありません`;
+    return message("type.modifier", { type });
   }
   const [first = 0, second = 0] = numbers;
   if (first < rule.min || first > rule.max) {
-    return `型 ${type} の括弧の値は、${rule.min} から ${rule.max} の範囲で指定してください`;
+    return message("type.range", { type, min: rule.min, max: rule.max });
   }
   if (base === "decimal" && (second > product.maxScale || second > first)) {
-    return `型 ${type} の小数の桁数は、${product.maxScale} 以下で、全体の桁数以下にしてください`;
+    return message("type.scale", { type, max: product.maxScale });
   }
   return undefined;
 }

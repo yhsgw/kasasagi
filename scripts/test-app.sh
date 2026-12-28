@@ -58,7 +58,7 @@ check() { # 引数: 名前 ポート オプション…
   if [ -n "${PGSSLROOTCERT:-}" ]; then
     printf '%s' '{"database":"postgresql","name":"x","schema":"public","connection":{"host":"127.0.0.1","port":"9","database":"x","user":"x","password":"","tls":"verify"}}' >"$work/request"
     [ "$(status -X POST -H "x-kasasagi-token: $token" -H "Origin: $base" --data-binary "@$work/request" "$base/api/import")" = 502 ] || fail "$name: 取り込みの応答が違う"
-    grep -q '接続を断られました' "$work/body" || fail "$name: CA 証明書を読めない"
+    grep -qE '"source\.(refused|localFromContainer)"' "$work/body" || fail "$name: CA 証明書を読めない"
   fi
 
   # SQLite の取り込みは、権限を絞った別のプロセスで動く。読み取り専用のコンテナの中でも動くこと

@@ -1,4 +1,5 @@
 // そのまま残したデフォルトの式が、変換先で失敗すると分かっているかを調べる。
+import { type Message, message } from "../../i18n/message.ts";
 import { dialectOf } from "../dialects/index.ts";
 import type { Database } from "../model.ts";
 import { isMysqlFamily } from "./family.ts";
@@ -80,17 +81,18 @@ function withoutQuoted(expression: string, from: Database): string {
 }
 
 /** 残した式が失敗する理由。失敗すると分かっていなければ undefined */
-export function defaultProblem(expression: string, from: Database, to: Database): string | undefined {
+export function defaultProblem(expression: string, from: Database, to: Database): Message | undefined {
   const { label } = dialectOf({ database: to });
   const code = withoutQuoted(expression, from);
   const form = SYNTAX.find(([pattern, , databases]) => !databases.includes(to) && pattern.test(code));
-  if (form) return `${label} では ${form[1]} の書き方を使えないので、DDL が失敗します`;
+  if (form) return message("conversion.badSyntax", { database: label, syntax: form[1] });
   const names = new Set([...code.matchAll(CALL)].map((m) => (m[1] as string).toLowerCase()));
   const missing = [...names].filter((name) =>
     to === "sqlite" ? !SQLITE_FUNCTIONS.has(name) && !KEYWORDS.has(name) : MISSING_FUNCTIONS[to].has(name),
   );
   if (missing.length === 0) return undefined;
-  const result =
-    to === "sqlite" ? "テーブルは作れますが、値を省いて行を追加すると失敗します" : "DDL が失敗します";
-  return `${label} には ${missing.map((n) => `${n}()`).join("、")} がないので、${result}`;
+  return message(to === "sqlite" ? "conversion.noFunctionSqlite" : "conversion.noFunction", {
+    database: label,
+    functions: missing.map((n) => `${n}()`),
+  });
 }

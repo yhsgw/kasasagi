@@ -8,7 +8,7 @@ import { compareWith, contentOf, NO_RENAMES, type Other } from "../src/core/comp
 import { follow, renamesBetween, startLineage } from "../src/core/compare/lineage.ts";
 import { type Pairing, renamesFrom } from "../src/core/compare/renames.ts";
 import type { Skipped } from "../src/core/dialects/dialect.ts";
-import { checkDesign, dialectOf } from "../src/core/dialects/index.ts";
+import { dialectOf } from "../src/core/dialects/index.ts";
 import { atMostOne, uniqueKeys } from "../src/core/dialects/keys.ts";
 import { defaultPrimaryKeyName } from "../src/core/dialects/postgresql/check.ts";
 import * as edit from "../src/core/edit.ts";
@@ -31,6 +31,7 @@ import {
 } from "../src/core/model.ts";
 import { viewSources } from "../src/core/views.ts";
 import { random } from "./generate.ts";
+import { checkDesign } from "./texts.ts";
 
 type Rand = () => number;
 

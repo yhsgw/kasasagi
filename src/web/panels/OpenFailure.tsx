@@ -14,8 +14,8 @@ export function OpenFailure({ error, onRetry }: { error: ApiError; onRetry: () =
       {error.issues.length > 0 && (
         <ul>
           {error.issues.slice(0, 50).map((i) => (
-            <li key={`${i.path}:${i.message}`}>
-              <code>{i.path}</code>: {i.message}
+            <li key={`${t.say(i.path)}:${t.say(i.message)}`}>
+              <code>{t.say(i.path)}</code>: {t.say(i.message)}
             </li>
           ))}
           {error.issues.length > 50 && <li>{t("common.more", { count: error.issues.length - 50 })}</li>}

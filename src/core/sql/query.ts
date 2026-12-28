@@ -1,6 +1,7 @@
 // ビューの SELECT 文から、元になるテーブル、別名、出力するカラムを読み取る。
 // 式の意味は調べない。SQL の誤りは DB が判断するので、ここでは、読めたところまでを返す。
 
+import { type Message, message } from "../../i18n/message.ts";
 import type { Problem } from "../issue.ts";
 import { type Syntax, scan, type Token } from "./lexer.ts";
 
@@ -65,7 +66,7 @@ export interface Query {
   endsInComment: boolean;
 }
 
-const problem = (code: string, text: string, ...values: string[]): Problem => ({
+const problem = (code: string, text: Message, ...values: string[]): Problem => ({
   id: [code, ...values],
   text,
 });
@@ -123,15 +124,15 @@ export function readQuery(sql: string, syntax: QuerySyntax): Query {
   };
   const refuse = (problem: Problem): Query => ({ ...found, problem });
   if (sql.length > MAX_LENGTH)
-    return refuse(problem("tooLong", `SELECT 文が ${MAX_LENGTH.toLocaleString("ja")} 文字を超えています`));
-  const lines = readTokens(sql, syntax, "書けるのは、1 つの SELECT 文だけです");
+    return refuse(problem("tooLong", message("query.tooLong", { max: MAX_LENGTH.toLocaleString("en") })));
+  const lines = readTokens(sql, syntax, message("query.oneQuery"));
   if ("id" in lines) return refuse(lines);
   const { tokens, last } = lines;
   const [first] = tokens;
-  if (!first) return refuse(problem("noQuery", "SELECT 文がありません"));
+  if (!first) return refuse(problem("noQuery", message("query.none")));
   const starts = first.text === "(" || (first.kind === "word" && QUERY_START.has(first.value));
   if (!starts || (first.value === "from" && !syntax.fromFirst))
-    return refuse(problem("notQuery", "SELECT か WITH で始めてください"));
+    return refuse(problem("notQuery", message("query.start")));
   const close = matchParentheses(tokens);
   if ("id" in close) return refuse(close);
   const changes = tokens.some(
@@ -140,7 +141,7 @@ export function readQuery(sql: string, syntax: QuerySyntax): Query {
       /^(as|materialized)$/.test(wordAt(tokens, i - 1) ?? "") &&
       CHANGES.has(wordAt(tokens, i + 1) ?? ""),
   );
-  if (changes) return refuse(problem("changesData", "データを変える文は書けません"));
+  if (changes) return refuse(problem("changesData", message("query.changesData")));
   return {
     ...new Reader(tokens, close, syntax).read(),
     tokens,
@@ -156,33 +157,29 @@ export function readQuery(sql: string, syntax: QuerySyntax): Query {
 function readTokens(
   sql: string,
   syntax: QuerySyntax,
-  only: string,
+  only: Message,
 ): { tokens: Token[]; last: Token | undefined } | Problem {
-  if (CONTROL.test(sql)) return problem("control", "使えない制御文字があります");
+  if (CONTROL.test(sql)) return problem("control", message("query.control"));
   const tokens: Token[] = [];
   let last: Token | undefined;
   for (const t of scan(sql, syntax)) {
     last = t;
     if (t.open)
       return t.kind === "comment"
-        ? problem("openComment", "コメントが閉じていません")
-        : problem("openQuote", "引用符が閉じていません");
+        ? problem("openComment", message("query.openComment"))
+        : problem("openQuote", message("query.openQuote"));
     if (t.kind === "comment") {
       if (syntax.executable?.test(t.text))
-        return problem("executableComment", "実行されるコメント(/*! … */)は使えません");
+        return problem("executableComment", message("query.executableComment"));
       continue;
     }
     if (t.kind === "symbol") {
-      if (t.text === ";") return problem("semicolon", `; は書けません。${only}`);
+      if (t.text === ";") return problem("semicolon", message("query.semicolon", { only }));
       // psql と mysql のコマンドは、文の途中の \! などを、別の命令として実行する
-      if (t.text === "\\") return problem("backslash", "引用符の外に \\ は書けません");
+      if (t.text === "\\") return problem("backslash", message("query.backslash"));
     }
     if ((t.newline || tokens.length === 0) && syntax.terminators?.test(t.text) && isAlone(sql, t))
-      return problem(
-        "terminator",
-        `${t.text} だけの行は書けません。DB のコマンドが、文の終わりとみなすことがあります`,
-        t.text,
-      );
+      return problem("terminator", message("query.terminator", { word: t.text }), t.text);
     tokens.push(t);
   }
   return { tokens, last };
@@ -190,12 +187,12 @@ function readTokens(
 
 /** カラムのデフォルトの式を、DDL に書けない理由。式の文法は調べない */
 export function expressionProblem(text: string, syntax: QuerySyntax): Problem | undefined {
-  const read = readTokens(text, syntax, "書けるのは、1 つの式だけです");
+  const read = readTokens(text, syntax, message("query.oneExpression"));
   if ("id" in read) return read;
-  if (read.tokens.length === 0) return problem("noExpression", "式がありません");
+  if (read.tokens.length === 0) return problem("noExpression", message("query.noExpression"));
   // 後ろに続く NOT NULL や , が、コメントに入ってしまう
   if (read.last?.kind === "comment" && !read.last.text.startsWith("/*"))
-    return problem("endsInComment", "行のコメントで終わる式は書けません");
+    return problem("endsInComment", message("query.endsInComment"));
   const close = matchParentheses(read.tokens);
   return "id" in close ? close : undefined;
 }
@@ -221,14 +218,14 @@ function matchParentheses(tokens: readonly Token[]): Int32Array | Problem {
   for (const [i, t] of tokens.entries()) {
     if (isSymbol(t, "(")) {
       opened.push(i);
-      if (opened.length > MAX_DEPTH) return problem("deepParentheses", "括弧の入れ子が深すぎます");
+      if (opened.length > MAX_DEPTH) return problem("deepParentheses", message("query.deepParentheses"));
     } else if (isSymbol(t, ")")) {
       const start = opened.pop();
-      if (start === undefined) return problem("parentheses", "括弧の数が合いません");
+      if (start === undefined) return problem("parentheses", message("query.parentheses"));
       close[start] = i;
     }
   }
-  return opened.length > 0 ? problem("parentheses", "括弧の数が合いません") : close;
+  return opened.length > 0 ? problem("parentheses", message("query.parentheses")) : close;
 }
 
 class Reader {

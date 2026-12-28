@@ -1,12 +1,11 @@
 // 選んだ変更を SQL にし、含めていない変更を、理由と一緒にコメントと要約に書く。DB には流さない。
 import type { Difference, Note } from "../compare/diff.ts";
 import { idName } from "../compare/diff.ts";
-import { noteText, placeOf } from "../compare/report.ts";
+import { placeOf } from "../compare/report.ts";
 import { safeLine, visible } from "../compare/safe-text.ts";
-import { NOTE_NAMES } from "../dialects/note-text.ts";
 import type { NoteCode } from "../dialects/notes.ts";
 import type { UseKind } from "./facts.ts";
-import { describeAction, KIND_NAMES, type Risk } from "./judge.ts";
+import { describeAction, KIND_NAMES, NOTE_NAMES, type Risk, writtenNote } from "./judge.ts";
 import { includeOption, renameOption } from "./options.ts";
 import type { Alteration, Omitted } from "./plan.ts";
 import { type Step, stepsOf } from "./steps.ts";
@@ -191,7 +190,7 @@ export function writeAlteration(a: Alteration, options: { transaction: boolean }
   const notes = a.notes.filter((n) => n.review);
   if (notes.length > 0) {
     out.push("", `図にできないので、比べていない定義 ${notes.length} 件`);
-    for (const n of notes) out.push(`  - ${noteText(n).kind} ${visible(noteText(n).name)}`);
+    for (const n of notes) out.push(`  - ${writtenNote(n).kind} ${visible(writtenNote(n).name)}`);
   }
   if (needsGuide) out.push("", guide);
   return { sql: `${lines.join("\n")}\n`, summary: `${out.map(safeLine).join("\n")}\n` };
@@ -231,6 +230,6 @@ export function alterationJson(a: Alteration, sql: string, file: string): unknow
       include: o.include ?? [],
     })),
     renameCandidates: a.candidates.map(({ ids: _, ...c }) => c),
-    notCompared: a.notes.filter((n) => n.review).map((n) => ({ code: n.code, ...noteText(n) })),
+    notCompared: a.notes.filter((n) => n.review).map((n) => ({ code: n.code, ...writtenNote(n) })),
   };
 }

@@ -1,11 +1,13 @@
 // 画面から開ける範囲。場所を受け取って、一覧、開く、読む、書くのは、すべてここを通す。
 // 開けるのは、名前が .kasasagi.json で終わり、ホームの中か、起動のときに渡したフォルダの中にあるものと、
 // 起動のときに渡したファイルだけ。確かめるのは、リンクをたどった先の本当の場所。
+
 import { createHash } from "node:crypto";
 import { constants, type Stats } from "node:fs";
 import { access, lstat, opendir, realpath, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, sep } from "node:path";
 import type { Database } from "../core/model.ts";
+import { message, TextError } from "../i18n/message.ts";
 import { FixedStore, fold, inFolder } from "./folder.ts";
 import { fileNameOf, NameError, SUFFIX } from "./new-name.ts";
 import type { Recent } from "./recent.ts";
@@ -18,10 +20,10 @@ const MAX_LISTED = 500;
 const MAX_SCANNED = 20_000;
 
 /** 開けない。範囲の外にあるのか、ないのかは、区別して伝えない */
-export class PlaceError extends Error {
+export class PlaceError extends TextError {
   override name = "PlaceError";
 }
-const denied = () => new PlaceError("その場所は開けません。なくなったか、開ける範囲の外にあります");
+const denied = () => new PlaceError(message("server.placeDenied"));
 
 export interface OpenedModel {
   id: string;
@@ -256,7 +258,7 @@ export class Places {
     const path = reviewedPathOf(model);
     const target = await followLinks(path);
     if (target !== path && dirname(target) !== dirname(path) && !this.includes(target)) {
-      throw new PlaceError("確認済みの記録が、開ける範囲の外を指すリンクになっているので、使えません");
+      throw new PlaceError(message("server.reviewsOutside"));
     }
     return target;
   }
@@ -293,7 +295,7 @@ export class Places {
       });
     } catch (e) {
       if (codeOf(e) === "EACCES" || codeOf(e) === "EPERM") {
-        throw new PlaceError("このフォルダは開けません。読む権限がありません");
+        throw new PlaceError(message("server.folderDenied"));
       }
       throw e;
     }
@@ -323,10 +325,11 @@ export class Places {
     if (!this.includes(folder) || !(await statOf(folder))?.isDirectory()) throw denied();
     const name = fileNameOf(typed);
     await inFolder(folder, async (via) => {
-      if (!(await isWritable(via))) throw new NameError("このフォルダには書き込めないので、作れません");
+      if (!(await isWritable(via))) throw new NameError(message("server.folderReadOnly"));
       // 大文字と小文字や、文字の組み立て方だけが違う名前は、ほかの OS では同じファイルになる
       for await (const item of await opendir(via)) {
-        if (fold(item.name) === fold(name)) throw new NameError(`同じ名前のファイルがあります: ${item.name}`);
+        if (fold(item.name) === fold(name))
+          throw new NameError(message("newName.taken", { name: item.name }));
       }
     });
     const path = join(folder, name);

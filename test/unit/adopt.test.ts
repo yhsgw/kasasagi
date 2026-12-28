@@ -22,7 +22,7 @@ import {
 import { follow, renamesBetween, startLineage } from "../../src/core/compare/lineage.ts";
 import { type Pairing, renamesFrom } from "../../src/core/compare/renames.ts";
 import type { Skipped } from "../../src/core/dialects/dialect.ts";
-import { checkDesign, generateDdl } from "../../src/core/dialects/index.ts";
+import { generateDdl } from "../../src/core/dialects/index.ts";
 import { placeAdded } from "../../src/core/layout.ts";
 import {
   type Column,
@@ -33,6 +33,7 @@ import {
   type Table,
   type View,
 } from "../../src/core/model.ts";
+import { checkDesign } from "../texts.ts";
 
 /** 画面と同じように、足したものを図に置く */
 const adopt = (plan: Plan, mine: Model, chosen: ReadonlySet<string>) =>

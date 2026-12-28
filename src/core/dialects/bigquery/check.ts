@@ -1,4 +1,5 @@
 // 設計の誤りを、DDL を流す前に見つける。上限と決まりは、公式の文書による。
+import { type Message, message } from "../../../i18n/message.ts";
 import { type Add, adder, type FoundIssue, within } from "../../issue.ts";
 import {
   type Column,
@@ -41,10 +42,7 @@ const typeOf = (model: Model, t: Table, name: string): string | undefined => {
 export function checkDesign(model: Model): FoundIssue[] {
   const issues: FoundIssue[] = [];
   if (model.schema !== undefined && !/^[A-Za-z0-9_]{1,1024}$/.test(model.schema)) {
-    adder(issues, {})(
-      "error",
-      `データセット「${model.schema}」の名前は使えません。英数字と _ だけで書いてください`,
-    );
+    adder(issues, {})("error", message("check.datasetName", { name: model.schema }));
   }
   for (const t of [...model.tables].sort((a, b) => compare(a.name, b.name))) {
     checkTable(model, t, adder(issues, { table: t.name }, t.name));
@@ -54,7 +52,7 @@ export function checkDesign(model: Model): FoundIssue[] {
   }
   checkViews(model, issues, (context) => {
     const { view, add } = context;
-    checkTableName(view, "ビュー", add);
+    checkTableName(view, message("term.view"), add);
     for (const c of view.columns) {
       checkColumnName(c, within(add, c.name));
     }
@@ -64,42 +62,43 @@ export function checkDesign(model: Model): FoundIssue[] {
 }
 
 function checkTable(model: Model, t: Table, add: Add): void {
-  checkTableName(t, "テーブル", add);
-  if (t.columns.length === 0) add("error", "カラムがありません");
-  if (t.columns.length > MAX_COLUMNS) add("error", `カラムが ${MAX_COLUMNS} 個を超えています`);
+  checkTableName(t, message("term.table"), add);
+  if (t.columns.length === 0) add("error", message("check.noColumns"));
+  if (t.columns.length > MAX_COLUMNS) add("error", message("check.tooManyColumns", { max: MAX_COLUMNS }));
   const names = new Set<string>();
   for (const c of t.columns) {
     if (names.has(key(c.name))) {
-      add("error", `カラム ${c.name} の名前が、大文字と小文字だけの違いで重複しています`);
+      add("error", message("check.columnCase", { column: c.name }));
     }
     names.add(key(c.name));
     checkColumn(model, t, c, within(add, c.name));
   }
   checkPrimaryKey(model, t, add);
   checkStorage(model, t, add);
-  if (t.uniques?.length) add("warning", "BigQuery にはユニーク制約がないので、DDL に含めません");
-  if (t.indexes?.length) add("warning", "BigQuery には通常のインデックスがないので、DDL に含めません");
+  if (t.uniques?.length) add("warning", message("check.noUniques"));
+  if (t.indexes?.length) add("warning", message("check.noIndexes"));
   if (model.relations.filter((r) => r.child.table === t.name).length > MAX_FOREIGN_KEYS) {
-    add("error", `外部キーが ${MAX_FOREIGN_KEYS} 本を超えています`);
+    add("error", message("check.tooManyForeignKeys", { max: MAX_FOREIGN_KEYS }));
   }
 }
 
-function checkTableName(t: Table | View, what: string, add: Add): void {
-  if (!TABLE_NAME.test(t.name)) add("error", `${what}の名前に使えるのは、文字、数字、空白、_、- だけです`);
+function checkTableName(t: Table | View, kind: Message, add: Add): void {
+  if (!TABLE_NAME.test(t.name)) add("error", message("check.bigqueryName", { kind }));
   if (new TextEncoder().encode(t.name).length > MAX_TABLE_NAME) {
-    add("error", `${what}の名前が ${MAX_TABLE_NAME} バイトを超えています`);
+    add("error", message("check.bigqueryLongName", { kind, max: MAX_TABLE_NAME }));
   }
   if ((commentText(t)?.length ?? 0) > MAX_TABLE_DESCRIPTION) {
-    add("error", `論理名とコメントが、合わせて ${MAX_TABLE_DESCRIPTION} 文字を超えています`);
+    add("error", message("check.longComment", { max: MAX_TABLE_DESCRIPTION }));
   }
 }
 
 function checkColumnName(c: Column | ViewColumn, add: Add): void {
-  if (!COLUMN_NAME.test(c.name)) add("error", "カラムの名前に、使えない記号があります");
-  if (COLUMN_PREFIX.test(c.name)) add("error", "カラムの名前のはじめが、BigQuery が内部で使うものと同じです");
-  if (c.name.length > MAX_COLUMN_NAME) add("error", `カラムの名前が ${MAX_COLUMN_NAME} 文字を超えています`);
+  if (!COLUMN_NAME.test(c.name)) add("error", message("check.columnCharacter"));
+  if (COLUMN_PREFIX.test(c.name)) add("error", message("check.columnPrefix"));
+  if (c.name.length > MAX_COLUMN_NAME)
+    add("error", message("check.longColumnName", { max: MAX_COLUMN_NAME }));
   if ((commentText(c)?.length ?? 0) > MAX_COLUMN_DESCRIPTION) {
-    add("error", `論理名とコメントが、合わせて ${MAX_COLUMN_DESCRIPTION} 文字を超えています`);
+    add("error", message("check.longComment", { max: MAX_COLUMN_DESCRIPTION }));
   }
 }
 
@@ -110,22 +109,22 @@ function checkColumn(model: Model, t: Table, c: Column, add: Add): void {
   if (mistake) add("error", mistake);
   const base = baseType(type);
   if (base === "ARRAY" && c.notNull && !t.primaryKey?.columns.includes(c.name)) {
-    add("error", "ARRAY のカラムは、必須にできません。値がないときは、空の配列になります");
+    add("error", message("check.arrayRequired"));
   }
   if (c.identity === undefined) return;
-  if (base !== undefined && base !== "INT64")
-    add("error", "自動採番にできるのは、型が INT64 のカラムだけです");
-  if (c.default !== undefined) add("error", "自動採番のカラムに、デフォルト値は付けられません");
+  if (base !== undefined && base !== "INT64") add("error", message("check.identityInt64"));
+  if (c.default !== undefined) add("error", message("check.identityNoDefault"));
 }
 
 function checkPrimaryKey(model: Model, t: Table, add: Add): void {
   if (!t.primaryKey) return;
   const { columns, name } = t.primaryKey;
-  if (columns.length > MAX_KEY) add("error", `主キーのカラムが ${MAX_KEY} 個を超えています`);
-  if (name !== undefined) add("warning", `主キーには名前を付けられないので、${name} は DDL に含めません`);
+  if (columns.length > MAX_KEY) add("error", message("check.keyTooMany", { max: MAX_KEY }));
+  if (name !== undefined) add("warning", message("check.keyNameDropped", { name }));
   for (const c of columns) {
     const base = typeOf(model, t, c);
-    if (base !== undefined && !canBeKey(base)) within(add, c)("error", `型 ${base} は、主キーに使えません`);
+    if (base !== undefined && !canBeKey(base))
+      within(add, c)("error", message("check.keyType", { type: base }));
   }
 }
 
@@ -134,41 +133,52 @@ function checkStorage(model: Model, t: Table, add: Add): void {
     const partition = parsePartition(t.partitionBy);
     const { column, types } = partition ?? {};
     const base = column === undefined ? undefined : typeOf(model, t, column);
-    if (!partition) add("error", `パーティションの式 ${t.partitionBy} は、BigQuery で使える形ではありません`);
+    if (!partition) add("error", message("check.partitionForm", { expression: t.partitionBy }));
     else if (column !== undefined && !t.columns.some((c) => key(c.name) === key(column))) {
-      add("error", `パーティションの式にあるカラム ${column} がありません`);
+      add("error", message("check.partitionColumn", { column }));
     } else if (base !== undefined && !types?.includes(base)) {
-      add("error", `パーティションの式 ${t.partitionBy} に使えるのは、${types?.join("、")} のカラムだけです`);
+      add("error", message("check.partitionType", { expression: t.partitionBy, types: types ?? [] }));
     }
   }
   if ((t.clusterBy?.length ?? 0) > MAX_CLUSTER) {
-    add("error", `クラスタリングのカラムが ${MAX_CLUSTER} 個を超えています`);
+    add("error", message("check.clusterColumns", { max: MAX_CLUSTER }));
   }
   for (const c of t.clusterBy ?? []) {
     const base = typeOf(model, t, c);
     if (base !== undefined && !canCluster(base))
-      within(add, c)("error", `型 ${base} は、クラスタリングに使えません`);
+      within(add, c)("error", message("check.clusterType", { type: base }));
   }
 }
 
 function checkRelation(model: Model, r: Relation, add: Add): void {
   const { parent, child } = relationTables(model, r);
   if (!parent || !child) return;
-  if (parent === child) add("error", "同じテーブルを参照する外部キーは作れません");
+  if (parent === child) add("error", message("check.sameTable"));
   const wanted = [...r.parent.columns].sort().join("\n");
   if ([...(parent.primaryKey?.columns ?? [])].sort().join("\n") !== wanted) {
-    add("error", `参照先の ${parent.name}(${r.parent.columns.join(", ")}) が、主キーではありません`);
+    add(
+      "error",
+      message("check.notPrimaryKey", { table: parent.name, columns: r.parent.columns.join(", ") }),
+    );
   }
   r.parent.columns.forEach((name, i) => {
     const to = r.child.columns[i] ?? "";
     const [a, b] = [typeOf(model, parent, name), typeOf(model, child, to)];
     if (b !== undefined && !canBeKey(b))
-      add("error", `${child.name}.${to}: 型 ${b} は、外部キーに使えません`);
+      add("error", message("check.foreignKeyType", { column: `${child.name}.${to}`, type: b }));
     else if (a !== undefined && b !== undefined && a !== b) {
-      add("error", `${parent.name}.${name}(${a})と ${child.name}.${to}(${b})の型が違います`);
+      add(
+        "error",
+        message("check.typesDiffer", {
+          parent: `${parent.name}.${name}`,
+          parentType: a,
+          child: `${child.name}.${to}`,
+          childType: b,
+        }),
+      );
     }
   });
   if ([r.onDelete, r.onUpdate].some((a) => a !== undefined && a !== "noAction")) {
-    add("warning", "BigQuery には、親を変えたときの動作がないので、DDL に含めません");
+    add("warning", message("check.noActions"));
   }
 }

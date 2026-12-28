@@ -1,4 +1,5 @@
 // ビューを作る文。どの DB でも、元になるものを先に作る順に並べる。
+import { translator } from "../../i18n/message.ts";
 import type { Model, View } from "../model.ts";
 import { orderViews, queryOf } from "../views.ts";
 import { commentText } from "./comment.ts";
@@ -9,7 +10,7 @@ export function viewStatements(model: Model, write: (view: View) => string): str
     const { problem } = queryOf(model.database, v.sql);
     return problem === undefined
       ? write(v)
-      : `-- ビュー ${v.name} を作る文は書いていません。SELECT 文を直してください(${problem.text})`;
+      : `-- ビュー ${v.name} を作る文は書いていません。SELECT 文を直してください(${translator("ja").say(problem.text)})`;
   });
 }
 

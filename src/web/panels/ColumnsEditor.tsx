@@ -355,7 +355,7 @@ function ColumnRow(props: RowProps) {
           <option value="">{t("columns.notNumbered")}</option>
           {dialect.identities.map(([value, text]) => (
             <option key={value} value={value}>
-              {text}
+              {t.say(text)}
             </option>
           ))}
         </select>

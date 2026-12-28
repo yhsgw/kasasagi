@@ -4,13 +4,13 @@ import { constants } from "node:fs";
 import { lstat, open, readlink, realpath } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { ModelFileError } from "../core/file.ts";
+import { message } from "../i18n/message.ts";
 import { codeOf, ModelStore } from "./store.ts";
 
 /** 大文字と小文字、文字の組み立て方(濁点など)の違いをならした場所 */
 export const fold = (path: string): string => path.normalize("NFC").toLowerCase();
 
-const moved = () =>
-  new ModelFileError("ファイルのあるフォルダが、開いたあとに動かされたか、置き換えられています");
+const moved = () => new ModelFileError(message("server.folderMoved"));
 
 /**
  * folder は、リンクを含まない本当の場所。work には、開いたフォルダを指す場所を渡す。
@@ -62,7 +62,7 @@ export class FixedStore extends ModelStore {
       (e) => {
         if (codeOf(e) === "ENOENT") return undefined;
         if (codeOf(e) === "ELOOP") {
-          throw new ModelFileError(`開いたあとに、リンクに置き換えられています: ${this.fileName}`);
+          throw new ModelFileError(message("server.becameLink", { file: this.fileName }));
         }
         throw e;
       },
@@ -70,7 +70,7 @@ export class FixedStore extends ModelStore {
     if (!handle) return undefined;
     try {
       if (!(await handle.stat()).isFile())
-        throw new ModelFileError(`ファイルではありません: ${this.fileName}`);
+        throw new ModelFileError(message("server.notFile", { file: this.fileName }));
       return await handle.readFile("utf8");
     } finally {
       await handle.close();

@@ -588,7 +588,7 @@ export function App({ id }: { id: string }) {
         />
         {selection.tables.length > 1 && (
           <fieldset className="align" aria-label={t("app.align")}>
-            {countItems(itemsOf(model).filter((t) => selection.tables.includes(t.name)))}
+            {t.say(countItems(itemsOf(model).filter((t) => selection.tables.includes(t.name))))}
             {ALIGN.map(([how, label]) => (
               <button key={how} type="button" onClick={() => apply((m) => align(m, selection.tables, how))}>
                 {t(label)}

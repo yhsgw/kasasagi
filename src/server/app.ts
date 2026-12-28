@@ -6,7 +6,8 @@ import { bodyLimit } from "hono/body-limit";
 import * as z from "zod";
 import { ModelFileError, parseModel, serializeModel, validateModel } from "../core/file.ts";
 import { DATABASES, emptyModel } from "../core/model.ts";
-import { ImportError, withoutConnection } from "./import/connection.ts";
+import { type Message, message, type Text } from "../i18n/message.ts";
+import { hideConnection, ImportError } from "./import/connection.ts";
 import { importFiles, importModel } from "./import/index.ts";
 import { readOther } from "./import/other.ts";
 import { NameError, SUFFIX } from "./new-name.ts";
@@ -62,13 +63,13 @@ const MAX_FILES = 256 * 1024 * 1024;
 const FILE_PATHS = ["/api/import/files", "/api/compare/files"];
 
 /** ファイルを扱えなかった理由のうち、利用者が直せるもの */
-const REASONS: Record<string, string> = {
-  EACCES: "ファイルかフォルダを使う権限がありません",
-  EPERM: "ファイルかフォルダを使う権限がありません",
-  EROFS: "読み取り専用のディスクなので、書き込めません",
-  ENOSPC: "ディスクの空きが足りません",
-  EDQUOT: "使えるディスクの量を超えています",
-  ENAMETOOLONG: "名前が長すぎます",
+const REASONS: Record<string, Message> = {
+  EACCES: message("server.noPermission"),
+  EPERM: message("server.noPermission"),
+  EROFS: message("server.readOnlyDisk"),
+  ENOSPC: message("server.diskFull"),
+  EDQUOT: message("server.quota"),
+  ENAMETOOLONG: message("server.longName"),
 };
 
 const CSP = [
@@ -81,11 +82,11 @@ const CSP = [
   "frame-ancestors 'none'",
 ].join("; ");
 
-const fail = (c: Context, status: 400 | 403 | 404 | 409 | 413 | 422 | 500 | 502, error: string, more = {}) =>
+const fail = (c: Context, status: 400 | 403 | 404 | 409 | 413 | 422 | 500 | 502, error: Text, more = {}) =>
   c.json({ error, ...more }, status);
 
-const limitTo = (maxSize: number, message: string) =>
-  bodyLimit({ maxSize, onError: (c) => fail(c, 413, message) });
+const limitTo = (maxSize: number, text: Message) =>
+  bodyLimit({ maxSize, onError: (c) => fail(c, 413, text) });
 
 export function createApp(options: AppOptions): Hono {
   const { places, token, publicPort, webRoot } = options;
@@ -94,22 +95,23 @@ export function createApp(options: AppOptions): Hono {
   const app = new Hono();
 
   app.onError((error, c) => {
-    if (error instanceof ConflictError) return fail(c, 409, error.message);
-    if (error instanceof ModelFileError) return fail(c, 422, error.message, { issues: error.issues });
-    if (error instanceof PlaceError) return fail(c, 422, error.message, { code: "place" });
-    if (error instanceof NameError) return fail(c, 422, error.message, { code: "name" });
-    if (error instanceof ImportError) return fail(c, 502, error.message);
+    if (error instanceof ConflictError) return fail(c, 409, error.text);
+    if (error instanceof ModelFileError) return fail(c, 422, error.text, { issues: error.issues });
+    if (error instanceof PlaceError) return fail(c, 422, error.text, { code: "place" });
+    if (error instanceof NameError) return fail(c, 422, error.text, { code: "name" });
+    if (error instanceof ImportError) return fail(c, 502, error.text);
     const code = (error as NodeJS.ErrnoException).code;
     const reason = code === undefined ? undefined : REASONS[code];
-    if (reason !== undefined) return fail(c, 422, `${reason}(${code})`);
+    if (reason !== undefined)
+      return fail(c, 422, message("server.fileFailed", { reason, code: code as string }));
     // 詳しい内容は返さず、種類だけを記録する(要求の中身を記録に残さないため)
     console.error(`エラー: ${error.name}${code ? ` (${code})` : ""}`);
-    return fail(c, 500, `処理に失敗しました${code ? `(${code})` : ""}`);
+    return fail(c, 500, code ? message("server.failedCode", { code }) : message("server.failed"));
   });
 
   app.use(async (c, next) => {
     // Host の確認は、悪意のあるサイトが、そのドメインを 127.0.0.1 に向ける攻撃への対策
-    if (!hosts.has(c.req.header("host") ?? "")) return fail(c, 403, "この宛先からは使えません");
+    if (!hosts.has(c.req.header("host") ?? "")) return fail(c, 403, message("server.badHost"));
     await next();
     c.header("Content-Security-Policy", CSP);
     c.header("X-Content-Type-Options", "nosniff");
@@ -118,18 +120,13 @@ export function createApp(options: AppOptions): Hono {
   });
 
   // token なしで呼べるのは、ここだけ。断る理由は、使用済み、時間切れ、まちがいのどれでも同じ文にする
-  app.post("/api/enter", limitTo(1024, "データが大きすぎます"), async (c) => {
+  app.post("/api/enter", limitTo(1024, message("server.tooLarge")), async (c) => {
     c.header("Cache-Control", "no-store");
-    if (!origins.has(c.req.header("origin") ?? "")) return fail(c, 403, "他のサイトからは使えません");
+    if (!origins.has(c.req.header("origin") ?? "")) return fail(c, 403, message("server.otherSite"));
     const body = EnterRequest.safeParse(await readJson(c)).data;
-    if (!body) return fail(c, 400, "要求の形が正しくありません");
+    if (!body) return fail(c, 400, message("server.badRequest"));
     if (!options.ticket?.take(body.code)) {
-      return fail(
-        c,
-        403,
-        "ブラウザを自動で開いたときの URL は、1 回だけ、起動してから 60 秒の間だけ使えます。kasasagi を起動した端末に出ている、#token= の付いた URL を開いてください",
-        { code: "token" },
-      );
+      return fail(c, 403, message("server.usedTicket"), { code: "token" });
     }
     return c.json({ token });
   });
@@ -138,22 +135,17 @@ export function createApp(options: AppOptions): Hono {
     const origin = c.req.header("origin");
     const changes = c.req.method !== "GET" && c.req.method !== "HEAD";
     if (origin === undefined ? changes : !origins.has(origin)) {
-      return fail(c, 403, "他のサイトからは使えません");
+      return fail(c, 403, message("server.otherSite"));
     }
     if (!same(c.req.header("x-kasasagi-token") ?? "", token)) {
-      return fail(
-        c,
-        403,
-        "kasasagi を起動した端末に出ている、#token= の付いた URL を開いてください。起動し直すと、前の URL は使えなくなります",
-        { code: "token" },
-      );
+      return fail(c, 403, message("server.badToken"), { code: "token" });
     }
     await next();
     c.header("Cache-Control", "no-store");
   });
 
-  const files = limitTo(MAX_FILES, "ファイルが大きすぎます。定義だけを書き出したファイルを使ってください");
-  const others = limitTo(MAX_BODY, "データが大きすぎます");
+  const files = limitTo(MAX_FILES, message("server.fileTooLarge"));
+  const others = limitTo(MAX_BODY, message("server.tooLarge"));
   app.use("/api/*", (c, next) => (FILE_PATHS.includes(c.req.path) ? files : others)(c, next));
 
   // 起動のときに渡したもの。1 つのモデルに決まれば、open にその番号を入れる。folder は、初めに中を見せるフォルダ
@@ -181,21 +173,21 @@ export function createApp(options: AppOptions): Hono {
 
   app.post("/api/browse", async (c) => {
     const body = BrowseRequest.safeParse(await readJson(c)).data;
-    if (!body) return fail(c, 400, "要求の形が正しくありません");
+    if (!body) return fail(c, 400, message("server.badRequest"));
     return c.json(await places.list(body.place));
   });
 
   // 起動し直したあとに残っていたタブが、覚えている場所から番号をもらう
   app.post("/api/open", async (c) => {
     const body = OpenRequest.safeParse(await readJson(c)).data;
-    if (!body) return fail(c, 400, "要求の形が正しくありません");
+    if (!body) return fail(c, 400, message("server.badRequest"));
     return c.json({ id: (await places.open(body.place, body.missing)).id });
   });
 
   // 新しいモデルの番号を決める。ファイルは、最初の保存で作る。「別名で保存」も、これに続けて保存する
   app.post("/api/create", async (c) => {
     const body = CreateRequest.safeParse(await readJson(c)).data;
-    if (!body) return fail(c, 400, "要求の形が正しくありません");
+    if (!body) return fail(c, 400, message("server.badRequest"));
     const { id, store } = await places.create(body.folder, body.name);
     return c.json({ id, fileName: store.fileName });
   });
@@ -212,7 +204,7 @@ export function createApp(options: AppOptions): Hono {
     async (c: Context): Promise<Response> => {
       const opened = await places.find(c.req.param("id") ?? "");
       if (opened) return work(c, opened);
-      return fail(c, 404, "このモデルは、今の kasasagi ではまだ開かれていません", { code: "unknown" });
+      return fail(c, 404, message("server.notOpened"), { code: "unknown" });
     };
 
   app.get(
@@ -243,7 +235,7 @@ export function createApp(options: AppOptions): Hono {
     forModel(async (c, opened) => {
       const body = await readJson(c);
       const base = body?.baseRevision;
-      if (base !== null && typeof base !== "string") return fail(c, 400, "要求の形が正しくありません");
+      if (base !== null && typeof base !== "string") return fail(c, 400, message("server.badRequest"));
       const text = serializeModel(validateModel(body?.model));
       const revision = await opened.store.write(text, base);
       opened.existed = true;
@@ -254,27 +246,27 @@ export function createApp(options: AppOptions): Hono {
 
   app.post("/api/import", async (c) => {
     const body = ImportRequest.safeParse(await readJson(c));
-    if (!body.success) return fail(c, 400, "要求の形が正しくありません");
+    if (!body.success) return fail(c, 400, message("server.badRequest"));
     // 接続情報は、この処理の中だけで使う。保存も記録もせず、失敗の理由にも入れない
     try {
       return c.json(await importModel(body.data));
     } catch (e) {
       if (!(e instanceof ImportError)) throw e;
-      throw new ImportError(withoutConnection(e.message, body.data.connection));
+      throw new ImportError(hideConnection(e.text, body.data.connection));
     }
   });
 
   // 利用者が DB から書き出したファイル。読み終えたら捨てる
   app.post("/api/import/files", async (c) => {
     const sent = await readFiles(c);
-    if (!sent) return fail(c, 400, "要求の形が正しくありません");
+    if (!sent) return fail(c, 400, message("server.badRequest"));
     return c.json(await importFiles(sent.database, sent.name, sent.files));
   });
 
   // 比べる相手のファイル。別のモデルでもよい
   app.post("/api/compare/files", async (c) => {
     const sent = await readFiles(c);
-    if (!sent) return fail(c, 400, "要求の形が正しくありません");
+    if (!sent) return fail(c, 400, message("server.badRequest"));
     return c.json(await readOther(sent.database, sent.name, sent.files));
   });
 
@@ -284,7 +276,7 @@ export function createApp(options: AppOptions): Hono {
     const store = await opened.reviews();
     const found = await store.read();
     const value = found ? parseReviewed(found.text) : NOTHING_REVIEWED;
-    if (!value) throw new ModelFileError(`確認済みの記録を読めません: ${store.fileName}`);
+    if (!value) throw new ModelFileError(message("server.badReviews", { file: store.fileName }));
     return { store, value, revision: found?.revision ?? null };
   };
   const sendReviews = (c: Context, fileName: string, value: Reviewed, revision: string | null) =>
@@ -303,10 +295,10 @@ export function createApp(options: AppOptions): Hono {
     "/api/models/:id/reviewed",
     forModel(async (c, opened) => {
       const body = ReviewRequest.safeParse(await readJson(c)).data;
-      if (!body) return fail(c, 400, "要求の形が正しくありません");
+      if (!body) return fail(c, 400, message("server.badRequest"));
       const { baseRevision, id, fingerprint } = body;
       const { store, value, revision } = await readReviews(opened);
-      if (revision !== baseRevision) throw new ConflictError("確認済みの記録が、ほかで変更されています");
+      if (revision !== baseRevision) throw new ConflictError(message("server.reviewsChanged"));
       const next =
         fingerprint === null ? withoutReviewed(value, id) : withReviewed(value, [{ id, fingerprint }]);
       if (fingerprint === null && next.reviewed.length === value.reviewed.length)
@@ -315,7 +307,7 @@ export function createApp(options: AppOptions): Hono {
     }),
   );
 
-  app.all("/api/*", (c) => c.json({ error: "その機能はありません" }, 404));
+  app.all("/api/*", (c) => fail(c, 404, message("server.unknownPath")));
   if (webRoot !== undefined) app.use("*", serveStatic({ root: webRoot }));
   return app;
 }

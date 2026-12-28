@@ -120,7 +120,7 @@ export function parseDefinition(texts: readonly string[]): BigQueryTable[] | und
   try {
     const values = texts.flatMap((t) => {
       const parts = splitJson(t.replace(/^\uFEFF/, ""));
-      if (parts.length === 0) throw new Error("JSON がありません");
+      if (parts.length === 0) throw new Error("no JSON");
       return parts.flatMap((p): unknown => JSON.parse(p));
     });
     const parsed = z.array(Definition).min(1).safeParse(values);

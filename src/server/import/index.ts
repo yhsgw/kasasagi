@@ -2,6 +2,7 @@
 import type { Facts } from "../../core/alter/facts.ts";
 import type { Skipped } from "../../core/dialects/dialect.ts";
 import type { Database, Model } from "../../core/model.ts";
+import { message } from "../../i18n/message.ts";
 import { type ConnectionInput, ImportError } from "./connection.ts";
 
 export interface ImportRequest {
@@ -39,7 +40,7 @@ export async function importModel(request: ImportRequest): Promise<Imported> {
     }
     case "sqlite":
     case "bigquery":
-      throw new ImportError("この種類の DB の定義は、ファイルから取り込んでください");
+      throw new ImportError(message("source.fileOnly"));
     case "mysql":
     case "mariadb": {
       const [{ readDefinition }, { modelFromDefinition }, source] = await Promise.all([
@@ -82,9 +83,7 @@ export async function importFiles(database: Database, name: string, files: File[
       ]);
       const definition = parseDefinition((await files[0]?.text()) ?? "");
       if (!definition) {
-        throw new ImportError(
-          "ファイルを読めません。画面に出る SQL の結果を、そのまま保存したファイルを選んでください",
-        );
+        throw new ImportError(message("source.notSqlResult"));
       }
       const { refused } = source.judgeVersion(definition.version);
       if (refused) throw new ImportError(refused);
@@ -96,13 +95,11 @@ export async function importFiles(database: Database, name: string, files: File[
       );
       const tables = parseDefinition(await Promise.all(files.map((f) => f.text())));
       if (!tables) {
-        throw new ImportError(
-          "ファイルを読めません。bq show --format=prettyjson が書き出した JSON を選んでください",
-        );
+        throw new ImportError(message("source.notBqJson"));
       }
       return modelFromDefinition(name, tables);
     }
     case "postgresql":
-      throw new ImportError("この種類の DB では、ファイルから取り込めません");
+      throw new ImportError(message("source.noFiles"));
   }
 }

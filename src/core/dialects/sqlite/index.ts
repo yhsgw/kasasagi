@@ -1,3 +1,4 @@
+import { message } from "../../../i18n/message.ts";
 import { REFERENTIAL_ACTIONS } from "../../model.ts";
 import { SQLITE_QUERY } from "../../sql/syntaxes.ts";
 import type { Dialect } from "../dialect.ts";
@@ -26,14 +27,12 @@ export const sqlite: Dialect = {
   identities: [["byDefault", "AUTOINCREMENT"]],
   onDelete: REFERENTIAL_ACTIONS,
   onUpdate: REFERENTIAL_ACTIONS,
-  ddlNote:
-    "SQLite の外部キーは、接続するたびに PRAGMA foreign_keys = ON を実行しないと働きません(Cloudflare D1 では、いつも働きます)。",
+  ddlNote: message("note.sqliteDdl"),
   importing: {
     file: {
-      hint: "DB のファイルか、定義を書き出した .sql を選んでください。DB のファイルと同じ場所に、名前が -wal で終わるファイルがあれば、一緒に選びます。読むのは定義だけで、送ったファイルは読み終えたら消します。",
+      hint: message("export.sqliteHint"),
       multiple: true,
-      command:
-        "sqlite3 app.db .schema > schema.sql\nnpx wrangler d1 export データベース名 --remote --no-data --output=schema.sql",
+      command: ["sqlite3 app.db .schema > schema.sql", message("export.d1Command")],
     },
   },
   indexScope: "schema",

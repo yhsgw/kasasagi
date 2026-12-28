@@ -1,7 +1,7 @@
 // MariaDB の DDL と検査。DDL は、保存しておいた結果と比べる(本物の MariaDB で通ることは test/db で確かめる)。
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { checkDesign, dialectOf, generateDdl } from "../../src/core/dialects/index.ts";
+import { dialectOf, generateDdl } from "../../src/core/dialects/index.ts";
 import { MARIADB_SOURCE } from "../../src/core/dialects/mariadb/catalog.ts";
 import {
   type Definition,
@@ -13,6 +13,7 @@ import { parseModel, serializeModel } from "../../src/core/file.ts";
 import { emptyModel, type Model } from "../../src/core/model.ts";
 import { ACCEPTED, forMariadb, REJECTED, trickyMariadb } from "../mariadb-samples.ts";
 import { written } from "../notes.ts";
+import { checkDesign, say } from "../texts.ts";
 
 const file = (name: string) => `../frozen/mariadb/${name}`;
 const { typeError } = dialectOf({ database: "mariadb" });
@@ -52,10 +53,10 @@ test("型", () => {
     "decimal(65,38)",
   ])
     expect(typeError(type), type).toBeUndefined();
-  expect(typeError("geomcollection")).toMatch(/geometrycollection/);
-  expect(typeError("vector")).toMatch(/長さ/);
-  expect(typeError("uuid(3)")).toMatch(/括弧/);
-  expect(typeError("jsonb")).toMatch(/MariaDB にありません。json/);
+  expect(say(typeError("geomcollection"))).toMatch(/geometrycollection/);
+  expect(say(typeError("vector"))).toMatch(/長さ/);
+  expect(say(typeError("uuid(3)"))).toMatch(/括弧/);
+  expect(say(typeError("jsonb"))).toMatch(/MariaDB にありません。json/);
 });
 
 test("一部の版にしかない型には、注意を出す", () => {
@@ -137,9 +138,9 @@ describe("取り込み", () => {
     ["9.7.4", /MySQL を選んだモデル/, undefined],
   ])("版: %s", (version, refused, note) => {
     const judged = MARIADB_SOURCE.judgeVersion(version);
-    if (refused) expect(judged.refused).toMatch(refused);
+    if (refused) expect(say(judged.refused)).toMatch(refused);
     else expect(judged.refused).toBeUndefined();
-    if (note) expect(judged.note && detailText(judged.note)).toMatch(note);
+    if (note) expect(judged.note && say(detailText(judged.note))).toMatch(note);
     else expect(judged.note).toBeUndefined();
   });
 });

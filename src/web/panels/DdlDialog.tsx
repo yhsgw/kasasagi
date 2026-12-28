@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
-import { checkDesign, dialectOf, generateDdl } from "../../core/dialects/index.ts";
-import type { DesignIssue } from "../../core/issue.ts";
+import { dialectOf, findIssues, generateDdl } from "../../core/dialects/index.ts";
+import { type FoundIssue, placed } from "../../core/issue.ts";
 import type { Model } from "../../core/model.ts";
 import { baseName, download } from "../image.ts";
 import { useText } from "../text.tsx";
@@ -9,14 +9,17 @@ import { Dialog } from "./fields.tsx";
 export function DdlDialog(props: {
   model: Model;
   fileName: string;
-  onPick(issue: DesignIssue): void;
+  onPick(issue: FoundIssue): void;
   onClose(): void;
 }) {
   const { model } = props;
   const t = useText();
   const dialect = dialectOf(model);
   const ddl = useMemo(() => generateDdl(model), [model]);
-  const issues = useMemo(() => checkDesign(model), [model]);
+  const issues = useMemo(
+    () => findIssues(model).map((issue) => ({ ...issue, message: t.say(placed(issue.path, issue.text)) })),
+    [model, t],
+  );
   const [copied, setCopied] = useState<"common.copied" | "ddl.copyFailed">();
   const errors = issues.filter((i) => i.severity === "error").length;
 
@@ -33,7 +36,7 @@ export function DdlDialog(props: {
 
   return (
     <Dialog title={t("ddl.title", { database: dialect.label })} onClose={props.onClose} wide>
-      {dialect.ddlNote !== undefined && <p className="hint">{dialect.ddlNote}</p>}
+      {dialect.ddlNote !== undefined && <p className="hint">{t.say(dialect.ddlNote)}</p>}
       {model.views.length > 0 && <p className="hint">{t("ddl.viewsHint")}</p>}
       {issues.length === 0 ? (
         <p className="hint">{t("ddl.noIssues")}</p>

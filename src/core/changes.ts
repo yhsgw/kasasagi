@@ -1,5 +1,6 @@
 // 編集の前後のモデルを比べて、何が変わったかを短い言葉で表す。
 // 編集は変えたところだけを作り直すので、同じオブジェクトなら変わっていないとみなせる。
+import { type Message, message, paragraph, type Text } from "../i18n/message.ts";
 import { type Item, isView, itemsOf, type Model, own, relationKey } from "./model.ts";
 import { viewsNaming } from "./views.ts";
 
@@ -8,7 +9,7 @@ export interface Change {
   tables: string[];
   /** テーブルの内容は変わらず、リレーションだけが変わったときの relationKey の値 */
   relations: string[];
-  text: string;
+  text: Text;
 }
 
 const label = (t: Item): string => t.logicalName ?? t.name;
@@ -50,8 +51,13 @@ export function describeChange(from: Model, to: Model, undone = true): Change {
   if (count > 0) {
     const [added, deleted] = undone ? [gone, appeared] : [appeared, gone];
     const what = count === 1 ? label([...found, ...gone][0] as Item) : countItems([...found, ...gone]);
-    const how = added.length === count ? " の追加" : deleted.length === count ? " の削除" : "";
-    return { tables, relations: [], text: what + how };
+    const text =
+      added.length === count
+        ? message("change.added", { what })
+        : deleted.length === count
+          ? message("change.deleted", { what })
+          : what;
+    return { tables, relations: [], text };
   }
 
   const known = new Set(from.relations);
@@ -59,20 +65,29 @@ export function describeChange(from: Model, to: Model, undone = true): Change {
   const relations = to.relations.filter((r) => !known.has(r));
   const all = relations.length > 0 ? relations : from.relations.filter((r) => !left.has(r));
   if (all.length > 0) {
-    const text = all.length === 1 ? `リレーション ${all[0]?.name}` : `リレーション ${all.length} 本`;
+    const text =
+      all.length === 1
+        ? message("change.relationship", { name: all[0]?.name ?? "" })
+        : message("change.relationships", { count: all.length });
     return { tables: [], relations: relations.map(relationKey), text };
   }
-  return { tables: [], relations: [], text: from.domains === to.domains ? "モデルの設定" : "型ドメイン" };
+  return {
+    tables: [],
+    relations: [],
+    text: from.domains === to.domains ? message("change.settings") : message("change.domains"),
+  };
 }
 
 /** 「2 テーブル」「3 ビュー」。両方あれば「5 個」 */
-export function countItems(items: readonly Item[]): string {
-  const views = items.filter(isView).length;
-  return `${items.length} ${views === 0 ? "テーブル" : views === items.length ? "ビュー" : "個"}`;
+export function countItems(items: readonly Item[]): Message {
+  const [count, views] = [items.length, items.filter(isView).length];
+  return message(views === 0 ? "common.tables" : views === count ? "common.views" : "common.items", {
+    count,
+  });
 }
 
 /** 改名か削除で SELECT 文に古い名前が残るビューを、知らせる文。なければ undefined */
-export function describeImpact(before: Model, after: Model): string | undefined {
+export function describeImpact(before: Model, after: Model): Text | undefined {
   if (before.views.length === 0) return undefined;
   const sqls = new Set(after.views.map((v) => v.sql));
   // 編集で残ったビューだけを見る。取り込みでは、全部が入れ替わる
@@ -86,7 +101,11 @@ export function describeImpact(before: Model, after: Model): string | undefined 
     const next = now.get(t.name);
     if (!next) {
       const renamed = afterItems.find((x) => !old.has(x.name) && x.columns === t.columns);
-      const text = tell(t.name, viewsNaming(before, t.name, left), renamed && `${t.name} を ${renamed.name}`);
+      const text = tell(
+        t.name,
+        viewsNaming(before, t.name, left),
+        renamed && { from: t.name, to: renamed.name },
+      );
       if (text) return text;
       continue;
     }
@@ -97,7 +116,11 @@ export function describeImpact(before: Model, after: Model): string | undefined 
     if (column === undefined) continue;
     const same = next.columns.length === t.columns.length;
     const users = viewsNaming(before, t.name, left, column);
-    const text = tell(column, users, same && `${t.name}.${column} を ${next.columns[at]?.name}`);
+    const text = tell(
+      column,
+      users,
+      same && { from: `${t.name}.${column}`, to: next.columns[at]?.name ?? "" },
+    );
     if (text) return text;
   }
   return undefined;
@@ -108,18 +131,17 @@ const SHOWN = 5;
 function tell(
   name: string,
   views: readonly string[],
-  renamed: string | false | undefined,
-): string | undefined {
+  renamed: { from: string; to: string } | false | undefined,
+): Text | undefined {
   if (views.length === 0) return undefined;
-  const more = views.length > SHOWN ? `、ほか ${views.length - SHOWN} 件` : "";
-  return (
-    `${renamed ? `${renamed} に変えました。` : ""}SELECT 文に「${name}」と書いているビューが ` +
-    `${views.length} 件あります(書き換えていません): ${views.slice(0, SHOWN).join("、")}${more}`
-  );
+  const count = views.length;
+  const more = count > SHOWN ? [message("common.more", { count: count - SHOWN })] : [];
+  const text = message("impact.views", { name, count, views: [...views.slice(0, SHOWN), ...more] });
+  return renamed ? paragraph(message("impact.renamed", renamed), text) : text;
 }
 
 /** 削除したもののほかに、一緒に消えたもの。なければ undefined */
-export function lostByRemoval(before: Model, after: Model): string | undefined {
+export function lostByRemoval(before: Model, after: Model): readonly Message[] | undefined {
   const left = new Set(after.relations.map(relationKey));
   const survivors = new Map(itemsOf(after).map((t) => [t.name, t]));
   const relations = before.relations.filter(
@@ -139,11 +161,11 @@ export function lostByRemoval(before: Model, after: Model): string | undefined {
     }
   }
   const lost = [
-    relations > 0 && `リレーション ${relations} 本`,
-    uniques > 0 && `ユニーク制約 ${uniques} 個`,
-    indexes > 0 && `インデックス ${indexes} 個`,
-    security && "使う人の権限で読む指定",
-    checks && "更新の検査の指定",
+    relations > 0 && message("change.relationships", { count: relations }),
+    uniques > 0 && message("change.uniques", { count: uniques }),
+    indexes > 0 && message("change.indexes", { count: indexes }),
+    security && message("change.security"),
+    checks && message("change.checkOption"),
   ].filter((x) => x !== false);
-  return lost.length > 0 ? lost.join("、") : undefined;
+  return lost.length > 0 ? lost : undefined;
 }

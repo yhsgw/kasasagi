@@ -1,9 +1,11 @@
 // サーバーとのやり取り。
 import type { Other } from "../core/compare/evaluate.ts";
 import type { ConnectionForm, Skipped } from "../core/dialects/dialect.ts";
+import { receivedNotes } from "../core/dialects/note-text.ts";
 import type { FileIssue } from "../core/file.ts";
 import type { Database, Model } from "../core/model.ts";
 import { message, type Text, TextError } from "../i18n/message.ts";
+import { receivedText } from "../i18n/received.ts";
 import { askToken, offerToken } from "./tabs.ts";
 
 export class ApiError extends TextError {
@@ -129,22 +131,26 @@ async function send<T>(method: string, path: string, body?: unknown, key = token
     throw new ApiError(0, message("api.offline"));
   }
   const data = (await res.json().catch(() => ({}))) as {
-    error?: string;
-    issues?: FileIssue[];
-    code?: string;
+    error?: unknown;
+    issues?: unknown;
+    code?: unknown;
   };
   if (!res.ok) {
-    if (data.code === "token" && key === token) accepted = false;
-    throw new ApiError(
-      res.status,
-      data.error ?? message("api.failed", { status: res.status }),
-      data.issues,
-      data.code,
-    );
+    const code = typeof data.code === "string" ? data.code : undefined;
+    if (code === "token" && key === token) accepted = false;
+    const text =
+      data.error === undefined ? message("api.failed", { status: res.status }) : receivedText(data.error);
+    throw new ApiError(res.status, text, receivedIssues(data.issues), code);
   }
   if (key === token && path !== "api/enter") accepted = true;
   return data as T;
 }
+
+const receivedIssues = (raw: unknown): FileIssue[] =>
+  (Array.isArray(raw) ? raw : []).map((issue) => ({
+    path: receivedText(issue?.path),
+    message: receivedText(issue?.message),
+  }));
 
 /** 起動のときに渡されたもの */
 export interface Start {
@@ -256,8 +262,17 @@ export interface Imported {
   partial?: true;
 }
 
-export const importModel = (database: Database, connection: ConnectionForm, schema: string, name: string) =>
-  call<Imported>("POST", "api/import", { database, connection, schema, name });
+const checked = <T extends { skipped: readonly Skipped[] }>(found: T): T => ({
+  ...found,
+  skipped: receivedNotes(found.skipped),
+});
+
+export const importModel = async (
+  database: Database,
+  connection: ConnectionForm,
+  schema: string,
+  name: string,
+) => checked(await call<Imported>("POST", "api/import", { database, connection, schema, name }));
 
 function formOf(database: Database, files: Iterable<File>, name: string): FormData {
   const form = new FormData();
@@ -267,12 +282,12 @@ function formOf(database: Database, files: Iterable<File>, name: string): FormDa
   return form;
 }
 
-export const importFiles = (database: Database, files: Iterable<File>, name: string) =>
-  call<Imported>("POST", "api/import/files", formOf(database, files, name));
+export const importFiles = async (database: Database, files: Iterable<File>, name: string) =>
+  checked(await call<Imported>("POST", "api/import/files", formOf(database, files, name)));
 
 /** 比べる相手のファイル。別のモデルでも、DB から書き出した定義でもよい */
-export const readOther = (database: Database, files: Iterable<File>, name: string) =>
-  call<Other>("POST", "api/compare/files", formOf(database, files, name));
+export const readOther = async (database: Database, files: Iterable<File>, name: string) =>
+  checked(await call<Other>("POST", "api/compare/files", formOf(database, files, name)));
 
 /** 確認済みの記録 */
 export interface Reviews {

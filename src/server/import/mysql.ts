@@ -1,6 +1,7 @@
 // 既存の MySQL と MariaDB の定義を読む。読み取り専用で、information_schema だけを見る(テーブルのデータは読まない)。
 import { type Connection, type ConnectionOptions, createConnection } from "mysql2/promise";
 import { type Definition, parseDefinition, type Source } from "../../core/dialects/mysql/catalog.ts";
+import { type Message, message } from "../../i18n/message.ts";
 import {
   type ConnectionInput,
   explainConnection,
@@ -73,28 +74,31 @@ async function query(
     const names = await one(
       "SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME NOT IN ('information_schema', 'mysql', 'performance_schema', 'sys') ORDER BY 1",
     );
-    throw new ImportError(`データベースを入力してください。あるのは: ${names.join("、") || "(なし)"}`);
+    throw new ImportError(
+      message("source.chooseDatabase", {
+        names: names.length === 0 ? message("source.noNames") : names.map(String),
+      }),
+    );
   }
   const [text] = await one(source.query);
   const definition = parseDefinition(String(text));
-  if (!definition) throw new ImportError("DB の定義を読めませんでした");
+  if (!definition) throw new ImportError(message("source.unreadable"));
   return definition;
 }
 
-function explain(error: unknown, host: string, label: string): string {
+function explain(error: unknown, host: string, label: string): Message {
   // 名前から複数のアドレスが見つかったときは、まとめたエラーになる
   const e = (error instanceof AggregateError ? error.errors[0] : error) as Error & { code?: string };
-  const known: Record<string, string> = {
-    ECONNREFUSED: `接続を断られました。ホスト名とポート番号、${label} が動いているかを確認してください`,
-    ER_ACCESS_DENIED_ERROR: "ユーザー名かパスワードが違います",
-    ER_BAD_DB_ERROR: "データベースがありません",
-    ER_DBACCESS_DENIED_ERROR: "データベースがないか、読む権限がありません",
-    HANDSHAKE_NO_SSL_SUPPORT: "サーバーが暗号化(TLS)に対応していません",
-    ER_SECURE_TRANSPORT_REQUIRED: "サーバーが暗号化(TLS)を求めています。通信の暗号化の設定を変えてください",
-    ER_ACCESS_DENIED_NO_PASSWORD_ERROR:
-      "このユーザーは、パスワードでは接続できません(unix_socket など)。パスワードで接続するユーザーを使ってください",
+  const known: Record<string, Message> = {
+    ECONNREFUSED: message("source.refused", { product: label }),
+    ER_ACCESS_DENIED_ERROR: message("source.wrongPassword"),
+    ER_BAD_DB_ERROR: message("source.noDatabase"),
+    ER_DBACCESS_DENIED_ERROR: message("source.noDatabaseAccess"),
+    HANDSHAKE_NO_SSL_SUPPORT: message("source.noTls"),
+    ER_SECURE_TRANSPORT_REQUIRED: message("source.tlsRequired"),
+    ER_ACCESS_DENIED_NO_PASSWORD_ERROR: message("source.noPasswordLogin"),
     AUTH_SWITCH_PLUGIN_ERROR: explainPlugin(e.message),
-    PROTOCOL_SEQUENCE_TIMEOUT: "時間内に終わりませんでした",
+    PROTOCOL_SEQUENCE_TIMEOUT: message("source.timeout"),
   };
   if (e.code === "ECONNREFUSED" && process.env.KASASAGI_IN_CONTAINER && isLocal(host)) {
     return LOCAL_FROM_CONTAINER;
@@ -104,13 +108,13 @@ function explain(error: unknown, host: string, label: string): string {
       ? explainTls(e.message, AUTHORITY)
       : (explainConnection(e.code, AUTHORITY) ?? (e.code && known[e.code]));
   if (reason) return reason;
-  return `取り込めませんでした: ${e.message}`;
+  return message("source.failed", { reason: e.message });
 }
 
-function explainPlugin(message: string): string {
-  const name = message.match(/unknown plugin (?:client_)?([a-z0-9_]+)/i)?.[1];
+function explainPlugin(reason: string): Message {
+  const name = reason.match(/unknown plugin (?:client_)?([a-z0-9_]+)/i)?.[1];
   if (name === undefined || name === "mysql_clear_password") {
-    return "対応していない認証の方式です。IAM などのトークンを使うときは、証明書も確かめる設定にしてください";
+    return message("source.unknownPlugin");
   }
-  return `認証の方式 ${name} には対応していません。mysql_native_password などの、対応している方式のユーザーで接続してください`;
+  return message("source.unsupportedPlugin", { name });
 }

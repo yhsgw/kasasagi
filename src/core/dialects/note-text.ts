@@ -1,132 +1,167 @@
 // 取り込みの一覧に出す種類と説明の、人が読む文。
 // 文を直しても、確認済みの記録の指紋は変わらない(compare/fingerprint-text.ts)。
+import { type Message, message, type Text, TextError } from "../../i18n/message.ts";
+import { isRecord, readText, unknownText } from "../../i18n/received.ts";
 import { NAME_PROBLEMS } from "../model.ts";
 import type { Skipped } from "./dialect.ts";
-import { type DetailTexts, detailWriter, type NoteCode } from "./notes.ts";
+import { type Detail, type DetailTexts, detailWriter, type NoteCode } from "./notes.ts";
 
-export const NOTE_NAMES: Record<NoteCode, string> = {
-  check: "CHECK 制約",
-  databaseVersion: "DB の版",
-  domain: "DOMAIN",
-  wal: "WAL",
-  other: "その他のオブジェクト",
-  event: "イベント",
-  index: "インデックス",
-  indexOption: "インデックスの指定",
-  columnOption: "カラムの指定",
-  viewColumns: "カラムを読めなかったビュー",
-  sequence: "シーケンス",
-  snapshot: "スナップショット",
-  table: "テーブル",
-  notTable: "テーブルでないもの",
-  tableOption: "テーブルの指定",
-  default: "デフォルト",
-  viewDatabaseName: "データベース名の残るビュー",
-  trigger: "トリガー",
-  partition: "パーティション",
-  partitioning: "パーティションの定義",
-  view: "ビュー",
-  definer: "ビューの作成者",
-  viewOption: "ビューの指定",
-  viewError: "ビューの誤り",
-  materializedView: "マテリアライズドビュー",
-  materializedViewOption: "マテリアライズドビューの指定",
-  rule: "ルール",
-  temporaryView: "一時的なビュー",
-  primaryKey: "主キー",
-  primaryKeyOption: "主キーの指定",
-  virtualTable: "仮想テーブル",
-  nestedDefault: "入れ子のカラムのデフォルト値",
-  nestedDescription: "入れ子のカラムの説明",
-  otherDataset: "別のデータセット",
-  constraint: "制約",
-  constraintOption: "制約の指定",
-  constraintTrigger: "制約トリガー",
-  legacyView: "古い SQL のビュー",
-  foreignKey: "外部キー",
-  foreignKeyAction: "外部キーの動作",
-  externalTable: "外部テーブル",
-  viewDefinition: "定義を読めなかったビュー",
-  statement: "実行できなかった文",
-  statistics: "拡張統計情報",
-  exclusion: "排他制約",
-  identityOption: "採番の指定",
-  period: "期間(PERIOD)",
-  collation: "照合順序",
-  type: "独自の型",
-  generated: "生成列の式",
-  inheritance: "継承",
-  policy: "行レベルセキュリティのポリシー",
-  routine: "関数・プロシージャ",
+export const NOTE_NAMES: Record<NoteCode, Message> = {
+  check: message("noteKind.check"),
+  databaseVersion: message("noteKind.databaseVersion"),
+  domain: message("noteKind.domain"),
+  wal: message("noteKind.wal"),
+  other: message("noteKind.other"),
+  event: message("noteKind.event"),
+  index: message("noteKind.index"),
+  indexOption: message("noteKind.indexOption"),
+  columnOption: message("noteKind.columnOption"),
+  viewColumns: message("noteKind.viewColumns"),
+  sequence: message("noteKind.sequence"),
+  snapshot: message("noteKind.snapshot"),
+  table: message("noteKind.table"),
+  notTable: message("noteKind.notTable"),
+  tableOption: message("noteKind.tableOption"),
+  default: message("noteKind.default"),
+  viewDatabaseName: message("noteKind.viewDatabaseName"),
+  trigger: message("noteKind.trigger"),
+  partition: message("noteKind.partition"),
+  partitioning: message("noteKind.partitioning"),
+  view: message("noteKind.view"),
+  definer: message("noteKind.definer"),
+  viewOption: message("noteKind.viewOption"),
+  viewError: message("noteKind.viewError"),
+  materializedView: message("noteKind.materializedView"),
+  materializedViewOption: message("noteKind.materializedViewOption"),
+  rule: message("noteKind.rule"),
+  temporaryView: message("noteKind.temporaryView"),
+  primaryKey: message("noteKind.primaryKey"),
+  primaryKeyOption: message("noteKind.primaryKeyOption"),
+  virtualTable: message("noteKind.virtualTable"),
+  nestedDefault: message("noteKind.nestedDefault"),
+  nestedDescription: message("noteKind.nestedDescription"),
+  otherDataset: message("noteKind.otherDataset"),
+  constraint: message("noteKind.constraint"),
+  constraintOption: message("noteKind.constraintOption"),
+  constraintTrigger: message("noteKind.constraintTrigger"),
+  legacyView: message("noteKind.legacyView"),
+  foreignKey: message("noteKind.foreignKey"),
+  foreignKeyAction: message("noteKind.foreignKeyAction"),
+  externalTable: message("noteKind.externalTable"),
+  viewDefinition: message("noteKind.viewDefinition"),
+  statement: message("noteKind.statement"),
+  statistics: message("noteKind.statistics"),
+  exclusion: message("noteKind.exclusion"),
+  identityOption: message("noteKind.identityOption"),
+  period: message("noteKind.period"),
+  collation: message("noteKind.collation"),
+  type: message("noteKind.type"),
+  generated: message("noteKind.generated"),
+  inheritance: message("noteKind.inheritance"),
+  policy: message("noteKind.policy"),
+  routine: message("noteKind.routine"),
 };
 
-const withDefinition = (reason: string, definition: string | undefined): string =>
-  definition === undefined ? reason : `${reason}: ${definition}`;
+const withDefinition = (reason: Message, definition: string | undefined): Message =>
+  definition === undefined ? reason : message("skipped.definition", { reason, definition });
 
-const TEXTS: DetailTexts = {
-  badName: ({ problem }) => `名前を扱えません${problem ? `(${NAME_PROBLEMS[problem]})` : ""}`,
-  badType: ({ column }) => `カラム ${column} の型を扱えません`,
-  parentMissing: ({ parent }) => `参照先の ${parent} が、取り込みの対象にありません`,
-  parentColumnMissing: ({ parent }) => `参照先のカラムが ${parent} にありません`,
-  hiddenColumn: () => "権限がなく、見えないカラムがあります",
-  unreadableActions: () =>
-    "ON DELETE と ON UPDATE を、権限が足りずに読めませんでした。REFERENCES の権限があれば読めます",
-  expressionIndex: ({ definition }) => withDefinition("式インデックス", definition),
-  partialIndex: ({ definition }) => withDefinition("部分インデックス", definition),
-  operatorClass: ({ definition }) => withDefinition("演算子クラスの指定", definition),
-  indexMethod: ({ method, definition }) => withDefinition(`${method} インデックス`, definition),
-  badIndexName: ({ definition }) => withDefinition("名前を扱えません", definition),
-  prefixIndex: () => "カラムの先頭だけのインデックス",
-  plainTable: () => "普通のテーブルとして取り込みました",
-  onlyParentTable: () => "親のテーブルだけを取り込みます",
-  inheritedColumns: () => "親から受け継ぐカラムも、このテーブルのものとして取り込みました",
-  rowSecurity: () => "行レベルセキュリティ",
-  storageOption: () => "表領域または格納パラメーター",
-  collationDropped: () => "COLLATE の指定は取り込みません",
-  identitySettings: () => "開始値、増分などの指定は取り込みません",
+const TEXTS: DetailTexts<Message> = {
+  badName: ({ problem }) =>
+    problem ? message("skipped.badNameWhy", { problem: NAME_PROBLEMS[problem] }) : message("skipped.badName"),
+  badType: ({ column }) => message("skipped.badType", { column }),
+  parentMissing: ({ parent }) => message("skipped.parentMissing", { parent }),
+  parentColumnMissing: ({ parent }) => message("skipped.parentColumnMissing", { parent }),
+  hiddenColumn: () => message("skipped.hiddenColumn"),
+  unreadableActions: () => message("skipped.unreadableActions"),
+  expressionIndex: ({ definition }) => withDefinition(message("skipped.expressionIndex"), definition),
+  partialIndex: ({ definition }) => withDefinition(message("skipped.partialIndex"), definition),
+  operatorClass: ({ definition }) => withDefinition(message("skipped.operatorClass"), definition),
+  indexMethod: ({ method, definition }) =>
+    withDefinition(message("skipped.indexMethod", { method }), definition),
+  badIndexName: ({ definition }) => withDefinition(message("skipped.badName"), definition),
+  prefixIndex: () => message("skipped.prefixIndex"),
+  plainTable: () => message("skipped.plainTable"),
+  onlyParentTable: () => message("skipped.onlyParentTable"),
+  inheritedColumns: () => message("skipped.inheritedColumns"),
+  rowSecurity: () => message("skipped.rowSecurity"),
+  storageOption: () => message("skipped.storageOption"),
+  collationDropped: () => message("skipped.collationDropped"),
+  identitySettings: () => message("skipped.identitySettings"),
   domainExpanded: ({ lost }) =>
-    `${lost.length > 0 ? `${lost.join("、")} は取り込みません。` : ""}型ドメインとして取り込み、DDL では元の型に展開します`,
-  periodOption: () => "期間の指定(WITHOUT OVERLAPS / PERIOD)",
-  deleteColumns: () => "ON DELETE の対象カラムの指定",
-  constraintComment: () => "制約のコメント",
-  invalidIndex: () => "無効な状態(INVALID)",
-  indexComment: () => "インデックスのコメント",
-  usesSequence: ({ expression }) => `シーケンスを使うので、取り込みません(${expression})`,
-  unreadableBytes: ({ expression }) => `バイト列の値を正しく読めないので、取り込みません(${expression})`,
-  nullablePrimaryKey: () => "NULL を許していますが、DDL では NOT NULL を付けます",
-  untypedColumn: () => "型がないので、同じ扱いになる blob にしました",
-  columnsUnknown: () => "元のテーブルかカラムが、なくなっているかもしれません",
-  columnsOnly: () => "カラムだけを取り込みました",
-  columnsOnlyGrant: ({ view }) =>
-    `カラムだけを取り込みました。GRANT SELECT, SHOW VIEW ON ${view} の権限があれば読めます`,
-  columnsOnlyLegacy: () => "カラムだけを取り込みました。SELECT 文は GoogleSQL で書き直してください",
-  databaseAlias: ({ database }) =>
-    `SELECT 文の中に ${database} という別名があり、区別できないので、データベース名を外していません`,
-  definerDropped: ({ views }) =>
-    `DEFINER は取り込みません。DDL を流した人が作成者になります(ビュー ${views} 件)`,
-  exportAgain: () => "新しい問い合わせで書き出すと、ビューも取り込めます",
-  viewFunctions: () => "ビューの中の関数の定義",
-  tablespace: () => "表領域",
-  accessMethod: ({ method }) => `アクセスメソッド ${method}`,
-  columnStorage: () => "カラムの統計か格納の指定",
-  friendlyName: ({ value }) => `わかりやすい名前(${value})`,
-  labels: ({ value }) => `ラベル(${value})`,
-  expiration: ({ value }) => `有効期限(${value})`,
-  partitionExpiration: ({ value }) => `パーティションの有効期限(${value})`,
-  partitionFilter: ({ value }) => `パーティションでの絞り込みの必須(${value})`,
-  collationSetting: ({ value }) => `照合順序(${value})`,
-  roundingMode: ({ value }) => `丸め方(${value})`,
-  encryptionKey: ({ value }) => `暗号化の鍵(${value})`,
-  accessControl: () => "アクセスの制限",
-  onlyDataset: ({ dataset }) => `${dataset} だけを取り込みました`,
+    lost.length > 0 ? message("skipped.domainLost", { lost }) : message("skipped.domainExpanded"),
+  periodOption: () => message("skipped.periodOption"),
+  deleteColumns: () => message("skipped.deleteColumns"),
+  constraintComment: () => message("skipped.constraintComment"),
+  invalidIndex: () => message("skipped.invalidIndex"),
+  indexComment: () => message("skipped.indexComment"),
+  usesSequence: ({ expression }) => message("skipped.usesSequence", { expression }),
+  unreadableBytes: ({ expression }) => message("skipped.unreadableBytes", { expression }),
+  nullablePrimaryKey: () => message("skipped.nullablePrimaryKey"),
+  untypedColumn: () => message("skipped.untypedColumn"),
+  columnsUnknown: () => message("skipped.columnsUnknown"),
+  columnsOnly: () => message("skipped.columnsOnly"),
+  columnsOnlyGrant: ({ view }) => message("skipped.columnsOnlyGrant", { view }),
+  columnsOnlyLegacy: () => message("skipped.columnsOnlyLegacy"),
+  databaseAlias: ({ database }) => message("skipped.databaseAlias", { database }),
+  definerDropped: ({ views }) => message("skipped.definerDropped", { count: views }),
+  exportAgain: () => message("skipped.exportAgain"),
+  viewFunctions: () => message("skipped.viewFunctions"),
+  tablespace: () => message("skipped.tablespace"),
+  accessMethod: ({ method }) => message("skipped.accessMethod", { method }),
+  columnStorage: () => message("skipped.columnStorage"),
+  friendlyName: ({ value }) => message("skipped.friendlyName", { value }),
+  labels: ({ value }) => message("skipped.labels", { value }),
+  expiration: ({ value }) => message("skipped.expiration", { value }),
+  partitionExpiration: ({ value }) => message("skipped.partitionExpiration", { value }),
+  partitionFilter: ({ value }) => message("skipped.partitionFilter", { value }),
+  collationSetting: ({ value }) => message("skipped.collationSetting", { value }),
+  roundingMode: ({ value }) => message("skipped.roundingMode", { value }),
+  encryptionKey: ({ value }) => message("skipped.encryptionKey", { value }),
+  accessControl: () => message("skipped.accessControl"),
+  onlyDataset: ({ dataset }) => message("skipped.onlyDataset", { dataset }),
   untestedVersion: ({ product, version, withoutPeriods }) =>
-    `${product} ${version} では、動作を確かめていません。取り込んだ内容を確認してください${withoutPeriods ? "。この版では、期間(PERIOD)と WITHOUT OVERLAPS の指定を読めません" : ""}`,
-  notDefinition: () => "定義を作るだけの文ではないので、実行しません",
-  unappliedChanges: () =>
-    "この DB は WAL 形式です。名前が -wal で終わるファイルが同じ場所にあれば、まだ反映されていない変更が入っているので、一緒に選んで取り込み直してください",
+    message(withoutPeriods ? "skipped.untestedVersionPeriods" : "skipped.untestedVersion", {
+      product,
+      version,
+    }),
+  notDefinition: () => message("skipped.notDefinition"),
+  unappliedChanges: () => message("skipped.unappliedChanges"),
 };
 export const detailText = detailWriter(TEXTS);
 
 /** 対象の名前。DB の中の名前がないものには、説明を出す */
-export const targetText = ({ code, name }: Pick<Skipped, "code" | "name">): string =>
-  code === "wal" ? "反映前の変更" : name;
+export const targetText = ({ code, name }: Pick<Skipped, "code" | "name">): Text =>
+  code === "wal" ? message("skipped.pendingChanges") : name;
+
+/**
+ * サーバーから届いた一覧を、文にできる形か確かめる。画面とサーバーの版が違うときなどに、知らない種類があれば断る。
+ * 一部だけを出すと、図に入らなかったものを見落とすため
+ */
+export function receivedNotes(raw: unknown): Skipped[] {
+  const refuse = (code: unknown): never => {
+    throw new TextError(unknownText(code));
+  };
+  if (!Array.isArray(raw)) return refuse(undefined);
+  return raw.map((item) => {
+    const { code, name, detail } = isRecord(item) ? item : refuse(undefined);
+    if (typeof code !== "string" || !Object.hasOwn(NOTE_NAMES, code) || typeof name !== "string")
+      return refuse(code);
+    if (typeof detail !== "string" && !isDetail(detail))
+      return refuse(`${code}.${isRecord(detail) ? detail.code : ""}`);
+    return { code: code as NoteCode, name, detail };
+  });
+}
+
+function isDetail(raw: unknown): raw is Exclude<Detail, string> {
+  if (!isRecord(raw)) return false;
+  const { code, ...values } = raw;
+  if (typeof code !== "string" || !Object.hasOwn(TEXTS, code)) return false;
+  // 値は、文字と数だけ。鍵の付いた組を、別の文として扱わない
+  const plain = (v: unknown) => ["string", "number", "boolean"].includes(typeof v);
+  if (!Object.values(values).every((v) => (Array.isArray(v) ? v.every(plain) : plain(v)))) return false;
+  try {
+    return readText(detailText(raw as Detail)) !== undefined;
+  } catch {
+    return false;
+  }
+}

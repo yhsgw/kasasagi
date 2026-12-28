@@ -10,7 +10,7 @@ import {
   withPartitionColumn,
 } from "../../src/core/dialects/bigquery/partition.ts";
 import { canonicalType, typeError, typeProblem } from "../../src/core/dialects/bigquery/types.ts";
-import { checkDesign, generateDdl } from "../../src/core/dialects/index.ts";
+import { generateDdl } from "../../src/core/dialects/index.ts";
 import * as edit from "../../src/core/edit.ts";
 import { parseModel, serializeModel } from "../../src/core/file.ts";
 import { emptyModel, type Model, resolveType } from "../../src/core/model.ts";
@@ -18,6 +18,7 @@ import { ACCEPTED, forBigQuery, REJECTED, trickyBigQuery } from "../bigquery-sam
 import { differencesFrom } from "../compare-samples.ts";
 import { generateModel } from "../generate.ts";
 import { written } from "../notes.ts";
+import { checkDesign } from "../texts.ts";
 import { bigqueryViews } from "../view-samples.ts";
 
 const example = (name: string) =>

@@ -192,9 +192,14 @@ export function CompareResult(props: {
       r.type === "note" ? describeNote(r.item, report) : describeDifference(r.item, report);
     // テーブルの名前は見出しにあるので、画面ではカラムなどの名前だけを出す
     const short = r.type === "difference" && r.item.table !== undefined ? r.item.name : "";
-    const shown = r.type === "note" ? place : short;
+    const shown = r.type === "note" ? t.say(place) : short;
     const checked = checkedOf(r);
-    const reads = say("compare.row", { kind: say(name), place: visible(place), what, body: plain(t, body) });
+    const reads = say("compare.row", {
+      kind: say(name),
+      place: visible(t.say(place)),
+      what,
+      body: plain(t, body),
+    });
     const read = r.reviewed ? say("compare.reviewedRow", { row: reads }) : reads;
     return {
       label: t.say(adoption && checked === undefined ? say("compare.lockedRow", { row: read }) : read),
@@ -230,7 +235,7 @@ export function CompareResult(props: {
   const notices = [
     ...report.information.map((n) => {
       const { kind, name, detail } = noteText(n);
-      return [kind, visible(name), visible(detail)].filter((x) => x !== "").join(" ");
+      return [t.say(kind), visible(t.say(name)), visible(t.say(detail))].filter((x) => x !== "").join(" ");
     }),
     ...(report.moved > 0 ? [t("compare.moved", { count: report.moved })] : []),
   ];
@@ -430,12 +435,12 @@ function Detail(props: {
       <Parts text={w} />
     </p>
   ));
-  const title = `${visible(text.place)} ${t.say(text.what)}`;
+  const title = `${visible(t.say(text.place))} ${t.say(text.what)}`;
   if (isNote)
     return frame(
       title,
       <>
-        <pre>{lines(noteText(row.item).detail || plain(t, text.body))}</pre>
+        <pre>{lines(t.say(noteText(row.item).detail) || plain(t, text.body))}</pre>
         {reasons}
         {adoption && !isShown(props.message, "note") && <p className="hint">{t("refusal.note")}</p>}
       </>,

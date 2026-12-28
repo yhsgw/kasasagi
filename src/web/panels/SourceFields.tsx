@@ -30,12 +30,12 @@ export function ConnectionFields(props: {
       >
         {connection.fields.map(([key, label, placeholder]) => (
           <label className="labeled" key={key}>
-            <span>{label}</span>
+            <span>{t.say(label)}</span>
             <input
               type={key === "password" ? "password" : "text"}
               autoComplete={key === "password" ? "new-password" : "off"}
               spellCheck={false}
-              placeholder={placeholder}
+              placeholder={t.say(placeholder)}
               value={form[key]}
               onChange={(e) => setForm({ ...form, [key]: e.target.value })}
             />
@@ -49,7 +49,7 @@ export function ConnectionFields(props: {
           >
             {connection.tls.map(([value, label]) => (
               <option key={value} value={value}>
-                {label}
+                {t.say(label)}
               </option>
             ))}
           </select>
@@ -110,7 +110,7 @@ export function WayToRead({ file }: { file: NonNullable<Importing["file"]> }) {
     );
   return (
     <>
-      <p className="hint">{file.hint}</p>
+      <p className="hint">{t.say(file.hint)}</p>
       {query !== undefined && (
         <>
           <textarea aria-label={t("source.query")} readOnly value={query} spellCheck={false} />
@@ -123,7 +123,7 @@ export function WayToRead({ file }: { file: NonNullable<Importing["file"]> }) {
         </>
       )}
       <p className="hint">{t("source.example")}</p>
-      <pre className="command">{file.command}</pre>
+      <pre className="command">{file.command.map((line) => t.say(line)).join("\n")}</pre>
     </>
   );
 }

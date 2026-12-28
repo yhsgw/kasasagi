@@ -1,4 +1,5 @@
 // 型を、どの DB にも寄らない共通の形を 1 つ挟んで変換する。共通の形は、変換の間だけ使い、保存しない。
+import { type Message, message } from "../../i18n/message.ts";
 import { canonicalType as bigqueryType } from "../dialects/bigquery/types.ts";
 import { dialectOf } from "../dialects/index.ts";
 import { MARIADB } from "../dialects/mariadb/product.ts";
@@ -175,14 +176,15 @@ export function readType(type: string, from: Database): Common | undefined {
 export interface Written {
   type: string;
   /** 利用者に確かめてもらうこと */
-  check?: string;
+  check?: Message;
 }
 
 const paren = (...n: (number | undefined)[]) => {
   const values = n.filter((x) => x !== undefined);
   return values.length > 0 ? `(${values.join(",")})` : "";
 };
-const NO_UNSIGNED = "符号なしの大きな値は入りません";
+const NO_UNSIGNED = message("conversion.noUnsigned");
+const NO_OFFSET = message("conversion.noOffset");
 
 /** 共通の形を、その DB の型にする。対応するものがなければ undefined */
 const WRITERS: Record<Database, (c: Common, keyed: boolean) => Written | undefined> = {
@@ -202,7 +204,10 @@ const WRITERS: Record<Database, (c: Common, keyed: boolean) => Written | undefin
           type: c.length === undefined ? "text" : `${c.fixed ? "char" : "varchar"}${paren(c.length)}`,
         };
       case "binary":
-        return { type: "bytea", ...(c.length === undefined ? {} : { check: "長さの上限がなくなります" }) };
+        return {
+          type: "bytea",
+          ...(c.length === undefined ? {} : { check: message("conversion.noLengthLimit") }),
+        };
       case "time":
       case "timestamp":
         return { type: `${c.kind}${c.zone ? "tz" : ""}${c.digits === 6 ? "" : paren(c.digits)}` };
@@ -225,7 +230,7 @@ const WRITERS: Record<Database, (c: Common, keyed: boolean) => Written | undefin
       case "decimal":
         return {
           type: c.precision === undefined ? "numeric" : `decimal${paren(c.precision, c.scale)}`,
-          check: "小数は、SQLite では近い値で持つので、金額などでは誤差が出ることがあります",
+          check: message("conversion.sqliteDecimal"),
         };
       case "float":
         return { type: "real" };
@@ -234,7 +239,7 @@ const WRITERS: Record<Database, (c: Common, keyed: boolean) => Written | undefin
           ? { type: "text" }
           : {
               type: `${c.fixed ? "char" : "varchar"}${paren(c.length)}`,
-              check: "SQLite は、文字の長さを確かめません",
+              check: message("conversion.sqliteLength"),
             };
       case "binary":
         return { type: "blob" };
@@ -242,7 +247,7 @@ const WRITERS: Record<Database, (c: Common, keyed: boolean) => Written | undefin
       case "timestamp":
         return {
           type: c.kind === "time" ? "time" : "datetime",
-          ...(c.zone ? { check: "時差の情報がなくなります" } : {}),
+          ...(c.zone ? { check: NO_OFFSET } : {}),
         };
       case "json":
       case "uuid":
@@ -265,7 +270,7 @@ const WRITERS: Record<Database, (c: Common, keyed: boolean) => Written | undefin
           if (s <= 9 && p <= s + 29) return { type: `NUMERIC${digits}` };
           if (s <= 38 && p <= s + 38) return { type: `BIGNUMERIC${digits}` };
         }
-        return { type: "BIGNUMERIC", check: "桁数が変わります" };
+        return { type: "BIGNUMERIC", check: message("conversion.digitsChange") };
       }
       case "float":
         return { type: "FLOAT64" };
@@ -276,7 +281,7 @@ const WRITERS: Record<Database, (c: Common, keyed: boolean) => Written | undefin
       case "binary":
         return { type: `BYTES${paren(c.length)}` };
       case "time":
-        return { type: "TIME", ...(c.zone ? { check: "時差の情報がなくなります" } : {}) };
+        return { type: "TIME", ...(c.zone ? { check: NO_OFFSET } : {}) };
       case "timestamp":
         return { type: c.zone ? "TIMESTAMP" : "DATETIME" };
       case "uuid":
@@ -300,9 +305,9 @@ function writeMysql(c: Common, keyed: boolean, { maxScale, timestampLimit }: Pro
     case "decimal": {
       const { precision, scale = 0 } = c;
       if (precision === undefined)
-        return { type: "decimal(38,9)", check: "桁数の指定がないので、仮に決めました" };
+        return { type: "decimal(38,9)", check: message("conversion.digitsChosen") };
       if (precision > 65 || scale > maxScale)
-        return { type: `decimal(65,${maxScale})`, check: "桁数が上限を超えているので、減らしました" };
+        return { type: `decimal(65,${maxScale})`, check: message("conversion.digitsReduced") };
       return scale > precision ? undefined : { type: `decimal${paren(precision, scale)}` };
     }
     case "float":
@@ -311,20 +316,18 @@ function writeMysql(c: Common, keyed: boolean, { maxScale, timestampLimit }: Pro
       if (c.length !== undefined && c.length <= 16_383) {
         return { type: `${c.fixed && c.length <= 255 ? "char" : "varchar"}${paren(c.length)}` };
       }
-      return keyed
-        ? { type: "varchar(255)", check: "キーや索引に使うので、長さを仮に決めました" }
-        : { type: "longtext" };
+      return keyed ? { type: "varchar(255)", check: message("conversion.keyLength") } : { type: "longtext" };
     case "binary":
       if (c.length !== undefined && c.length <= 65_535) {
         return { type: `${c.fixed && c.length <= 255 ? "binary" : "varbinary"}${paren(c.length)}` };
       }
       return keyed
-        ? { type: "varbinary(255)", check: "キーや索引に使うので、長さを仮に決めました" }
+        ? { type: "varbinary(255)", check: message("conversion.keyLength") }
         : { type: "longblob" };
     case "time":
       return {
         type: `time${paren(c.digits || undefined)}`,
-        ...(c.zone ? { check: "時差の情報がなくなります" } : {}),
+        ...(c.zone ? { check: NO_OFFSET } : {}),
       };
     case "timestamp":
       return c.zone
@@ -334,7 +337,7 @@ function writeMysql(c: Common, keyed: boolean, { maxScale, timestampLimit }: Pro
           }
         : { type: `datetime${paren(c.digits || undefined)}` };
     case "uuid":
-      return { type: "char(36)", check: "文字列で持ちます" };
+      return { type: "char(36)", check: message("conversion.asString") };
     case "array":
       return undefined;
     default:

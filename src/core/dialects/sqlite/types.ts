@@ -1,5 +1,7 @@
 // SQLite の型。書いた文字列はそのまま残り、名前に含まれる語で扱いが決まる。
 
+import { type Message, message } from "../../../i18n/message.ts";
+
 export type Affinity = "integer" | "text" | "blob" | "real" | "numeric";
 
 /** 値の扱い。決め方は公式の文書のとおり */
@@ -21,10 +23,10 @@ export const canonicalType = (type: string): string =>
     .replace(/\s*([(),])\s*/g, "$1");
 
 /** 型の書き方として受け付けられないときに理由を返す */
-export function typeProblem(type: string): string | undefined {
-  if (type.trim() === "") return "型を入力してください";
-  if (type !== type.trim()) return "型の前後に空白は使えません";
-  if (!/^[\p{L}\p{N}_$ .(),]+$/u.test(type)) return "型に使えない文字が含まれています";
+export function typeProblem(type: string): Message | undefined {
+  if (type.trim() === "") return message("type.empty");
+  if (type !== type.trim()) return message("type.spaces");
+  if (!/^[\p{L}\p{N}_$ .(),]+$/u.test(type)) return message("type.characters");
   return undefined;
 }
 
@@ -33,18 +35,18 @@ const CONSTRAINT_WORDS =
   /\b(as|check|collate|constraint|default|foreign|generated|not|null|primary|references|unique)\b/i;
 
 /** 型の誤り。DDL を流すと失敗するものを返す */
-export function typeError(type: string): string | undefined {
+export function typeError(type: string): Message | undefined {
   if (!/^[\p{L}_][\p{L}\p{N}_$ ]*(\(\s*\d+\s*(,\s*\d+\s*)?\))?$/u.test(type)) {
-    return `型 ${type} の書き方が正しくありません。text や decimal(10,2) のように書いてください`;
+    return message("type.form", { type });
   }
   const word = type.match(CONSTRAINT_WORDS)?.[0];
-  return word === undefined ? undefined : `型 ${type} の ${word} は、型の名前に使えません`;
+  return word === undefined ? undefined : message("type.constraintWord", { type, word });
 }
 
 const NUMERIC = /^(numeric|decimal|dec|number|bool|boolean|bit|date|datetime|time|timestamp|year)\b/i;
 
 /** 型の名前からは分かりにくい扱いになるときの注意 */
-export function typeSurprise(type: string): string | undefined {
+export function typeSurprise(type: string): Message | undefined {
   if (affinity(type) !== "numeric" || NUMERIC.test(type)) return undefined;
-  return `SQLite では、型 ${type} の数字だけの文字列は、数値に変わります。文字を入れるなら text にしてください`;
+  return message("type.sqliteNumeric", { type });
 }

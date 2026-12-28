@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import type pg from "pg";
 import { describe, expect, test } from "vitest";
 import { compareModels } from "../../src/core/compare/diff.ts";
-import { checkDesign, generateDdl } from "../../src/core/dialects/index.ts";
+import { generateDdl } from "../../src/core/dialects/index.ts";
 import { modelFromCatalog } from "../../src/core/dialects/postgresql/catalog.ts";
 import { parseModel, serializeModel } from "../../src/core/file.ts";
 import type { Model, View } from "../../src/core/model.ts";
@@ -13,6 +13,7 @@ import { viewSources } from "../../src/core/views.ts";
 import { readCatalog } from "../../src/server/import/postgresql.ts";
 import { differencesFrom } from "../compare-samples.ts";
 import { written } from "../notes.ts";
+import { checkDesign } from "../texts.ts";
 import {
   COMMON,
   NOT_UPDATABLE,

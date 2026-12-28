@@ -133,11 +133,11 @@ type DetailOf = { [C in DetailCode]: { code: C } & Details[C] }[DetailCode];
 export type Detail = string | DetailOf;
 
 /** 説明の文を作る表。どの種類も欠かせない */
-export type DetailTexts = { [C in DetailCode]: (values: Details[C]) => string };
+export type DetailTexts<T = string> = { [C in DetailCode]: (values: Details[C]) => T };
 export const detailWriter =
-  (texts: DetailTexts) =>
-  (detail: Detail): string =>
-    typeof detail === "string" ? detail : (texts[detail.code] as (values: Detail) => string)(detail);
+  <T>(texts: DetailTexts<T>) =>
+  (detail: Detail): T | string =>
+    typeof detail === "string" ? detail : (texts[detail.code] as (values: Detail) => T)(detail);
 
 const RANKS: ReadonlyMap<NoteCode, number> = new Map(NOTE_CODES.map((code, i) => [code, i]));
 export const compareNotes = (a: Skipped, b: Skipped): number =>

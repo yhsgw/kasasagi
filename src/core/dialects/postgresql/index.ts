@@ -1,3 +1,4 @@
+import { message } from "../../../i18n/message.ts";
 import { REFERENTIAL_ACTIONS } from "../../model.ts";
 import { POSTGRESQL_QUERY } from "../../sql/syntaxes.ts";
 import type { Dialect } from "../dialect.ts";
@@ -34,32 +35,36 @@ export const postgresql: Dialect = {
   domainExample: "numeric(12,0)",
   keyColumn: { type: "bigint", notNull: true, identity: "always" },
   identities: [
-    ["always", "常に採番"],
-    ["byDefault", "値がなければ採番"],
+    ["always", message("identity.always")],
+    ["byDefault", message("identity.byDefault")],
   ],
   onDelete: REFERENTIAL_ACTIONS,
   onUpdate: REFERENTIAL_ACTIONS,
   schema: {
-    label: "PostgreSQL のスキーマ",
-    noun: "PostgreSQL のスキーマ",
-    description: "PostgreSQL のスキーマ名",
+    label: message("schema.postgresql"),
+    noun: message("schema.postgresql"),
+    description: message("schema.postgresqlName"),
     required: true,
   },
   importing: {
     connection: {
-      fallback: "kasasagi を起動したときの環境変数か ~/.pgpass の値",
+      fallback: message("connection.environmentPgpass"),
       fields: [
-        ["host", "ホスト", "PGHOST"],
-        ["port", "ポート", "PGPORT(既定 5432)"],
-        ["database", "データベース", "PGDATABASE"],
-        ["user", "ユーザー", "PGUSER"],
-        ["password", "パスワード", "PGPASSWORD / ~/.pgpass"],
+        ["host", message("connection.host"), "PGHOST"],
+        [
+          "port",
+          message("connection.port"),
+          message("connection.withDefault", { name: "PGPORT", value: "5432" }),
+        ],
+        ["database", message("connection.database"), "PGDATABASE"],
+        ["user", message("connection.user"), "PGUSER"],
+        ["password", message("connection.password"), "PGPASSWORD / ~/.pgpass"],
       ],
       tls: [
-        ["", "環境変数 PGSSLMODE に従う(なければ暗号化しない)"],
-        ["verify", "暗号化し、サーバーの証明書も確かめる"],
-        ["encrypt", "暗号化する(証明書は確かめない)"],
-        ["off", "暗号化しない"],
+        ["", message("tls.pgsslmode")],
+        ["verify", message("tls.verify")],
+        ["encrypt", message("tls.encrypt")],
+        ["off", message("tls.off")],
       ],
       schema: true,
     },
