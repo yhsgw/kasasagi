@@ -108,6 +108,8 @@ test("フォルダを移って、同じ名前の別のモデルを開ける。�
   const at = await home(workspace);
   await begin(page, workspace, at, "a/shop.kasasagi.json");
   await expect(folder(page)).toHaveText("~/a");
+  // ファイル名が出た直後は、まだキーを受け付けていないことがある。図のテーブルは、受け付けたあとに出る
+  await expect(orders(page)).toBeVisible();
   await page.keyboard.press("Control+o");
   await picker(page).getByRole("button", { name: "上のフォルダ" }).click();
   // 戻ってきたフォルダが選ばれている

@@ -67,6 +67,8 @@ test("続けて作って名前を付けても、新しいテーブルが見え�
 
 test("検索から追加して名前を変えても、新しいテーブルが見える", async ({ workspace, page }) => {
   await workspace.open(row);
+  // 一覧は、図の準備が終わる前に出る。先に押すと、図が動かない
+  await expect(page.locator(".react-flow")).toBeFocused();
   await pick(page, "t3");
   await expect(workspace.table("t3")).toBeInViewport();
   for (const name of ["first", "second", "third", "fourth"]) {
@@ -152,6 +154,8 @@ test("使っていた欄が元に戻して消えても、すぐに図のキー�
 
 test("並べ直してすぐ別の操作をしても、並べたテーブルが見える", async ({ workspace, page }) => {
   await workspace.open(row);
+  // 一覧は、図の準備が終わる前に出る。先に押すと、図が動かない
+  await expect(page.locator(".react-flow")).toBeFocused();
   await pick(page, "t6");
   await expect(workspace.table("t6")).toBeInViewport();
   await frames(page, "hold");
