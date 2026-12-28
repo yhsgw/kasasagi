@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
-import type { DesignIssue } from "../../core/dialects/dialect.ts";
 import { checkDesign, dialectOf, generateDdl } from "../../core/dialects/index.ts";
+import type { DesignIssue } from "../../core/issue.ts";
 import type { Model } from "../../core/model.ts";
 import { baseName, download } from "../image.ts";
 import { Dialog } from "./fields.tsx";

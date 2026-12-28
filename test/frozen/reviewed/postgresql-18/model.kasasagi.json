@@ -1,0 +1,48 @@
+{
+  "format": "kasasagi",
+  "formatVersion": 1,
+  "name": "reviewed",
+  "database": "postgresql",
+  "schema": "public",
+  "tables": [
+    {
+      "name": "guests",
+      "columns": [
+        { "name": "room", "type": "integer" },
+        { "name": "during", "type": "tstzrange" }
+      ]
+    },
+    {
+      "name": "parent",
+      "columns": [
+        { "name": "id", "type": "integer", "notNull": true }
+      ],
+      "primaryKey": { "columns": ["id"] }
+    },
+    {
+      "name": "stays",
+      "columns": [
+        { "name": "room", "type": "integer" },
+        { "name": "during", "type": "tstzrange" },
+        { "name": "parent_id", "type": "integer" }
+      ],
+      "uniques": [
+        { "name": "stays_key", "columns": ["room", "during"] }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "name": "guests_stay_fkey",
+      "parent": { "table": "stays", "columns": ["room", "during"] },
+      "child": { "table": "guests", "columns": ["room", "during"] },
+      "childCardinality": "0..n"
+    },
+    {
+      "name": "stays_parent_fkey",
+      "parent": { "table": "parent", "columns": ["id"] },
+      "child": { "table": "stays", "columns": ["parent_id"] },
+      "childCardinality": "0..n"
+    }
+  ]
+}

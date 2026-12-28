@@ -1,9 +1,12 @@
 // 選んだ変更を SQL にし、含めていない変更を、理由と一緒にコメントと要約に書く。DB には流さない。
 import type { Difference, Note } from "../compare/diff.ts";
 import { idName } from "../compare/diff.ts";
-import { placeOf } from "../compare/report.ts";
+import { noteText, placeOf } from "../compare/report.ts";
 import { safeLine, visible } from "../compare/safe-text.ts";
-import { describeAction, type Risk } from "./judge.ts";
+import { NOTE_NAMES } from "../dialects/note-text.ts";
+import type { NoteCode } from "../dialects/notes.ts";
+import type { UseKind } from "./facts.ts";
+import { describeAction, KIND_NAMES, type Risk } from "./judge.ts";
 import { includeOption, renameOption } from "./options.ts";
 import type { Alteration, Omitted } from "./plan.ts";
 import { type Step, stepsOf } from "./steps.ts";
@@ -34,14 +37,16 @@ function hiddenIn(a: Alteration, table: string): string | undefined {
   // 知らせは、改名する前の名前で書かれている
   const old = a.renamed.oldTable(table);
   const mine = (n: Note) => n.name === old || n.name.startsWith(`${old}.`);
-  const kinds = new Map<string, Set<string>>();
-  const add = (kind: string, name: string) => kinds.set(kind, (kinds.get(kind) ?? new Set()).add(name));
-  for (const n of a.notes) if (n.review && mine(n)) add(n.kind, n.name);
+  type Kind = NoteCode | UseKind;
+  const kinds = new Map<Kind, Set<string>>();
+  const add = (kind: Kind, name: string) => kinds.set(kind, (kinds.get(kind) ?? new Set()).add(name));
+  for (const n of a.notes) if (n.review && mine(n)) add(n.code, n.name);
   for (const u of a.facts.uses)
-    if (u.table === table && !["ビュー", "外部キー", "生成列"].includes(u.kind))
+    if (u.table === table && !["view", "foreignKey", "generatedColumn"].includes(u.kind))
       add(u.kind, `${old}.${u.name}`);
   if (kinds.size === 0) return undefined;
-  return [...kinds].map(([kind, names]) => `${kind} ${names.size} 件`).join("、");
+  const label = { ...KIND_NAMES, ...NOTE_NAMES };
+  return [...kinds].map(([kind, names]) => `${label[kind]} ${names.size} 件`).join("、");
 }
 
 const reasonOf = ({ difference: d, reason }: Omitted): string =>
@@ -186,7 +191,7 @@ export function writeAlteration(a: Alteration, options: { transaction: boolean }
   const notes = a.notes.filter((n) => n.review);
   if (notes.length > 0) {
     out.push("", `図にできないので、比べていない定義 ${notes.length} 件`);
-    for (const n of notes) out.push(`  - ${n.kind} ${visible(n.name)}`);
+    for (const n of notes) out.push(`  - ${noteText(n).kind} ${visible(noteText(n).name)}`);
   }
   if (needsGuide) out.push("", guide);
   return { sql: `${lines.join("\n")}\n`, summary: `${out.map(safeLine).join("\n")}\n` };
@@ -226,8 +231,6 @@ export function alterationJson(a: Alteration, sql: string, file: string): unknow
       include: o.include ?? [],
     })),
     renameCandidates: a.candidates.map(({ ids: _, ...c }) => c),
-    notCompared: a.notes
-      .filter((n) => n.review)
-      .map(({ code, kind, name, detail }) => ({ code, kind, name, detail })),
+    notCompared: a.notes.filter((n) => n.review).map((n) => ({ code: n.code, ...noteText(n) })),
   };
 }

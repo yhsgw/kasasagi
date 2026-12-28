@@ -1,5 +1,7 @@
 // 変更用の SQL を作るために、DB から読む事実。モデルにも、取り込みの知らせにも出ないものを含む。
 
+import type { NoteCode } from "../dialects/notes.ts";
+
 /** カラムを使っているもの。型を変えると、失敗するか、定義が変わる */
 export interface Use {
   table: string;
@@ -9,20 +11,16 @@ export interface Use {
   name: string;
 }
 
+/** 取り込みの知らせと同じものは、同じ名前にする */
 export type UseKind =
-  | "ビュー"
-  | "ルール"
-  | "トリガー"
-  | "行レベルセキュリティのポリシー"
-  | "生成列"
-  | "CHECK 制約"
-  | "排他制約"
-  | "外部キー"
-  | "インデックス"
-  | "拡張統計情報"
-  | "関数"
-  | "パブリケーション"
-  | "ほかの定義";
+  | Extract<
+      NoteCode,
+      "view" | "rule" | "trigger" | "policy" | "check" | "exclusion" | "foreignKey" | "index" | "statistics"
+    >
+  | "generatedColumn"
+  | "function"
+  | "publication"
+  | "otherDefinition";
 
 /** テーブル、カラム、キーを消したときに、影響を受けるもの */
 export interface Fallout {
@@ -33,11 +31,14 @@ export interface Fallout {
   key?: string;
   /** goes は黙って一緒に消えるもの、blocks は残っていると消せないもの */
   fate: "goes" | "blocks";
-  kind: UseKind | "テーブル" | "シーケンス" | "デフォルト";
+  kind: UseKind | "table" | "sequence" | "default";
   name: string;
   /** blocks のものが属するテーブル。同じスキーマにあるときだけ */
   owner?: string;
 }
+
+/** ほかのテーブルと結び付いている理由 */
+export type Link = "partition" | "inheritance" | "typed" | "rowType";
 
 /** 名前の持ち主。持ち主を消すと、名前も空く */
 export interface Owner {
@@ -50,7 +51,7 @@ export interface Facts {
   /** スキーマの中で使われている名前。テーブル、ビュー、インデックス、シーケンス、型 */
   names: ReadonlySet<string>;
   /** ほかのテーブルと結び付いたテーブルと、その理由 */
-  linked: ReadonlyMap<string, string>;
+  linked: ReadonlyMap<string, Link>;
   /** レプリケーションで行を見分けるのに、インデックスを使うテーブル */
   replicaIndex: ReadonlySet<string>;
   /** 外部キーから参照できない、延期できるキーなどの名前。テーブルごと */
@@ -111,17 +112,17 @@ export function renameFacts(f: Facts, to: NewNames): Facts {
     // 生成列は、名前もカラムの名前
     uses: f.uses.map((u) => ({
       ...at(u),
-      ...(u.kind === "生成列" ? { name: to.column(u.table, u.name) } : {}),
+      ...(u.kind === "generatedColumn" ? { name: to.column(u.table, u.name) } : {}),
     })),
     collatedIndexes: f.collatedIndexes.map(at),
     sequences: f.sequences.map(at),
     fallout: f.fallout.map((x) => ({
       ...at(x),
       ...(x.owner === undefined ? {} : { owner: table(x.owner) }),
-      ...(x.owner !== undefined && (x.kind === "生成列" || x.kind === "デフォルト")
+      ...(x.owner !== undefined && (x.kind === "generatedColumn" || x.kind === "default")
         ? { name: to.column(x.owner, x.name) }
         : {}),
-      ...(x.kind === "テーブル" ? { name: table(x.name) } : {}),
+      ...(x.kind === "table" ? { name: table(x.name) } : {}),
     })),
     owners: new Map([...f.owners].map(([name, o]) => [name, at(o)])),
     constraints: byTable(f.constraints),

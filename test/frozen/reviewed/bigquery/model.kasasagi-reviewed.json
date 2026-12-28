@@ -1,0 +1,115 @@
+{
+  "formatVersion": 1,
+  "reviewed": [
+    {
+      "id": "column:orders.added",
+      "fingerprint": "sha256:4131d7c26c9183d16d6ff8536400d6052f68b27d11bbf04dfc9483fb17e04b5f",
+      "memo": ""
+    },
+    {
+      "id": "column:orders.total:default",
+      "fingerprint": "sha256:b948c0762c1d5e6e57874f715f53b83788a9874ccf21f95c622885fbe387e3bf",
+      "memo": ""
+    },
+    {
+      "id": "note:columnOption:orders.amount",
+      "fingerprint": "sha256:a72be95fea66c90f280635966cc2d683ee41e74832a09065d438f50c28aa59b0",
+      "memo": ""
+    },
+    {
+      "id": "note:columnOption:orders.id",
+      "fingerprint": "sha256:1c583debbcca9438552375946929f1810ffeda84419ae1e8d166eb9e363fafd0",
+      "memo": ""
+    },
+    {
+      "id": "note:columnOption:orders.name",
+      "fingerprint": "sha256:44db518e69a166b97e598c8b582c3ba0e8a03368bbd6b9ce8a8e8c5a4300bd12",
+      "memo": ""
+    },
+    {
+      "id": "note:materializedViewOption:totals",
+      "fingerprint": "sha256:7458fcf8464a99743b636b27c90ced8f87fa70ce8de90c8e154c4853ea9bde0a",
+      "memo": ""
+    },
+    {
+      "id": "note:nestedDefault:orders.address.zip",
+      "fingerprint": "sha256:872fd1da26bf7999b8e35c23437b78337bed3cd20ab704e7b3a7102f43f71753",
+      "memo": ""
+    },
+    {
+      "id": "note:nestedDescription:orders.address.zip",
+      "fingerprint": "sha256:73a7ca390a16c8a0a5cacaaa1da5a1839dad115ec389a8e1b2bf1803805c0f14",
+      "memo": ""
+    },
+    {
+      "id": "note:otherDataset:zzz.zother",
+      "fingerprint": "sha256:510f84b84b5c6da224aca3923f058c3d301714c0406a9dc810d372fff6f6cdc1",
+      "memo": ""
+    },
+    {
+      "id": "note:tableOption:orders",
+      "fingerprint": "sha256:66e1f3801b9352718321db3f4cb61819e1715e02e739021a68dddace774efa60",
+      "memo": ""
+    },
+    {
+      "id": "note:viewOption:names",
+      "fingerprint": "sha256:3f3ff09cbd291a59ce4ca508c83e2c10ca558d3008f4c87f0cd6ac99ddcfc8e1",
+      "memo": ""
+    },
+    {
+      "id": "relation:orders.orders_customer",
+      "fingerprint": "sha256:f9b44d4ceac415e3e346da32d23b52e1663554cf915b6fe1b7ac5a8b3c7425e5",
+      "memo": ""
+    },
+    {
+      "id": "relation:orders.orders_lost",
+      "fingerprint": "sha256:a0e43fe666eadeea78424644def9b0c7079016a64b9ede5252728c8249c77c35",
+      "memo": ""
+    },
+    {
+      "id": "relation:orders.orders_unseen",
+      "fingerprint": "sha256:1ba6597b3cc34a7d72d445adf10082bad4347b8bfdf6409bb27dc28c876e6cd6",
+      "memo": ""
+    },
+    {
+      "id": "table:backup",
+      "fingerprint": "sha256:ed3c20862b1b1499702b506cafd1895ad50433b735f213f974ad7cdc4231243e",
+      "memo": ""
+    },
+    {
+      "id": "table:forecast",
+      "fingerprint": "sha256:35e7a78f13e90a2f0243f552aa58aaa3ee7239e1b01e31a285b096208dd1b347",
+      "memo": ""
+    },
+    {
+      "id": "table:mine_only",
+      "fingerprint": "sha256:c430bd8ade61b5873535f8ec0ab043febbb0afd47e5379d2aef3bacbfb128014",
+      "memo": ""
+    },
+    {
+      "id": "table:odd_type",
+      "fingerprint": "sha256:0e3bbdbcc17bf3c2fd8babd86116b53a6113dccb30ac9652ce2d6330d6403f95",
+      "memo": ""
+    },
+    {
+      "id": "table:sheet",
+      "fingerprint": "sha256:d6e2fe47d42c4e75f508bcadc406a03a0bbca340c0cf03ffa8106ec7aa0b2b27",
+      "memo": ""
+    },
+    {
+      "id": "view:old_names:sql",
+      "fingerprint": "sha256:01e24f93316a9f8a74e64638dfb43ef42896b729770de8bf8ef8848b9997117b",
+      "memo": ""
+    },
+    {
+      "id": "view:unread:columns",
+      "fingerprint": "sha256:93f06052324ede186e62845f4ac99f4fa37b8d939eb5f2133a5fc0215cbb75b2",
+      "memo": ""
+    },
+    {
+      "id": "view:unread:sql",
+      "fingerprint": "sha256:ef1a11b571918c0ccbb1a00cff065980bb8814c8a7329440b3acfd1b72dae68c",
+      "memo": ""
+    }
+  ]
+}

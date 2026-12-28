@@ -1,0 +1,127 @@
+{
+  "format": "kasasagi",
+  "formatVersion": 3,
+  "name": "reviewed",
+  "database": "sqlite",
+  "tables": [
+    {
+      "name": "exact",
+      "columns": [
+        { "name": "id", "type": "integer", "notNull": true },
+        { "name": "x", "type": "any" },
+        { "name": "added", "type": "integer" }
+      ],
+      "primaryKey": { "columns": ["id"] }
+    },
+    {
+      "name": "items",
+      "columns": [
+        { "name": "id", "type": "integer", "notNull": true },
+        { "name": "name", "type": "text" },
+        { "name": "price", "type": "real" },
+        { "name": "doubled", "type": "real", "default": "2" },
+        { "name": "untyped", "type": "blob" },
+        { "name": "parent_id", "type": "int" },
+        { "name": "gone", "type": "int" },
+        { "name": "lost", "type": "int" }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "uniques": [
+        { "name": "items_name_price_key", "columns": ["name", "price"] }
+      ],
+      "indexes": [
+        { "name": "items_collate", "columns": [{ "name": "price" }] },
+        { "name": "items_expr", "columns": [{ "name": "id" }] },
+        { "name": "items_part", "columns": [{ "name": "id" }] }
+      ]
+    },
+    {
+      "name": "keyed",
+      "columns": [
+        { "name": "code", "type": "text", "notNull": true }
+      ],
+      "primaryKey": { "columns": ["code"] }
+    },
+    {
+      "name": "mine_only",
+      "columns": [
+        { "name": "id", "type": "integer" }
+      ]
+    },
+    {
+      "name": "nullable",
+      "columns": [
+        { "name": "code", "type": "text", "notNull": true }
+      ],
+      "primaryKey": { "columns": ["code"] }
+    },
+    {
+      "name": "odd_type",
+      "columns": [
+        { "name": "id", "type": "integer" }
+      ]
+    },
+    {
+      "name": "parent",
+      "columns": [
+        { "name": "id", "type": "integer", "notNull": true }
+      ],
+      "primaryKey": { "columns": ["id"] }
+    },
+    {
+      "name": "search",
+      "columns": [
+        { "name": "id", "type": "integer" }
+      ]
+    }
+  ],
+  "views": [
+    {
+      "name": "broken",
+      "sql": [
+        "SELECT * FROM missing"
+      ],
+      "columns": [
+        { "name": "id" }
+      ]
+    },
+    {
+      "name": "hidden",
+      "sql": [
+        "SELECT 1 AS id"
+      ],
+      "columns": [
+        { "name": "id" }
+      ]
+    },
+    {
+      "name": "item_names",
+      "sql": [
+        "SELECT name FROM items"
+      ],
+      "columns": [
+        { "name": "name", "type": "text" }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "name": "items_gone_fkey",
+      "parent": { "table": "parent", "columns": ["id"] },
+      "child": { "table": "items", "columns": ["id"] },
+      "childCardinality": "0..n"
+    },
+    {
+      "name": "items_lost_fkey",
+      "parent": { "table": "parent", "columns": ["id"] },
+      "child": { "table": "items", "columns": ["id"] },
+      "childCardinality": "0..n"
+    },
+    {
+      "name": "items_parent_id_fkey",
+      "parent": { "table": "parent", "columns": ["id"] },
+      "child": { "table": "items", "columns": ["parent_id"] },
+      "childCardinality": "0..n"
+    }
+  ]
+}

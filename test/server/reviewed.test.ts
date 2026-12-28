@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import type { createApp } from "../../src/server/app.ts";
 import { withoutConnection } from "../../src/server/import/connection.ts";
+import type { Imported } from "../../src/server/import/index.ts";
+import { written } from "../notes.ts";
 import { openApp } from "./opened.ts";
 
 const example = await readFile(new URL("../../examples/shop.kasasagi.json", import.meta.url), "utf8");
@@ -218,7 +220,8 @@ describe("比べる相手のファイル", () => {
       theirs: { kind: "model", database: "postgresql", file: "何か.txt" },
     });
     const sql = await send("sqlite", ["x.kasasagi.json", "CREATE TABLE t (id INTEGER CHECK (id > 0));"]);
-    expect(await sql.json()).toMatchObject({
+    const body = (await sql.json()) as Imported;
+    expect({ ...body, skipped: written(body.skipped) }).toMatchObject({
       model: { tables: [{ name: "t" }] },
       skipped: [{ kind: "CHECK 制約" }],
       theirs: { kind: "file", database: "sqlite" },

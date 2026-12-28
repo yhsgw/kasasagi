@@ -88,8 +88,8 @@ export class Lookup {
   releasing(f: Fallout): Difference | undefined {
     if (f.owner === undefined) return undefined;
     const gone = (d: Difference | undefined) => (d && (d.op === "add" || d.op === "change") ? d : undefined);
-    if (f.kind === "外部キー") return gone(this.find("relation", f.owner, f.name));
-    if (f.kind === "生成列")
+    if (f.kind === "foreignKey") return gone(this.find("relation", f.owner, f.name));
+    if (f.kind === "generatedColumn")
       return gone(this.find("column", f.owner, f.name) ?? this.find("table", undefined, f.owner));
     return undefined;
   }
@@ -240,7 +240,8 @@ export function needsOf(
       if (old.default !== undefined && castPath(before, after, facts.casts) !== "assign")
         need(d, field("default"));
       for (const f of falloutOf.get(table) ?? [])
-        if (f.column === d.name && f.fate === "blocks" && f.kind === "生成列") need(d, lookup.releasing(f));
+        if (f.column === d.name && f.fate === "blocks" && f.kind === "generatedColumn")
+          need(d, lookup.releasing(f));
       for (const r of [...now.relations, ...mine.relations])
         for (const pair of pairsOf(r)) {
           const at = pair.findIndex((e) => e.side === table && e.column === d.name);

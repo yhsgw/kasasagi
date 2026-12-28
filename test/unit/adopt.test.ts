@@ -272,7 +272,7 @@ describe("取り入れられないもの", () => {
   });
 
   test("相手から読めないものは選べない。それを使うカラムも消せない", () => {
-    const skipped: Skipped[] = [{ kind: "インデックス", name: "i", detail: "式を使っています" } as Skipped];
+    const skipped: Skipped[] = [{ code: "index", name: "i", detail: "式を使っています" }];
     const p = plan(mine, model({ tables: [table("a", ["id"]), table("b", ["id"])] }), { skipped });
     expect(p.blocked.get("index:a.i")?.reason).toBe("unreadable");
     expect(p.blocked.get("column:a.x")).toMatchObject({ reason: "unreadable", because: { id: "index:a.i" } });

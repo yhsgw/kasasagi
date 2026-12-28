@@ -11,6 +11,7 @@ import {
   formatReport,
   fullText,
   notCompared,
+  noteText,
   PARTIAL,
   type Part,
   sidesOf,
@@ -18,12 +19,13 @@ import {
 import { visible } from "../../core/compare/safe-text.ts";
 import { itemsOf, type Model } from "../../core/model.ts";
 import { Dialog } from "../panels/fields.tsx";
-import { describeRefusal } from "./adoption-text.ts";
+import { describeRefusal, isShown, type Message } from "./adoption-text.ts";
 import { type ListRow, RowList } from "./RowList.tsx";
 import type { Adoption } from "./useAdoption.ts";
 import type { ComparisonState } from "./useComparison.ts";
 
 type Shown = Row & ListRow;
+const NOTHING: Message = { text: "" };
 const NOT_ADOPTABLE = "図にできない定義なので、取り入れられません。";
 
 /** 値を、見えない文字も見える形にして 1 行で書く */
@@ -72,7 +74,7 @@ export function CompareResult(props: {
   const { report, mine, ignore, adoption } = props;
   const [showsReviewed, setShowsReviewed] = useState(false);
   const [chosen, setChosen] = useState<{ key: string; at: number }>();
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState<Message>(NOTHING);
   const [sql, setSql] = useState<Difference>();
   const box = useRef<HTMLDivElement>(null);
   const id = useId();
@@ -116,7 +118,7 @@ export function CompareResult(props: {
     const next = rows[at];
     if (!next) return;
     setChosen({ key: next.key, at });
-    setMessage("");
+    setMessage(NOTHING);
     const found = targetOf(next);
     if (found) props.onPick?.(...found);
   };
@@ -125,9 +127,9 @@ export function CompareResult(props: {
     if (found) props.onGo?.(...found);
   };
   /** 押したボタンが消えても、続けて操作できるように、一覧へ戻す */
-  const done = (text: string) => {
+  const done = (message: string | Message) => {
     if (row) setChosen({ key: row.key, at });
-    setMessage(text);
+    setMessage(typeof message === "string" ? { text: message } : message);
     box.current?.focus({ preventScroll: true });
   };
 
@@ -138,8 +140,8 @@ export function CompareResult(props: {
     // 印を押したときも、行を選んだときと同じように、図で見せる
     if (chosen?.key !== r.key) move(i);
     if (r.type === "difference") setMessage(adoption.toggle([r.item.id], !adoption.chosen.has(r.item.id)));
-    else if (r.type === "note") setMessage(NOT_ADOPTABLE);
-    else if (r.type === "candidate") setMessage("改名として扱うかどうかを、先に決めてください");
+    else if (r.type === "note") setMessage({ text: NOT_ADOPTABLE, refusal: "note" });
+    else if (r.type === "candidate") setMessage({ text: "改名として扱うかどうかを、先に決めてください" });
   };
   const checkedOf = (r: Shown): boolean | undefined =>
     !adoption || r.type !== "difference" || adoption.plan.blocked.has(r.item.id)
@@ -217,9 +219,10 @@ export function CompareResult(props: {
     </label>
   );
   const notices = [
-    ...report.information.map((n) =>
-      [n.kind, visible(n.name), visible(n.detail)].filter((x) => x !== "").join(" "),
-    ),
+    ...report.information.map((n) => {
+      const { kind, name, detail } = noteText(n);
+      return [kind, visible(name), visible(detail)].filter((x) => x !== "").join(" ");
+    }),
     ...(report.moved > 0 ? [`図の位置だけが違うものが ${report.moved} 件あります(違いには数えません)`] : []),
   ];
   const quiet = headline(report);
@@ -285,11 +288,11 @@ export function CompareResult(props: {
         </RowList>
       )}
       {props.footer?.(`${id}-how`, () => {
-        setMessage("");
+        setMessage(NOTHING);
         box.current?.focus({ preventScroll: true });
       })}
       <p className="message-line" role="status">
-        {message}
+        {message.text}
       </p>
       {row && !row.heading && (
         <Detail
@@ -315,10 +318,10 @@ function Detail(props: {
   mine: Model;
   target: (() => void) | undefined;
   adoption?: Adoption | undefined;
-  /** すぐ上に出している知らせ。同じ文を重ねて出さない */
-  message: string;
+  /** すぐ上に出している知らせ。同じことを重ねて出さない */
+  message: Message;
   onSql(d: Difference): void;
-  onDone(message: string): void;
+  onDone(message: string | Message): void;
 }) {
   const { row, report, state, adoption, onDone } = props;
   const [busy, setBusy] = useState(false);
@@ -414,9 +417,9 @@ function Detail(props: {
     return frame(
       title,
       <>
-        <pre>{lines(row.item.detail === "" ? plain(text.body) : row.item.detail)}</pre>
+        <pre>{lines(noteText(row.item).detail || plain(text.body))}</pre>
         {reasons}
-        {adoption && props.message !== NOT_ADOPTABLE && <p className="hint">{NOT_ADOPTABLE}</p>}
+        {adoption && !isShown(props.message, "note") && <p className="hint">{NOT_ADOPTABLE}</p>}
       </>,
       record,
     );
@@ -424,7 +427,6 @@ function Detail(props: {
   const d = row.item;
   const [mine, theirs] = (["mine", "theirs"] as const).map((side) => fullText(d, side));
   const blocked = adoption?.plan.blocked.get(d.id);
-  const refusal = blocked && describeRefusal(blocked, report);
   const toggle = (ids: readonly string[], on: boolean, label: string) =>
     adoption && (
       <button type="button" onClick={() => onDone(adoption.toggle(ids, on))}>
@@ -462,7 +464,9 @@ function Detail(props: {
       )}
       {reasons}
       {d.hidden && <p className="hint">見えていないかもしれないものは、確認済みにできません。</p>}
-      {refusal !== undefined && refusal !== props.message && <p className="hint">{refusal}</p>}
+      {blocked && !isShown(props.message, blocked) && (
+        <p className="hint">{describeRefusal(blocked, report)}</p>
+      )}
       <PairPicker {...props} item={d} />
     </>,
     <>

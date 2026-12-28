@@ -17,6 +17,7 @@ import { emptyModel, type Model, resolveType } from "../../src/core/model.ts";
 import { ACCEPTED, forBigQuery, REJECTED, trickyBigQuery } from "../bigquery-samples.ts";
 import { differencesFrom } from "../compare-samples.ts";
 import { generateModel } from "../generate.ts";
+import { written } from "../notes.ts";
 import { bigqueryViews } from "../view-samples.ts";
 
 const example = (name: string) =>
@@ -412,7 +413,11 @@ test("ビューを、bq show の JSON から読む", () => {
     }),
   );
   expect(legacy.model.views[0]).toMatchObject({ sql: [], columns: [{ name: "id" }] });
-  expect(legacy.skipped.map((s) => s.kind)).toEqual(["ビューの指定", "ビューの指定", "古い SQL のビュー"]);
+  expect(written(legacy.skipped).map((s) => s.kind)).toEqual([
+    "ビューの指定",
+    "ビューの指定",
+    "古い SQL のビュー",
+  ]);
   const others = read(
     view({
       type: "MATERIALIZED_VIEW",
@@ -425,7 +430,7 @@ test("ビューを、bq show の JSON から読む", () => {
     }),
   );
   expect(others.model.views[0]).toMatchObject({ autoRefresh: false, nonIncremental: true });
-  expect(others.skipped.map((s) => s.detail)).toEqual(["max_staleness(0-1 0 0:0:0)"]);
+  expect(written(others.skipped).map((s) => s.detail)).toEqual(["max_staleness(0-1 0 0:0:0)"]);
 });
 
 test("取り込めないものを、黙って落とさずに知らせる", async () => {
@@ -434,7 +439,9 @@ test("取り込めないものを、黙って落とさずに知らせる", async
     parseDefinition([fixture("unsupported.json.txt")]) ?? [],
   );
   await expect(
-    `${serializeModel(model)}${skipped.map((s) => JSON.stringify(s)).join("\n")}\n`,
+    `${serializeModel(model)}${written(skipped)
+      .map((s) => JSON.stringify(s))
+      .join("\n")}\n`,
   ).toMatchFileSnapshot(file("import-unsupported.txt"));
 });
 

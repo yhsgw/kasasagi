@@ -465,3 +465,35 @@ test("ビューと同じ名前になるインデックスは、別の名前に�
   };
   expect(convertModel(source, "postgresql").model.tables[0]?.indexes?.[0]?.name).toBe("t_v");
 });
+
+describe("変換した先で失敗する設計の知らせ", () => {
+  const stuck = (model: Model, to: Database) =>
+    convertModel(model, to).notes.filter((n) => n.status === "stuck");
+  const table = (name: string, column: Column): Table => ({
+    name,
+    columns: [{ name: "id", type: "integer", notNull: true }, column],
+    primaryKey: { columns: ["id"] },
+  });
+
+  test("型を直せなかったカラムは、名前に点や「: 」があっても、一度だけ知らせる", () => {
+    for (const [t, c] of [
+      ["plain", "c"],
+      ["a.b", "c.d"],
+      ["a: b", "c: d"],
+    ] as const) {
+      const model = { ...emptyModel("x"), tables: [table(t, { name: c, type: "numeric(10" })] };
+      expect(stuck(model, "mysql")).toEqual([
+        { status: "stuck", target: `${t}.${c}`, message: "型 numeric(10 に当たるものがありません" },
+      ]);
+    }
+  });
+
+  test("場所の付かない文も、先頭から出す", () => {
+    const view: View = { name: "t", sql: ["select 1 as x"], columns: [] };
+    const tables = [table("t", { name: "c", type: "text" })];
+    const model: Model = { ...emptyModel("x", "mysql"), tables, views: [view] };
+    expect(stuck(model, "postgresql").map((n) => n.message)).toEqual([
+      "ビュー t とテーブル t の名前「t」が重複しています",
+    ]);
+  });
+});

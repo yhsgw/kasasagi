@@ -1,8 +1,9 @@
 // モデルの database の値から、使う部品を選ぶ。
+import { adder, type DesignIssue, type FoundIssue, type Problem } from "../issue.ts";
 import type { Column, Database, Model } from "../model.ts";
 import { expressionProblem } from "../sql/query.ts";
 import { bigquery } from "./bigquery/index.ts";
-import type { DesignIssue, Dialect } from "./dialect.ts";
+import type { Dialect } from "./dialect.ts";
 import { mariadb } from "./mariadb/index.ts";
 import { mysql } from "./mysql/index.ts";
 import { postgresql } from "./postgresql/index.ts";
@@ -13,9 +14,9 @@ const DIALECTS: Record<Database, Dialect> = { postgresql, mysql, mariadb, sqlite
 export const dialectOf = (model: { database: Database }): Dialect => DIALECTS[model.database];
 
 /** DDL に書くと、別の文や命令として働くことのあるデフォルトの式と、その理由 */
-function unsafeDefaults(model: Model): Map<Column, { table: string; problem: string }> {
+function unsafeDefaults(model: Model): Map<Column, { table: string; problem: Problem }> {
   const { syntax } = dialectOf(model).views;
-  const found = new Map<Column, { table: string; problem: string }>();
+  const found = new Map<Column, { table: string; problem: Problem }>();
   for (const t of model.tables) {
     for (const c of t.columns) {
       const problem = c.default === undefined ? undefined : expressionProblem(c.default, syntax);
@@ -36,21 +37,24 @@ export function generateDdl(model: Model): string {
   }));
   const notes = [...unsafe].map(
     ([c, { table, problem }]) =>
-      `-- ${table}.${c.name} のデフォルトは書いていません。式を直してください(${problem})\n`,
+      `-- ${table}.${c.name} のデフォルトは書いていません。式を直してください(${problem.text})\n`,
   );
   return `${notes.join("")}${generateDdl({ ...model, tables })}`;
 }
 
-export const checkDesign = (model: Model): DesignIssue[] => [
-  ...dialectOf(model).checkDesign(model),
-  ...[...unsafeDefaults(model)].map(
-    ([c, { table, problem }]): DesignIssue => ({
-      severity: "error",
-      table,
-      message: `${table}: ${c.name}: デフォルトの式を DDL に書けません。${problem}`,
-    }),
-  ),
-];
+/** 設計の誤りの、場所と本文と符号 */
+export function findIssues(model: Model): FoundIssue[] {
+  const issues = dialectOf(model).findIssues(model);
+  for (const [c, { table, problem }] of unsafeDefaults(model)) {
+    const text = `デフォルトの式を DDL に書けません。${problem.text}`;
+    adder(issues, { table }, table)("error", text, ["unsafeDefault", ...problem.id], [c.name]);
+  }
+  return issues;
+}
+
+/** 画面とコマンドの結果に出す形 */
+export const checkDesign = (model: Model): DesignIssue[] =>
+  findIssues(model).map(({ path: _, text: _t, id: _i, ...issue }) => issue);
 
 /** DB の種類を選ぶところに出す名前 */
 export function choiceLabel(database: Database): string {

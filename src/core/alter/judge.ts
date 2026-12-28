@@ -2,8 +2,9 @@
 // 「安全」は、今のデータに関係なく成功し、値も、図にできない定義も変えないもの。確かめられなければ、安全にしない。
 import type { Difference, Note } from "../compare/diff.ts";
 import { idName, impliedRequired } from "../compare/diff.ts";
-import { fieldLabel, objectLabel } from "../compare/report.ts";
+import { fieldLabel, noteText, objectLabel } from "../compare/report.ts";
 import { comparedType } from "../compare/types.ts";
+import { NOTE_NAMES } from "../dialects/note-text.ts";
 import { byteLength, defaultPrimaryKeyName } from "../dialects/postgresql/check.ts";
 import {
   comparable,
@@ -16,7 +17,7 @@ import { type Column, type Index, type Model, type Relation, resolveType, type T
 import { castPath, lossOf } from "./convert.ts";
 import type { Facts, Fallout, Use } from "./facts.ts";
 import { dropsKey, keysOf, type Lookup, matches } from "./needs.ts";
-import { constraintSlot, MAX_NAME, relationSlot, SYSTEM_COLUMNS } from "./renames.ts";
+import { constraintSlot, linkedReason, MAX_NAME, relationSlot, SYSTEM_COLUMNS } from "./renames.ts";
 import { isConstant, isKnownCall, isSorted, keySize, MAX_KEY, widening } from "./values.ts";
 
 /**
@@ -46,12 +47,35 @@ const guided = (risk: Risk, reason: string): Held => ({ risk, reason, guide: tru
 export const canInclude = (h: Held): boolean =>
   h.closed !== true && (h.open === true || h.risk === "mayFail" || h.risk === "loses");
 
-type Named = { kind: string; name: string } & Partial<Pick<Fallout, "table" | "owner">>;
+/** 変更の影響を受けるもの。unique は、ユニーク制約 */
+type Kind = Fallout["kind"] | "primaryKey" | "unique";
+export const KIND_NAMES: Record<Kind, string> = {
+  view: NOTE_NAMES.view,
+  rule: NOTE_NAMES.rule,
+  trigger: NOTE_NAMES.trigger,
+  policy: NOTE_NAMES.policy,
+  check: NOTE_NAMES.check,
+  exclusion: NOTE_NAMES.exclusion,
+  foreignKey: NOTE_NAMES.foreignKey,
+  index: NOTE_NAMES.index,
+  statistics: NOTE_NAMES.statistics,
+  table: NOTE_NAMES.table,
+  sequence: NOTE_NAMES.sequence,
+  default: NOTE_NAMES.default,
+  primaryKey: NOTE_NAMES.primaryKey,
+  unique: "ユニーク制約",
+  generatedColumn: "生成列",
+  function: "関数",
+  publication: "パブリケーション",
+  otherDefinition: "ほかの定義",
+};
+export type Named = { kind: Kind; name: string } & Partial<Pick<Fallout, "table" | "owner">>;
 const describeUse = (u: Named): string => {
-  if (u.name === "") return u.kind;
+  const kind = KIND_NAMES[u.kind];
+  if (u.name === "") return kind;
   // ほかのテーブルのものなら、テーブルの名前も書く
   const isFar = u.owner !== undefined && u.owner !== u.table;
-  return `${u.kind} ${isFar ? `${idName(u.owner as string)}.` : ""}${idName(u.name)}`;
+  return `${kind} ${isFar ? `${idName(u.owner as string)}.` : ""}${idName(u.name)}`;
 };
 export const listUses = (uses: readonly Named[]): string => [...new Set(uses.map(describeUse))].join("、");
 
@@ -109,7 +133,10 @@ export class Judge {
   judge(d: Difference, apart = false): Verdict {
     if (d.hidden) return held("unsure", "権限が足りず、見えていないだけかもしれません");
     if (d.certainty === "unreadable")
-      return held("unsure", `DB から読めないので、比べられません${d.because ? `(${d.because.kind})` : ""}`);
+      return held(
+        "unsure",
+        `DB から読めないので、比べられません${d.because ? `(${noteText(d.because).kind})` : ""}`,
+      );
     if (d.certainty === "review")
       return {
         ...held(
@@ -127,7 +154,7 @@ export class Judge {
     if (d.object === "view" || this.isView(d.table)) return held("cannot", "ビューの SQL は作りません");
     const linked = this.facts.linked.get(d.table ?? d.name);
     if (linked !== undefined && !(d.object === "table" && d.op === "remove"))
-      return held("cannot", `${linked}。変更が、ほかのテーブルにも及びます`);
+      return held("cannot", linkedReason(linked));
     if (d.field === "name") return this.renamed(d);
     switch (d.object) {
       case "table":
@@ -184,7 +211,7 @@ export class Judge {
         (n) =>
           (n.code === "constraintOption" && n.name === at) || (n.code === "indexOption" && n.name === name),
       )
-      .map((n) => n.detail.replaceAll("\n", "、"));
+      .map((n) => noteText(n).detail.replaceAll("\n", "、"));
   }
   /** 外して付け直すと、図にできない指定が消える */
   private withOptions(d: Difference, h: Held): Held {
@@ -219,7 +246,7 @@ export class Judge {
     // トリガーの関数の本文は調べられない。使っていれば、消したあとの書き込みが失敗する
     const triggers =
       d.object === "column"
-        ? this.usesOf(table, d.name).filter((u) => u.kind === "トリガー" && u.column === undefined)
+        ? this.usesOf(table, d.name).filter((u) => u.kind === "trigger" && u.column === undefined)
         : [];
     const also = [
       ...(names.length > 0 ? [`。一緒に消えるもの: ${names.join("、")}`] : []),
@@ -238,7 +265,7 @@ export class Judge {
   }
   private lostKey(d: Difference, h: Held): Held {
     // 外部キーは、代わりのキーがあるかを別に調べる
-    const blocks = this.falloutFor(d).blocks.filter((f) => f.kind !== "外部キー" || f.owner === undefined);
+    const blocks = this.falloutFor(d).blocks.filter((f) => f.kind !== "foreignKey" || f.owner === undefined);
     if (blocks.length === 0) return h;
     return {
       ...h,
@@ -467,8 +494,8 @@ export class Judge {
       (f) =>
         f.column === column &&
         f.fate === "blocks" &&
-        f.kind !== "デフォルト" &&
-        !(f.kind === "外部キー" && f.owner !== undefined) &&
+        f.kind !== "default" &&
+        !(f.kind === "foreignKey" && f.owner !== undefined) &&
         this.lookup.releasing(f) === undefined,
     );
   }

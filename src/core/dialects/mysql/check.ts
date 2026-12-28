@@ -1,4 +1,5 @@
 // 設計の誤りを、DDL を流す前に見つける。
+import { type Add, adder, type FoundIssue, within } from "../../issue.ts";
 import {
   type Column,
   compare,
@@ -9,7 +10,6 @@ import {
   type Table,
 } from "../../model.ts";
 import { commentText } from "../comment.ts";
-import type { DesignIssue } from "../dialect.ts";
 import { hasRequired, isReferable, relationTables, uniqueKeys } from "../keys.ts";
 import { checkUpdatable, checkViews } from "../view-check.ts";
 import { nowPrecision, parseDefault, relationsInOrder } from "./ddl.ts";
@@ -47,17 +47,13 @@ function fileNameLength(name: string): number {
 
 const sameName = (name: string): string => name.toLowerCase();
 
-type Add = (severity: DesignIssue["severity"], message: string) => void;
-
-export function checkDesign(model: Model, product: Product): DesignIssue[] {
-  const issues: DesignIssue[] = [];
-  if (model.schema !== undefined)
-    checkName(model.schema, (severity, message) => issues.push({ severity, message }));
+export function checkDesign(model: Model, product: Product): FoundIssue[] {
+  const issues: FoundIssue[] = [];
+  if (model.schema !== undefined) checkName(model.schema, adder(issues, {}));
   const tables = [...model.tables].sort((a, b) => compare(a.name, b.name));
   const seen = new Map<string, string>();
   for (const t of tables) {
-    const add: Add = (severity, message) =>
-      issues.push({ severity, table: t.name, message: `${t.name}: ${message}` });
+    const add = adder(issues, { table: t.name }, t.name);
     const other = seen.get(sameName(t.name));
     if (other !== undefined) {
       add(
@@ -70,8 +66,7 @@ export function checkDesign(model: Model, product: Product): DesignIssue[] {
   }
   const names = new Map<string, string[]>();
   for (const r of model.relations) {
-    const add: Add = (severity, message) =>
-      issues.push({ severity, relation: relationKey(r), message: `${r.name}: ${message}` });
+    const add = adder(issues, { relation: relationKey(r) }, r.name);
     const users = names.get(sameName(r.name)) ?? [];
     if (users.includes(r.child.table) && product.duplicateRelation.severity !== "error") {
       add("error", "外部キーの名前が、テーブルの中で重複しています");
@@ -123,7 +118,7 @@ function checkTable(model: Model, t: Table, product: Product, add: Add): void {
       add("error", `カラム ${c.name} の名前が、大文字と小文字だけの違いで重複しています`);
     columns.add(sameName(c.name));
     checkName(c.name, add);
-    checkColumn(resolveType(model, c), c, product, (s, m) => add(s, `${c.name}: ${m}`));
+    checkColumn(resolveType(model, c), c, product, within(add, c.name));
   }
   const row = t.columns.reduce((sum, c) => sum + byteSize(resolveType(model, c)), 0);
   if (row > MAX_ROW)
@@ -200,7 +195,7 @@ function checkKeys(model: Model, t: Table, product: Product, add: Add): void {
   if (numbered.length > 1) add("error", "自動採番のカラムは、テーブルに 1 つだけ作れます");
   for (const c of numbered) {
     if (!isSerial(resolveType(model, c)) && !keys.some((key) => key.columns[0] === c.name)) {
-      add("error", `${c.name}: 自動採番のカラムは、主キーかインデックスの先頭に置いてください`);
+      within(add, c.name)("error", "自動採番のカラムは、主キーかインデックスの先頭に置いてください");
     }
   }
 }

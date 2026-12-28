@@ -8,9 +8,11 @@ import {
   modelFromDefinition,
   parseDefinition,
 } from "../../src/core/dialects/mysql/catalog.ts";
+import { detailText } from "../../src/core/dialects/note-text.ts";
 import { parseModel, serializeModel } from "../../src/core/file.ts";
 import { emptyModel, type Model } from "../../src/core/model.ts";
 import { ACCEPTED, forMariadb, REJECTED, trickyMariadb } from "../mariadb-samples.ts";
+import { written } from "../notes.ts";
 
 const file = (name: string) => `../frozen/mariadb/${name}`;
 const { typeError } = dialectOf({ database: "mariadb" });
@@ -84,7 +86,7 @@ describe("取り込み", () => {
       }),
     ) as Definition;
     const { model, skipped } = modelFromDefinition(MARIADB_SOURCE, "x", definition);
-    return { column: model.tables[0]?.columns[0], skipped };
+    return { column: model.tables[0]?.columns[0], skipped: written(skipped) };
   };
   test.each<[string, string | null, string | undefined]>([
     ["varchar(99)", "NULL", undefined],
@@ -137,7 +139,7 @@ describe("取り込み", () => {
     const judged = MARIADB_SOURCE.judgeVersion(version);
     if (refused) expect(judged.refused).toMatch(refused);
     else expect(judged.refused).toBeUndefined();
-    if (note) expect(judged.note).toMatch(note);
+    if (note) expect(judged.note && detailText(judged.note)).toMatch(note);
     else expect(judged.note).toBeUndefined();
   });
 });

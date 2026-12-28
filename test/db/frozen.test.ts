@@ -4,6 +4,7 @@ import { modelFromCatalog } from "../../src/core/dialects/postgresql/catalog.ts"
 import { generateDdl } from "../../src/core/dialects/postgresql/ddl.ts";
 import { serializeModel } from "../../src/core/file.ts";
 import { readCatalog } from "../../src/server/import/postgresql.ts";
+import { written } from "../notes.ts";
 import { trickyModel } from "../samples.ts";
 import { HOSTS, withDatabase } from "./server.ts";
 import { UNSUPPORTED } from "./unsupported.ts";
@@ -21,7 +22,9 @@ describe.each(HOSTS)("%s", (host) => {
       );
       // 15 は、ビューのカラムにテーブルの名前を付けて返す
       for (const v of model.views) v.sql = v.sql.map((line) => line.replace("SELECT items.", "SELECT "));
-      const text = `${serializeModel(model)}${skipped.map((s) => JSON.stringify(s)).join("\n")}\n`;
+      const text = `${serializeModel(model)}${written(skipped)
+        .map((s) => JSON.stringify(s))
+        .join("\n")}\n`;
       await expect(text).toMatchFileSnapshot(`../frozen/postgresql/import-${name}.txt`);
     });
   });

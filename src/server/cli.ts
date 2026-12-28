@@ -181,7 +181,8 @@ async function start() {
     const port = portNumber(values.port);
     const publicPort = portNumber(values["public-port"] ?? values.port);
     return (
-      (await listen(port, publicPort)) ?? exit(`ポート ${port} は使われています。--port で変えてください`)
+      (await listen(port, publicPort)) ??
+      exit(`ポート ${port} は使われています(EADDRINUSE)。--port で変えてください`)
     );
   }
   for (let port = FIRST_PORT; port <= LAST_PORT; port++) {

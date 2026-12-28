@@ -12,6 +12,7 @@ import { POSTGRESQL_QUERY } from "../../src/core/sql/syntaxes.ts";
 import { viewSources } from "../../src/core/views.ts";
 import { readCatalog } from "../../src/server/import/postgresql.ts";
 import { differencesFrom } from "../compare-samples.ts";
+import { written } from "../notes.ts";
 import {
   COMMON,
   NOT_UPDATABLE,
@@ -203,7 +204,9 @@ describe.each(HOSTS)("%s", (host) => {
     await withDatabase(host, async (db, database) => {
       await db.query(VIEW_SETTINGS);
       const { model, skipped } = await importFrom(host, database);
-      const text = `${serializeModel(model)}${skipped.map((s) => JSON.stringify(s)).join("\n")}\n`;
+      const text = `${serializeModel(model)}${written(skipped)
+        .map((s) => JSON.stringify(s))
+        .join("\n")}\n`;
       // 15 は、カラムにテーブルの名前を付けて返す
       const expected = text.replace(/ (items)\.(\w)/g, " $2");
       await expect(expected).toMatchFileSnapshot("../frozen/postgresql/import-views.txt");

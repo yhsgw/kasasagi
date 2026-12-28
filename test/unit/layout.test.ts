@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
+import { parseModel } from "../../src/core/file.ts";
 import { connect, routePath, tableSize, textWidth, visibleRoute } from "../../src/core/geometry.ts";
 import { align, arrange, autoLayout, fillLayout, placeNew } from "../../src/core/layout.ts";
-import { emptyModel, type Model, type Table } from "../../src/core/model.ts";
+import { emptyModel, itemsOf, type Model, type Table } from "../../src/core/model.ts";
 import { generateModel } from "../generate.ts";
 import { builtinNamesModel, cyclicModel, trickyModel } from "../samples.ts";
 
@@ -189,4 +191,22 @@ test("長い線は、見えるところだけを、破線の模様をずらさ�
 
 test("全角の文字は、半角より幅を取る", () => {
   expect(textWidth("顧客")).toBeGreaterThan(textWidth("ab"));
+});
+
+test("ビューの種類の文字を変えても、位置と幅が変わらない", async () => {
+  const model = parseModel(
+    readFileSync(new URL("../../examples/library-views.kasasagi.json", import.meta.url), "utf8"),
+  );
+  const layout = autoLayout(model);
+  const kinds = [undefined, true].map((materialized) => ({
+    ...{ name: "a_name_longer_than_columns", sql: [], columns: [] },
+    ...(materialized ? { materialized } : {}),
+  }));
+  const lines = [
+    ...itemsOf(model).map((t) => ({ name: t.name, ...layout[t.name], ...tableSize(model, t, "both") })),
+    ...kinds.map((v) => ({ materialized: v.materialized, ...tableSize(model, v, "both") })),
+  ];
+  await expect(`${lines.map((l) => JSON.stringify(l)).join("\n")}\n`).toMatchFileSnapshot(
+    "../frozen/diagram/library-views.layout.jsonl",
+  );
 });

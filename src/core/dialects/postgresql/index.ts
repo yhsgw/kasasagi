@@ -39,7 +39,12 @@ export const postgresql: Dialect = {
   ],
   onDelete: REFERENTIAL_ACTIONS,
   onUpdate: REFERENTIAL_ACTIONS,
-  schema: { label: "PostgreSQL のスキーマ", description: "PostgreSQL のスキーマ名", required: true },
+  schema: {
+    label: "PostgreSQL のスキーマ",
+    noun: "PostgreSQL のスキーマ",
+    description: "PostgreSQL のスキーマ名",
+    required: true,
+  },
   importing: {
     connection: {
       fallback: "kasasagi を起動したときの環境変数か ~/.pgpass の値",
@@ -69,7 +74,7 @@ export const postgresql: Dialect = {
     materialized: "postgresql",
   },
   generateDdl,
-  checkDesign,
+  findIssues: checkDesign,
   typeProblem,
   typeError,
   referenceType,

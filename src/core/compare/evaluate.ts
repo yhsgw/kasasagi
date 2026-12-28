@@ -3,6 +3,7 @@ import type { Skipped } from "../dialects/dialect.ts";
 import type { NoteCode } from "../dialects/notes.ts";
 import { compare, type Database, itemsOf, type Model } from "../model.ts";
 import { type Comparison, compareModels, type Difference, type Note, type Renames } from "./diff.ts";
+import { fingerprintText } from "./fingerprint-text.ts";
 import { type RenameCandidate, renameCandidates } from "./renames.ts";
 
 /** 比べる相手 */
@@ -88,7 +89,8 @@ export const canReview = (item: Item): boolean => !("hidden" in item);
 
 /** 説明の中に、つないだデータベースの名前が入るもの。環境が違うと変わるので、指紋に入れない */
 const NAMES_DATABASE: readonly NoteCode[] = ["viewDefinition", "viewDatabaseName"];
-const detailOf = (n: Note | undefined) => (n && !NAMES_DATABASE.includes(n.code) ? n.detail : null);
+const detailOf = (n: Note | undefined) =>
+  n && !NAMES_DATABASE.includes(n.code) ? n.details.map(fingerprintText).join("\n") : null;
 
 /** 確認済みの記録に入れる指紋のもと。両側の内容が変わらなければ、同じ文字列になる */
 export function contentOf(item: Item): string {

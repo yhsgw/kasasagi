@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode, useMemo, useState } from "react";
-import { type Item, viewLabel } from "../../core/model.ts";
+import { type Item, VIEW_LABELS, viewKind } from "../../core/model.ts";
 import { isComposing } from "./fields.tsx";
 
 export function Sidebar(props: {
@@ -20,8 +20,8 @@ export function Sidebar(props: {
       .filter((t) => q === "" || `${t.name}\n${t.logicalName ?? ""}`.toLowerCase().includes(q))
       .sort((a, b) => label(a).localeCompare(label(b), "ja"));
     // テーブル、ビュー、マテリアライズドビューの順に分ける
-    const groups = Map.groupBy(found, (t) => viewLabel(t));
-    return [undefined, "ビュー", "マテリアライズドビュー"].map((kind) => ({
+    const groups = Map.groupBy(found, viewKind);
+    return ([undefined, "view", "materializedView"] as const).map((kind) => ({
       kind,
       items: groups.get(kind) ?? [],
     }));
@@ -65,7 +65,7 @@ export function Sidebar(props: {
       <ul>
         {shown.map(({ kind, items }) => (
           <Fragment key={kind ?? ""}>
-            {kind !== undefined && items.length > 0 && <li className="group">{kind}</li>}
+            {kind !== undefined && items.length > 0 && <li className="group">{VIEW_LABELS[kind]}</li>}
             {items.map((t) => (
               <li key={t.name}>
                 <button

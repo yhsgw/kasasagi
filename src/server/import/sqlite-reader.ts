@@ -56,7 +56,7 @@ function runSql(db: DatabaseSync, sql: string): SqliteDefinition["notes"] {
     const name = objectName(code);
     if (code[1]?.value === "virtual") {
       virtual.push(name.toLowerCase());
-      notes.push({ kind: "仮想テーブル", name, detail: "" });
+      notes.push({ code: "virtualTable", name, detail: "" });
       continue;
     }
     const owner = virtual.find((v) => name.toLowerCase().startsWith(`${v}_`));
@@ -70,9 +70,9 @@ function runSql(db: DatabaseSync, sql: string): SqliteDefinition["notes"] {
       const { message } = e as Error;
       const refused = message.startsWith("not authorized");
       notes.push({
-        kind: "実行できなかった文",
+        code: "statement",
         name,
-        detail: refused ? "定義を作るだけの文ではないので、実行しません" : message,
+        detail: refused ? { code: "notDefinition" } : message,
       });
     }
   }
@@ -106,12 +106,12 @@ function readDefinition(db: DatabaseSync, notes: SqliteDefinition["notes"]): Sql
     try {
       columns = all<SqliteColumn>(COLUMNS, name);
     } catch (e) {
-      notes.push({ kind: "ビューの誤り", name, detail: (e as Error).message });
+      notes.push({ code: "viewError", name, detail: (e as Error).message });
     }
     return { columns, indexes: [], foreignKeys: [] };
   };
   for (const { name } of all<{ name: string }>("SELECT name FROM sqlite_temp_schema WHERE type = 'view'")) {
-    notes.push({ kind: "一時的なビュー", name, detail: "" });
+    notes.push({ code: "temporaryView", name, detail: "" });
   }
   const schema = new Map(
     all<{ name: string; sql: string | null }>(

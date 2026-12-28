@@ -12,6 +12,7 @@ import type { Model } from "../../src/core/model.ts";
 import { readCatalog } from "../../src/server/import/postgresql.ts";
 import { differencesFrom, expectSampleComparison, sampleTables } from "../compare-samples.ts";
 import { generateModel } from "../generate.ts";
+import { written } from "../notes.ts";
 import { builtinNamesModel, cyclicModel, trickyModel } from "../samples.ts";
 import { enableTls, HOSTS, withDatabase } from "./server.ts";
 import { UNSUPPORTED } from "./unsupported.ts";
@@ -83,7 +84,9 @@ describe.each(HOSTS)("%s", (host) => {
       const { model, skipped } = await importFrom(host, database, "public");
       expect(model.tables.map((t) => t.name)).toEqual(["child", "customized", "items", "logs", "parent"]);
       expect(model.views.map((v) => v.name)).toEqual(["item_cache", "item_names"]);
-      const lines = skipped.map((s) => `${s.kind} ${s.name}`).sort();
+      const lines = written(skipped)
+        .map((s) => `${s.kind} ${s.name}`)
+        .sort();
       expect(lines).toEqual(
         [
           "CHECK 制約 items.items_price_check",

@@ -1,0 +1,3 @@
+["column:parent.added","[\"remove\",{\"name\":\"added\",\"type\":\"int\"},null,null,null]"]
+["table:mine_only","[\"remove\",{\"columns\":[{\"name\":\"id\",\"type\":\"int\"}],\"name\":\"mine_only\"},null,null,null]"]
+["view:item_names","[\"remove\",{\"columns\":[{\"name\":\"id\"}],\"name\":\"item_names\",\"sql\":[\"SELECT 1 AS id\"]},null,\"view\",\"新しい問い合わせで書き出すと、ビューも取り込めます\"]"]

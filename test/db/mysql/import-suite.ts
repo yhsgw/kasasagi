@@ -13,6 +13,7 @@ import type { ConnectionInput } from "../../../src/server/import/connection.ts";
 import { readDefinition } from "../../../src/server/import/mysql.ts";
 import { differencesFrom, expectSampleComparison, sampleTables } from "../../compare-samples.ts";
 import { generateModel } from "../../generate.ts";
+import { written } from "../../notes.ts";
 import { builtinNamesModel, cyclicModel } from "../../samples.ts";
 import { withDatabase } from "./server.ts";
 import type { Target } from "./target.ts";
@@ -99,7 +100,9 @@ export function testImport({ source, hosts, convert, tricky, unsupported }: Targ
         await db.query(unsupported.replaceAll("OTHER_DB", `${database}_other`));
         try {
           const { model, skipped } = await importFrom(host, database);
-          const lines = skipped.map((s) => JSON.stringify(s).replaceAll(database, "DB")).sort();
+          const lines = written(skipped)
+            .map((s) => JSON.stringify(s).replaceAll(database, "DB"))
+            .sort();
           const text = `${serializeModel(model)}${lines.join("\n")}\n`;
           await expect(text).toMatchFileSnapshot(
             `../../frozen/${source.product.database}/import-unsupported.txt`,
@@ -187,7 +190,7 @@ export function testImport({ source, hosts, convert, tricky, unsupported }: Targ
             const all = (await importFrom(host, database)).model;
             expect(model).toEqual(readsActions ? all : withoutActions(all));
             // 読めなかった動作は、一覧で知らせる
-            const unread = skipped.filter((s) => s.kind === "外部キーの動作");
+            const unread = written(skipped).filter((s) => s.kind === "外部キーの動作");
             expect(unread).toHaveLength(readsActions ? 0 : all.relations.length);
             await expect(read({ host, database, user, password: "wrong" })).rejects.toThrow(
               "ユーザー名かパスワードが違います",

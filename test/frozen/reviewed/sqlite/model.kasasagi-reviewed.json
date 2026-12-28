@@ -1,0 +1,130 @@
+{
+  "formatVersion": 1,
+  "reviewed": [
+    {
+      "id": "column:exact.added",
+      "fingerprint": "sha256:056bc913bb66c2f97b41f4646494b8ecc5bf1c8c76fdd740a893e2ca0b5cc9fa",
+      "memo": ""
+    },
+    {
+      "id": "column:items.doubled:default",
+      "fingerprint": "sha256:15d1f0dc0ae38f14b97c5693c462e9816c3d9e0cfac174f94dad55a2d50a2a8f",
+      "memo": ""
+    },
+    {
+      "id": "index:items.items_expr",
+      "fingerprint": "sha256:5bac2be4390420d124e7b56156bae1b17ef72733059c27ae2840820ab861566e",
+      "memo": ""
+    },
+    {
+      "id": "index:items.items_part",
+      "fingerprint": "sha256:a930f5c177c442d552a2913a5dfc8ac86be9599df2152b28b78a8b3b6e6c3dfa",
+      "memo": ""
+    },
+    {
+      "id": "note:check:items.name",
+      "fingerprint": "sha256:e1cc0f6473dbabd846243d52148d237ae7cfb0c08f654f6ae766a752c1451b26",
+      "memo": ""
+    },
+    {
+      "id": "note:collation:items.name",
+      "fingerprint": "sha256:fb7c9c749bea77b26b344f800c211507762f14b0d685a21bfda77717634713dd",
+      "memo": ""
+    },
+    {
+      "id": "note:columnOption:items.untyped",
+      "fingerprint": "sha256:cb63a72fc3a6f1d02e2f1670d10335613961972e2bc312b6f796aef5ce671a53",
+      "memo": ""
+    },
+    {
+      "id": "note:constraintOption:items",
+      "fingerprint": "sha256:a2a4daec3eb6c9b42e7aa94408d0c7491f1f9d06ae6d885e5fa6388ffe253738",
+      "memo": ""
+    },
+    {
+      "id": "note:constraintOption:items.parent_id",
+      "fingerprint": "sha256:eab88338e06bebf9ef214fca4c7afbd45ec079a074edd275eefe74ad4298fecd",
+      "memo": ""
+    },
+    {
+      "id": "note:indexOption:items.items_collate",
+      "fingerprint": "sha256:fd0cc20d80a6f889cfe6d02b09fa2bad2332e58719d717f68520df8c2e6c13f3",
+      "memo": ""
+    },
+    {
+      "id": "note:primaryKeyOption:nullable.code",
+      "fingerprint": "sha256:30ef3bbbda52df0c45e08b0ab5f6a4eeaea353d0b1763889782460e81ae6b88c",
+      "memo": ""
+    },
+    {
+      "id": "note:statement:broken_index",
+      "fingerprint": "sha256:6fbf8c87b4ec8c623693d27c1858da2126c00cd8fd4e421e6290d292ff9b3c82",
+      "memo": ""
+    },
+    {
+      "id": "note:statement:copied",
+      "fingerprint": "sha256:8450becdcde046569f123a83a1a0c530684029ee5e11fefeca0be186a0f645d7",
+      "memo": ""
+    },
+    {
+      "id": "note:table:\"bad\\nname\"",
+      "fingerprint": "sha256:f77cf4e483a9a3be045874d299fadaec3b4604b6da0eba1f3c035ac1ba5f53a5",
+      "memo": ""
+    },
+    {
+      "id": "note:tableOption:exact",
+      "fingerprint": "sha256:934333e2814b0c49932fe83f4f7d0126444a5e3bb4bcbdff2318ddebb3ac3a73",
+      "memo": ""
+    },
+    {
+      "id": "note:tableOption:keyed",
+      "fingerprint": "sha256:769ef8c53537425712d9aa7cf922f0bb9e001b05a304173f514c0b43c1447df1",
+      "memo": ""
+    },
+    {
+      "id": "note:trigger:items.items_trigger",
+      "fingerprint": "sha256:3fccfdb43ceab387a47c36fe4fcfb35b5c28b463fab027414e0700fe80a34e74",
+      "memo": ""
+    },
+    {
+      "id": "note:viewError:broken",
+      "fingerprint": "sha256:44a69cb4e09030c4a05618c1d471c93929496c9bfba4db856d5b2fba3e022b75",
+      "memo": ""
+    },
+    {
+      "id": "relation:items.items_gone_fkey",
+      "fingerprint": "sha256:9da11ac91ffb6e394b25be848f573e515f38ca37501a136b4f5f3c9a92b97475",
+      "memo": ""
+    },
+    {
+      "id": "relation:items.items_lost_fkey",
+      "fingerprint": "sha256:d165b736b053a9dea52468e1c547405cde17ac3c618925af282d98237d7b942a",
+      "memo": ""
+    },
+    {
+      "id": "table:mine_only",
+      "fingerprint": "sha256:b55c93e2877395618d2b9228f74337c95cd94f2a72c3f45f1aecbc911f5d764d",
+      "memo": ""
+    },
+    {
+      "id": "table:odd_type",
+      "fingerprint": "sha256:ff6c5026cea592a9bb404fd4c0f12b5c9fb2403e41b6e97c6e450dd993897088",
+      "memo": ""
+    },
+    {
+      "id": "table:search",
+      "fingerprint": "sha256:f335b68cf308010cd850c059d19df236d576a2ea0c46059bab8625b37fdccfc4",
+      "memo": ""
+    },
+    {
+      "id": "view:broken:columns",
+      "fingerprint": "sha256:93f06052324ede186e62845f4ac99f4fa37b8d939eb5f2133a5fc0215cbb75b2",
+      "memo": ""
+    },
+    {
+      "id": "view:hidden",
+      "fingerprint": "sha256:c102692cb2bf61744cde929a9e06eb49c8c2e4c0423dedc2ab65e457988a9aaa",
+      "memo": ""
+    }
+  ]
+}

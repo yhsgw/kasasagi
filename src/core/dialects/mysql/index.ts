@@ -54,6 +54,7 @@ export const familyDialect = (
   onUpdate: ["noAction", "restrict", "cascade", "setNull"],
   schema: {
     label: "データベース(省略できます)",
+    noun: "データベース",
     description: `${product.label} のデータベース名。省略すると、DDL は接続中のデータベースに作る`,
     required: false,
   },
@@ -86,7 +87,7 @@ export const familyDialect = (
   views: { syntax: MYSQL_QUERY, names: "insensitive", security: true, checkOption: true, rewrites: true },
   typeProblem,
   generateDdl: (model) => generateDdl(model, product),
-  checkDesign: (model) => checkDesign(model, product),
+  findIssues: (model) => checkDesign(model, product),
   typeError: (type) => typeError(type, product),
   referenceType,
 });

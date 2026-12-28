@@ -1,11 +1,9 @@
 // ビューの設計の誤りのうち、どの DB でも同じ調べ方のもの。SELECT 文の字句だけで分かることに限る。
+import { type Add, type AddWithId, adder, type FoundIssue } from "../issue.ts";
 import { compare, type Model, type View } from "../model.ts";
 import type { Output, Query, Source } from "../sql/query.ts";
 import { orderViews, queryOf, type Target, targetFinder, viewSources } from "../views.ts";
-import type { DesignIssue } from "./dialect.ts";
 import { dialectOf } from "./index.ts";
-
-export type Add = (severity: DesignIssue["severity"], message: string) => void;
 
 export interface ViewContext {
   view: View;
@@ -22,7 +20,7 @@ const HIDDEN_COLUMN =
 const label = (path: Source["path"]): string => path.map((n) => n.text).join(".");
 
 /** DB だけの決まりは、own で調べる */
-export function checkViews(model: Model, issues: DesignIssue[], own: (context: ViewContext) => void): void {
+export function checkViews(model: Model, issues: FoundIssue[], own: (context: ViewContext) => void): void {
   if (model.views.length === 0) return;
   const findFor = targetFinder(model);
   const sources = viewSources(model);
@@ -34,18 +32,18 @@ export function checkViews(model: Model, issues: DesignIssue[], own: (context: V
     ]),
   );
   for (const view of [...model.views].sort((a, b) => compare(a.name, b.name))) {
-    const add: Add = (severity, message) =>
-      issues.push({ severity, table: view.name, message: `${view.name}: ${message}` });
+    const found = adder(issues, { table: view.name }, view.name);
+    const add: AddWithId = found;
     const query = queryOf(model.database, view.sql);
     const find: ViewContext["find"] = (path) => findFor(path, view.name);
-    if (query.problem !== undefined) add("error", query.problem);
+    if (query.problem !== undefined) add("error", query.problem.text, query.problem.id);
     if (cyclic.has(view.name)) {
       const others = (sources.get(view.name) ?? []).filter((n) => cyclic.has(n));
-      add("error", `ビューが循環しています(${view.name} → ${others.join("、")})`);
+      add("error", `ビューが循環しています(${view.name} → ${others.join("、")})`, ["viewCycle", ...others]);
     }
     checkNames(query, find, columnsOf, add);
     checkOutputs(model, view, query, add);
-    own({ view, query, find, add });
+    own({ view, query, find, add: found });
   }
 }
 
@@ -53,13 +51,14 @@ function checkNames(
   query: Query,
   find: ViewContext["find"],
   columnsOf: ReadonlyMap<string, ReadonlySet<string>>,
-  add: Add,
+  add: AddWithId,
 ): void {
   const missing = new Set(query.sources.filter((s) => find(s.path) === "missing").map((s) => label(s.path)));
   for (const name of missing) {
     add(
       "warning",
       `SELECT 文にある ${name} が、モデルにありません。DB に用意しておくか、名前を直してください`,
+      ["unknownSource", name],
     );
   }
   const wrong = new Map<string, string>();
@@ -74,16 +73,23 @@ function checkNames(
     wrong.set(`${qualifier}.${column}`, [...new Set(names)].join("、"));
   }
   for (const [reference, table] of wrong) {
-    add("warning", `SELECT 文にある ${reference} のカラムが、${table} にありません`);
+    add("warning", `SELECT 文にある ${reference} のカラムが、${table} にありません`, [
+      "unknownColumn",
+      ...[reference, table],
+    ]);
   }
 }
 
-function checkOutputs(model: Model, view: View, { outputs }: Query, add: Add): void {
+function checkOutputs(model: Model, view: View, { outputs }: Query, add: AddWithId): void {
   const { views } = dialectOf(model);
   const seen = new Set<string>();
   for (const c of view.columns) {
     const key = views.names === "fold" ? c.name : c.name.toLowerCase();
-    if (seen.has(key)) add("error", `カラム ${c.name} の名前が、大文字と小文字だけの違いで重複しています`);
+    if (seen.has(key))
+      add("error", `カラム ${c.name} の名前が、大文字と小文字だけの違いで重複しています`, [
+        "duplicateColumn",
+        c.name,
+      ]);
     seen.add(key);
   }
   if (!outputs) return;
@@ -91,6 +97,7 @@ function checkOutputs(model: Model, view: View, { outputs }: Query, add: Add): v
     add(
       "warning",
       "SELECT * を使っています。元のテーブルのカラムを変えると、ビューと合わなくなることがあります",
+      ["selectStar"],
     );
     return;
   }
@@ -106,6 +113,7 @@ function checkOutputs(model: Model, view: View, { outputs }: Query, add: Add): v
     add(
       fewer ? "warning" : "error",
       `カラムは ${listed} 個ですが、SELECT 文が出力するのは ${written} 個です${detail}`,
+      [fewer ? "fewerColumns" : "columnCount", listed, written],
     );
   }
   // SQLite は、重複した名前に番号を付ける
@@ -113,23 +121,29 @@ function checkOutputs(model: Model, view: View, { outputs }: Query, add: Add): v
   const names = new Set<string>();
   for (const { name } of outputs) {
     if (name === undefined) continue;
-    if (names.has(name.toLowerCase())) add("error", `SELECT 文が出力するカラム ${name} が重複しています`);
+    if (names.has(name.toLowerCase()))
+      add("error", `SELECT 文が出力するカラム ${name} が重複しています`, ["duplicateOutput", name]);
     names.add(name.toLowerCase());
   }
 }
 
-function checkOutputNames(view: View, outputs: readonly Output[], add: Add): void {
+function checkOutputNames(view: View, outputs: readonly Output[], add: AddWithId): void {
   if (view.columns.length > 0 && view.columns.length !== outputs.length) {
     add(
       "warning",
       `カラムは ${view.columns.length} 個ですが、SELECT 文が出力するのは ${outputs.length} 個です。作られるのは SELECT 文のものです`,
+      ["otherColumnCount", view.columns.length, outputs.length],
     );
     return;
   }
   view.columns.forEach((c, i) => {
     const name = outputs[i]?.name;
     if (name === undefined || name.toLowerCase() === c.name.toLowerCase()) return;
-    add("warning", `カラム ${c.name} は、SELECT 文では ${name} です。作られるのは SELECT 文の名前です`);
+    add("warning", `カラム ${c.name} は、SELECT 文では ${name} です。作られるのは SELECT 文の名前です`, [
+      "otherColumnName",
+      c.name,
+      name,
+    ]);
   });
 }
 
@@ -148,5 +162,8 @@ export function checkUpdatable({ view, query, add }: ViewContext): void {
   if (!view.checkOption || query.problem !== undefined) return;
   const word = isGrouped(query);
   if (word)
-    add("error", `${word} のあるビューは更新できないので、更新の検査(WITH CHECK OPTION)を付けられません`);
+    add("error", `${word} のあるビューは更新できないので、更新の検査(WITH CHECK OPTION)を付けられません`, [
+      "notUpdatable",
+      word,
+    ]);
 }

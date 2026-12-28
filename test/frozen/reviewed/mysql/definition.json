@@ -1,0 +1,89 @@
+{
+  "format": "kasasagi-mysql-1",
+  "version": "8.4.13",
+  "database": "shop",
+  "tables": [
+    {"name":"items","type":"BASE TABLE","engine":"InnoDB","options":"","comment":""},
+    {"name":"parent","type":"BASE TABLE","engine":"InnoDB","options":"","comment":""},
+    {"name":"bad\nname","type":"BASE TABLE","engine":"InnoDB","options":"","comment":""},
+    {"name":"spaces","type":"BASE TABLE","engine":"InnoDB","options":"","comment":""},
+    {"name":"empty_name","type":"BASE TABLE","engine":"InnoDB","options":"","comment":""},
+    {"name":"proto","type":"BASE TABLE","engine":"InnoDB","options":"","comment":""},
+    {"name":"odd_type","type":"BASE TABLE","engine":"InnoDB","options":"","comment":""},
+    {"name":"logs","type":"BASE TABLE","engine":"InnoDB","options":"partitioned","comment":""},
+    {"name":"plain","type":"BASE TABLE","engine":"MyISAM","options":"","comment":""},
+    {"name":"item_names","type":"VIEW","engine":null,"options":"","comment":""},
+    {"name":"bad\nview","type":"VIEW","engine":null,"options":"","comment":""},
+    {"name":"no_columns","type":"VIEW","engine":null,"options":"","comment":""},
+    {"name":"unlisted","type":"VIEW","engine":null,"options":"","comment":""},
+    {"name":"unread","type":"VIEW","engine":null,"options":"","comment":""},
+    {"name":"aliased","type":"VIEW","engine":null,"options":"","comment":""}
+  ],
+  "columns": [
+    {"table":"items","position":2,"name":"parent_id","type":"int","nullable":"YES","default":null,"extra":"","generation":null,"comment":"","collated":0},
+    {"table":"items","position":3,"name":"outside_id","type":"int","nullable":"YES","default":null,"extra":"","generation":null,"comment":"","collated":0},
+    {"table":"items","position":4,"name":"price","type":"int","nullable":"YES","default":null,"extra":"","generation":null,"comment":"","collated":0},
+    {"table":"items","position":5,"name":"label","type":"int","nullable":"YES","default":null,"extra":"","generation":null,"comment":"","collated":0},
+    {"table":"items","position":6,"name":"id","type":"int","nullable":"NO","default":null,"extra":"auto_increment","generation":null,"comment":"","collated":0},
+    {"table":"items","position":7,"name":"doubled","type":"int","nullable":"YES","default":null,"extra":"STORED GENERATED","generation":"(`price` * 2)","comment":"","collated":0},
+    {"table":"items","position":8,"name":"name","type":"varchar(20)","nullable":"YES","default":null,"extra":"","generation":null,"comment":"","collated":1},
+    {"table":"items","position":9,"name":"touched","type":"timestamp","nullable":"YES","default":null,"extra":"on update CURRENT_TIMESTAMP","generation":null,"comment":"","collated":0},
+    {"table":"items","position":1,"name":"hidden","type":"int","nullable":"YES","default":null,"extra":"INVISIBLE","generation":null,"comment":"","collated":0},
+    {"table":"parent","position":10,"name":"id","type":"int","nullable":"NO","default":null,"extra":"","generation":null,"comment":"","collated":0},
+    {"table":"bad\nname","position":11,"name":"id","type":"int","nullable":"YES","default":null,"extra":"","generation":null,"comment":"","collated":0},
+    {"table":"spaces","position":12,"name":" id","type":"int","nullable":"YES","default":null,"extra":"","generation":null,"comment":"","collated":0},
+    {"table":"empty_name","position":13,"name":"","type":"int","nullable":"YES","default":null,"extra":"","generation":null,"comment":"","collated":0},
+    {"table":"proto","position":14,"name":"__proto__","type":"int","nullable":"YES","default":null,"extra":"","generation":null,"comment":"","collated":0},
+    {"table":"odd_type","position":15,"name":"x","type":"int; --","nullable":"YES","default":null,"extra":"","generation":null,"comment":"","collated":0},
+    {"table":"logs","position":16,"name":"id","type":"int","nullable":"YES","default":null,"extra":"","generation":null,"comment":"","collated":0},
+    {"table":"plain","position":17,"name":"id","type":"int","nullable":"YES","default":null,"extra":"","generation":null,"comment":"","collated":0},
+    {"table":"item_names","position":18,"name":"name","type":"varchar(20)","nullable":"YES","default":null,"extra":"","generation":null,"comment":"","collated":0},
+    {"table":"bad\nview","position":19,"name":"id","type":"int","nullable":"YES","default":null,"extra":"","generation":null,"comment":"","collated":0},
+    {"table":"unlisted","position":20,"name":"id","type":"int","nullable":"YES","default":null,"extra":"","generation":null,"comment":"","collated":0},
+    {"table":"unread","position":21,"name":"id","type":"int","nullable":"YES","default":null,"extra":"","generation":null,"comment":"","collated":0},
+    {"table":"aliased","position":22,"name":"id","type":"int","nullable":"YES","default":null,"extra":"","generation":null,"comment":"","collated":0}
+  ],
+  "indexes": [
+    {"table":"items","name":"PRIMARY","position":1,"unique":1,"column":"id","expression":null,"order":"A","part":null,"type":"BTREE","visible":"YES","comment":""},
+    {"table":"parent","name":"PRIMARY","position":1,"unique":1,"column":"id","expression":null,"order":"A","part":null,"type":"BTREE","visible":"YES","comment":""},
+    {"table":"items","name":"items_text","position":1,"unique":0,"column":"name","expression":null,"order":"A","part":null,"type":"FULLTEXT","visible":"YES","comment":""},
+    {"table":"items","name":"items_part","position":1,"unique":0,"column":"name","expression":null,"order":"A","part":10,"type":"BTREE","visible":"YES","comment":""},
+    {"table":"items","name":"items_unseen","position":1,"unique":0,"column":"secret","expression":null,"order":"A","part":null,"type":"BTREE","visible":"YES","comment":""},
+    {"table":"items","name":"items_hidden","position":1,"unique":0,"column":"price","expression":null,"order":"A","part":null,"type":"BTREE","visible":"NO","comment":""},
+    {"table":"items","name":"items_comment","position":1,"unique":0,"column":"label","expression":null,"order":"A","part":null,"type":"BTREE","visible":"YES","comment":"説明"},
+    {"table":"items","name":"bad\nindex","position":1,"unique":0,"column":"price","expression":null,"order":"A","part":null,"type":"BTREE","visible":"YES","comment":""},
+    {"table":"items","name":"bad\nunique","position":1,"unique":1,"column":"price","expression":null,"order":"A","part":null,"type":"BTREE","visible":"YES","comment":""},
+    {"table":"items","name":"items_expr","position":1,"unique":0,"column":null,"expression":"lower(`name`)","order":"A","part":null,"type":"BTREE","visible":"YES","comment":""}
+  ],
+  "foreignKeys": [
+    {"table":"items","name":"items_parent","position":1,"column":"parent_id","parentSchema":"shop","parent":"parent","parentColumn":"id","onDelete":"NO ACTION","onUpdate":"NO ACTION"},
+    {"table":"items","name":"items_outside","position":1,"column":"outside_id","parentSchema":"other","parent":"outside","parentColumn":"id","onDelete":"NO ACTION","onUpdate":"NO ACTION"},
+    {"table":"items","name":"items_lost","position":1,"column":"outside_id","parentSchema":"shop","parent":"spaces","parentColumn":" id","onDelete":"NO ACTION","onUpdate":"NO ACTION"},
+    {"table":"items","name":"items_lost_column","position":1,"column":"outside_id","parentSchema":"shop","parent":"parent","parentColumn":"secret","onDelete":"NO ACTION","onUpdate":"NO ACTION"},
+    {"table":"items","name":"items_unseen_child","position":1,"column":"secret","parentSchema":"shop","parent":"parent","parentColumn":"id","onDelete":"NO ACTION","onUpdate":"NO ACTION"},
+    {"table":"items","name":"bad\nkey","position":1,"column":"parent_id","parentSchema":"shop","parent":"parent","parentColumn":"id","onDelete":"NO ACTION","onUpdate":"NO ACTION"}
+  ],
+  "views": [
+    {"name":"item_names","definition":"select `shop`.`items`.`name` AS `name` from `shop`.`items`","checkOption":"NONE","security":"DEFINER","definer":""},
+    {"name":"bad\nview","definition":"select 1 AS `id`","checkOption":"NONE","security":"DEFINER","definer":""},
+    {"name":"no_columns","definition":"select 1 AS `id`","checkOption":"NONE","security":"DEFINER","definer":""},
+    {"name":"unread","definition":null,"checkOption":"NONE","security":"DEFINER","definer":""},
+    {"name":"aliased","definition":"select `shop`.`id` AS `id` from `shop`.`parent` `shop`","checkOption":"NONE","security":"DEFINER","definer":""}
+  ],
+  "checks": [
+    {"table":"items","name":"items_check","clause":"(`price` > 0)","level":"Table"}
+  ],
+  "triggers": [
+    {"table":"items","name":"items_trigger"}
+  ],
+  "routines": [
+    {"name":"touch"}
+  ],
+  "events": [
+    {"name":"nightly"}
+  ],
+  "globalGrants": [
+    {"type":"SELECT"}
+  ],
+  "partialRevokes": 0
+}

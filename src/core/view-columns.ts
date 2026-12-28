@@ -22,7 +22,7 @@ const UNKNOWN_STAR = "SELECT * の中身が分からないので、読み取れ�
 /** 読み取れなければ、理由を返す */
 export function planColumns(model: Model, view: View): ColumnPlan | { problem: string } {
   const query = queryOf(model.database, view.sql);
-  if (query.problem !== undefined) return { problem: query.problem };
+  if (query.problem !== undefined) return { problem: query.problem.text };
   if (!query.outputs?.length) return { problem: "カラムの並びを読み取れません。カラムを直接書いてください" };
 
   const find = targetFinder(model);

@@ -189,7 +189,7 @@ function Definition(props: Props) {
       view.sql.length === 0
         ? []
         : dialectOf(model)
-            .checkDesign(model)
+            .findIssues(model)
             .filter((i) => i.table === view.name),
     [model, view],
   );
@@ -224,7 +224,7 @@ function Definition(props: Props) {
             {issues.map((i) => (
               <li key={i.severity + i.message}>
                 <b className={i.severity}>{i.severity === "error" ? "エラー" : "注意"}</b>
-                {i.message.replace(`${view.name}: `, "")}
+                {[...i.path.slice(1), i.text].join(": ")}
               </li>
             ))}
           </ul>

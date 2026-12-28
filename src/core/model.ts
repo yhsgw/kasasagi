@@ -67,13 +67,26 @@ export function hasControlChar(s: string): boolean {
   return false;
 }
 
+/** 名前として使えない理由 */
+export type NameProblem = "empty" | "spaces" | "control" | "reserved";
+export const NAME_PROBLEMS: Record<NameProblem, string> = {
+  empty: "名前を入力してください",
+  spaces: "名前の前後に空白は使えません",
+  control: "名前に改行などの制御文字は使えません",
+  reserved: "この名前は使えません",
+};
+export function nameProblemOf(name: string): NameProblem | undefined {
+  if (name === "") return "empty";
+  if (name !== name.trim()) return "spaces";
+  if (hasControlChar(name)) return "control";
+  if (name === "__proto__") return "reserved";
+  return undefined;
+}
+
 /** 名前として使えないときに理由を返す */
 export function nameProblem(name: string): string | undefined {
-  if (name === "") return "名前を入力してください";
-  if (name !== name.trim()) return "名前の前後に空白は使えません";
-  if (hasControlChar(name)) return "名前に改行などの制御文字は使えません";
-  if (name === "__proto__") return "この名前は使えません";
-  return undefined;
+  const problem = nameProblemOf(name);
+  return problem && NAME_PROBLEMS[problem];
 }
 
 /** base、base_2、base_3 … のうち、使われていない最初の名前 */
@@ -120,10 +133,20 @@ export type Item = Table | View;
 export const isView = (item: Item): item is View => "sql" in item;
 export const itemsOf = (model: Pick<Model, "tables" | "views">): Item[] => [...model.tables, ...model.views];
 
-/** 画面に出す、ビューの種類。テーブルなら undefined */
-export function viewLabel(item: Item): string | undefined {
+export type ViewKind = "view" | "materializedView";
+/** ビューの種類。テーブルなら undefined */
+export function viewKind(item: Item): ViewKind | undefined {
   if (!isView(item)) return undefined;
-  return item.materialized ? "マテリアライズドビュー" : "ビュー";
+  return item.materialized ? "materializedView" : "view";
+}
+/** 画面に出す、ビューの種類 */
+export const VIEW_LABELS: Record<ViewKind, string> = {
+  view: "ビュー",
+  materializedView: "マテリアライズドビュー",
+};
+export function viewLabel(item: Item): string | undefined {
+  const kind = viewKind(item);
+  return kind && VIEW_LABELS[kind];
 }
 
 /** 型ドメインを元の型に展開した、カラムの実際の型 */

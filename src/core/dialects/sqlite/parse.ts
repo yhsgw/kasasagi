@@ -70,7 +70,7 @@ export interface ParsedTable {
   constraints: ParsedConstraint[];
   autoincrement: boolean;
   /** 種類と内容。モデルで扱えない指定 */
-  others: { kind: "CHECK 制約" | "照合順序" | "制約の指定"; column: string | undefined; text: string }[];
+  others: { code: "check" | "collation" | "constraintOption"; column: string | undefined; text: string }[];
 }
 
 /** 保存された CREATE TABLE の文を読む。読めない形なら undefined を返す */
@@ -205,8 +205,8 @@ function readDefinition(sql: string, tokens: Token[], table: ParsedTable): strin
     const last = tokens[to];
     return sql.slice(tokens[from]?.start, last ? last.start + last.text.length : undefined);
   };
-  const other = (kind: ParsedTable["others"][number]["kind"], text: string) =>
-    table.others.push({ kind, column: column === undefined ? undefined : nameOf(tokens[0]), text });
+  const other = (code: ParsedTable["others"][number]["code"], text: string) =>
+    table.others.push({ code, column: column === undefined ? undefined : nameOf(tokens[0]), text });
   /** 括弧の中の、カラムの名前の並び */
   const names = (at: number) => {
     if (column !== undefined) return [column];
@@ -236,18 +236,18 @@ function readDefinition(sql: string, tokens: Token[], table: ParsedTable): strin
       }
       i++;
     } else if (w === "check") {
-      other("CHECK 制約", source(i, end(i + 1)));
+      other("check", source(i, end(i + 1)));
       name = undefined;
       i = end(i + 1);
-    } else if (w === "collate") other("照合順序", source(i, ++i));
+    } else if (w === "collate") other("collation", source(i, ++i));
     else if (w === "deferrable") {
       const deferred = word(i + 1) === "initially" ? i + 2 : i;
       if (word(i - 1) !== "not" && word(deferred) === "deferred") {
-        other("制約の指定", source(i, deferred));
+        other("constraintOption", source(i, deferred));
       }
       i = deferred;
     } else if (w === "conflict" && word(i - 1) === "on") {
-      other("制約の指定", source(i - 1, i + 1));
+      other("constraintOption", source(i - 1, i + 1));
       i++;
     } else if (w === "autoincrement") table.autoincrement = true;
     else if (w === "not" || w === "null" || w === "default" || w === "generated") name = undefined;

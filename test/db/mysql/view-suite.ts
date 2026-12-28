@@ -2,6 +2,7 @@
 import { randomBytes } from "node:crypto";
 import type { Connection } from "mysql2/promise";
 import { describe, expect, test } from "vitest";
+import type { Skipped } from "../../../src/core/dialects/dialect.ts";
 import { checkDesign, generateDdl } from "../../../src/core/dialects/index.ts";
 import { modelFromDefinition } from "../../../src/core/dialects/mysql/catalog.ts";
 import { serializeModel } from "../../../src/core/file.ts";
@@ -11,6 +12,7 @@ import { MYSQL_QUERY } from "../../../src/core/sql/syntaxes.ts";
 import { viewSources } from "../../../src/core/views.ts";
 import { readDefinition } from "../../../src/server/import/mysql.ts";
 import { differencesFrom } from "../../compare-samples.ts";
+import { written } from "../../notes.ts";
 import { COMMON, MYSQL, mysqlViews, NOT_UPDATABLE, REJECTED_VIEWS, shopTables } from "../../view-samples.ts";
 import { withDatabase } from "./server.ts";
 import type { Target } from "./target.ts";
@@ -109,7 +111,7 @@ export function testViews({ source, hosts, convert }: Target): void {
         const all = [...COMMON, ...MYSQL];
         for (const [i, sql] of all.entries()) await db.query(`create view v${i} as ${sql}\n`);
         const { model: first, skipped } = await importFrom(host, name);
-        expect(skipped.map((s) => `${s.kind} ${s.name}`)).toEqual(["ビューの作成者 root@%"]);
+        expect(written(skipped).map((s) => `${s.kind} ${s.name}`)).toEqual(["ビューの作成者 root@%"]);
         const own = mysqlViews(convert);
         const known = {
           ...first,
@@ -155,7 +157,7 @@ export function testViews({ source, hosts, convert }: Target): void {
             CREATE VIEW v6 AS SELECT ${name}.id FROM ${other}.${name};
             CREATE VIEW mirror AS SELECT m.id FROM ${other}.mirror m`);
           const { model, skipped } = await importFrom(host, name);
-          expect(skipped.map((s) => `${s.kind} ${s.name}`)).toEqual(["ビューの作成者 root@%"]);
+          expect(written(skipped).map((s) => `${s.kind} ${s.name}`)).toEqual(["ビューの作成者 root@%"]);
           for (const view of ["v0", "v1", "v2", "v3", "v4"])
             expect(viewSources(model).get(view), view).toContain(name);
           // 別の DB の、同じ名前のテーブルを読むビューを、循環とみなさない
@@ -192,8 +194,7 @@ export function testViews({ source, hosts, convert }: Target): void {
           DROP TABLE gone;
           DROP USER IF EXISTS ${user}; CREATE USER ${user} IDENTIFIED BY '${password}';
           GRANT REFERENCES ON ${name}.* TO ${user}; GRANT SELECT, SHOW VIEW ON ${name}.merged TO ${user}`);
-        const lines = (skipped: { kind: string; name: string }[]) =>
-          skipped.map((s) => `${s.kind} ${s.name}`);
+        const lines = (skipped: readonly Skipped[]) => written(skipped).map((s) => `${s.kind} ${s.name}`);
         try {
           const all = await importFrom(host, name);
           expect(lines(all.skipped)).toEqual(
@@ -226,7 +227,7 @@ export function testViews({ source, hosts, convert }: Target): void {
         const { model, skipped } = modelFromDefinition(source, "x", old);
         expect(model.views).toEqual([]);
         expect(skipped).toHaveLength(mysqlViews(convert).views.length);
-        expect(skipped[0]).toEqual({
+        expect(written(skipped)[0]).toEqual({
           kind: "ビュー",
           name: "a_top",
           detail: "新しい問い合わせで書き出すと、ビューも取り込めます",

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { dialectOf } from "../../core/dialects/index.ts";
+import { detailText, NOTE_NAMES, targetText } from "../../core/dialects/note-text.ts";
 import type { Model } from "../../core/model.ts";
 import { type ApiError, type Imported, importFiles, importModel } from "../api.ts";
 import { Dialog } from "./fields.tsx";
@@ -119,7 +120,7 @@ export function ImportDialog(props: {
 
 function ImportResult(props: Imported & { rewrites: boolean | undefined; onClose(): void }) {
   const { tables, relations, views } = props.model;
-  const groups = [...Map.groupBy(props.skipped, (s) => s.kind)];
+  const groups = [...Map.groupBy(props.skipped, (s) => s.code)];
   return (
     <Dialog title="取り込みの結果" onClose={props.onClose} wide>
       <p>
@@ -138,15 +139,15 @@ function ImportResult(props: Imported & { rewrites: boolean | undefined; onClose
           <h3>取り込めなかったもの({props.skipped.length} 件)</h3>
           <p className="hint">この図から作る DDL には、次のものが含まれません。</p>
           <div className="skipped">
-            {groups.map(([kind, items]) => (
-              <details key={kind} open={items.length <= 20}>
+            {groups.map(([code, items]) => (
+              <details key={code} open={items.length <= 20}>
                 <summary>
-                  {kind}({items.length} 件)
+                  {NOTE_NAMES[code]}({items.length} 件)
                 </summary>
                 <ul>
                   {items.map((s, i) => (
                     <li key={i}>
-                      <code>{s.name}</code> {s.detail}
+                      <code>{targetText(s)}</code> {detailText(s.detail)}
                     </li>
                   ))}
                 </ul>
