@@ -38,7 +38,7 @@ kasasagi [<ファイル.kasasagi.json か、フォルダ> …] [オプション]
 |---|---|---|
 | 使う | `npm install -g kasasagi` のあと、`kasasagi` | `npx kasasagi` |
 | 新しい版にする | `npm install -g kasasagi@latest` | `npx kasasagi@latest` |
-| 版を決めて使う | `npm install -g kasasagi@0.1.0` | `npx kasasagi@0.1.0` |
+| 版を決めて使う | `npm install -g kasasagi@0.2.0` | `npx kasasagi@0.2.0` |
 | やめる | `npm uninstall -g kasasagi` | 何もしなくてよい(npm の控えには残ります) |
 
 - パッケージの名前は `kasasagi` です。似た名前の別のパッケージに気をつけてください。
