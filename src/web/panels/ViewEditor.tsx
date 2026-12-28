@@ -56,9 +56,9 @@ export function ViewEditor(props: Props) {
           section.current?.querySelector<HTMLElement>("textarea.sql")?.focus();
         }}
       >
-        <Labeled label={t("term.name")}>
+        <Labeled label={t("term.physicalName")}>
           <TextField
-            label={t("view.name")}
+            label={t("view.physicalName")}
             value={view.name}
             onCommit={(v) => {
               const problem = attempt((m) => edit.renameView(m, view.name, v));
@@ -67,9 +67,9 @@ export function ViewEditor(props: Props) {
             }}
           />
         </Labeled>
-        <Labeled label={t("term.displayName")}>
+        <Labeled label={t("term.logicalName")}>
           <TextField
-            label={t("view.displayName")}
+            label={t("view.logicalName")}
             value={view.logicalName}
             onCommit={(v) => attempt((m) => edit.updateView(m, view.name, { logicalName: optional(v) }))}
           />
@@ -310,8 +310,8 @@ function ViewColumns({ view, apply, attempt, remove }: Omit<Props, "model">) {
     <table className="grid">
       <thead>
         <tr>
-          <th>{t("term.name")}</th>
-          <th>{t("term.displayName")}</th>
+          <th>{t("term.physicalName")}</th>
+          <th>{t("term.logicalName")}</th>
           <th title={t("view.displayTypeHint")}>{t("view.displayType")}</th>
           <th>{t("term.comment")}</th>
           <th>{t("term.actions")}</th>
@@ -329,7 +329,7 @@ function ViewColumns({ view, apply, attempt, remove }: Omit<Props, "model">) {
               <td>
                 <TextField
                   cell="name"
-                  label={t("columns.of.name", { column: c.name })}
+                  label={t("columns.of.physicalName", { column: c.name })}
                   value={c.name}
                   onCommit={(v) => attempt((m) => edit.renameViewColumn(m, view.name, c.name, v))}
                 />
@@ -337,7 +337,7 @@ function ViewColumns({ view, apply, attempt, remove }: Omit<Props, "model">) {
               <td>
                 <TextField
                   cell="logicalName"
-                  label={t("columns.of.displayName", { column: c.name })}
+                  label={t("columns.of.logicalName", { column: c.name })}
                   value={c.logicalName}
                   onCommit={(v) => update({ logicalName: optional(v) })}
                 />
@@ -395,7 +395,7 @@ function ViewColumns({ view, apply, attempt, remove }: Omit<Props, "model">) {
           <td>
             <TextField
               cell="name"
-              label={t("columns.new.name")}
+              label={t("columns.new.physicalName")}
               value=""
               placeholder={t("columns.add")}
               onCommit={add}

@@ -528,8 +528,8 @@ export function App({ id }: { id: string }) {
               value={mode}
               onChange={(e) => change({ mode: e.target.value as NameMode })}
             >
-              <option value="logical">{t("term.displayName")}</option>
-              <option value="physical">{t("term.name")}</option>
+              <option value="logical">{t("term.logicalName")}</option>
+              <option value="physical">{t("term.physicalName")}</option>
               <option value="both">{t("app.names.both")}</option>
             </select>
           </label>

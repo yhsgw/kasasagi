@@ -29,6 +29,8 @@ export function ColumnsEditor(
   const t = useText();
   const { table, apply, toBlank, onArrived } = props;
   const dialect = dialectOf(props.model);
+  // 日本語では、見出しだけで分かるので空にしてある
+  const identityHint = t("term.identityHint") || undefined;
   const body = useRef<HTMLTableSectionElement>(null);
   /** 途中に差し込む空の行の位置。末尾の空の行は、いつもある */
   const [insertAt, setInsertAt] = useState<number>();
@@ -160,13 +162,13 @@ export function ColumnsEditor(
               <span className="visually-hidden">{t("columns.grip")}</span>
             </th>
             <th>{t("term.primaryKey")}</th>
-            <th>{t("term.name")}</th>
-            <th>{t("term.displayName")}</th>
+            <th>{t("term.physicalName")}</th>
+            <th>{t("term.logicalName")}</th>
             <th>{t("term.type")}</th>
-            <th>{t("term.required")}</th>
+            <th>{t("term.notNull")}</th>
             <th>{t("term.default")}</th>
-            <th>{t("term.typeAlias")}</th>
-            <th>{t("term.autoNumber")}</th>
+            <th>{t("term.domain")}</th>
+            <th title={identityHint}>{t("term.identity")}</th>
             <th>{t("term.comment")}</th>
             <th>{t("term.actions")}</th>
           </tr>
@@ -233,13 +235,13 @@ interface RowProps extends Editing {
 /** 読み上げソフトなどのための、入力欄の名前 */
 type Cell =
   | "primaryKey"
-  | "name"
-  | "displayName"
+  | "physicalName"
+  | "logicalName"
   | "type"
-  | "required"
+  | "notNull"
   | "default"
-  | "typeAlias"
-  | "autoNumber"
+  | "domain"
+  | "identity"
   | "comment";
 
 function ColumnRow(props: RowProps) {
@@ -287,7 +289,7 @@ function ColumnRow(props: RowProps) {
       <td>
         <TextField
           cell="name"
-          label={label("name")}
+          label={label("physicalName")}
           value={c?.name}
           placeholder={c ? undefined : t("columns.add")}
           onCommit={(v) => enter(on((m, name) => edit.renameColumn(m, table.name, name, v)))}
@@ -296,7 +298,7 @@ function ColumnRow(props: RowProps) {
       <td>
         <TextField
           cell="logicalName"
-          label={label("displayName")}
+          label={label("logicalName")}
           value={c?.logicalName}
           onCommit={(v) => enter(patch({ logicalName: optional(v) }))}
         />
@@ -317,7 +319,7 @@ function ColumnRow(props: RowProps) {
         <input
           type="checkbox"
           data-cell="notNull"
-          aria-label={label("required")}
+          aria-label={label("notNull")}
           checked={c !== undefined && (c.notNull === true || key.includes(c.name))}
           disabled={c !== undefined && key.includes(c.name)}
           onChange={(e) => pick(patch({ notNull: e.target.checked || undefined }))}
@@ -333,11 +335,11 @@ function ColumnRow(props: RowProps) {
       </td>
       <td>
         <select
-          aria-label={label("typeAlias")}
+          aria-label={label("domain")}
           value={c?.domain ?? ""}
           onChange={(e) => pick(patch({ domain: optional(e.target.value) }))}
         >
-          <option value="">{t("columns.noAlias")}</option>
+          <option value="">{t("columns.noDomain")}</option>
           {model.domains.map((d) => (
             <option key={d.name}>{d.name}</option>
           ))}
@@ -345,7 +347,8 @@ function ColumnRow(props: RowProps) {
       </td>
       <td>
         <select
-          aria-label={label("autoNumber")}
+          aria-label={label("identity")}
+          title={t("term.identityHint") || undefined}
           value={c?.identity ?? ""}
           onChange={(e) => pick(patch({ identity: optional(e.target.value) as Column["identity"] }))}
         >

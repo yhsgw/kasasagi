@@ -85,9 +85,9 @@ export function RelationEditor(
         <Labeled label={t("relationship.name")}>
           <TextField label={t("relationship.name")} value={relation.name} onCommit={rename} />
         </Labeled>
-        <Labeled label={t("relationship.childrenPerParent")}>
+        <Labeled label={t("relationship.cardinalityPerParent")}>
           <select
-            aria-label={t("relationship.children")}
+            aria-label={t("relationship.cardinality")}
             value={relation.childCardinality}
             onChange={(e) => update({ childCardinality: e.target.value as Cardinality })}
           >

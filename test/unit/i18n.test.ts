@@ -27,6 +27,8 @@ const literals = sourceLiterals();
 
 /** 改行を書いてよい文。今はない */
 const MULTILINE: readonly string[] = [];
+/** 見出しだけで分かる言語では、空にしておく補足 */
+const OPTIONAL: readonly string[] = ["ja term.identityHint"];
 
 test("日本語と英語の訳は、鍵がそろっている", () => {
   expect(Object.keys(TEXTS.en)).toEqual(KEYS);
@@ -60,10 +62,10 @@ test("数で変わる文は、数を count で受け取り、その言語に要�
 });
 
 test("訳に、制御文字、値の場所でない波かっこ、端末や CI への命令を書けない", () => {
-  const wrong = written.filter(({ key, text }) => {
+  const wrong = written.filter(({ language, key, text }) => {
     const lines = MULTILINE.includes(key) ? text.replaceAll("\n", " ") : text;
     return (
-      text === "" ||
+      (text === "") !== OPTIONAL.includes(`${language} ${key}`) ||
       /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(lines) ||
       /[{}]/.test(text.replace(/\{\w+\}/g, "")) ||
       /^\s*(::|##\[)/m.test(text)
@@ -74,6 +76,15 @@ test("訳に、制御文字、値の場所でない波かっこ、端末や CI �
 
 test("英語の訳に、日本語が残っていない", () => {
   expect(written.filter(({ language, text }) => language === "en" && JAPANESE.test(text))).toEqual([]);
+});
+
+test("英語の訳は、モデリングと SQL の用語を使い、別の言い方を混ぜない", () => {
+  const OTHERS = /display[- ]?names?|type[- ]?alias|auto[- ]?number/i;
+  expect(written.filter(({ language, text }) => language === "en" && OTHERS.test(text))).toEqual([]);
+  // 鍵の名前もそろえる
+  expect(KEYS.filter((key) => OTHERS.test(key))).toEqual([]);
+  // 見出しの名前を引く文は、見出しと同じ書き方にする
+  expect(TEXTS.en["relationship.parents"]).toContain(`“${TEXTS.en["term.notNull"]}”`);
 });
 
 test("使っていない鍵がない", () => {

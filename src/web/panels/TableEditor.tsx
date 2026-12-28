@@ -56,9 +56,9 @@ export function TableEditor(
           setToBlank(true);
         }}
       >
-        <Labeled label={t("term.name")}>
+        <Labeled label={t("term.physicalName")}>
           <TextField
-            label={t("table.name")}
+            label={t("table.physicalName")}
             value={table.name}
             onCommit={(v) => {
               const problem = attempt((m) => edit.renameTable(m, table.name, v));
@@ -67,9 +67,9 @@ export function TableEditor(
             }}
           />
         </Labeled>
-        <Labeled label={t("term.displayName")}>
+        <Labeled label={t("term.logicalName")}>
           <TextField
-            label={t("table.displayName")}
+            label={t("table.logicalName")}
             value={table.logicalName}
             onCommit={(v) => attempt((m) => edit.updateTable(m, table.name, { logicalName: optional(v) }))}
           />

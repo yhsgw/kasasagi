@@ -40,8 +40,8 @@ export function ReadColumnsDialog(props: {
           <table className="grid">
             <thead>
               <tr>
-                <th>{t("term.name")}</th>
-                <th>{t("term.displayName")}</th>
+                <th>{t("term.physicalName")}</th>
+                <th>{t("term.logicalName")}</th>
                 <th>{t("term.type")}</th>
                 <th>{t("read.change")}</th>
               </tr>
@@ -53,7 +53,7 @@ export function ReadColumnsDialog(props: {
                     <input
                       type="text"
                       ref={i === first ? focus : undefined}
-                      aria-label={t("read.nameAt", { place: i + 1 })}
+                      aria-label={t("read.physicalNameAt", { place: i + 1 })}
                       aria-invalid={trimmed[i] === ""}
                       autoComplete="off"
                       spellCheck={false}

@@ -56,12 +56,12 @@ export function SettingsDialog(props: Editing & { model: Model; onConvert(): voi
           </Labeled>
         )}
       </div>
-      <h3>{t("settings.aliases")}</h3>
-      <p className="hint">{t("settings.aliasHint")}</p>
+      <h3>{t("settings.domains")}</h3>
+      <p className="hint">{t("settings.domainHint")}</p>
       <table className="grid">
         <thead>
           <tr>
-            <th>{t("settings.aliasName")}</th>
+            <th>{t("settings.domainName")}</th>
             <th>{t("term.type")}</th>
             <th>{t("term.comment")}</th>
             <th>{t("settings.uses")}</th>
@@ -101,7 +101,7 @@ export function SettingsDialog(props: Editing & { model: Model; onConvert(): voi
                   <button
                     type="button"
                     className="danger"
-                    aria-label={t("settings.deleteAlias", { name: d.name })}
+                    aria-label={t("settings.deleteDomain", { name: d.name })}
                     title={t("settings.deleteHint")}
                     onClick={() => apply((m) => edit.deleteDomain(m, d.name))}
                   >
@@ -141,7 +141,7 @@ export function SettingsDialog(props: Editing & { model: Model; onConvert(): voi
             onChange={(e) => setType(e.target.value)}
           />
         </label>
-        <button type="submit">{t("settings.addAlias")}</button>
+        <button type="submit">{t("settings.addDomain")}</button>
       </form>
     </Dialog>
   );
