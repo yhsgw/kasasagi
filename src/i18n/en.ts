@@ -1685,7 +1685,7 @@ export const en: Texts = {
   "sql.guide": "How to make changes without downtime: {url}",
   "sql.labeled": "[{risk}] {text}",
   "sql.time": "[Locking] {text}",
-  "sql.empty": "There are no changes to make in SQL.",
+  "sql.empty": "No changes were included in the SQL.",
   "sql.hidden": "{table}: this table has definitions that the diagram can't show: {items}",
   "sql.hiddenKind": "{kind} ({count})",
   "sql.check": "Check (0 is OK): {text}",
