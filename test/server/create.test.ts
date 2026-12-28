@@ -43,7 +43,12 @@ beforeEach(async () => {
 afterEach(() => rmSync(dir, { recursive: true }));
 
 const call = async (method: string, url: string, body?: unknown, from = places) => {
-  const app = createApp({ places: from, token: TOKEN, publicPort: 5178 });
+  const app = createApp({
+    places: from,
+    token: TOKEN,
+    publicPort: 5178,
+    log: (text) => console.error(JSON.stringify(text)),
+  });
   const res = await app.request(`http://${HOST}${url}`, {
     method,
     headers: { host: HOST, origin: `http://${HOST}`, "x-kasasagi-token": TOKEN },

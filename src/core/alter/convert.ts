@@ -1,4 +1,5 @@
 // 型を変える文の書き方と、変えると失敗するか値の変わる行の見分け方。
+import { type Message, message, sentences, type Text } from "../../i18n/message.ts";
 import { canonicalType, referenceType } from "../dialects/postgresql/types.ts";
 import { castKey, type Facts } from "./facts.ts";
 
@@ -52,9 +53,9 @@ export interface Loss {
   /** 失敗する行か、値の変わる行の条件。true は、どの行も変わらず、失敗もしないこと */
   where: string | true;
   /** 変わる行だけを数えられないときの、数えているものと、その理由 */
-  inexact?: string;
+  inexact?: Message;
   /** エラーにならずに起きること */
-  silent?: string;
+  silent?: Text;
 }
 
 /** 10 の n 乗。小数にもなる */
@@ -65,22 +66,22 @@ export function lossOf(given: string, from: string, to: string): Loss {
   const [a, b] = [parsed(from), parsed(to)];
   // char は、長さまで足された空白を除いて読む
   const x = !a.array && ["char", "name"].includes(a.base) ? `${given}::text` : given;
-  const whole = (inexact: string, silent?: string): Loss => ({
+  const whole = (inexact: Message, silent?: Text): Loss => ({
     where: `${x} IS NOT NULL`,
     inexact,
     ...(silent === undefined ? {} : { silent }),
   });
-  if (a.array || b.array) return whole("変換される値の数です。変わる値だけを数えることはできません");
+  if (a.array || b.array) return whole(message("count.converted"));
   const [size, scale] = b.numbers;
   const isText = (t: Parsed) => TEXTS.includes(t.base);
   const range = INTEGERS.get(b.base);
   const isWhole = INTEGERS.has(a.base);
   const isNumber = isWhole || a.base === "numeric" || FLOATS.includes(a.base);
-  const ROUND = "入りきらない小数は、エラーにならずに丸められます";
+  const ROUND = message("silent.rounded");
 
   if (isText(b) && b.base !== "name") {
     if (isText(a)) {
-      const trailing = "末尾の空白は、エラーにならずに消えることがあります";
+      const trailing = message("silent.trailingSpaces");
       const long = size === undefined ? [] : [`char_length(${x}) > ${size}`];
       if (b.base === "char" && a.base !== "char") long.push(`${x} <> rtrim(${x})`);
       if (long.length === 0) return { where: true };
@@ -88,10 +89,7 @@ export function lossOf(given: string, from: string, to: string): Loss {
     }
     if (isWhole || ["boolean", "uuid"].includes(a.base))
       return { where: size === undefined ? true : `char_length(${x}::text) > ${size}` };
-    return whole(
-      "変換される値の数です。変わる値だけを数えることはできません",
-      "日時や小数の書き方は、エラーにならずに、流すときの接続の設定で変わります",
-    );
+    return whole(message("count.converted"), message("silent.format"));
   }
 
   if (isText(a) && !isText(b)) {
@@ -99,7 +97,7 @@ export function lossOf(given: string, from: string, to: string): Loss {
       const [low, high] = range;
       return {
         where: `CASE WHEN ${x} ~ '^-?[0-9]{1,30}$' THEN ${x}::numeric < ${low} OR ${x}::numeric >= ${high} OR ${x}::numeric::text <> ${x}::text ELSE ${x} IS NOT NULL END`,
-        silent: "前の 0 や空白は、エラーにならずに消えます",
+        silent: message("silent.zeros"),
       };
     }
     if (b.base === "numeric") {
@@ -107,23 +105,20 @@ export function lossOf(given: string, from: string, to: string): Loss {
       const changed = `${x} LIKE '-%' AND ${x}::numeric = 0`;
       return {
         where: `CASE WHEN ${x} = 'NaN' THEN false WHEN ${x} ~ '^-?(0|[1-9][0-9]{0,99})([.][0-9]{1,100})?$' THEN ${inner === true ? changed : `(${inner}) OR (${changed})`} ELSE ${x} IS NOT NULL END`,
-        silent: `前の 0 や空白は、エラーにならずに消えます${size === undefined ? "" : `。${ROUND}`}`,
+        silent: size === undefined ? message("silent.zeros") : sentences(message("silent.zeros"), ROUND),
       };
     }
     if (b.base === "boolean")
       return {
         where: `${x} NOT IN ('true', 'false')`,
-        silent: "t、yes、1 などは、エラーにならずに true か false になります",
+        silent: message("silent.boolean"),
       };
     if (b.base === "uuid")
       return {
         where: `${x} !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'`,
-        silent: "大文字は、エラーにならずに小文字になります",
+        silent: message("silent.lowercase"),
       };
-    return whole(
-      "変換される値の数です。読めない値が 1 つでもあれば失敗しますが、件数では分かりません",
-      "読めた値も、書き方が、エラーにならずに変わることがあります",
-    );
+    return whole(message("count.unreadable"), message("silent.rewritten"));
   }
 
   if (isNumber) {
@@ -142,12 +137,12 @@ export function lossOf(given: string, from: string, to: string): Loss {
       };
     }
     if (FLOATS.includes(b.base)) {
-      const silent = "正確に表せない値は、エラーにならずに近い値になります";
+      const silent = message("silent.nearest");
       if (isWhole) {
         const exact = b.base === "real" ? 2 ** 24 : 2 ** 53;
         const small = a.base === "smallint" || (a.base === "integer" && b.base === "double precision");
         if (small) return { where: true };
-        const inexact = "大きいので、正確に表せないかもしれない値がある行の数";
+        const inexact = message("count.inexact");
         return { where: `${x} NOT BETWEEN ${-exact} AND ${exact}`, inexact, silent };
       }
       if (a.base === "real") return { where: true };
@@ -160,30 +155,21 @@ export function lossOf(given: string, from: string, to: string): Loss {
     }
   }
 
-  const rounded = "細かい時刻は、エラーにならずに丸められます";
+  const rounded = message("silent.times");
   if (a.base === b.base && TIMES.includes(a.base)) {
     const [had = 6] = a.numbers;
     if (size === undefined || size >= had) return { where: true };
     return { where: `${x}::${a.base}(${size}) <> ${x}`, silent: rounded };
   }
   if (a.base === "timestamp" && b.base === "date")
-    return { where: `${x} <> date_trunc('day', ${x})`, silent: "時刻は、エラーにならずに消えます" };
+    return { where: `${x} <> date_trunc('day', ${x})`, silent: message("silent.timeLost") };
   if (a.base === "date" && b.base === "timestamp")
     return { where: `${x} > DATE '294276-12-31' AND ${x} <> 'infinity'` };
   if ([a, b].some((t) => ZONED.includes(t.base)) && [a, b].every((t) => [...TIMES, "date"].includes(t.base)))
-    return whole(
-      "読み替えられる値の数です。どう変わるかは、流すときの接続の時間帯で決まります。SHOW TimeZone で確かめてください",
-      "値は、エラーにならずに、流すときの接続の時間帯で読み替えられます",
-    );
+    return whole(message("count.zoned"), message("silent.zoned"));
   if (a.base === "json" && b.base === "jsonb")
-    return whole(
-      "変換される値の数です。変わる値だけを数えることはできません",
-      "重なったキーは最後の 1 つだけが残り、項目の順番と空白も、エラーにならずに変わります",
-    );
-  return whole(
-    "変換される値の数です。変わる値だけを数えることはできません",
-    "値の一部が、エラーにならずに失われることがあります",
-  );
+    return whole(message("count.converted"), message("silent.jsonKeys"));
+  return whole(message("count.converted"), message("silent.lost"));
 }
 
 function numericLoss(x: string, from: string, size?: number, scale = 0): string | true {

@@ -1,13 +1,4 @@
 {
-  "cli/command.ts": 49,
-  "cli/main.ts": 1,
-  "core/alter/checks.ts": 24,
-  "core/alter/convert.ts": 22,
-  "core/alter/judge.ts": 96,
-  "core/alter/plan.ts": 12,
-  "core/alter/renames.ts": 9,
-  "core/alter/steps.ts": 30,
-  "core/alter/write.ts": 45,
   "core/compare/diff.ts": 1,
   "core/compare/fingerprint-text.ts": 60,
   "core/dialects/bigquery/ddl.ts": 1,
@@ -21,8 +12,5 @@
   "core/geometry.ts": 1,
   "core/json-schema.ts": 1,
   "core/schema.ts": 26,
-  "server/app.ts": 1,
-  "server/arguments.ts": 3,
-  "server/cli.ts": 22,
   "server/import/postgresql.ts": 3
 }

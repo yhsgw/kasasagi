@@ -188,6 +188,51 @@ for code in 125 126 2 1; do
 done
 echo "OK: 起動できないとき"
 
+# --- 日本語と英語の文 ---
+# 値は、命令、書式、値の場所として働く文字が入っていても、そのまま出る
+strange='$(touch hacked) `touch hacked` %s%n {1}{2} & \1 '"'"'"'
+for language in ja en; do
+  # 言語は、まだ選べない。写しの中で切り替えて確かめる
+  copy=$work/写し-$language
+  mkdir -p "$copy/docker" "$copy/$strange"
+  cp -R docker/messages "$copy/docker/"
+  sed "s/^language=ja\$/language=$language/" kasasagi >"$copy/kasasagi"
+  chmod +x "$copy/kasasagi"
+  run 2 "$copy/kasasagi" check "$copy/$strange.kasasagi.json"
+  case $language in
+    ja) expected="ファイルがありません: $copy/$strange.kasasagi.json" ;;
+    en) expected="File not found: $copy/$strange.kasasagi.json" ;;
+  esac
+  [ "$err" = "$expected" ] || fail "$language: 値がそのまま出ない"
+  run 2 "$copy/kasasagi" "$copy/$strange" "$copy/なし $strange" "$copy/$strange/x/a.kasasagi.json" "$copy/kasasagi"
+  has "$err" "$copy/なし $strange" "$language: 断る理由に、値がそのまま出ない"
+  has "$err" "$copy/$strange/x" "$language: 断る理由に、値がそのまま出ない"
+  [ -z "$(find "$copy" "$repository" -maxdepth 1 -name 'hacked*')" ] || fail "$language: 値を命令として動かしている"
+  # 認証情報は、環境変数の名前だけを渡し、値はどこにも出さない
+  run 2 "$copy/kasasagi" compare "$work/a.kasasagi.json" --db --password=himitsu
+  lacks "$out$err" himitsu "$language: 引数のパスワードが出ている"
+  export PGHOST=db.himitsu.example PGUSER=himitsu-user PGPASSWORD=himitsu-password
+  for given in "compare $work/a.kasasagi.json --db" "alter $work/a.kasasagi.json --db" "$work/a.kasasagi.json"; do
+    # shellcheck disable=SC2086
+    run 0 "$copy/kasasagi" $given
+    lacks "$out$err" himitsu "$language: 接続先か認証情報が出ている"
+  done
+  FAKE_CODE=125 run 2 "$copy/kasasagi" compare "$work/a.kasasagi.json" --db
+  lacks "$out$err" himitsu "$language: 失敗したときに、接続先か認証情報が出ている"
+  unset PGHOST PGUSER PGPASSWORD
+  for given in --help "compare --help"; do
+    # shellcheck disable=SC2086
+    run 0 "$copy/kasasagi" $given
+    has "$out" "./kasasagi" "$language: 使い方が出ない"
+    [ "$language" = ja ] || lacks "$out" "使い方" "英語にならない"
+  done
+  # 訳のファイルがなければ、1(違いがある)ではなく 2 で終わる
+  rm "$copy/docker/messages/$language.sh"
+  run 2 "$copy/kasasagi" check "$work/a.kasasagi.json"
+  has "$err" "docker/messages/$language.sh" "$language: 足りないファイルが分からない"
+done
+echo "OK: 日本語と英語の文"
+
 # --- 本物のコンテナで、端末につないで動かす ---
 docker build --quiet --target app --tag kasasagi:local --file docker/Dockerfile . >/dev/null
 cat >"$work/path/xdg-open" <<OPEN
@@ -449,8 +494,8 @@ cat >"$work/fake/docker" <<'FAKE'
 while [ "$1" != --port ]; do shift; done
 echo "$2" >>"$FAKE_LOG"
 [ "$(wc -l <"$FAKE_LOG")" -eq 1 ] || { echo "port=$2"; exit 0; }
-# docker と同じように、断ったあとで待ち受けが始まる
-"$HOLD" "$HOLDER" "$2" "$2" >/dev/null 2>&1 &
+# docker と同じように、断ったあとで待ち受けが始まる。混んでいるとコンテナの起動そのものが遅れるので、動き出すまでは待つ
+"$HOLD" "$HOLDER" "$2" "$2" >/dev/null 2>&1
 exit "$TAKEN_CODE"
 FAKE
 for case in "125" "2 --local-db"; do

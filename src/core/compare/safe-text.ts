@@ -20,8 +20,6 @@ const withoutMarkers = (text: string): string => text.replace(/#(?=#\w*\[)/g, "\
 export const safeLine = (line: string): string =>
   withoutMarkers(visible(line)).replace(/^(\s*):(?=:)/, "$1\\u003a");
 
-export const safeLines = (text: string): string => text.split("\n").map(safeLine).join("\n");
-
 /** 値を変えずに、見えない文字を番号で書いた JSON */
 export const safeJson = (value: unknown): string =>
   `${JSON.stringify(value, null, 2)

@@ -50,7 +50,12 @@ beforeEach(async () => {
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 const call = async (method: string, url: string, body?: unknown) => {
-  const app = createApp({ places, token: TOKEN, publicPort: 5178 });
+  const app = createApp({
+    places,
+    token: TOKEN,
+    publicPort: 5178,
+    log: (text) => console.error(JSON.stringify(text)),
+  });
   const res = await app.request(`http://${HOST}${url}`, {
     method,
     headers: { host: HOST, origin: `http://${HOST}`, "x-kasasagi-token": TOKEN },
@@ -455,7 +460,12 @@ describe("コンテナの中", () => {
 
 describe("道が 1 つであること", () => {
   test("API の入り口はこれだけ。増やすときは、範囲の確認を通しているかを見直す", () => {
-    const app = createApp({ places, token: TOKEN, publicPort: 5178 });
+    const app = createApp({
+      places,
+      token: TOKEN,
+      publicPort: 5178,
+      log: (text) => console.error(JSON.stringify(text)),
+    });
     const routes = app.routes.filter((r) => r.method !== "ALL").map((r) => `${r.method} ${r.path}`);
     expect([...new Set(routes)].sort()).toEqual([
       "DELETE /api/recent",
@@ -488,7 +498,12 @@ describe("道が 1 つであること", () => {
     ["GET", "/api/models/x/model"],
     ["PUT", "/api/models/x/reviewed"],
   ])("%s %s は、token と Origin がなければ使えない", async (method, url) => {
-    const app = createApp({ places, token: TOKEN, publicPort: 5178 });
+    const app = createApp({
+      places,
+      token: TOKEN,
+      publicPort: 5178,
+      log: (text) => console.error(JSON.stringify(text)),
+    });
     const send = (headers: Record<string, string>) =>
       app.request(`http://${HOST}${url}`, { method, headers: { host: HOST, ...headers } });
     expect((await send({ origin: `http://${HOST}` })).status).toBe(403);

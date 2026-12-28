@@ -18,17 +18,17 @@ import {
   refusal,
 } from "../core/compare/evaluate.ts";
 import { type Format, formatReport } from "../core/compare/report.ts";
-import { hasCommands, safeJson, safeLine, safeLines, visible } from "../core/compare/safe-text.ts";
+import { hasCommands, safeJson, safeLine } from "../core/compare/safe-text.ts";
 import { checkDesign, dialectOf, generateDdl } from "../core/dialects/index.ts";
 import { ModelFileError, parseModel } from "../core/file.ts";
 import { itemsOf, type Model } from "../core/model.ts";
-import { LANGUAGE } from "../i18n/languages.ts";
-import { translator } from "../i18n/message.ts";
+import { LANGUAGE, type Language } from "../i18n/languages.ts";
+import { type Message, message, type Text, type Translator, translator } from "../i18n/message.ts";
 import { hasSecret, LOCAL_DB_IGNORED, SECRET_REFUSED, wrongOption } from "../server/arguments.ts";
-import { ImportError, withoutConnection } from "../server/import/connection.ts";
+import { hideConnection, ImportError } from "../server/import/connection.ts";
 import { importForAlter, importModel } from "../server/import/index.ts";
 import { readOther } from "../server/import/other.ts";
-import { COMMAND } from "../server/program.ts";
+import { COMMAND, documentUrl } from "../server/program.ts";
 import {
   fingerprint,
   NOTHING_REVIEWED,
@@ -47,78 +47,97 @@ export interface Output {
 
 type ExitCode = 0 | 1 | 2 | 3;
 
-const USAGE = `使い方:
-  ${COMMAND} check   <モデル> [--strict] [--format text|json]
-  ${COMMAND} ddl     <モデル> [--output <ファイル>]
-  ${COMMAND} compare <モデル> --db [--schema <名前>]
-  ${COMMAND} compare <モデル> --with <別の .kasasagi.json か、DB から書き出したファイル>
-    compare に付けられる指定:
-      --rename <名前>=<名前>   モデルと相手の名前の組を、改名として扱う(繰り返し可)
-      --ignore description|order  論理名とコメント、カラムの順番の違いを見ない(繰り返し可)
-      --reviewed <ファイル>     確認済みの記録(既定は、モデルの隣の <名前>.kasasagi-reviewed.json)
-      --accept <id>             その違いを、確認済みの記録に足す(繰り返し可)
-      --format text|json|markdown
-  ${COMMAND} alter   <モデル> --db [--schema <名前>] [--output <ファイル>] [--no-transaction]
-    alter に付けられる指定:
-      --rename <名前>=<名前>   モデルと DB の名前の組を、改名の SQL にする(繰り返し可)
-      --include <id>           データを失うか、失敗しうる変更を、SQL に含める(繰り返し可)
-      --format text|json
+/** 出力先と、その言語 */
+interface Terminal extends Output {
+  t: Translator;
+}
+/** 1 行ずつ出す。値の中の改行や命令は、見える形に直す */
+const print = (to: (text: string) => void, lines: readonly string[]): void =>
+  to(`${lines.map(safeLine).join("\n")}\n`);
 
-終了コード: 0 違いなし、1 違いがある(check、ddl、alter では設計のエラー)、2 実行できなかった、3 要確認だけ
-alter では、0 は違いのすべてを SQL にした、3 は SQL に含めていない違いが残る`;
-
+/** 出す文と、その前に置く字下げ */
+type Line = Text | { indent: string; text: Text };
 /** 実行できなかった理由。そのまま利用者に見せる */
-class CommandError extends Error {}
-function fail(message: string): never {
-  throw new CommandError(message);
+class CommandError extends Error {
+  readonly lines: readonly Line[];
+  constructor(lines: readonly Line[]) {
+    super();
+    this.lines = lines;
+  }
+}
+/** 指定の誤り。使い方も出す */
+class UsageError extends CommandError {}
+function fail(...lines: Line[]): never {
+  throw new CommandError(lines);
+}
+function misused(reason: Text): never {
+  throw new UsageError([reason]);
 }
 
 /** 画面で受け取れるファイルと同じ大きさ */
 const MAX_FILE = 256 * 1024 * 1024;
 
-export async function run(args: string[], output: Output): Promise<ExitCode> {
+export async function run(args: string[], output: Output, language: Language = LANGUAGE): Promise<ExitCode> {
+  const t = translator(language);
+  const terminal: Terminal = { ...output, t };
+  const usage = t("cli.usage", { command: COMMAND });
   try {
     if (hasSecret(args)) fail(SECRET_REFUSED);
     const [command, ...rest] = args;
     if (/^(check|ddl|compare|alter)$/.test(command ?? "") && asksHelp(rest)) {
-      output.stdout(`${USAGE}\n`);
+      output.stdout(`${usage}\n`);
       return 0;
     }
     switch (command) {
       case "check":
-        return await check(rest, output);
+        return await check(rest, terminal);
       case "ddl":
-        return await ddl(rest, output);
+        return await ddl(rest, terminal);
       case "compare":
-        return await compareCommand(rest, output);
+        return await compareCommand(rest, terminal);
       case "alter":
-        return await alter(rest, output);
+        return await alter(rest, terminal);
       case "help":
       case "--help":
       case "-h":
-        output.stdout(`${USAGE}\n`);
+        output.stdout(`${usage}\n`);
         return 0;
       default:
         // 打ち間違いの中に、パスワードがあるかもしれないので、値は出さない
-        return fail(`check、ddl、compare、alter のどれかを指定してください\n\n${USAGE}`);
+        return misused(message("cli.unknownCommand"));
     }
   } catch (e) {
-    output.stderr(`${safeLines(withoutConnection(explain(e)))}\n`);
+    // 接続先と認証情報は、文にする前の値から除く。決まった文は変えない
+    const say = (text: Text) => t.say(hideConnection(text));
+    const lines = explain(e).map((l) =>
+      typeof l === "object" && "indent" in l ? `${l.indent}${say(l.text)}` : say(l),
+    );
+    print(output.stderr, e instanceof UsageError ? [...lines, "", ...usage.split("\n")] : lines);
     return 2;
   }
 }
 
-function explain(e: unknown): string {
-  const { say } = translator(LANGUAGE);
+const unexpectedIn = (code: string): Message => message("cli.unexpected", { code });
+/** run の外で失敗したときの文 */
+export const unexpectedFailure = (name: string): string => translator(LANGUAGE).say(unexpectedIn(name));
+
+function explain(e: unknown): readonly Line[] {
   if (e instanceof ModelFileError) {
-    const issues = e.issues.slice(0, 20).map((i) => `  ${visible(say(i.path))}: ${visible(say(i.message))}`);
-    const more = e.issues.length > issues.length ? [`  ほか ${e.issues.length - issues.length} 件`] : [];
-    return [visible(e.message), ...issues, ...more].join("\n");
+    const issues = e.issues.slice(0, 20).map((i) => ({
+      indent: "  ",
+      text: message("common.at", { place: i.path, text: i.message }),
+    }));
+    const more = e.issues.length - issues.length;
+    return [
+      e.text,
+      ...issues,
+      ...(more > 0 ? [{ indent: "  ", text: message("common.more", { count: more }) }] : []),
+    ];
   }
-  if (e instanceof CommandError) return e.message;
-  if (e instanceof ImportError || e instanceof ConflictError) return visible(e.message);
+  if (e instanceof CommandError) return e.lines;
+  if (e instanceof ImportError || e instanceof ConflictError) return [e.text];
   const { code, name } = e as NodeJS.ErrnoException;
-  return `思わぬ失敗で終わりました(${code ?? name})`;
+  return [unexpectedIn(code ?? name)];
 }
 
 /** -- の後ろは、ファイルの名前 */
@@ -128,28 +147,28 @@ function asksHelp(args: string[]): boolean {
 }
 
 /** コンテナ用の指定。同じ書き方のスクリプトがそのまま動くよう、受け取って何もしない */
-function ignoreLocalDb(values: { db: boolean; "local-db": boolean }, output: Output): void {
+function ignoreLocalDb(values: { db: boolean; "local-db": boolean }, { stderr, t }: Terminal): void {
   if (!values["local-db"]) return;
-  if (!values.db) fail("--local-db は --db と一緒に使ってください");
-  output.stderr(`${LOCAL_DB_IGNORED}\n`);
+  if (!values.db) fail(message("cli.localDbAlone"));
+  print(stderr, [t.say(LOCAL_DB_IGNORED)]);
 }
 
 function read<T extends ParseArgsOptionsConfig>(args: string[], options: T) {
   try {
     const { values, positionals } = parseArgs({ args, options, allowPositionals: true, strict: true });
     const [file] = positionals;
-    if (file === undefined) return fail(`モデルのファイルを指定してください\n\n${USAGE}`);
-    if (positionals.length > 1) return fail(`モデルのファイルは 1 つだけ指定してください\n\n${USAGE}`);
+    if (file === undefined) return misused(message("cli.noFile"));
+    if (positionals.length > 1) return misused(message("cli.manyFiles"));
     return { values, file };
   } catch (e) {
     if (e instanceof CommandError) throw e;
-    return fail(`${wrongOption(e)}\n\n${USAGE}`);
+    return misused(wrongOption(e));
   }
 }
 
 function choice<T extends string>(name: string, value: string, known: readonly T[]): T {
   const found = known.find((k) => k === value);
-  return found ?? fail(`${name} に使える値は ${known.join("、")} です`);
+  return found ?? fail(message("cli.choices", { option: name, values: known }));
 }
 
 async function readText(path: string): Promise<string> {
@@ -159,33 +178,32 @@ async function readText(path: string): Promise<string> {
 
 async function checkFile(path: string): Promise<void> {
   const found = await stat(path).catch(() => undefined);
-  const name = visible(basename(path));
-  if (!found) fail(`ファイルを開けません: ${name}`);
-  if (!found?.isFile()) fail(`ファイルではありません: ${name}`);
-  if ((found?.size ?? 0) > MAX_FILE)
-    fail(`ファイルが大きすぎます(${MAX_FILE / 1024 / 1024}MB まで): ${name}`);
+  const file = basename(path);
+  if (!found) fail(message("cli.cannotOpen", { file }));
+  if (!found?.isFile()) fail(message("server.notFile", { file }));
+  if ((found?.size ?? 0) > MAX_FILE) fail(message("cli.tooLarge", { limit: MAX_FILE / 1024 / 1024, file }));
 }
 
 async function readModel(path: string): Promise<Model> {
   if (!path.endsWith(".kasasagi.json")) {
-    fail("モデルのファイルの名前は .kasasagi.json で終わるようにしてください");
+    fail(message("cli.modelName"));
   }
   return parseModel(await readText(path));
 }
 
-async function check(args: string[], output: Output): Promise<ExitCode> {
+async function check(args: string[], { stdout, t }: Terminal): Promise<ExitCode> {
   const { values, file } = read(args, {
     strict: { type: "boolean", default: false },
     format: { type: "string", default: "text" },
   });
   const format = choice("--format", values.format, ["text", "json"]);
-  const issues = checkDesign(await readModel(file), LANGUAGE);
-  const [errors, warnings] = (["error", "warning"] as const).map((s) =>
-    issues.filter((i) => i.severity === s),
-  );
-  const result = errors?.length ? "error" : warnings?.length ? "warning" : "ok";
+  const issues = checkDesign(await readModel(file), t.language);
+  const of = (severity: "error" | "warning") =>
+    issues.filter((i) => i.severity === severity).map((i) => i.message);
+  const [errors, warnings] = [of("error"), of("warning")];
+  const result = errors.length > 0 ? "error" : warnings.length > 0 ? "warning" : "ok";
   if (format === "json") {
-    output.stdout(
+    stdout(
       safeJson({
         outputVersion: 1,
         result,
@@ -198,60 +216,58 @@ async function check(args: string[], output: Output): Promise<ExitCode> {
       }),
     );
   } else {
-    const lines = [
+    const name = basename(file);
+    print(stdout, [
       result === "ok"
-        ? `${basename(file)}: 誤りはありません`
-        : `${basename(file)}: エラー ${errors?.length} 件、注意 ${warnings?.length} 件`,
-      ...(errors ?? []).map((i) => `  - エラー ${i.message}`),
-      ...(warnings ?? []).map((i) => `  - 注意 ${i.message}`),
-    ];
-    output.stdout(`${lines.map(safeLine).join("\n")}\n`);
+        ? t("cli.noIssues", { file: name })
+        : t("cli.issues", { file: name, errors: errors.length, warnings: warnings.length }),
+      ...errors.map((text) => `  - ${t("cli.error", { text })}`),
+      ...warnings.map((text) => `  - ${t("cli.warning", { text })}`),
+    ]);
   }
   return result === "error" || (values.strict && result === "warning") ? 1 : 0;
 }
 
-async function ddl(args: string[], output: Output): Promise<ExitCode> {
+async function ddl(args: string[], terminal: Terminal): Promise<ExitCode> {
   const { values, file } = read(args, { output: { type: "string" } });
   const model = await readModel(file);
-  if (hasErrors(model, "DDL", output)) return 1;
-  await writeSql(generateDdl(model), values.output, output);
-  if (values.output !== undefined) output.stderr(`${safeLine(`${basename(values.output)} に書きました`)}\n`);
+  if (hasErrors(model, "DDL", terminal)) return 1;
+  await writeSql(generateDdl(model), values.output, terminal);
+  if (values.output !== undefined)
+    print(terminal.stderr, [terminal.t("cli.written", { file: basename(values.output) })]);
   return 0;
 }
 
 /** 設計にエラーがあれば、理由を出して true を返す */
-function hasErrors(model: Model, what: string, output: Output): boolean {
-  const errors = checkDesign(model, LANGUAGE).filter((i) => i.severity === "error");
+function hasErrors(model: Model, what: "DDL" | "SQL", { stderr, t }: Terminal): boolean {
+  const errors = checkDesign(model, t.language).filter((i) => i.severity === "error");
   if (errors.length === 0) return false;
-  const lines = [
-    `設計にエラーが ${errors.length} 件あるので、${what} を出しません`,
+  print(stderr, [
+    t("cli.designErrors", { count: errors.length, what }),
     ...errors.map((i) => `  - ${i.message}`),
-  ];
-  output.stderr(`${lines.map(safeLine).join("\n")}\n`);
+  ]);
   return true;
 }
 
-async function writeSql(text: string, path: string | undefined, output: Output): Promise<void> {
+async function writeSql(text: string, path: string | undefined, { stdout }: Output): Promise<void> {
   if (path === undefined) {
     if (hasCommands(text)) {
-      fail(
-        "コメントなどに、端末や CI への命令として読まれる文字(:: で始まる行、##[、制御文字)があるので、画面には出しません。--output でファイルに書いてください",
-      );
+      fail(message("cli.unsafeOutput"));
     }
-    output.stdout(text);
+    stdout(text);
     return;
   }
   // モデルを指すリンクにも書かない
   const target = await realpath(path).catch(() => path);
-  if ([path, target].some((p) => p.endsWith(".kasasagi.json")))
-    fail("--output に、モデルのファイルは指定できません");
+  if ([path, target].some((p) => p.endsWith(".kasasagi.json"))) fail(message("cli.outputIsModel"));
   await writeFile(path, text).catch((e: NodeJS.ErrnoException) =>
-    fail(`--output のファイルに書けません(${e.code})`),
+    fail(message("cli.outputFailed", { code: String(e.code) })),
   );
 }
 
 /** DB をモデルに合わせる SQL。安全な変更と、指定された変更だけを出し、ほかは理由を書く。DB には流さない */
-async function alter(args: string[], output: Output): Promise<ExitCode> {
+async function alter(args: string[], terminal: Terminal): Promise<ExitCode> {
+  const { stdout, stderr, t } = terminal;
   const { values, file } = read(args, {
     db: { type: "boolean", default: false },
     "local-db": { type: "boolean", default: false },
@@ -262,56 +278,64 @@ async function alter(args: string[], output: Output): Promise<ExitCode> {
     include: { type: "string", multiple: true, default: [] },
     format: { type: "string", default: "text" },
   });
-  ignoreLocalDb(values, output);
+  ignoreLocalDb(values, terminal);
   const format = choice("--format", values.format, ["text", "json"]);
   const mine = await readModel(file);
   if (mine.database !== "postgresql") {
-    fail(
-      `alter を使えるのは、PostgreSQL のモデルだけです。このモデルは ${dialectOf(mine).label} 用です。違いは compare で確かめられます`,
-    );
+    fail(message("cli.alterDatabase", { database: dialectOf(mine).label }));
   }
-  if (!values.db) fail("alter には --db を指定してください。環境変数で指定した DB の定義を読みます");
-  if (hasErrors(mine, "SQL", output)) return 1;
+  if (!values.db) fail(message("cli.alterNeedsDb"));
+  if (hasErrors(mine, "SQL", terminal)) return 1;
   const schema = values.schema ?? mine.schema ?? "public";
   const { facts, ...found } = await importForAlter({ name: mine.name, schema, connection: { tls: "" } });
   const now: Other = { ...found, theirs: { kind: "database", database: "postgresql", schema } };
   if (refusal(now) !== undefined) {
-    fail(
-      "DB に、見えるテーブルが 1 つもありません。接続先、スキーマ、利用者の権限を確認してください。空の DB に初めて作るときは、ddl を使ってください",
-    );
+    fail(message("cli.alterEmpty"));
   }
   const renames = readRenames(values.rename, mine, now.model);
   const include = new Set(values.include.map(normalId));
   const alteration = planAlter(mine, now, facts, { renames, include });
   refuseProblems(alteration);
-  const { sql, summary } = writeAlteration(alteration, { transaction: !values["no-transaction"] });
+  const { sql, summary } = writeAlteration(alteration, {
+    transaction: !values["no-transaction"],
+    guide: documentUrl("docs/safe-changes.md"),
+    language: t.language,
+  });
   const needless = [...include].filter((id) => alteration.verdicts.get(id) === "safe");
-  for (const id of needless)
-    output.stderr(`${safeLine(`${id} は、--include で指定しなくても SQL に入ります`)}\n`);
+  for (const id of needless) print(stderr, [t("cli.includeNotNeeded", { id })]);
   if (format === "json") {
     // JSON は見えない文字を番号で書くので、そのまま画面に出せる
-    if (values.output !== undefined) await writeSql(sql, values.output, output);
-    output.stdout(safeJson(alterationJson(alteration, sql, basename(file))));
+    if (values.output !== undefined) await writeSql(sql, values.output, terminal);
+    stdout(safeJson(alterationJson(alteration, sql, basename(file), t.language)));
     return alteration.omitted.length > 0 ? 3 : 0;
   }
-  await writeSql(sql, values.output, output);
-  const where = values.output === undefined ? " です" : ` を ${basename(values.output)} に書きました`;
-  const head = `DB を、モデル ${mine.name} に合わせる SQL${where}。DB には流していません。`;
-  output.stderr(`${safeLine(head)}\n\n${summary}`);
+  await writeSql(sql, values.output, terminal);
+  const { name } = mine;
+  print(stderr, [
+    values.output === undefined
+      ? t("cli.alterShown", { name })
+      : t("cli.alterWritten", { name, file: basename(values.output) }),
+    "",
+  ]);
+  stderr(summary);
   return alteration.omitted.length > 0 ? 3 : 0;
 }
 
 /** 指定された変更を 1 つでも SQL にできなければ、一部だけの SQL を流さないように、何も出さない */
 function refuseProblems({ problems }: Alteration): void {
   if (problems.length === 0) return;
-  const lines = problems.flatMap(({ id, reason, needs }) => [
-    `  - ${visible(id)}: ${visible(reason)}`,
-    ...(needs.length > 0 ? [`      一緒に指定するもの: ${needs.map(includeOption).join(" ")}`] : []),
-  ]);
-  fail(["指定された変更に、SQL にできないものがあるので、SQL を出しません", ...lines].join("\n"));
+  const lines = problems.flatMap(({ id, reason, needs }): Line[] => {
+    const options = needs.map(includeOption).join(" ");
+    return [
+      { indent: "  - ", text: message("common.at", { place: id, text: reason }) },
+      ...(options === "" ? [] : [{ indent: "      ", text: message("cli.includeTogether", { options }) }]),
+    ];
+  });
+  fail(message("cli.alterProblems"), ...lines);
 }
 
-async function compareCommand(args: string[], output: Output): Promise<ExitCode> {
+async function compareCommand(args: string[], terminal: Terminal): Promise<ExitCode> {
+  const { stdout, stderr, t } = terminal;
   const { values, file } = read(args, {
     db: { type: "boolean", default: false },
     "local-db": { type: "boolean", default: false },
@@ -323,11 +347,11 @@ async function compareCommand(args: string[], output: Output): Promise<ExitCode>
     accept: { type: "string", multiple: true, default: [] },
     format: { type: "string", default: "text" },
   });
-  ignoreLocalDb(values, output);
+  ignoreLocalDb(values, terminal);
   const format: Format = choice("--format", values.format, ["text", "json", "markdown"]);
   const ignore = values.ignore.map((i) => choice<Ignored>("--ignore", i, ["description", "order"]));
-  if (values.db === (values.with !== undefined)) fail("--db か --with のどちらか 1 つを指定してください");
-  if (values.schema !== undefined && !values.db) fail("--schema は --db と一緒に使ってください");
+  if (values.db === (values.with !== undefined)) fail(message("cli.oneSource"));
+  if (values.schema !== undefined && !values.db) fail(message("cli.schemaAlone"));
 
   const mine = await readModel(file);
   // 同じモデルなら、どのリンクから開いても同じ記録を使う
@@ -339,16 +363,15 @@ async function compareCommand(args: string[], output: Output): Promise<ExitCode>
   const other =
     values.with === undefined ? await fromDatabase(mine, values.schema) : await fromFile(mine, values.with);
   const refused = refusal(other);
-  if (refused !== undefined) fail(translator(LANGUAGE).say(refused));
+  if (refused !== undefined) fail(refused);
   const renames = readRenames(values.rename, mine, other.model);
   const found = compareWith(mine, other, renames);
   const items = itemsIn(found);
   const accepted = values.accept.map((id) => {
     const item = items.find((i) => i.id === id);
-    if (!item) return fail(`--accept の id が、今の違いの中にありません: ${visible(id)}`);
+    if (!item) return fail(message("cli.unknownAccept", { id }));
     // 見えていないものを確認済みにすると、本当に消えたときに気づけない
-    if (!canReview(item))
-      return fail(`権限が足りずに見えていないものは、確認済みにできません: ${visible(id)}`);
+    if (!canReview(item)) return fail(message("cli.hiddenAccept", { id }));
     return item;
   });
   let reviewed = recorded.value;
@@ -360,9 +383,11 @@ async function compareCommand(args: string[], output: Output): Promise<ExitCode>
     await store
       .write(serializeReviewed(reviewed), recorded.revision)
       .catch((e: NodeJS.ErrnoException) =>
-        fail(e instanceof ConflictError ? e.message : `確認済みの記録を書けません(${e.code})`),
+        fail(
+          e instanceof ConflictError ? e.text : message("cli.reviewsNotWritten", { code: String(e.code) }),
+        ),
       );
-    output.stderr(`${safeLine(`${basename(reviewedPath)} に ${accepted.length} 件を足しました`)}\n`);
+    print(stderr, [t("cli.reviewsAdded", { file: basename(reviewedPath), count: accepted.length })]);
   }
 
   const records = new Map(reviewed.reviewed.map((r) => [r.id, r.fingerprint]));
@@ -378,7 +403,7 @@ async function compareCommand(args: string[], output: Output): Promise<ExitCode>
     reviewedFile: basename(reviewedPath),
     ignore,
   });
-  output.stdout(formatReport(report, format, LANGUAGE));
+  stdout(formatReport(report, format, t.language));
   return { same: 0, different: 1, review: 3 }[report.result] as ExitCode;
 }
 
@@ -389,13 +414,13 @@ async function readReviewed(
   const found = await store
     .read()
     .catch((e: NodeJS.ErrnoException) =>
-      e instanceof ModelFileError ? fail(visible(e.message)) : fail(`確認済みの記録を開けません(${e.code})`),
+      fail(e instanceof ModelFileError ? e.text : message("cli.reviewsNotOpened", { code: String(e.code) })),
     );
   if (found === null) {
-    if (required) fail(`確認済みの記録がありません: ${visible(store.fileName)}`);
+    if (required) fail(message("cli.reviewsMissing", { file: store.fileName }));
     return { value: NOTHING_REVIEWED, revision: null };
   }
-  const value = parseReviewed(found.text) ?? fail(`確認済みの記録を読めません: ${visible(store.fileName)}`);
+  const value = parseReviewed(found.text) ?? fail(message("server.badReviews", { file: store.fileName }));
   return { value, revision: found.revision };
 }
 
@@ -403,10 +428,10 @@ async function fromDatabase(mine: Model, given: string | undefined): Promise<Oth
   const { database } = mine;
   const usesSchema = database === "postgresql";
   if (database === "sqlite" || database === "bigquery") {
-    fail(`${dialectOf(mine).label} のモデルは、DB から書き出したファイルを --with で指定して比べてください`);
+    fail(message("cli.useWith", { database: dialectOf(mine).label }));
   }
   if (given !== undefined && !usesSchema) {
-    fail("--schema は PostgreSQL だけの指定です。データベースは、環境変数 MYSQL_DATABASE で指定してください");
+    fail(message("cli.schemaDatabase"));
   }
   const schema = given ?? mine.schema ?? "public";
   // 認証局の証明書を指定しているなら、必ず確かめる。PostgreSQL は PGSSLMODE に従う
@@ -441,6 +466,7 @@ function readPath(text: string): string[] | undefined {
   }
 }
 
+const renameKept = (name: string): Message => message("cli.renameKept", { name });
 function readRenames(given: readonly string[], mine: Model, theirs: Model): Renames {
   const tables = new Map<string, string>();
   const columns = new Map<string, Map<string, string>>();
@@ -448,9 +474,7 @@ function readRenames(given: readonly string[], mine: Model, theirs: Model): Rena
     const at = text.match(/^(?:"(?:[^"\\]|\\.)*"|[^"=])*(?==)/)?.[0].length ?? -1;
     const [from, to] = at < 0 ? [] : [readPath(text.slice(0, at)), readPath(text.slice(at + 1))];
     if (!from || !to || from.length !== to.length || from.length > 2) {
-      return fail(
-        `--rename は、モデルの名前=相手の名前 の形で書いてください。カラムは 表.カラム=表.カラム です: ${visible(text)}`,
-      );
+      return fail(message("cli.renameForm", { text }));
     }
     return { text, from, to };
   });
@@ -461,10 +485,9 @@ function readRenames(given: readonly string[], mine: Model, theirs: Model): Rena
     right: string[],
     map: Map<string, string>,
   ) => {
-    if (!left.includes(from)) fail(`--rename の = の前の名前が、モデルにありません: ${visible(text)}`);
-    if (!right.includes(to)) fail(`--rename の = の後ろの名前が、相手にありません: ${visible(text)}`);
-    if (map.has(from) || [...map.values()].includes(to))
-      fail(`--rename の同じ名前を 2 回使っています: ${visible(text)}`);
+    if (!left.includes(from)) fail(message("cli.renameNotMine", { text }));
+    if (!right.includes(to)) fail(message("cli.renameNotTheirs", { text }));
+    if (map.has(from) || [...map.values()].includes(to)) fail(message("cli.renameTwice", { text }));
     map.set(from, to);
   };
   /** モデルの名前が相手にもあるなら、改名ではない */
@@ -477,13 +500,13 @@ function readRenames(given: readonly string[], mine: Model, theirs: Model): Rena
     check(text, [from[0] as string, to[0] as string], namesOf(mine), namesOf(theirs), tables);
   }
   const kept = leftover(tables, namesOf(theirs));
-  if (kept !== undefined) fail(`${visible(kept)} は相手にもあるので、改名として扱えません`);
+  if (kept !== undefined) fail(renameKept(kept));
   for (const { text, from, to } of pairs) {
     if (from.length !== 2) continue;
     const [table, column] = from as [string, string];
     const [other, target] = to as [string, string];
     const name = tables.get(table) ?? table;
-    if (other !== table && other !== name) fail(`--rename の 2 つのテーブルが違います: ${visible(text)}`);
+    if (other !== table && other !== name) fail(message("cli.renameTables", { text }));
     const [left, right] = [
       mine.tables.find((t) => t.name === table),
       theirs.tables.find((t) => t.name === name),
@@ -496,7 +519,7 @@ function readRenames(given: readonly string[], mine: Model, theirs: Model): Rena
       remaining !== undefined &&
       !pairs.some((p) => p.from.length === 2 && p.from[0] === table && p.to[1] === remaining)
     ) {
-      fail(`${visible(remaining)} は相手にもあるので、改名として扱えません`);
+      fail(renameKept(remaining));
     }
   }
   return { tables, columns };

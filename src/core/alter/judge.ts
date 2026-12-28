@@ -1,12 +1,11 @@
 // 違いを 1 つずつ調べ、DB を変える SQL にしてよいかを決める。
 // 「安全」は、今のデータに関係なく成功し、値も、図にできない定義も変えないもの。確かめられなければ、安全にしない。
-import { translator } from "../../i18n/message.ts";
+import { type Message, message, sentences, type Text } from "../../i18n/message.ts";
 import type { Difference, Note } from "../compare/diff.ts";
 import { idName, impliedRequired } from "../compare/diff.ts";
-import { fieldLabel, noteText, objectLabel } from "../compare/report.ts";
+import { fieldLabel, objectLabel } from "../compare/report.ts";
 import { comparedType } from "../compare/types.ts";
-import { NOTE_NAMES as NOTE_MESSAGES } from "../dialects/note-text.ts";
-import type { NoteCode } from "../dialects/notes.ts";
+import { detailText, NOTE_NAMES } from "../dialects/note-text.ts";
 import { byteLength, defaultPrimaryKeyName } from "../dialects/postgresql/check.ts";
 import {
   comparable,
@@ -19,7 +18,16 @@ import { type Column, type Index, type Model, type Relation, resolveType, type T
 import { castPath, lossOf } from "./convert.ts";
 import type { Facts, Fallout, Use } from "./facts.ts";
 import { dropsKey, keysOf, type Lookup, matches } from "./needs.ts";
-import { constraintSlot, linkedReason, MAX_NAME, relationSlot, SYSTEM_COLUMNS } from "./renames.ts";
+import {
+  constraintSlot,
+  linkedReason,
+  longName,
+  MAX_NAME,
+  nameTaken,
+  relationSlot,
+  SYSTEM_COLUMNS,
+  systemName,
+} from "./renames.ts";
 import { isConstant, isKnownCall, isSorted, keySize, MAX_KEY, widening } from "./values.ts";
 
 /**
@@ -31,7 +39,7 @@ export type Risk = "mayFail" | "loses" | "cannot" | "rename" | "unsure" | "outsi
 
 export interface Held {
   risk: Risk;
-  reason: string;
+  reason: Text;
   /** 止めずに変える手順の文書が役に立つもの */
   guide?: true;
   /** 失敗すると分かっているので、指定しても SQL にしないもの */
@@ -42,26 +50,16 @@ export interface Held {
 export type Verdict = "safe" | Held;
 
 const sortedNames = (names: readonly string[]): string => [...names].sort().join("\n");
-const held = (risk: Risk, reason: string): Held => ({ risk, reason });
-const guided = (risk: Risk, reason: string): Held => ({ risk, reason, guide: true });
+const held = (risk: Risk, reason: Text): Held => ({ risk, reason });
+const guided = (risk: Risk, reason: Text): Held => ({ risk, reason, guide: true });
 
 /** 指定すれば、SQL にできるもの */
 export const canInclude = (h: Held): boolean =>
   h.closed !== true && (h.open === true || h.risk === "mayFail" || h.risk === "loses");
 
-const { say } = translator("ja");
-export const NOTE_NAMES = Object.fromEntries(
-  Object.entries(NOTE_MESSAGES).map(([code, text]) => [code, say(text)]),
-) as Record<NoteCode, string>;
-/** 図にできないものの、人が読む文 */
-export const writtenNote = (n: Note) => {
-  const { kind, name, detail } = noteText(n);
-  return { kind: say(kind), name: say(name), detail: say(detail) };
-};
-
 /** 変更の影響を受けるもの。unique は、ユニーク制約 */
 type Kind = Fallout["kind"] | "primaryKey" | "unique";
-export const KIND_NAMES: Record<Kind, string> = {
+export const KIND_NAMES: Record<Kind, Message> = {
   view: NOTE_NAMES.view,
   rule: NOTE_NAMES.rule,
   trigger: NOTE_NAMES.trigger,
@@ -75,21 +73,26 @@ export const KIND_NAMES: Record<Kind, string> = {
   sequence: NOTE_NAMES.sequence,
   default: NOTE_NAMES.default,
   primaryKey: NOTE_NAMES.primaryKey,
-  unique: "ユニーク制約",
-  generatedColumn: "生成列",
-  function: "関数",
-  publication: "パブリケーション",
-  otherDefinition: "ほかの定義",
+  unique: message("use.unique"),
+  generatedColumn: message("use.generatedColumn"),
+  function: message("use.function"),
+  publication: message("use.publication"),
+  otherDefinition: message("use.otherDefinition"),
 };
 export type Named = { kind: Kind; name: string } & Partial<Pick<Fallout, "table" | "owner">>;
-const describeUse = (u: Named): string => {
-  const kind = KIND_NAMES[u.kind];
-  if (u.name === "") return kind;
-  // ほかのテーブルのものなら、テーブルの名前も書く
-  const isFar = u.owner !== undefined && u.owner !== u.table;
-  return `${kind} ${isFar ? `${idName(u.owner as string)}.` : ""}${idName(u.name)}`;
-};
-export const listUses = (uses: readonly Named[]): string => [...new Set(uses.map(describeUse))].join("、");
+/** ほかのテーブルのものなら、テーブルの名前も書く */
+const namedPath = (u: Named): string =>
+  [...(u.owner !== undefined && u.owner !== u.table ? [u.owner] : []), u.name].map(idName).join(".");
+/** 同じものは 1 つにまとめる。同じかどうかは、文ではなく、種類と名前で決める */
+export function listUses(uses: readonly Named[]): Message[] {
+  const found = new Map<string, Message>();
+  for (const u of uses) {
+    const kind = KIND_NAMES[u.kind];
+    const name = u.name === "" ? "" : namedPath(u);
+    found.set(JSON.stringify([u.kind, name]), name === "" ? kind : message("use.named", { kind, name }));
+  }
+  return [...found.values()];
+}
 
 export class Judge {
   private readonly mine: Model;
@@ -143,27 +146,24 @@ export class Judge {
 
   /** apart は、改名の候補でも、別のものと決めたときの分類 */
   judge(d: Difference, apart = false): Verdict {
-    if (d.hidden) return held("unsure", "権限が足りず、見えていないだけかもしれません");
+    if (d.hidden) return held("unsure", message("difference.hidden"));
     if (d.certainty === "unreadable")
       return held(
         "unsure",
-        `DB から読めないので、比べられません${d.because ? `(${writtenNote(d.because).kind})` : ""}`,
+        d.because
+          ? message("hold.unreadableBecause", { kind: NOTE_NAMES[d.because.code] })
+          : message("hold.unreadable"),
       );
     if (d.certainty === "review")
       return {
-        ...held(
-          "unsure",
-          d.likelySame
-            ? "書き方だけの違いに見えますが、確かではありません"
-            : "同じとも違うとも言い切れません",
-        ),
+        ...held("unsure", d.likelySame ? message("difference.likelySame") : message("hold.unsure")),
         ...(this.resetsWithType(d) ? { open: true as const } : {}),
       };
     const others = this.candidates.get(d.id);
     if (others && !apart) return this.maybeRenamed(d, others);
-    if (d.group === "description") return held("outside", "論理名とコメントの違いは、対象にしていません");
-    if (d.group === "order") return held("outside", "PostgreSQL では、カラムの順番を変えられません");
-    if (d.object === "view" || this.isView(d.table)) return held("cannot", "ビューの SQL は作りません");
+    if (d.group === "description") return held("outside", message("hold.description"));
+    if (d.group === "order") return held("outside", message("hold.order"));
+    if (d.object === "view" || this.isView(d.table)) return held("cannot", message("hold.view"));
     const linked = this.facts.linked.get(d.table ?? d.name);
     if (linked !== undefined && !(d.object === "table" && d.op === "remove"))
       return held("cannot", linkedReason(linked));
@@ -174,23 +174,23 @@ export class Judge {
       case "column":
         return this.column(d);
       case "primaryKey":
-        if (d.op === "add") return this.lostKey(d, held("loses", "主キーがなくなります"));
-        return this.newKey(d, guided("mayFail", "重なる値か空の値があると失敗します"));
+        if (d.op === "add") return this.lostKey(d, held("loses", message("hold.losesPrimaryKey")));
+        return this.newKey(d, guided("mayFail", message("hold.keyValues")));
       case "unique":
-        if (d.op === "add") return this.lostKey(d, held("loses", "重なる値を防ぐ制約がなくなります"));
-        return this.newKey(d, guided("mayFail", "重なる値があると失敗します"));
+        if (d.op === "add") return this.lostKey(d, held("loses", message("hold.losesUnique")));
+        return this.newKey(d, guided("mayFail", message("hold.duplicates")));
       case "index":
         return this.index(d);
       case "relation":
-        if (d.op === "add") return held("loses", "親のない行を防ぐ制約がなくなります");
+        if (d.op === "add") return held("loses", message("hold.losesForeignKey"));
         if (d.op === "remove" && !this.tables.has(d.table as string))
           return this.newRelation(d.mine as Relation);
         return (
           this.referProblem(d.mine as Relation) ??
-          this.withOptions(d, guided("mayFail", "親のない行があると失敗します"))
+          this.withOptions(d, guided("mayFail", message("hold.orphans")))
         );
       default:
-        return held("cannot", "この違いを直す SQL は作れません");
+        return held("cannot", message("hold.noSql"));
     }
   }
 
@@ -199,9 +199,8 @@ export class Judge {
   }
 
   private maybeRenamed(d: Difference, others: readonly string[]): Held {
-    const names = others.map(idName).join("、");
-    const other = d.op === "add" ? `モデルだけにある ${names}` : `DB だけにある ${names}`;
-    return held("rename", `${other} と、名前だけが違うのかもしれません`);
+    const names = others.map(idName);
+    return held("rename", message(d.op === "add" ? "hold.onlyInModel" : "hold.onlyInDatabase", { names }));
   }
 
   /** カラムを使うもの。どのカラムを使うか分からないものも含む */
@@ -216,14 +215,14 @@ export class Judge {
     return this.notes.some((n) => n.code === code && n.name === name);
   }
   /** 制約かインデックスの、図にできない指定 */
-  optionsOf(table: string, name: string): string[] {
+  optionsOf(table: string, name: string): Text[] {
     const at = `${this.old.table(table)}.${name}`;
     return this.notes
       .filter(
         (n) =>
           (n.code === "constraintOption" && n.name === at) || (n.code === "indexOption" && n.name === name),
       )
-      .map((n) => writtenNote(n).detail.replaceAll("\n", "、"));
+      .flatMap((n) => n.details.map(detailText));
   }
   /** 外して付け直すと、図にできない指定が消える */
   private withOptions(d: Difference, h: Held): Held {
@@ -235,7 +234,7 @@ export class Judge {
     const options = this.optionsOf(d.table as string, key);
     return options.length === 0
       ? h
-      : { ...h, reason: `${h.reason}。付け直すので、図にできない指定(${options.join("、")})は消えます` };
+      : { ...h, reason: sentences(h.reason, message("hold.optionsLost", { options })) };
   }
 
   /** 消したときに影響を受けるもの。blocks は、ほかの変更でなくせないものだけ */
@@ -247,31 +246,26 @@ export class Judge {
       blocks: found.filter((f) => f.fate === "blocks" && this.lookup.releasing(f) === undefined),
     };
   }
-  private losing(d: Difference, reason: string): Held {
+  private losing(d: Difference, reason: Message): Held {
     const table = d.table ?? d.name;
     const { goes, blocks } = this.falloutFor(d);
-    const names = goes.length > 0 ? [listUses(goes)] : [];
+    const items = listUses(goes);
     const isGranted = this.facts.privileges.some(
       (p) => p.table === table && (d.object === "table" || p.column === d.name),
     );
-    if (isGranted) names.push("付けた権限");
+    if (isGranted) items.push(message("use.privileges"));
     // トリガーの関数の本文は調べられない。使っていれば、消したあとの書き込みが失敗する
     const triggers =
       d.object === "column"
         ? this.usesOf(table, d.name).filter((u) => u.kind === "trigger" && u.column === undefined)
         : [];
-    const also = [
-      ...(names.length > 0 ? [`。一緒に消えるもの: ${names.join("、")}`] : []),
-      ...(triggers.length > 0
-        ? [`。${listUses(triggers)} の関数がこのカラムを使っていれば、流したあとの書き込みが失敗します`]
-        : []),
-    ].join("");
-    if (blocks.length === 0) return held("loses", `${reason}${also}`);
+    const reasons = [
+      ...(items.length > 0 ? [message("hold.alsoDropped", { items })] : []),
+      ...(triggers.length > 0 ? [message("hold.triggerColumn", { triggers: listUses(triggers) })] : []),
+    ];
+    if (blocks.length === 0) return held("loses", sentences(reason, ...reasons));
     return {
-      ...held(
-        "loses",
-        `${reason}${also}。使っているものがあるので、このままでは失敗します: ${listUses(blocks)}。先に、それを消すか、使わないように直してください`,
-      ),
+      ...held("loses", sentences(reason, ...reasons, message("hold.blocked", { uses: listUses(blocks) }))),
       closed: true,
     };
   }
@@ -281,7 +275,7 @@ export class Judge {
     if (blocks.length === 0) return h;
     return {
       ...h,
-      reason: `${h.reason}。使っているものがあるので、このままでは失敗します: ${listUses(blocks)}。先に、それを消すか、使わないように直してください`,
+      reason: sentences(h.reason, message("hold.blocked", { uses: listUses(blocks) })),
       closed: true,
     };
   }
@@ -316,10 +310,10 @@ export class Judge {
         : this.facts.constraints.get(table)?.has(name) === true;
     return used && this.lookup.freeing(slot) === undefined;
   }
-  private slotProblem(d: Difference, name: string): string | undefined {
-    if (byteLength(name) > MAX_NAME) return `名前 ${idName(name)} が長く、DB で途中までになります`;
+  private slotProblem(d: Difference, name: string): Message | undefined {
+    if (byteLength(name) > MAX_NAME) return longName(name);
     return this.takes(d).some((slot) => this.isTaken(slot, name, d.table ?? d.name))
-      ? `名前 ${idName(name)} が、DB のほかのもので使われています`
+      ? nameTaken(name)
       : undefined;
   }
 
@@ -327,7 +321,7 @@ export class Judge {
     const name = d.object === "primaryKey" ? this.primaryKeyName(d.table as string) : d.name;
     const problem = this.slotProblem(d, name);
     if (problem !== undefined) return held("cannot", problem);
-    return held("mayFail", "この名前を使う SQL があると、動かなくなります");
+    return held("mayFail", message("hold.keyRenamed"));
   }
 
   /** 今あるテーブルに付ける、主キーかユニーク制約 */
@@ -339,27 +333,27 @@ export class Judge {
     if (problem !== undefined) return held("cannot", problem);
     return this.withOptions(d, dropsKey(d) ? this.lostKey(d, h) : h);
   }
-  private unsorted(table: string, columns: readonly string[]): string | undefined {
+  private unsorted(table: string, columns: readonly string[]): Message | undefined {
     const t = this.wanted.get(table);
     const type = columns
       .map((name) => t?.columns.find((c) => c.name === name))
       .map((c) => c && resolveType(this.mine, c))
       .find((x) => x !== undefined && !isSorted(x));
-    return type === undefined ? undefined : `型 ${type} を、キーやインデックスに使えるかを確かめられません`;
+    return type === undefined ? undefined : message("hold.unsortable", { type });
   }
 
-  private nameProblem(names: readonly string[], columns: readonly string[]): string | undefined {
+  private nameProblem(names: readonly string[], columns: readonly string[]): Message | undefined {
     const long = [...names, ...columns].find((n) => byteLength(n) > MAX_NAME);
-    if (long !== undefined) return `名前 ${idName(long)} が長く、DB で途中までになります`;
+    if (long !== undefined) return longName(long);
     const taken = names.find((n) => this.isTaken(relationSlot(n), n, ""));
-    if (taken !== undefined) return `名前 ${idName(taken)} が、DB のほかのもので使われています`;
+    if (taken !== undefined) return nameTaken(taken);
     const system = columns.find((c) => SYSTEM_COLUMNS.test(c));
-    return system === undefined ? undefined : `${system} は、PostgreSQL が使う名前です`;
+    return system === undefined ? undefined : systemName(system);
   }
 
-  private typeProblem(c: Column): string | undefined {
+  private typeProblem(c: Column): Message | undefined {
     const type = resolveType(this.mine, c);
-    return this.typeText(type) === undefined ? `型 ${type} が DB で使えるかを、確かめられません` : undefined;
+    return this.typeText(type) === undefined ? message("hold.unknownType", { type }) : undefined;
   }
 
   // ---- テーブル ----
@@ -373,10 +367,7 @@ export class Judge {
     if (problem !== undefined) return held("cannot", problem);
     const constraints = [...(t.primaryKey ? [t.primaryKey] : []), ...(t.uniques ?? [])];
     if (new Set(constraints.map((k) => JSON.stringify(k.columns))).size < constraints.length)
-      return held(
-        "cannot",
-        "主キーとユニーク制約に、同じカラムのものがあります。PostgreSQL は 1 つにまとめるので、モデルのとおりになりません",
-      );
+      return held("cannot", message("hold.sameKeys"));
     const type = (name: string) => resolveType(this.mine, t.columns.find((c) => c.name === name) as Column);
     const sorted = [
       ...(t.primaryKey?.columns ?? []),
@@ -384,18 +375,16 @@ export class Judge {
       ...(t.indexes ?? []).flatMap((i) => i.columns.map((c) => c.name)),
     ];
     const unsorted = sorted.find((c) => !isSorted(type(c)));
-    if (unsorted !== undefined)
-      return held("cannot", `型 ${type(unsorted)} を、キーやインデックスに使えるかを確かめられません`);
+    if (unsorted !== undefined) return held("cannot", message("hold.unsortable", { type: type(unsorted) }));
     const odd = t.columns.find(
       (c) => c.default !== undefined && !this.isUsableDefault(c.default, type(c.name)),
     );
-    if (odd !== undefined)
-      return held("mayFail", `${idName(odd.name)} のデフォルトが DB で使えるかを、確かめられません`);
+    if (odd !== undefined) return held("mayFail", message("hold.unknownDefault", { name: idName(odd.name) }));
     return "safe";
   }
 
   private lostTable(d: Difference): Held {
-    return this.losing(d, "中のデータが消えます");
+    return this.losing(d, message("hold.losesData"));
   }
 
   // ---- カラム ----
@@ -408,32 +397,25 @@ export class Judge {
     const table = d.table as string;
     if (d.op === "remove") return this.newColumn(this.wanted.get(table) as Table, d.mine as Column);
     if (d.op === "add") {
-      return this.losing(d, "中のデータが消えます");
+      return this.losing(d, message("hold.losesData"));
     }
     const c = this.tables.get(table)?.columns.find((x) => x.name === d.name) as Column;
-    if (this.hasNote("generated", table, d.name))
-      return held("cannot", "生成列です。モデルでは、式を扱えません");
+    if (this.hasNote("generated", table, d.name)) return held("cannot", message("hold.generated"));
     switch (d.field) {
       case "type":
         return this.type(table, c, d);
       case "notNull":
-        if (d.mine === true)
-          return guided("mayFail", "空の値があると失敗します。確かめる間は、表を読み書きできません");
-        if (this.facts.replicaIndex.has(table))
-          return held("mayFail", "レプリケーションで行を見分けるカラムなら、失敗します");
+        if (d.mine === true) return guided("mayFail", message("hold.notNull"));
+        if (this.facts.replicaIndex.has(table)) return held("mayFail", message("hold.replicaIdentity"));
         return "safe";
       case "identity":
-        if (d.mine === undefined) return held("loses", "採番が止まり、値を書かない INSERT が失敗します");
-        if (d.theirs === undefined)
-          return held(
-            "mayFail",
-            "値を書いた INSERT の動きが変わります。番号は、今ある最大の値の次から始めます",
-          );
-        return held("mayFail", "値を書いた INSERT の動きが変わります");
+        if (d.mine === undefined) return held("loses", message("hold.identityLost"));
+        if (d.theirs === undefined) return held("mayFail", message("hold.identityAdded"));
+        return held("mayFail", message("hold.identityMode"));
       case "default":
         return this.default(table, c, d);
       default:
-        return held("cannot", "この違いを直す SQL は作れません");
+        return held("cannot", message("hold.noSql"));
     }
   }
 
@@ -441,63 +423,51 @@ export class Judge {
     const type = resolveType(this.mine, c);
     const problem = this.nameProblem([], [c.name]) ?? this.typeProblem(c);
     if (problem !== undefined) return held("cannot", problem);
-    if (c.identity !== undefined || isSerial(type))
-      return guided("mayFail", "今ある行にも番号が付き、表の全部の行を書き直します");
+    if (c.identity !== undefined || isSerial(type)) return guided("mayFail", message("hold.numbered"));
     if (c.default !== undefined)
       return isConstant(c.default, type)
         ? this.requiredByKey(t, c)
-        : guided(
-            "mayFail",
-            "定数だと確かめられないデフォルトです。今ある行にも値が入り、表の全部の行を書き直すことがあります",
-          );
-    if (impliedRequired("postgresql", t, c) || c.notNull)
-      return guided("mayFail", "必須でデフォルトがないので、行があると失敗します");
+        : guided("mayFail", message("hold.filled"));
+    if (impliedRequired("postgresql", t, c) || c.notNull) return guided("mayFail", message("hold.required"));
     return "safe";
   }
   /** 主キーのカラムは、主キーを付けるまで必須にならない。必須と書いてあれば、先に必須になる */
   private requiredByKey(t: Table, c: Column): Verdict {
     return impliedRequired("postgresql", t, c) && !c.notNull
-      ? guided("mayFail", "主キーと一緒に付けるカラムです")
+      ? guided("mayFail", message("hold.withPrimaryKey"))
       : "safe";
   }
 
   private type(table: string, c: Column, d: Difference): Verdict {
     const [to, from] = [String(d.mine), String(d.theirs)];
-    if (c.domain !== undefined)
-      return held("cannot", `DB の型 ${idName(c.domain)} は、条件の付いた独自の型(DOMAIN)です`);
+    if (c.domain !== undefined) return held("cannot", message("hold.domain", { name: idName(c.domain) }));
     const quick = widening(from, to) !== undefined;
-    if (this.hasNote("collation", table, c.name))
-      return guided("cannot", "型を変えると、カラムの照合順序の指定が消えます");
+    if (this.hasNote("collation", table, c.name)) return guided("cannot", message("hold.collation"));
     if (this.hasNote("identityOption", table, c.name))
-      return guided("cannot", "開始値や増分などを指定した採番のカラムです");
+      return guided("cannot", message("hold.identityOptions"));
     const impossible = quick ? undefined : this.typeCannot(table, c, from, to);
     if (impossible !== undefined) return guided("cannot", impossible);
     const uses = this.usesOf(table, c.name);
     const silent = quick ? undefined : lossOf("x", from, to).silent;
-    const reason = [
-      ...(quick
-        ? []
-        : [`値が変わるか、今の値によって失敗することがあります${silent === undefined ? "" : `。${silent}`}`]),
-      ...(uses.length > 0
-        ? [
-            `失敗するか、図にできない定義が変わるおそれがあります。使っているか、使っているかもしれないもの: ${listUses(uses)}`,
-          ]
-        : []),
-    ].join("。");
-    if (reason !== "") {
+    const [first, ...rest] = [
+      ...(quick ? [] : [message("hold.typeValues"), ...(silent === undefined ? [] : [silent])]),
+      ...(uses.length > 0 ? [message("hold.typeUses", { uses: listUses(uses) })] : []),
+    ];
+    if (first !== undefined) {
+      const reason = sentences(first, ...rest);
       const h = guided(quick ? "mayFail" : "loses", reason);
       const blocks = this.typeBlocks(table, c.name);
       if (blocks.length === 0) return h;
       return {
         ...h,
-        reason: `${reason}。残っていると失敗するもの: ${listUses(blocks)}。先に消し、型を変えたあとに作り直してください`,
+        reason: sentences(reason, message("hold.typeBlocked", { uses: listUses(blocks) })),
         closed: true,
       };
     }
     if (c.default !== undefined && !isConstant(c.default, from))
-      return guided("mayFail", "今のデフォルトを、新しい型に直せるかを確かめられません");
+      return guided("mayFail", message("hold.oldDefault"));
     if (isSerial(from) && !this.sequenceOf(table, c.name))
-      return guided("cannot", "採番に使っているシーケンスが分かりません");
+      return guided("cannot", message("hold.unknownSequence"));
     return "safe";
   }
   /** 残っていると、型の変更を失敗させるもの */
@@ -522,23 +492,20 @@ export class Judge {
       this.isUsableDefault(String(d.mine), to)
     );
   }
-  private typeCannot(table: string, c: Column, from: string, to: string): string | undefined {
-    if (isSerial(from) || isSerial(to))
-      return "serial の採番を作り直す必要があります。自動採番(IDENTITY)への変更も含めて、SQL を作りません";
+  private typeCannot(table: string, c: Column, from: string, to: string): Message | undefined {
+    if (isSerial(from) || isSerial(to)) return message("hold.serial");
     const [a, b] = [this.typeText(from), this.typeText(to)];
     if (a === undefined || b === undefined)
-      return `型 ${b === undefined ? to : from} が DB で使えるかを、確かめられません`;
+      return message("hold.unknownType", { type: b === undefined ? to : from });
     const path = castPath(from, to, this.facts.casts);
-    if (path === undefined)
-      return `${from} から ${to} への変換がありません。新しいカラムを作って、値を移してください`;
+    if (path === undefined) return message("hold.noCast", { from, to });
     const wanted = this.wanted.get(table);
     const keys = [
       ...(wanted?.primaryKey?.columns ?? []),
       ...(wanted?.uniques ?? []).flatMap((u) => u.columns),
       ...(wanted?.indexes ?? []).flatMap((i) => i.columns.map((x) => x.name)),
     ];
-    if (keys.includes(c.name) && !isSorted(to))
-      return `型 ${to} を、キーやインデックスに使えるかを確かめられません`;
+    if (keys.includes(c.name) && !isSorted(to)) return message("hold.unsortable", { type: to });
     const next = wanted?.columns.find((x) => x.name === c.name)?.default;
     if (
       path === "using" &&
@@ -546,7 +513,7 @@ export class Judge {
       !this.lookup.find("column", table, c.name, "default") &&
       (next === undefined || !this.isUsableDefault(next, to))
     )
-      return "今のデフォルトを、新しい型に直せません。先にデフォルトを外してください";
+      return message("hold.defaultStays");
     return undefined;
   }
   sequenceOf(table: string, column: string): string | undefined {
@@ -556,29 +523,23 @@ export class Judge {
 
   private default(table: string, c: Column, d: Difference): Verdict {
     const [to, from] = [d.mine, d.theirs] as (string | undefined)[];
-    if (from !== undefined && /\bnextval\b/i.test(from))
-      return held("loses", "採番が止まるか、番号が変わります");
+    if (from !== undefined && /\bnextval\b/i.test(from)) return held("loses", message("hold.nextval"));
     if (to === undefined) return "safe";
     if (c.domain !== undefined)
-      return held("mayFail", `DB の型 ${idName(c.domain)} の条件に合うかを、確かめられません`);
+      return held("mayFail", message("hold.domainRules", { name: idName(c.domain) }));
     const wanted = this.wanted.get(table)?.columns.find((x) => x.name === c.name) as Column;
     // 型の変更を SQL にするかどうかで変わらないように、両方の型で確かめる
     const [before, after] = [resolveType(this.now, c), resolveType(this.mine, wanted)];
-    if (!this.isUsableDefault(to, after))
-      return held("mayFail", "このデフォルトが、カラムの型に合うかを確かめられません");
+    if (!this.isUsableDefault(to, after)) return held("mayFail", message("hold.defaultType"));
     return this.isUsableDefault(to, before)
       ? "safe"
-      : held(
-          "mayFail",
-          `今の型 ${before} に入るかを確かめられません。型を ${after} に変えた後に、もう一度作ると SQL になります`,
-        );
+      : held("mayFail", message("hold.defaultLater", { before, after }));
   }
 
   // ---- キーと外部キー ----
 
   private index(d: Difference): Verdict {
-    if (d.op === "add")
-      return this.lostKey(d, held("loses", "インデックスがなくなり、遅くなることがあります"));
+    if (d.op === "add") return this.lostKey(d, held("loses", message("hold.losesIndex")));
     const table = d.table as string;
     const index = d.mine as Index;
     const problem = this.slotProblem(d, index.name);
@@ -589,13 +550,13 @@ export class Judge {
         index.columns.map((c) => c.name),
       );
       if (unsorted !== undefined) return held("cannot", unsorted);
-      const again = "今のインデックスを消して、作り直す必要があります";
+      const again = message("hold.rebuildIndex");
       return this.withOptions(
         d,
-        this.lostKey(d, held("loses", index.unique ? `${again}。重なる値があると失敗します` : again)),
+        this.lostKey(d, held("loses", index.unique ? sentences(again, message("hold.duplicates")) : again)),
       );
     }
-    if (index.unique) return guided("mayFail", "重なる値があると失敗します");
+    if (index.unique) return guided("mayFail", message("hold.duplicates"));
     const sizes = index.columns.map(({ name }) => {
       const c =
         this.tables.get(table)?.columns.find((x) => x.name === name) ??
@@ -604,32 +565,25 @@ export class Judge {
       return c === undefined ? undefined : keySize(resolveType(model, c));
     });
     if (sizes.some((s) => s === undefined) || sizes.reduce<number>((a, b) => a + (b ?? 0), 0) > MAX_KEY)
-      return guided("mayFail", "長い値(2,700 バイトほど)があると失敗します");
+      return guided("mayFail", message("hold.longValues"));
     return "safe";
   }
 
   /** 値に関係なく、DB が断る外部キー */
   private referProblem(r: Relation): Held | undefined {
-    if (byteLength(r.name) > MAX_NAME) return held("cannot", "名前が長く、DB で途中までになります");
+    if (byteLength(r.name) > MAX_NAME) return held("cannot", message("hold.longConstraint"));
     if (this.isTaken(constraintSlot(r.child.table, r.name), r.name, r.child.table))
-      return held("cannot", `名前 ${idName(r.name)} が、このテーブルのほかの制約で使われています`);
+      return held("cannot", message("hold.constraintTaken", { name: idName(r.name) }));
     const parent = this.tables.get(r.parent.table);
     if (!parent) return undefined;
     if (this.facts.unlogged.has(parent.name) && !this.facts.unlogged.has(r.child.table))
-      return held(
-        "cannot",
-        `参照先の ${idName(parent.name)} は UNLOGGED のテーブルなので、普通のテーブルからは参照できません`,
-      );
+      return held("cannot", message("hold.unlogged", { name: idName(parent.name) }));
     const loose = r.parent.columns.find((c) => this.facts.looseCollations.get(parent.name)?.has(c));
-    if (loose !== undefined)
-      return held(
-        "cannot",
-        `参照先の ${idName(loose)} は、違う文字を同じとみなす照合順序です。参照する側も同じ照合順序でないと、DB が断ることがあります`,
-      );
+    if (loose !== undefined) return held("cannot", message("hold.looseCollation", { name: idName(loose) }));
     const wanted = sortedNames(r.parent.columns);
     const unusable = this.facts.unusableKeys.get(parent.name);
     if (keysOf(parent).some((k) => sortedNames(k.columns) === wanted && unusable?.has(k.name)))
-      return held("cannot", "参照先のキーに、図にできない指定があります");
+      return held("cannot", message("hold.unusableKey"));
     return undefined;
   }
 
@@ -637,13 +591,13 @@ export class Judge {
   private newRelation(r: Relation): Verdict {
     const parent = this.tables.get(r.parent.table);
     const child = this.wanted.get(r.child.table);
-    if (!child) return held("cannot", "子のテーブルがありません");
+    if (!child) return held("cannot", message("hold.noChild"));
     const problem = this.referProblem(r);
     if (problem) return problem;
     if (!parent) return "safe";
     const wanted = sortedNames(r.parent.columns);
     if (!keysOf(parent).some((k) => sortedNames(k.columns) === wanted))
-      return held("mayFail", "参照先のカラムが、DB ではまだ主キーでもユニークでもありません");
+      return held("mayFail", message("hold.notKeyYet"));
     const fits = r.parent.columns.every((name, i) => {
       const from = parent.columns.find((c) => c.name === name);
       const to = child.columns.find((c) => c.name === r.child.columns[i]);
@@ -655,7 +609,7 @@ export class Judge {
       if (this.compared(a) === this.compared(b)) return true;
       return isBuiltin(a) && isBuiltin(b) && !isWiderNumber(a, b) && comparable(a, b) !== "impossible";
     });
-    return fits ? "safe" : held("mayFail", "参照先の DB の型と、合わないことがあります");
+    return fits ? "safe" : held("mayFail", message("hold.referenceType"));
   }
 }
 
@@ -673,16 +627,20 @@ export interface OldNames {
 }
 
 /** 変更を、DB に対してすることとして書く。DB だけにあるものは、消すことになる */
-export function describeAction(d: Difference): string {
-  const { say } = translator("ja");
-  const object = say(objectLabel(d.object));
-  if (d.op === "remove") return `${object}を足す`;
-  if (d.op === "add") return `${object}を消す`;
-  const what =
-    d.op === "rename" ? `${object}の名前` : d.field === undefined ? object : say(fieldLabel(d.field));
+export function describeAction(d: Difference): Message {
+  const object = objectLabel(d.object);
+  if (d.op === "remove") return message("action.add", { object });
+  if (d.op === "add") return message("action.drop", { object });
+  if (d.field === "notNull" && (d.mine === true) !== (d.theirs === true))
+    return message(d.mine === true ? "action.setNotNull" : "action.dropNotNull");
+  const field = d.field === undefined ? object : fieldLabel(d.field);
+  const what = d.op === "rename" ? message("action.name", { object }) : field;
   if (d.field === "description" || d.field === "columnOrder" || d.field === "sql" || d.field === undefined)
-    return `${what}を変える`;
-  const text = (v: unknown) =>
-    v === undefined || v === false ? "なし" : v === true ? "あり" : typeof v === "string" ? v : "…";
-  return `${what}を ${text(d.theirs)} から ${text(d.mine)} に変える`;
+    return message("action.change", { what });
+  const text = (v: unknown): Text => {
+    if (v === undefined || v === false) return message("value.none");
+    if (v === true) return message("value.set");
+    return typeof v === "string" ? v : "…";
+  };
+  return message("action.values", { what, from: text(d.theirs), to: text(d.mine) });
 }

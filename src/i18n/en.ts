@@ -1443,4 +1443,389 @@ export const en: Texts = {
   "newName.reserved": "“{name}” can't be used as a name on Windows",
   "newName.long": "The name is too long. Use up to 70 Japanese characters or 210 letters and digits",
   "newName.taken": "A file with the same name exists: {name}",
+  // 変更用の SQL。危険の分類。[ ] に入れるか、件数の前に置く
+  "risk.loses": "Destructive",
+  "risk.mayFail": "May fail",
+  "risk.cannot": "Can't generate",
+  "risk.rename": "Possible rename",
+  "risk.unsure": "Uncertain",
+  "risk.outside": "Out of scope",
+  // 変更用の SQL。DB に対してすること
+  "action.add": "Add {object}",
+  "action.drop": "Drop {object}",
+  "action.name": "{object} name",
+  "action.change": "Change {what}",
+  "action.values": "Change {what} from {from} to {to}",
+  "action.setNotNull": "Set NOT NULL",
+  "action.dropNotNull": "Drop NOT NULL",
+  "action.renameKey": "Also rename the primary key from {from} to {to}",
+  "action.rename": "Rename {from} to {to}",
+  "action.renameTemporary": "Rename the temporary name {from} to {to}",
+  "action.recreate": "Recreate with the new definition",
+  "action.detach": "Drop the foreign key temporarily (it is added back later)",
+  "action.reattach": "Add back the dropped foreign key",
+  "action.reattachAs": "Add back the dropped foreign key under the name {name}",
+  // 変更用の SQL。変更の影響を受けるもの
+  "use.named": "{kind} {name}",
+  "use.unique": "Unique constraint",
+  "use.generatedColumn": "Generated column",
+  "use.function": "Function",
+  "use.publication": "Publication",
+  "use.otherDefinition": "Other definition",
+  "use.privileges": "Granted privileges",
+  // 変更用の SQL。安全でない理由と、SQL にしない理由
+  "hold.unreadable": "Can't be compared, because it can't be read from the database",
+  "hold.unreadableBecause": "Can't be compared, because it can't be read from the database ({kind})",
+  "hold.unsure": "Can't say whether they are the same or different",
+  "hold.description": "Differences in logical names and comments are out of scope",
+  "hold.order": "PostgreSQL can't change the order of columns",
+  "hold.view": "SQL isn't generated for views",
+  "hold.renameView": "SQL isn't generated for renaming views",
+  "hold.noSql": "Can't generate SQL for this difference",
+  "hold.losesPrimaryKey": "The primary key will be lost",
+  "hold.losesUnique": "The constraint that prevents duplicate values will be lost",
+  "hold.losesForeignKey": "The constraint that prevents rows without a parent will be lost",
+  "hold.losesIndex": "The index will be lost, which can make queries slower",
+  "hold.losesData": "The data in it will be permanently deleted",
+  "hold.keyValues": "Fails if there are duplicate or null values",
+  "hold.duplicates": "Fails if there are duplicate values",
+  "hold.orphans": "Fails if any row has no parent",
+  "hold.longValues": "Fails if there are long values (about 2,700 bytes)",
+  "hold.onlyInModel": "It may be the same as {names}, which is only in the model, under a different name",
+  "hold.onlyInDatabase":
+    "It may be the same as {names}, which is only in the database, under a different name",
+  "hold.optionsLost": "It will be recreated, so options that the diagram can't show ({options}) will be lost",
+  "hold.alsoDropped": "These will be dropped with it: {items}",
+  "hold.triggerColumn":
+    "If a trigger function uses this column, writes will fail after you run the SQL: {triggers}",
+  "hold.blocked":
+    "This will fail, because these still use it: {uses}. Drop them first, or change them so that they no longer use it",
+  "hold.longName": "The name {name} is too long and would be truncated in the database",
+  "hold.longConstraint": "The name is too long and would be truncated in the database",
+  "hold.nameTaken": "The name {name} is already used by something else in the database",
+  "hold.constraintTaken": "The name {name} is already used by another constraint on this table",
+  "hold.systemName": "{name} is a name that PostgreSQL uses",
+  "hold.keyRenamed": "SQL that uses this name will stop working",
+  "hold.unsortable": "Can't confirm that type {type} can be used in a key or index",
+  "hold.unknownType": "Can't confirm that type {type} is available in the database",
+  "hold.sameKeys":
+    "The primary key and a unique constraint, or two unique constraints, have the same columns. PostgreSQL merges them into one, so the result won't match the model",
+  "hold.unknownDefault": "Can't confirm that the default of {name} works in the database",
+  "hold.generated": "This is a generated column. Models can't hold its expression",
+  "hold.notNull":
+    "Fails if there are null values. The table can't be read or written while it is being checked",
+  "hold.replicaIdentity": "Fails if replication uses this column to identify rows",
+  "hold.identityLost":
+    "Numbers will no longer be generated, and INSERT statements that omit this column will fail",
+  "hold.identityAdded":
+    "INSERT statements that give a value for this column will behave differently. Numbering starts after the current maximum value",
+  "hold.identityMode": "INSERT statements that give a value for this column will behave differently",
+  "hold.numbered": "Existing rows will be numbered too, and every row in the table will be rewritten",
+  "hold.filled":
+    "Can't confirm that the default is a constant. Existing rows will be filled in too, and every row in the table may be rewritten",
+  "hold.required": "The column is NOT NULL and has no default, so this fails if the table has any rows",
+  "hold.withPrimaryKey": "This column is added together with the primary key",
+  "hold.domain": "The database type {name} is a DOMAIN, which can have its own constraints",
+  "hold.collation": "Changing the type would remove the column's COLLATE setting",
+  "hold.identityOptions":
+    "This identity column has its own start value, increment, or other sequence options",
+  "hold.typeValues": "Values may be changed, or the change may fail depending on the current values",
+  "hold.typeUses":
+    "This may fail, or may change definitions that the diagram can't show. These use it or may use it: {uses}",
+  "hold.typeBlocked":
+    "This will fail while these exist: {uses}. Drop them first, then recreate them after you change the type",
+  "hold.oldDefault": "Can't confirm that the current default can be converted to the new type",
+  "hold.unknownSequence": "Can't tell which sequence generates the numbers",
+  "hold.serial":
+    "The serial numbering would have to be rebuilt. SQL isn't generated for this, including changes to an identity column",
+  "hold.noCast": "There is no cast from {from} to {to}. Create a new column and move the values",
+  "hold.defaultStays": "The current default can't be converted to the new type. Drop the default first",
+  "hold.nextval": "Numbers will no longer be generated, or will change",
+  "hold.domainRules": "Can't confirm that it satisfies the constraints of the database type {name}",
+  "hold.defaultType": "Can't confirm that this default fits the column type",
+  "hold.defaultLater":
+    "Can't confirm that it fits the current type {before}. After you change the type to {after}, generate again to get the SQL",
+  "hold.rebuildIndex": "The current index must be dropped and recreated",
+  "hold.unlogged": "The referenced table {name} is UNLOGGED, so a regular table can't reference it",
+  "hold.looseCollation":
+    "The referenced column {name} has a nondeterministic collation, which treats some different strings as equal. The database may reject the foreign key unless both sides use the same collation",
+  "hold.unusableKey": "The referenced key has options that the diagram can't show",
+  "hold.noChild": "The child table doesn't exist",
+  "hold.notKeyYet": "The referenced columns aren't a primary key or unique in the database yet",
+  "hold.referenceType": "The types may not match the referenced columns in the database",
+  "hold.partition": "This is a partitioned table. The change would also affect other tables",
+  "hold.inheritance":
+    "This table is linked to other tables by inheritance. The change would also affect other tables",
+  "hold.typed": "This table was created from a composite type. The change would also affect other tables",
+  "hold.rowType": "The row type of this table is used elsewhere. The change would also affect other tables",
+  "hold.renamed":
+    "Application SQL and functions that use the old name will fail as soon as you run this. Update them at the same time",
+  "hold.resetDefault": "The default from the model is set again together with the type",
+  // 変更用の SQL。変更どうしの関係で、SQL にしない理由
+  "hold.together": "Without the other changes, this would leave an invalid design",
+  "hold.notDrawn": "Can't generate SQL, because the diagram can't show this definition",
+  "hold.unknownId": "This id isn't among the current differences",
+  "hold.unknownIdRenamed":
+    "This id isn't among the current differences. For anything renamed, use the name in the model",
+  "hold.missingChoices": "Changes that must come first aren't included",
+  "hold.again": "Run this SQL, then generate again",
+  "hold.sequenceName":
+    "The sequence name for {column} conflicts with {name}, which is added at the same time. After you add {name}, generate again to get the SQL",
+  "hold.reattachOptions":
+    "The foreign key {name} must be dropped and added back, but it has options that the diagram can't show ({options})",
+  "hold.linkedType":
+    "The type of {column}, which is linked by a foreign key, can't be changed at the same time",
+  "hold.inUse": "Other definitions use it, so changing only this will fail",
+  "hold.needsFirst": "The change to {name} must come first, but it isn't included in the SQL",
+  // 変更用の SQL。表が止まる時間
+  "time.checksRows": "Checks every row in the table. The table can't be read or written until this finishes",
+  "time.rewrites": "Rewrites every row in the table. The table can't be read or written until this finishes",
+  "time.mayRewrite":
+    "May rewrite every row in the table. The table can't be read or written until this finishes",
+  "time.foreignKeys": "May check foreign keys again",
+  "time.linked": "Tables linked by foreign keys are locked too: {tables}",
+  "time.buildsKey": "The table can't be read or written until this is built",
+  "time.buildsIndex": "The table can't be written until this is built (it can still be read)",
+  "time.buildsIndexLocked":
+    "The table can't be written until this is built. It can't be read either, because the same transaction also alters the table",
+  "time.waitsParent":
+    "Waits for writes to {table} that are in progress to finish. Meanwhile, new writes to {table} are blocked too",
+  "time.untilCommit":
+    "Everything runs in one transaction, so tables that were changed earlier also stay locked until the final COMMIT",
+  // 変更用の SQL。流す前に確かめる SELECT 文が、数えているもの
+  "count.lostRows": "Rows that will be deleted",
+  "count.lostValues": "Values that will be deleted",
+  "count.numbered": "Rows that will be numbered",
+  "count.failingRows": "Existing rows. Fails if there is even one",
+  "count.filled": "Existing rows that will be filled in",
+  "count.empty": "Rows with null values",
+  "count.changed": "Rows whose values won't fit or will be changed",
+  "count.converted": "Values that will be converted. The ones that will change can't be counted separately",
+  "count.unreadable":
+    "Values that will be converted. Fails if even one can't be parsed, but the count can't show that",
+  "count.zoned":
+    "Values that will be reinterpreted. How they change depends on the session time zone when you run the SQL. Check it with SHOW TimeZone",
+  "count.inexact": "Rows with values so large that they may not be represented exactly",
+  "count.sequence": "Sequences whose numbers are already past the limit of the new type",
+  "count.newDuplicates": "Groups of values that will become duplicates after the type change",
+  "count.duplicates": "Groups of duplicate values",
+  "count.highest":
+    "Rows that already have the maximum value. If there are any, this fails because there is no next number",
+  "count.long": "Rows with values so long that this may fail",
+  "count.orphans": "Rows without a parent",
+  "count.orphansNew": "Rows without a parent. The referenced table is a new, empty table created by this SQL",
+  // 変更用の SQL。型を変えると、エラーにならずに起きること
+  "silent.rounded": "Decimals that don't fit are silently rounded",
+  "silent.trailingSpaces": "Trailing spaces may be silently removed",
+  "silent.format":
+    "The format of dates, times, and decimals silently depends on the session settings when you run the SQL",
+  "silent.zeros": "Leading zeros and spaces are silently removed",
+  "silent.boolean": "Values such as t, yes, and 1 silently become true or false",
+  "silent.lowercase": "Uppercase letters silently become lowercase",
+  "silent.rewritten": "Even values that can be parsed may silently change format",
+  "silent.nearest": "Values that can't be represented exactly silently become the nearest value",
+  "silent.times": "Fractional seconds are silently rounded",
+  "silent.timeLost": "The time of day is silently lost",
+  "silent.zoned": "Values are silently reinterpreted in the session time zone when you run the SQL",
+  "silent.jsonKeys":
+    "Only the last of any duplicate keys is kept, and key order and whitespace silently change",
+  "silent.lost": "Part of a value may be silently lost",
+  // 変更用の SQL。件数では確かめられないこと。前に「注意: 」が付く
+  "beyond.default":
+    "If the default doesn't fit the type, this fails when you run it or at the next INSERT. Counts can't check this",
+  "beyond.identityLost":
+    "Row counts can't check this. Check your application for INSERT statements that omit this column",
+  "beyond.identityMode":
+    "Row counts can't check this. Check your application for INSERT statements that give a value for the identity column",
+  "beyond.users":
+    "Counts can't check whether these work with the new type: {uses}. If they don't, this fails. Run it once on a copy of the database to check",
+  "beyond.triggers":
+    "Counts can't check whether the functions of these triggers work with the new type: {triggers}. If they don't, writes will fail after you run the SQL",
+  "beyond.newDefault":
+    "Counts can't check whether the default fits the new type. If it doesn't, INSERT statements that omit this column will fail after you run the SQL",
+  "beyond.convertedFirst":
+    "If this statement fails, some values can't be converted to the new type. Check with the SELECT statement for the type change first",
+  "beyond.defaultType":
+    "Counts can't check whether the default expression fits this type. If it doesn't, this fails",
+  "beyond.newValues": "The values of the new column aren't known, so counts can't check for duplicates",
+  "beyond.newParents":
+    "The values of the new column aren't known, so counts can't check for rows without a parent",
+  "beyond.keyType":
+    "Counts can't check whether {type}, the type of {name}, can be used in a key or index. If it can't, this fails",
+  "beyond.keyGenerated":
+    "Counts can't check whether the generated column {name} can be used in a key or index. If it is VIRTUAL, this fails",
+  "beyond.long": "Fails if there are long values (about 2,700 bytes), but counts can't check this",
+  "beyond.longColumns": "The total length of the columns is large, so this fails if there are long values",
+  "beyond.looseCollation":
+    "{name} has a nondeterministic collation, which treats some different strings as equal. If its collation differs from the referenced column, this fails in PostgreSQL 18 and later. Counts can't check this",
+  "beyond.generatedReference":
+    "Counts can't check whether the generated column {name} can be used in a foreign key. If it is VIRTUAL, or if ON DELETE or ON UPDATE would write to it, this fails",
+  // 変更用の SQL。流したあとに、人がすること
+  "after.views": "These keep working, but the columns of the views keep their old names: {views}",
+  "after.triggers":
+    "The function bodies of these triggers don't change: {triggers}. If they contain the old name, update them",
+  // 変更用の SQL の中のコメント
+  "sql.title": "SQL that changes the database to match the model {name} (PostgreSQL, schema {schema})",
+  "sql.notRun": "kasasagi has not run this SQL. Read and check it, and take a backup before you run it.",
+  "sql.stale": "If the database has changed since this was generated, generate it again.",
+  "sql.locks":
+    "Every change blocks reads and writes on its table while it waits for other transactions to finish. Set lock_timeout first.",
+  "sql.left": {
+    one: "Warning: {count} change isn't included. That difference will remain after you run this (listed at the end).",
+    other:
+      "Warning: {count} changes aren't included. Those differences will remain after you run this (listed at the end).",
+  },
+  "sql.risky": {
+    one: "Warning: {count} change that can lose data or fail was included at your request.",
+    other: "Warning: {count} changes that can lose data or fail were included at your request.",
+  },
+  "sql.riskyCheck":
+    "If there are SELECT statements, run them to check before you run the changes. Later writes can still change the results.",
+  "sql.riskyBeyond": "Anything marked “Warning” has not been verified, even if every count is 0.",
+  "sql.guide": "How to make changes without downtime: {url}",
+  "sql.labeled": "[{risk}] {text}",
+  "sql.time": "[Locking] {text}",
+  "sql.empty": "There are no changes to make in SQL.",
+  "sql.hidden": "{table}: this table has definitions that the diagram can't show: {items}",
+  "sql.hiddenKind": "{kind} ({count})",
+  "sql.check": "Check (0 is OK): {text}",
+  "sql.checkPartly": "Check (even if 0, the warnings below still apply): {text}",
+  "sql.fine": "With these two types, no value in any row changes, and no value can make this fail",
+  "sql.beyond": "Warning: {text}",
+  "sql.noCount": "Row counts can't check this",
+  "sql.rowSecurity":
+    "This table has row-level security. Rows you can't see aren't counted, so run SET row_security = off; first",
+  "sql.leftList": "Changes not included: {count}",
+  "sql.isRename": "If it is a rename: {option}",
+  "sql.isOther": "If they are different things: {options}",
+  "sql.isOtherEither": "If they are different things: {options} (you can give just one)",
+  "sql.decide": "Decide which it is and add the option. You can add several at once",
+  // 変更用の SQL の要約。端末に出す
+  "summary.included": "Changes included in the SQL: {count}",
+  "summary.none": "No changes were included in the SQL",
+  "summary.checks": "The comments in the SQL contain SELECT statements to check before you run it",
+  "summary.beyond": "Things that counts can't check are marked “Warning” in the SQL",
+  "summary.left": "Changes not included in the SQL: {count} (these differences will remain after you run it)",
+  "summary.group": "{risk}: {count}",
+  "summary.include": "To include it: {options}",
+  "summary.same": "No other differences were found in what was compared",
+  "summary.notDrawn": "Definitions not compared, because the diagram can't show them: {count}",
+  // コマンド
+  "cli.unexpected": "Stopped because of an unexpected error ({code})",
+  "cli.unknownCommand": "Specify one of check, ddl, compare, or alter",
+  "cli.localDbAlone": "Use --local-db together with --db",
+  "cli.noFile": "Specify a model file",
+  "cli.manyFiles": "Specify only one model file",
+  "cli.choices": "The values for {option} are {values}",
+  "cli.cannotOpen": "Can't open the file: {file}",
+  "cli.tooLarge": "The file is too large (the limit is {limit} MB): {file}",
+  "cli.modelName": "The name of a model file must end with .kasasagi.json",
+  "cli.noIssues": "{file}: no issues",
+  "cli.issues": "{file}: errors: {errors}, warnings: {warnings}",
+  "cli.error": "Error: {text}",
+  "cli.warning": "Warning: {text}",
+  "cli.written": "Wrote to {file}",
+  "cli.designErrors": {
+    one: "{what} wasn't generated, because the design has {count} error",
+    other: "{what} wasn't generated, because the design has {count} errors",
+  },
+  "cli.unsafeOutput":
+    "Not shown here, because comments or other text contain characters that a terminal or CI would read as commands (lines starting with ::, ##[, or control characters). Use --output to write to a file",
+  "cli.outputIsModel": "--output can't be a model file",
+  "cli.outputFailed": "Can't write to the --output file ({code})",
+  "cli.alterDatabase":
+    "alter works only with PostgreSQL models. This model is for {database}. Use compare to see the differences",
+  "cli.alterNeedsDb":
+    "alter needs --db. It reads the definitions of the database set in the environment variables",
+  "cli.alterEmpty":
+    "No tables are visible in the database. Check the connection, the schema, and the user's privileges. To set up an empty database for the first time, use ddl",
+  "cli.includeNotNeeded": "{id} is included in the SQL even without --include",
+  "cli.alterShown":
+    "This SQL changes the database to match the model {name}. It has not been run on the database.",
+  "cli.alterWritten":
+    "Wrote SQL to {file} that changes the database to match the model {name}. It has not been run on the database.",
+  "cli.alterProblems": "No SQL was generated, because some of the changes you specified can't be made in SQL",
+  "cli.includeTogether": "Specify these too: {options}",
+  "cli.oneSource": "Specify either --db or --with",
+  "cli.schemaAlone": "Use --schema together with --db",
+  "cli.unknownAccept": "The --accept id isn't among the current differences: {id}",
+  "cli.hiddenAccept": "Can't mark this as reviewed, because it may be hidden by missing privileges: {id}",
+  "cli.reviewsNotWritten": "Can't write the reviewed file ({code})",
+  "cli.reviewsAdded": { one: "Added {count} item to {file}", other: "Added {count} items to {file}" },
+  "cli.reviewsNotOpened": "Can't open the reviewed file ({code})",
+  "cli.reviewsMissing": "The reviewed file doesn't exist: {file}",
+  "cli.useWith": "To compare a {database} model, use --with and a file exported from the database",
+  "cli.schemaDatabase":
+    "--schema is only for PostgreSQL. Set the database in the MYSQL_DATABASE environment variable",
+  "cli.renameForm":
+    "Write --rename as model_name=other_name. For columns, use table.column=table.column: {text}",
+  "cli.renameNotMine": "The name before = in --rename isn't in the model: {text}",
+  "cli.renameNotTheirs": "The name after = in --rename isn't in the other side: {text}",
+  "cli.renameTwice": "--rename uses the same name twice: {text}",
+  "cli.renameKept": "{name} is also in the other side, so it can't be a rename",
+  "cli.renameTables": "The two tables in --rename are different: {text}",
+  // 引数。画面の起動とコマンドで同じもの
+  "cli.secretRefused":
+    "Passwords and connection URLs aren't accepted as arguments. Use environment variables (such as PGPASSWORD or MYSQL_PWD) or ~/.pgpass",
+  "cli.localDbIgnored":
+    "--local-db isn't needed when you run kasasagi this way. You can connect to databases on localhost as is",
+  "cli.wrongOption": "Invalid option",
+  "cli.wrongOptionName": "Invalid option: {option}",
+  // 画面の起動
+  "start.badPort": "Invalid port number: {port}",
+  "start.modelName": "The name of a model file must end with {suffix}: {place}",
+  "start.noFolder": "Folder not found: {place}",
+  "start.noFolderOrFile": "Folder not found: {place} (for a model file, the name must end with {suffix})",
+  "start.linkName": "The name of the file that the link points to must also end with {suffix}: {place}",
+  "start.cannotOpen": "Can't open ({code}): {place}",
+  "start.unknownReason": "unknown reason",
+  "start.notBuilt": "The web UI hasn't been built. Build it first",
+  "start.root":
+    "Running as root. It can read and write other users' files, so we recommend starting it as your regular user",
+  "start.portUsed": "Port {port} is already in use (EADDRINUSE). Use --port to choose another",
+  "start.portsUsed": "Ports {first} to {last} are all in use. Use --port to specify a free one",
+  "start.opening": "Opening your browser. If it doesn't open, go to this URL: {url}",
+  "start.open": "Open this URL in your browser: {url}",
+  "start.ssh":
+    "If you are connected over SSH, first run ssh -L {port}:127.0.0.1:{port} <host> on the computer you are connecting from",
+  "start.stop": "Press Ctrl+C to stop",
+  "start.logged": "Error: {name}",
+  "start.loggedCode": "Error: {name} ({code})",
+  // 使い方。何行もある文は、` ` で囲んで、そのまま書く
+  "cli.usage": `Usage:
+  {command} check   <model> [--strict] [--format text|json]
+  {command} ddl     <model> [--output <file>]
+  {command} compare <model> --db [--schema <name>]
+  {command} compare <model> --with <another .kasasagi.json, or a file exported from the database>
+    Options for compare:
+      --rename <name>=<name>      Treat a name in the model and a name in the other side as a rename (repeatable)
+      --ignore description|order  Ignore differences in logical names and comments, or in column order (repeatable)
+      --reviewed <file>           Reviewed file (default: <name>.kasasagi-reviewed.json next to the model)
+      --accept <id>               Add the difference to the reviewed file (repeatable)
+      --format text|json|markdown
+  {command} alter   <model> --db [--schema <name>] [--output <file>] [--no-transaction]
+    Options for alter:
+      --rename <name>=<name>      Write SQL that renames a name in the database to a name in the model (model=database, repeatable)
+      --include <id>              Include a change that loses data or may fail (repeatable)
+      --format text|json
+
+Exit codes: 0 no differences, 1 differences found (for check, ddl, and alter: design errors), 2 could not run, 3 only items that need review
+For alter, 0 means the SQL covers every difference, and 3 means some differences are not included in the SQL`,
+  "start.usage": `Usage: {command} [<file.kasasagi.json or folder> …] [options]
+
+  You can give any number of files and folders. Without any, the current folder is used
+  If a file doesn't exist, you start with an empty model (the file is created when you save)
+
+  --database <type>  Database for new models ({databases}). Without it, you choose on the screen
+  --port <number>    Port to use. Without it, the first free port from {port} is used
+  --no-open          Don't open the browser automatically`,
+  "start.usageVersion": "  --version          Show the version",
+  "start.usageCommands": `  -h, --help         Show this help
+
+Commands that don't open the screen:
+  {command} check <file>      Check the design for errors
+  {command} ddl <file>        Generate DDL
+  {command} compare <file> …  Compare with a database or another file
+  {command} alter <file> …    Generate SQL that changes the database to match the model (doesn't run it)
+  For details, run {command} compare --help`,
 };

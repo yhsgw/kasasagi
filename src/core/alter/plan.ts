@@ -1,4 +1,5 @@
 // DB をモデルに合わせる変更のうち、安全なものだけを選び、流したあとに残る違いを求める。
+import { type Message, message, type Text } from "../../i18n/message.ts";
 import { adopt } from "../compare/adopt.ts";
 import { type Plan, planAll } from "../compare/choose.ts";
 import { type Comparison, type Difference, idFor, type Note, type Renames } from "../compare/diff.ts";
@@ -69,7 +70,7 @@ export const NOTHING_CHOSEN: Choices = { renames: NO_RENAMES, include: new Set()
 /** 指定したのに SQL にできないもの。1 つでもあれば、SQL を使ってはならない */
 export interface Problem {
   id: string;
-  reason: string;
+  reason: Text;
   /** これも一緒に指定すれば、SQL にできる */
   needs: string[];
 }
@@ -105,7 +106,7 @@ export function planAlter(
   const serial = clashingSerials(mine, now.model, found.differences, facts);
   for (const d of found.differences)
     if (d.op === "remove" && serial.has(d.id) && verdicts.get(d.id) === "safe")
-      verdicts.set(d.id, { risk: "cannot", reason: serial.get(d.id) as string });
+      verdicts.set(d.id, { risk: "cannot", reason: serial.get(d.id) as Message });
 
   // DB の側に取り入れる形で、一緒に要るものを調べる
   const reversed = planAll(flattened(now.model), asOther(mine, now), NO_RENAMES);
@@ -150,7 +151,7 @@ export function planAlter(
     for (const id of touched.length > 0 ? touched : [...chosen])
       drop(id, {
         risk: "mayFail",
-        reason: "ほかの変更と一緒でないと、成り立たない設計になります",
+        reason: message("hold.together"),
         closed: true,
       });
   }
@@ -163,15 +164,15 @@ export function planAlter(
       const verdict = verdicts.get(id);
       if (verdict === undefined) {
         const reason = found.notes.some((n) => n.id === id)
-          ? "図にできない定義なので、SQL を作れません"
-          : `今の違いの中に、この id はありません${renamed.differences.length > 0 ? "。改名したものは、モデルの名前で書いてください" : ""}`;
+          ? message("hold.notDrawn")
+          : message(renamed.differences.length > 0 ? "hold.unknownIdRenamed" : "hold.unknownId");
         return [{ id, reason, needs: [] }];
       }
       const judged = own.get(id) as Verdict;
       if (judged !== "safe" && !canInclude(judged)) return [{ id, reason: judged.reason, needs: [] }];
       const all = together(id);
       const missing = all?.filter((n) => !include.has(n)) ?? [];
-      if (missing.length > 0) return [{ id, reason: "先に要る変更が、指定されていません", needs: missing }];
+      if (missing.length > 0) return [{ id, reason: message("hold.missingChoices"), needs: missing }];
       return [{ id, reason: (verdict as Held).reason, needs: [] }];
     }),
   ];
@@ -232,9 +233,7 @@ function includesFor(
 /** 流したあとに初めて出る違い */
 function again(judging: Judge, d: Difference): Held {
   const verdict = judging.judge(d);
-  return verdict === "safe"
-    ? { risk: "unsure", reason: "この SQL を流したあとに、もう一度作ってください" }
-    : verdict;
+  return verdict === "safe" ? { risk: "unsure", reason: message("hold.again") } : verdict;
 }
 
 const asOther = (mine: Model, now: Other): Other => ({
@@ -292,7 +291,7 @@ function clashingSerials(
   now: Model,
   differences: readonly Difference[],
   facts: Facts,
-): ReadonlyMap<string, string> {
+): ReadonlyMap<string, Message> {
   const made = new Set(
     differences.flatMap((d) => {
       if (d.op !== "remove") return [];
@@ -302,7 +301,7 @@ function clashingSerials(
       return key ? [key.primaryKey?.name ?? defaultPrimaryKeyName(key.name)] : [];
     }),
   );
-  const found = new Map<string, string>();
+  const found = new Map<string, Message>();
   const existing = new Set(now.tables.map((t) => t.name));
   for (const d of differences) {
     if (d.op !== "remove" || (d.object !== "table" && d.object !== "column")) continue;
@@ -311,11 +310,7 @@ function clashingSerials(
     for (const c of d.object === "table" ? table.columns : table.columns.filter((x) => x.name === d.name)) {
       if (!isSerial(resolveType(mine, c))) continue;
       const name = sequenceName(table.name, c.name, (n) => facts.names.has(n));
-      if (made.has(name))
-        found.set(
-          d.id,
-          `${c.name} の採番の名前が、一緒に足す ${name} とぶつかります。${name} を足したあとに、もう一度作ると SQL になります`,
-        );
+      if (made.has(name)) found.set(d.id, message("hold.sequenceName", { column: c.name, name }));
     }
   }
   return found;
@@ -329,9 +324,9 @@ function reattachedIn(
   chosen: ReadonlySet<string>,
   facts: Facts,
   judging: Judge,
-): { relations: Relation[]; problems: { cause: string; reason: string }[] } {
+): { relations: Relation[]; problems: { cause: string; reason: Message }[] } {
   const relations: Relation[] = [];
-  const problems: { cause: string; reason: string }[] = [];
+  const problems: { cause: string; reason: Message }[] = [];
   const picked = [...chosen].map((id) => differences.get(id) as Difference);
   const gone = new Set(
     picked
@@ -386,7 +381,7 @@ function reattachedIn(
     if (options.length > 0)
       problems.push({
         cause,
-        reason: `外部キー ${r.child.table}.${r.name} を外して付け直す必要がありますが、図にできない指定(${options.join("、")})があります`,
+        reason: message("hold.reattachOptions", { name: `${r.child.table}.${r.name}`, options }),
       });
     relations.push(r);
   }
@@ -422,7 +417,7 @@ function linkTypes(
       if (chosen.has(a.id) || !chosen.has(b.id) || include.has(b.id)) continue;
       drop(b.id, {
         risk: "mayFail",
-        reason: `外部キーでつながる ${a.table}.${a.name} の型を、一緒に変えられません`,
+        reason: message("hold.linkedType", { column: `${a.table}.${a.name}` }),
         guide: true,
       });
       changed = true;
@@ -451,8 +446,8 @@ function holdDependents(
       drop(id, {
         risk: "mayFail",
         ...(name === undefined
-          ? { reason: "ほかの定義が使っているので、これだけを変えると失敗します", closed: true as const }
-          : { reason: `先に要る ${name} の変更を、SQL に含めていません` }),
+          ? { reason: message("hold.inUse"), closed: true as const }
+          : { reason: message("hold.needsFirst", { name }) }),
       });
       changed = true;
     }

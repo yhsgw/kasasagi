@@ -1,16 +1,16 @@
 // 決めた改名を、先に DB の側へ当てはめる。残りの違いは、改名のない比較と同じように扱える。
+import { type Message, message, type Text } from "../../i18n/message.ts";
 import { type Difference, idFor, idName, type Renames } from "../compare/diff.ts";
 import { byteLength, defaultPrimaryKeyName } from "../dialects/postgresql/check.ts";
 import type { Model, Table } from "../model.ts";
 import { type Facts, type Link, renameFacts } from "./facts.ts";
 
-const LINKS: Record<Link, string> = {
-  partition: "パーティションに分けたテーブルです",
-  inheritance: "継承で、ほかのテーブルとつながっています",
-  typed: "型から作ったテーブルです",
-  rowType: "このテーブルの行の型を、ほかで使っています",
-};
-export const linkedReason = (link: Link): string => `${LINKS[link]}。変更が、ほかのテーブルにも及びます`;
+export const linkedReason = (link: Link): Message => message(`hold.${link}`);
+
+/** 名前を、DB で使えない理由。どこから使っても、同じ文にする */
+export const longName = (name: string): Message => message("hold.longName", { name: idName(name) });
+export const nameTaken = (name: string): Message => message("hold.nameTaken", { name: idName(name) });
+export const systemName = (name: string): Message => message("hold.systemName", { name });
 
 /** 名前を変えること 1 つ。slot は、名前が重なれない範囲 */
 export interface Move {
@@ -40,7 +40,7 @@ export interface Renamed {
   oldTable(name: string): string;
   oldColumn(table: string, name: string): string;
   /** 改名できない理由 */
-  problems: { id: string; reason: string }[];
+  problems: { id: string; reason: Text }[];
 }
 
 /** PostgreSQL がどのテーブルにも付けるカラム */
@@ -60,7 +60,7 @@ export function applyRenames(mine: Model, now: Model, facts: Facts, renames: Ren
 
   const problems: Renamed["problems"] = [];
   const differences: Difference[] = [];
-  const problem = (d: Difference, reason: string) => problems.push({ id: d.id, reason });
+  const problem = (d: Difference, reason: Text) => problems.push({ id: d.id, reason });
   const found = (object: "table" | "column", name: string, theirs: string, owner?: string): Difference => {
     const base = { object, ...(owner === undefined ? {} : { table: owner }), name, field: "name" };
     const d: Difference = {
@@ -75,17 +75,15 @@ export function applyRenames(mine: Model, now: Model, facts: Facts, renames: Ren
     differences.push(d);
     return d;
   };
-  const long = (name: string) =>
-    byteLength(name) > MAX_NAME ? `名前 ${idName(name)} が長く、DB で途中までになります` : undefined;
+  const long = (name: string) => (byteLength(name) > MAX_NAME ? longName(name) : undefined);
 
   const moves: Move[] = [];
   const freed = new Set(newTables.keys());
   for (const [old, name] of newTables) {
     const d = found("table", name, old);
-    if (now.views.some((v) => v.name === old)) problem(d, "ビューの改名の SQL は作りません");
+    if (now.views.some((v) => v.name === old)) problem(d, message("hold.renameView"));
     const taken = facts.names.has(name) && !freed.has(name);
-    const reason =
-      long(name) ?? (taken ? `名前 ${idName(name)} が、DB のほかのもので使われています` : undefined);
+    const reason = long(name) ?? (taken ? nameTaken(name) : undefined);
     if (reason !== undefined) problem(d, reason);
     moves.push({ id: d.id, object: "table", table: name, from: old, to: name, slots: [relationSlot("")] });
   }
@@ -96,7 +94,7 @@ export function applyRenames(mine: Model, now: Model, facts: Facts, renames: Ren
       const linked = facts.linked.get(oldTable(t));
       const reason =
         long(name) ??
-        (SYSTEM_COLUMNS.test(name) ? `${name} は、PostgreSQL が使う名前です` : undefined) ??
+        (SYSTEM_COLUMNS.test(name) ? systemName(name) : undefined) ??
         (linked === undefined ? undefined : linkedReason(linked));
       if (reason !== undefined) problem(d, reason);
       moves.push({ id: d.id, object: "column", table: t, from: old, to: name, slots: [columnSlot(t)] });

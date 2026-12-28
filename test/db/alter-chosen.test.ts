@@ -3,9 +3,9 @@
 import type pg from "pg";
 import { describe, expect, test } from "vitest";
 import { sequenceName } from "../../src/core/alter/sequences.ts";
-import { alterationJson } from "../../src/core/alter/write.ts";
 import type { Renames } from "../../src/core/compare/diff.ts";
 import { emptyModel, type Model, type Relation, type Table } from "../../src/core/model.ts";
+import { alterationJson, omittedOf, problemsOf } from "../texts.ts";
 import { applyChosen, idsOf, planFor } from "./alter-run.ts";
 import { HOSTS, withDatabase } from "./server.ts";
 
@@ -525,7 +525,7 @@ describe.each(HOSTS)("使っているものがあるときの、消すものと�
           create table k (id integer primary key); create table t (id integer primary key, a integer, b text);
           insert into t values (1, 1, 'x'); ${dependent}`);
         const first = await planFor(model(mine), host, name);
-        const omitted = first.omitted.find((o) => o.difference.id === change);
+        const omitted = omittedOf(first).find((o) => o.difference.id === change);
         if (omitted?.include === undefined) {
           // 作れないと言ったものは、本当に失敗する。使っているものの名前が書いてある
           // ほかのテーブルにも及ぶ変更と、採番に使われている列は、成功するときも作らない
@@ -764,7 +764,11 @@ describe.each(HOSTS)("改名: %s", (host) => {
         `create table a (id integer primary key); create table k (id integer primary key); ${before}`,
       );
       const plan = await planFor(mine, host, name, "public", { renames: given, include: new Set() });
-      expect(plan.problems.map((p) => p.reason).join("\n")).toMatch(reason);
+      expect(
+        problemsOf(plan)
+          .map((p) => p.reason)
+          .join("\n"),
+      ).toMatch(reason);
     }),
   );
 });

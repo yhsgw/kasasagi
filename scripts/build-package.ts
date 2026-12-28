@@ -5,13 +5,13 @@ import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeF
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { build, type Plugin } from "vite";
+import { REPOSITORY } from "../src/server/program.ts";
 import { completed, type Library, licensesOf, type Used } from "./licenses.ts";
 import { packagedReadme } from "./readme.ts";
 
 const [out = "out"] = process.argv.slice(2);
 const root = resolve(import.meta.dirname, "..");
 const LICENSES = "licenses.json";
-const REPOSITORY = "https://github.com/yhsgw/kasasagi";
 /** lib/ に置くもの。1 行を 1 回でまとめる。DB につなぐ部品は、使うときに読み込む別のファイルになる */
 const ENTRIES: Record<string, string>[] = [
   { server: "src/server/cli.ts", command: "src/cli/main.ts" },

@@ -1,8 +1,8 @@
 // 選んだ変更を、流す順番に並べた SQL の文にする。
+import { type Message, message, sentences, type Text } from "../../i18n/message.ts";
 import type { Difference } from "../compare/diff.ts";
 import { idName } from "../compare/diff.ts";
 import { placeOf } from "../compare/report.ts";
-import { visible } from "../compare/safe-text.ts";
 import { defaultPrimaryKeyName } from "../dialects/postgresql/check.ts";
 import {
   addForeignKey,
@@ -40,14 +40,14 @@ export interface Step {
   difference?: Difference;
   /** 変えるテーブル。前のものと違えば、見出しを書く */
   table: string;
-  title: string;
+  title: Message;
   /** 指定して含めた変更の、危険 */
   held?: Held;
   checks?: Checks;
   /** 流したあとに、人がすること */
-  after?: string[];
+  after?: Message[];
   /** 表を止める時間の注意 */
-  time?: string;
+  time?: Text;
   /** 止まる時間が、行の数で延びるか */
   slow?: true;
   sql: string[];
@@ -69,9 +69,10 @@ const Phase = {
 } as const;
 type Phase = (typeof Phase)[keyof typeof Phase];
 
-const place = (d: Difference): string => visible(placeOf(d.table, d.name));
+/** どこの何を、どうするか */
+const titled = (place: string, text: Message): Message => message("common.at", { place, text });
+const place = (d: Difference): string => placeOf(d.table, d.name);
 const FIELDS = [undefined, "notNull", "type", "default"];
-const COLUMN_WAIT = "表の全部の行を確かめます。終わるまで、この表は読み書きできません";
 
 export function stepsOf(a: Alteration, transaction: boolean): Step[] {
   return new Steps(a, transaction).run();
@@ -160,12 +161,12 @@ class Steps {
       verdict === undefined || verdict === "safe"
         ? undefined
         : verdict.risk === "unsure"
-          ? { risk: "mayFail", reason: "型と一緒に、モデルのデフォルトを付け直します" }
+          ? { risk: "mayFail", reason: message("hold.resetDefault") }
           : verdict;
     return {
       difference: d,
       table: d.table ?? d.name,
-      title: `${place(d)}: ${visible(describeAction(d))}`,
+      title: titled(place(d), describeAction(d)),
       ...(held ? { held, ...(checks ? { checks: checks() } : {}) } : {}),
       ...more,
       sql,
@@ -217,36 +218,36 @@ class Steps {
       const triggers = uses.filter((u) => u.kind === "trigger");
       own.forEach((m, i) => {
         const base = { table, difference: d };
-        const [from, to] = [m.from, m.to].map((n) => visible(idName(n)));
+        const [from, to] = [idName(m.from), idName(m.to)];
         const step: Step =
           m.object === "primaryKey"
             ? {
                 ...base,
-                title: `${visible(idName(table))}: 主キーの名前も ${from} から ${to} に変える`,
+                title: titled(idName(table), message("action.renameKey", { from, to })),
                 sql: [`${this.alter(table)} RENAME CONSTRAINT ${ident(m.from)} TO ${ident(m.to)};`],
               }
             : {
                 ...base,
-                title:
+                title: titled(
+                  place(d),
                   i === 0
-                    ? `${place(d)}: ${visible(idName(oldTable(table)))}${d.object === "column" ? `.${visible(idName(String(d.theirs)))}` : ""} を ${visible(idName(d.name))} に改名する`
-                    : `${place(d)}: 仮の名前 ${from} を ${to} に変える`,
+                    ? message("action.rename", {
+                        from: placeOf(oldTable(table), d.object === "column" ? String(d.theirs) : ""),
+                        to: idName(d.name),
+                      })
+                    : message("action.renameTemporary", { from, to }),
+                ),
                 ...(i === 0
                   ? {
                       held: {
                         risk: "mayFail" as const,
-                        reason:
-                          "前の名前を使うプログラムの SQL と関数は、流した瞬間から失敗します。一緒に直してください",
+                        reason: message("hold.renamed"),
                       },
                       checks: { counts: [], beyond: [] },
                       after: [
-                        ...(views.length > 0
-                          ? [`${listUses(views)} は動き続けますが、ビューのカラムの名前は前のままです`]
-                          : []),
+                        ...(views.length > 0 ? [message("after.views", { views: listUses(views) })] : []),
                         ...(triggers.length > 0
-                          ? [
-                              `${listUses(triggers)} の関数の本文は変わりません。前の名前が書いてあれば、直してください`,
-                            ]
+                          ? [message("after.triggers", { triggers: listUses(triggers) })]
                           : []),
                       ],
                     }
@@ -307,7 +308,7 @@ class Steps {
         Phase.DropTable,
         [d.name],
         this.step(d, [`DROP TABLE ${this.qualify(d.name)};`], {}, () =>
-          this.checker.rows(d.name, "消える行の数"),
+          this.checker.rows(d.name, message("count.lostRows")),
         ),
       );
       return;
@@ -372,7 +373,7 @@ class Steps {
         checker.newColumn(table, c),
       );
       if (step.held && isFilled) {
-        step.time = "表の全部の行を書き直すことがあります。終わるまで、この表は読み書きできません";
+        step.time = message("time.mayRewrite");
         step.slow = true;
       }
       this.add(Phase.Column, rank, step);
@@ -383,8 +384,11 @@ class Steps {
         this.add(Phase.Column, rank, this.step(d, [`${column} DROP NOT NULL;`]));
         return;
       }
-      const step = this.step(d, [`${column} SET NOT NULL;`], { time: COLUMN_WAIT, slow: true }, () =>
-        checker.notNull(table, c.name),
+      const step = this.step(
+        d,
+        [`${column} SET NOT NULL;`],
+        { time: message("time.checksRows"), slow: true },
+        () => checker.notNull(table, c.name),
       );
       this.add(Phase.Column, rank, step);
       return;
@@ -398,9 +402,7 @@ class Steps {
       // 型の変更で先に外したなら、外すほうは要らない
       const unusual = (): Checks => ({
         counts: [],
-        beyond: [
-          "デフォルトが型に合わないと、流すときか、次の INSERT で失敗します。件数では確かめられません",
-        ],
+        beyond: [message("beyond.default")],
       });
       const step = this.step(d, [sql], {}, c.default === undefined ? undefined : unusual);
       this.add(Phase.Column, rank, step);
@@ -413,15 +415,14 @@ class Steps {
     const table = d.table as string;
     const column = `${this.alter(table)} ALTER COLUMN ${ident(c.name)}`;
     if (c.identity === undefined) {
-      const text = "行の数では確かめられません。値を書かない INSERT がないかを、プログラムで確かめてください";
+      const text = message("beyond.identityLost");
       const step = this.step(d, [`${column} DROP IDENTITY;`], {}, () => ({ counts: [], beyond: [text] }));
       this.add(Phase.Column, rank, step);
       return;
     }
     const kind = c.identity === "always" ? "ALWAYS" : "BY DEFAULT";
     if (d.theirs !== undefined) {
-      const text =
-        "行の数では確かめられません。採番のカラムに値を書く INSERT がないかを、プログラムで確かめてください";
+      const text = message("beyond.identityMode");
       const step = this.step(d, [`${column} SET GENERATED ${kind};`], {}, () => ({
         counts: [],
         beyond: [text],
@@ -458,8 +459,8 @@ class Steps {
         ? [r.child.table, r.parent.table]
         : [],
     );
-    const others = [...new Set(near)].filter((n) => n !== table).map((n) => visible(idName(n)));
-    const also = others.length > 0 ? `。外部キーでつながる ${others.join("、")} も止まります` : "";
+    const others = [...new Set(near)].filter((n) => n !== table).map(idName);
+    const also = others.length > 0 ? [message("time.linked", { tables: others })] : [];
     const how = widening(from, to);
     const sequence = isSerial(to) ? a.judge.sequenceOf(table, c.name) : undefined;
     const base = isSerial(to) ? referenceType(canonicalType(to)) : to;
@@ -480,15 +481,15 @@ class Steps {
         ...(sequence === undefined ? [] : [`ALTER SEQUENCE ${sequence} AS ${base};`]),
       ],
       how === "rewrite"
-        ? { time: `表の全部の行を書き直します。終わるまで、この表は読み書きできません${also}`, slow: true }
+        ? { time: sentences(message("time.rewrites"), ...also), slow: true }
         : how === undefined
           ? {
-              time: `表の全部の行を書き直すことがあります。終わるまで、この表は読み書きできません${also}`,
+              time: sentences(message("time.mayRewrite"), ...also),
               slow: true,
             }
-          : also === ""
+          : also.length === 0
             ? {}
-            : { time: `外部キーを確かめ直すことがあります${also}`, slow: true },
+            : { time: sentences(message("time.foreignKeys"), ...also), slow: true },
       () => this.typeChecks(table, c, to, numbered),
     );
     this.add(Phase.Column, rank, step);
@@ -532,19 +533,11 @@ class Steps {
       users.filter((u) => (u.kind === "trigger") === x),
     ) as [typeof users, typeof users];
     const beyond = [...checks.beyond];
-    if (others.length > 0)
-      beyond.push(
-        `${listUses(others)} が、新しい型で使えるかは、件数では確かめられません。使えなければ失敗します。写しの DB で一度流して確かめてください`,
-      );
-    if (triggers.length > 0)
-      beyond.push(
-        `${listUses(triggers)} の関数が、新しい型で動くかは、件数では確かめられません。動かなければ、流したあとの書き込みが失敗します`,
-      );
+    if (others.length > 0) beyond.push(message("beyond.users", { uses: listUses(others) }));
+    if (triggers.length > 0) beyond.push(message("beyond.triggers", { triggers: listUses(triggers) }));
     const kept = after.columns.find((x) => x.name === c.name)?.default;
     if (kept !== undefined && !isSerial(to) && !isConstant(kept, to) && !isKnownCall(kept, to))
-      beyond.push(
-        "デフォルトが、新しい型に入るかは、件数では確かめられません。入らなければ、流したあとの、値を書かない INSERT が失敗します",
-      );
+      beyond.push(message("beyond.newDefault"));
     return { ...checks, beyond };
   }
 
@@ -577,10 +570,8 @@ class Steps {
     const also = this.transaction && (this.altered.has(table) || dropsKey(d));
     const time = {
       time: !isIndex
-        ? "作り終わるまで、この表は読み書きできません"
-        : also
-          ? "作り終わるまで、この表に書き込めません。同じトランザクションで表も変えるので、読むこともできません"
-          : "作り終わるまで、この表に書き込めません(読むことはできます)",
+        ? message("time.buildsKey")
+        : message(also ? "time.buildsIndexLocked" : "time.buildsIndex"),
       slow: true as const,
     };
     const checks = () => (isUnique ? checker.unique(table, names, primary) : checker.long(table, names));
@@ -589,19 +580,19 @@ class Steps {
       return;
     }
     this.add(Phase.DropKey, rank, this.step(d, [drop], {}, checks));
-    this.add(Phase.Key, rank, { table, title: `${place(d)}: 新しい定義で付け直す`, ...time, sql: [add] });
+    this.add(Phase.Key, rank, {
+      table,
+      title: titled(place(d), message("action.recreate")),
+      ...time,
+      sql: [add],
+    });
   }
 
   private waiting(r: Relation): Partial<Step> {
     const isNew = this.a.included.some(
       (x) => x.object === "table" && x.op === "remove" && x.name === r.parent.table,
     );
-    const parent = visible(idName(r.parent.table));
-    return isNew
-      ? {}
-      : {
-          time: `${parent} に書き込んでいる処理が終わるのを待ち、その間は ${parent} への書き込みも止まります`,
-        };
+    return isNew ? {} : { time: message("time.waitsParent", { table: idName(r.parent.table) }) };
   }
 
   private relation(d: Difference, rank: readonly (string | number)[]): void {
@@ -627,7 +618,7 @@ class Steps {
     this.add(Phase.DropRelation, rank, this.step(d, [drop], {}, checks));
     this.add(Phase.Relation, rank, {
       table,
-      title: `${place(d)}: 新しい定義で付け直す`,
+      title: titled(place(d), message("action.recreate")),
       ...wait,
       sql: [add],
     });
@@ -637,21 +628,24 @@ class Steps {
   private reattach(): void {
     for (const r of this.a.reattached) {
       const table = r.child.table;
-      const at = visible(placeOf(table, r.name));
+      const at = placeOf(table, r.name);
       const drop = `${this.alter(table)} DROP CONSTRAINT ${ident(r.name)};`;
       const renamed = this.a.included.find(
         (d) => d.object === "relation" && d.op === "rename" && d.table === table && d.theirs === r.name,
       );
       this.add(Phase.DropRelation, [table, 1, 0, r.name], {
         table,
-        title: `${at}: 外部キーをいったん外す(あとで付け直す)`,
+        title: titled(at, message("action.detach")),
         sql: [drop],
       });
       const next = renamed ? { ...r, name: renamed.name } : r;
       this.add(Phase.Relation, [table, 1, 0, r.name], {
         table,
         ...(renamed ? { difference: renamed } : {}),
-        title: `${at}: 外した外部キーを付け直す${renamed ? `。名前は ${visible(idName(renamed.name))} にする` : ""}`,
+        title: titled(
+          at,
+          renamed ? message("action.reattachAs", { name: idName(renamed.name) }) : message("action.reattach"),
+        ),
         ...this.waiting(r),
         slow: true,
         sql: [addForeignKey(next, this.qualify)],

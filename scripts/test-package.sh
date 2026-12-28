@@ -202,6 +202,8 @@ sql_postgres -c "alter table orders drop column ordered_at"
 kasasagi 1 compare shop.kasasagi.json --db
 # デフォルトが now() なので、行を書き直すことがある変更として、指定されるまで SQL に含めない
 kasasagi 3 alter shop.kasasagi.json --db
+version=$(sed -n 's/^  "version": "\(.*\)",$/\1/p' package.json)
+grep -qF "https://github.com/yhsgw/kasasagi/blob/v$version/docs/safe-changes.md" "$work/out" || fail "alter が、この版の文書を案内していない"
 kasasagi 0 alter shop.kasasagi.json --db --include column:orders.ordered_at
 sql_postgres <"$work/out"
 kasasagi 0 compare shop.kasasagi.json --db

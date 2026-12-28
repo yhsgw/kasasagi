@@ -20,7 +20,8 @@
 | `src/cli` | `check`、`ddl`、`compare`、`alter` のコマンド |
 | `src/server` | ローカルサーバー、ファイルの読み書き、DB への接続 |
 | `src/web` | 画面 |
-| `src/i18n` | 画面、比べた結果、設計の指摘、変換と取り込みの知らせ、サーバーの返す失敗の文と、値を入れて文にする部品。日本語は `ja.ts`、英語は `en.ts` にあります |
+| `src/i18n` | 画面とコマンドが出す文と、値を入れて文にする部品。日本語は `ja.ts`、英語は `en.ts` にあります |
+| `docker/messages` | 起動スクリプト `./kasasagi` が出す文 |
 | `schema` | 保存形式の JSON Schema。`src/core/schema.ts` から作ります |
 | `packaging` | 配布用のパッケージの入り口。Node.js の版を確かめて、画面かコマンドを動かします([作り方](development.md#配布用のパッケージ)) |
 

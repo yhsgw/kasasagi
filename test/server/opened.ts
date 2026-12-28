@@ -5,10 +5,10 @@ import { Places } from "../../src/server/places.ts";
 
 export async function openApp(
   file: string,
-  options: Omit<AppOptions, "places"> & { database?: Database },
+  options: Omit<AppOptions, "places" | "log"> & { database?: Database },
 ): Promise<{ app: ReturnType<typeof createApp>; id: string }> {
   const { database, ...rest } = options;
   const places = new Places();
   const { id } = await places.addFile(file, { database });
-  return { app: createApp({ places, ...rest }), id };
+  return { app: createApp({ places, log: (text) => console.error(JSON.stringify(text)), ...rest }), id };
 }
