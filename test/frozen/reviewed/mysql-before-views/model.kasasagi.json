@@ -1,0 +1,32 @@
+{
+  "format": "kasasagi",
+  "formatVersion": 3,
+  "name": "reviewed",
+  "database": "mysql",
+  "tables": [
+    {
+      "name": "mine_only",
+      "columns": [
+        { "name": "id", "type": "int" }
+      ]
+    },
+    {
+      "name": "parent",
+      "columns": [
+        { "name": "id", "type": "int" },
+        { "name": "added", "type": "int" }
+      ]
+    }
+  ],
+  "views": [
+    {
+      "name": "item_names",
+      "sql": [
+        "SELECT 1 AS id"
+      ],
+      "columns": [
+        { "name": "id" }
+      ]
+    }
+  ]
+}

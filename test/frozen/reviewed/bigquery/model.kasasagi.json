@@ -1,0 +1,118 @@
+{
+  "format": "kasasagi",
+  "formatVersion": 3,
+  "name": "reviewed",
+  "database": "bigquery",
+  "schema": "mart",
+  "tables": [
+    {
+      "name": "backup",
+      "columns": [
+        { "name": "id", "type": "INT64" }
+      ]
+    },
+    {
+      "name": "forecast",
+      "columns": [
+        { "name": "id", "type": "INT64" }
+      ]
+    },
+    {
+      "name": "mine_only",
+      "columns": [
+        { "name": "id", "type": "INT64" }
+      ]
+    },
+    {
+      "name": "odd_type",
+      "columns": [
+        { "name": "id", "type": "INT64" }
+      ]
+    },
+    {
+      "name": "orders",
+      "columns": [
+        { "name": "id", "type": "INT64", "notNull": true },
+        { "name": "created", "type": "TIMESTAMP" },
+        { "name": "name", "type": "STRING" },
+        { "name": "amount", "type": "NUMERIC" },
+        { "name": "address", "type": "STRUCT<zip STRING>" },
+        { "name": "total", "type": "FLOAT64", "default": "2" },
+        { "name": "added", "type": "INT64" }
+      ],
+      "partitionBy": "DATE(created)"
+    },
+    {
+      "name": "sheet",
+      "columns": [
+        { "name": "id", "type": "INT64" }
+      ]
+    },
+    {
+      "name": "shops",
+      "columns": [
+        { "name": "id", "type": "INT64", "notNull": true }
+      ]
+    }
+  ],
+  "views": [
+    {
+      "name": "names",
+      "sql": [
+        "SELECT id FROM mart.orders"
+      ],
+      "columns": [
+        { "name": "id", "type": "INT64" }
+      ]
+    },
+    {
+      "name": "old_names",
+      "sql": [
+        "SELECT 1 AS id"
+      ],
+      "columns": [
+        { "name": "id", "type": "INT64" }
+      ]
+    },
+    {
+      "name": "totals",
+      "materialized": true,
+      "sql": [
+        "SELECT id FROM mart.orders"
+      ],
+      "columns": [
+        { "name": "id", "type": "INT64" }
+      ]
+    },
+    {
+      "name": "unread",
+      "materialized": true,
+      "sql": [
+        "SELECT 1 AS id"
+      ],
+      "columns": [
+        { "name": "id" }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "name": "orders_customer",
+      "parent": { "table": "shops", "columns": ["id"] },
+      "child": { "table": "orders", "columns": ["id"] },
+      "childCardinality": "0..n"
+    },
+    {
+      "name": "orders_lost",
+      "parent": { "table": "shops", "columns": ["id"] },
+      "child": { "table": "orders", "columns": ["id"] },
+      "childCardinality": "0..n"
+    },
+    {
+      "name": "orders_unseen",
+      "parent": { "table": "shops", "columns": ["id"] },
+      "child": { "table": "orders", "columns": ["id"] },
+      "childCardinality": "0..n"
+    }
+  ]
+}

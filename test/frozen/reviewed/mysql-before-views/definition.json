@@ -1,0 +1,22 @@
+{
+  "format": "kasasagi-mysql-1",
+  "version": "8.4.13",
+  "database": "shop",
+  "tables": [
+    {"name":"parent","type":"BASE TABLE","engine":"InnoDB","options":"","comment":""},
+    {"name":"item_names","type":"VIEW","engine":null,"options":"","comment":""}
+  ],
+  "columns": [
+    {"table":"parent","position":23,"name":"id","type":"int","nullable":"YES","default":null,"extra":"","generation":null,"comment":"","collated":0},
+    {"table":"item_names","position":24,"name":"id","type":"int","nullable":"YES","default":null,"extra":"","generation":null,"comment":"","collated":0}
+  ],
+  "indexes": [],
+  "foreignKeys": [],
+  "checks": [],
+  "triggers": [],
+  "routines": [],
+  "events": [],
+  "globalGrants": [
+    {"type":"SELECT"}
+  ]
+}

@@ -1,0 +1,266 @@
+{
+  "type": "TABLE",
+  "tableReference": {
+    "projectId": "p",
+    "datasetId": "mart",
+    "tableId": "orders"
+  },
+  "friendlyName": "Orders",
+  "labels": {
+    "env": "dev",
+    "team": "sales"
+  },
+  "expirationTime": "1893456000000",
+  "requirePartitionFilter": true,
+  "defaultCollation": "und:ci",
+  "defaultRoundingMode": "ROUND_HALF_EVEN",
+  "encryptionConfiguration": {
+    "kmsKeyName": "k"
+  },
+  "timePartitioning": {
+    "type": "DAY",
+    "field": "created",
+    "expirationMs": "86400000"
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "id",
+        "type": "INTEGER",
+        "mode": "REQUIRED",
+        "policyTags": {
+          "names": [
+            "t"
+          ]
+        }
+      },
+      {
+        "name": "created",
+        "type": "TIMESTAMP"
+      },
+      {
+        "name": "name",
+        "type": "STRING",
+        "collation": "und:ci"
+      },
+      {
+        "name": "amount",
+        "type": "NUMERIC",
+        "roundingMode": "ROUND_HALF_EVEN"
+      },
+      {
+        "name": "address",
+        "type": "RECORD",
+        "fields": [
+          {
+            "name": "zip",
+            "type": "STRING",
+            "description": "郵便番号",
+            "defaultValueExpression": "'000'"
+          }
+        ]
+      },
+      {
+        "name": "total",
+        "type": "FLOAT",
+        "generatedColumn": {
+          "generatedMode": "GENERATED_ALWAYS",
+          "generatedExpressionInfo": {
+            "generationExpression": "amount * 2",
+            "stored": true
+          }
+        }
+      }
+    ]
+  },
+  "tableConstraints": {
+    "foreignKeys": [
+      {
+        "name": "orders_customer",
+        "referencedTable": {
+          "projectId": "p",
+          "datasetId": "other",
+          "tableId": "customers"
+        },
+        "columnReferences": [
+          {
+            "referencingColumn": "id",
+            "referencedColumn": "id"
+          }
+        ]
+      },
+      {
+        "name": "orders_lost",
+        "referencedTable": {
+          "projectId": "p",
+          "datasetId": "mart",
+          "tableId": "shops"
+        },
+        "columnReferences": [
+          {
+            "referencingColumn": "id",
+            "referencedColumn": "lost"
+          }
+        ]
+      },
+      {
+        "name": "orders_unseen",
+        "referencedTable": {
+          "projectId": "p",
+          "datasetId": "mart",
+          "tableId": "shops"
+        },
+        "columnReferences": [
+          {
+            "referencingColumn": "lost",
+            "referencedColumn": "id"
+          }
+        ]
+      }
+    ]
+  }
+}
+{
+  "type": "TABLE",
+  "tableReference": {
+    "projectId": "p",
+    "datasetId": "mart",
+    "tableId": "shops"
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "id",
+        "type": "INTEGER",
+        "mode": "REQUIRED"
+      }
+    ]
+  }
+}
+{
+  "type": "TABLE",
+  "tableReference": {
+    "projectId": "p",
+    "datasetId": "mart",
+    "tableId": "odd_type"
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "x",
+        "type": "INT64; --"
+      }
+    ]
+  }
+}
+{
+  "type": "VIEW",
+  "tableReference": {
+    "projectId": "p",
+    "datasetId": "mart",
+    "tableId": "old_names"
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "id",
+        "type": "INTEGER",
+        "mode": "REQUIRED"
+      }
+    ]
+  },
+  "view": {
+    "query": "SELECT id FROM [p:mart.orders]"
+  }
+}
+{
+  "type": "VIEW",
+  "tableReference": {
+    "projectId": "p",
+    "datasetId": "mart",
+    "tableId": "names"
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "id",
+        "type": "INTEGER",
+        "mode": "REQUIRED"
+      }
+    ]
+  },
+  "view": {
+    "query": "SELECT id FROM mart.orders",
+    "useLegacySql": false,
+    "privacyPolicy": {},
+    "userDefinedFunctionResources": [
+      {
+        "inlineCode": "x"
+      }
+    ]
+  }
+}
+{
+  "type": "MATERIALIZED_VIEW",
+  "tableReference": {
+    "projectId": "p",
+    "datasetId": "mart",
+    "tableId": "totals"
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "id",
+        "type": "INTEGER",
+        "mode": "REQUIRED"
+      }
+    ]
+  },
+  "labels": {
+    "env": "dev"
+  },
+  "materializedView": {
+    "query": "SELECT id FROM mart.orders"
+  },
+  "maxStaleness": "0-1 0 0:0:0"
+}
+{
+  "type": "MATERIALIZED_VIEW",
+  "tableReference": {
+    "projectId": "p",
+    "datasetId": "mart",
+    "tableId": "unread"
+  }
+}
+{
+  "type": "EXTERNAL",
+  "tableReference": {
+    "projectId": "p",
+    "datasetId": "mart",
+    "tableId": "sheet"
+  }
+}
+{
+  "type": "SNAPSHOT",
+  "tableReference": {
+    "projectId": "p",
+    "datasetId": "mart",
+    "tableId": "backup"
+  }
+}
+{
+  "type": "MODEL",
+  "tableReference": {
+    "projectId": "p",
+    "datasetId": "mart",
+    "tableId": "forecast"
+  }
+}
+{
+  "type": "TABLE",
+  "tableReference": {
+    "projectId": "p",
+    "datasetId": "zzz",
+    "tableId": "zother"
+  }
+}

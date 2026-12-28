@@ -1,0 +1,195 @@
+{
+  "format": "kasasagi",
+  "formatVersion": 3,
+  "name": "reviewed",
+  "database": "mariadb",
+  "tables": [
+    {
+      "name": "empty_name",
+      "columns": [
+        { "name": "id", "type": "int" }
+      ]
+    },
+    {
+      "name": "history",
+      "columns": [
+        { "name": "id", "type": "int" },
+        { "name": "added", "type": "int" }
+      ]
+    },
+    {
+      "name": "items",
+      "columns": [
+        { "name": "number", "type": "int", "default": "1" },
+        { "name": "bytes", "type": "varbinary(9)", "default": "1" },
+        { "name": "packed", "type": "varchar(900)", "default": "'x'" },
+        { "name": "old", "type": "int" },
+        { "name": "parent_id", "type": "int" },
+        { "name": "outside_id", "type": "int" },
+        { "name": "price", "type": "int" },
+        { "name": "label", "type": "int" },
+        { "name": "id", "type": "int", "notNull": true, "identity": "byDefault" },
+        { "name": "doubled", "type": "int", "default": "2" },
+        { "name": "name", "type": "varchar(20)" },
+        { "name": "touched", "type": "timestamp" }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "indexes": [
+        { "name": "items_comment", "columns": [{ "name": "label" }] },
+        { "name": "items_hidden", "columns": [{ "name": "price" }] },
+        { "name": "items_part", "columns": [{ "name": "number" }] },
+        { "name": "items_text", "columns": [{ "name": "number" }] },
+        { "name": "items_unseen", "columns": [{ "name": "number" }] }
+      ]
+    },
+    {
+      "name": "logs",
+      "columns": [
+        { "name": "id", "type": "int" }
+      ]
+    },
+    {
+      "name": "mine_only",
+      "columns": [
+        { "name": "id", "type": "int" }
+      ]
+    },
+    {
+      "name": "numbers",
+      "columns": [
+        { "name": "id", "type": "int" }
+      ]
+    },
+    {
+      "name": "odd_type",
+      "columns": [
+        { "name": "id", "type": "int" }
+      ]
+    },
+    {
+      "name": "pages",
+      "columns": [
+        { "name": "id", "type": "int" }
+      ]
+    },
+    {
+      "name": "parent",
+      "columns": [
+        { "name": "id", "type": "int", "notNull": true }
+      ],
+      "primaryKey": { "columns": ["id"] }
+    },
+    {
+      "name": "plain",
+      "columns": [
+        { "name": "id", "type": "int" }
+      ]
+    },
+    {
+      "name": "proto",
+      "columns": [
+        { "name": "id", "type": "int" }
+      ]
+    },
+    {
+      "name": "spaces",
+      "columns": [
+        { "name": "id", "type": "int" }
+      ]
+    },
+    {
+      "name": "stays",
+      "columns": [
+        { "name": "room", "type": "int" },
+        { "name": "since", "type": "date" },
+        { "name": "until", "type": "date" }
+      ]
+    }
+  ],
+  "views": [
+    {
+      "name": "aliased",
+      "sql": [
+        "select `shop`.`id` AS `id` from `shop`.`parent` `shop`"
+      ],
+      "columns": [
+        { "name": "id", "type": "int" }
+      ]
+    },
+    {
+      "name": "item_names",
+      "sql": [
+        "select `items`.`name` AS `name` from `items`"
+      ],
+      "columns": [
+        { "name": "name", "type": "varchar(20)" }
+      ]
+    },
+    {
+      "name": "no_columns",
+      "sql": [
+        "select 1 AS `id`"
+      ],
+      "columns": [
+        { "name": "id" }
+      ]
+    },
+    {
+      "name": "unlisted",
+      "sql": [
+        "SELECT 1 AS id"
+      ],
+      "columns": [
+        { "name": "id" }
+      ]
+    },
+    {
+      "name": "unread",
+      "sql": [
+        "SELECT 1 AS id"
+      ],
+      "columns": [
+        { "name": "id", "type": "int" }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "name": "items_action",
+      "parent": { "table": "parent", "columns": ["id"] },
+      "child": { "table": "items", "columns": ["parent_id"] },
+      "childCardinality": "0..n",
+      "onDelete": "cascade"
+    },
+    {
+      "name": "items_lost",
+      "parent": { "table": "parent", "columns": ["id"] },
+      "child": { "table": "items", "columns": ["number"] },
+      "childCardinality": "0..n"
+    },
+    {
+      "name": "items_lost_column",
+      "parent": { "table": "parent", "columns": ["id"] },
+      "child": { "table": "items", "columns": ["number"] },
+      "childCardinality": "0..n"
+    },
+    {
+      "name": "items_outside",
+      "parent": { "table": "parent", "columns": ["id"] },
+      "child": { "table": "items", "columns": ["number"] },
+      "childCardinality": "0..n"
+    },
+    {
+      "name": "items_parent",
+      "parent": { "table": "parent", "columns": ["id"] },
+      "child": { "table": "items", "columns": ["parent_id"] },
+      "childCardinality": "0..n"
+    },
+    {
+      "name": "items_unseen_child",
+      "parent": { "table": "parent", "columns": ["id"] },
+      "child": { "table": "items", "columns": ["number"] },
+      "childCardinality": "0..n"
+    }
+  ]
+}

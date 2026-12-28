@@ -1,0 +1,20 @@
+{
+  "formatVersion": 1,
+  "reviewed": [
+    {
+      "id": "note:constraintOption:guests.guests_stay_fkey",
+      "fingerprint": "sha256:fbcd1c589741b7100443c5014afbb037785fe92e6c6e8f716be132127a5bb454",
+      "memo": ""
+    },
+    {
+      "id": "note:constraintOption:stays.stays_key",
+      "fingerprint": "sha256:fbcd1c589741b7100443c5014afbb037785fe92e6c6e8f716be132127a5bb454",
+      "memo": ""
+    },
+    {
+      "id": "note:constraintOption:stays.stays_parent_fkey",
+      "fingerprint": "sha256:f89bba62ad7fc9a320d91be0b337615271e76280bb641f52d97e16cb20c2025e",
+      "memo": ""
+    }
+  ]
+}

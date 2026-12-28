@@ -1,0 +1,3 @@
+["note:constraintOption:guests.guests_stay_fkey","[\"constraintOption\",\"期間の指定(WITHOUT OVERLAPS / PERIOD)\"]"]
+["note:constraintOption:stays.stays_key","[\"constraintOption\",\"期間の指定(WITHOUT OVERLAPS / PERIOD)\"]"]
+["note:constraintOption:stays.stays_parent_fkey","[\"constraintOption\",\"NOT VALID\\nNOT ENFORCED\"]"]

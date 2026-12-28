@@ -1,0 +1,201 @@
+{
+  "format": "kasasagi",
+  "formatVersion": 3,
+  "name": "reviewed",
+  "database": "postgresql",
+  "schema": "public",
+  "domains": [
+    { "name": "email", "type": "varchar(100)" },
+    { "name": "plain", "type": "integer" },
+    { "name": "strict_code", "type": "text" }
+  ],
+  "tables": [
+    {
+      "name": "child",
+      "columns": [
+        { "name": "id", "type": "integer", "notNull": true },
+        { "name": "other", "type": "integer" },
+        { "name": "extra", "type": "integer" },
+        { "name": "added", "type": "integer" }
+      ]
+    },
+    {
+      "name": "customized",
+      "columns": [
+        { "name": "id", "type": "integer", "notNull": true, "identity": "always" }
+      ]
+    },
+    {
+      "name": "far",
+      "columns": [
+        { "name": "id", "type": "integer" }
+      ]
+    },
+    {
+      "name": "items",
+      "columns": [
+        { "name": "id", "type": "integer", "notNull": true },
+        { "name": "parent_id", "type": "integer" },
+        { "name": "parent_other", "type": "integer" },
+        { "name": "other_id", "type": "integer" },
+        { "name": "code", "type": "text" },
+        { "name": "label", "type": "text" },
+        { "name": "mail", "domain": "email" },
+        { "name": "strict", "domain": "strict_code" },
+        { "name": "number", "domain": "plain" },
+        { "name": "feeling", "type": "public.mood" },
+        { "name": "price", "type": "integer" },
+        { "name": "doubled", "type": "integer", "default": "2" },
+        { "name": "during", "type": "tstzrange" }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "uniques": [
+        { "name": "items_code_key", "columns": ["code"] },
+        { "name": "items_id_key", "columns": ["id"] },
+        { "name": "items_label_key", "columns": ["label"] }
+      ],
+      "indexes": [
+        { "name": "items_broken", "columns": [{ "name": "code" }] },
+        { "name": "items_expr", "columns": [{ "name": "id" }] },
+        { "name": "items_hash", "columns": [{ "name": "id" }] },
+        { "name": "items_include", "columns": [{ "name": "code" }] },
+        { "name": "items_nulls", "unique": true, "columns": [{ "name": "code", "order": "desc" }] },
+        { "name": "items_part", "columns": [{ "name": "id" }] },
+        { "name": "items_pattern", "columns": [{ "name": "id" }] },
+        { "name": "items_stored", "columns": [{ "name": "code" }] }
+      ]
+    },
+    {
+      "name": "logs",
+      "columns": [
+        { "name": "at", "type": "date", "notNull": true }
+      ]
+    },
+    {
+      "name": "logs_2026",
+      "columns": [
+        { "name": "id", "type": "integer" }
+      ]
+    },
+    {
+      "name": "loose_seq",
+      "columns": [
+        { "name": "id", "type": "integer" }
+      ]
+    },
+    {
+      "name": "mine_only",
+      "columns": [
+        { "name": "id", "type": "integer" }
+      ]
+    },
+    {
+      "name": "odd_type",
+      "columns": [
+        { "name": "id", "type": "integer" }
+      ]
+    },
+    {
+      "name": "parent",
+      "columns": [
+        { "name": "id", "type": "integer", "notNull": true },
+        { "name": "other", "type": "integer" }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "uniques": [
+        { "name": "parent_id_other_key", "columns": ["id", "other"] }
+      ]
+    },
+    {
+      "name": "quick",
+      "columns": [
+        { "name": "id", "type": "integer" }
+      ]
+    },
+    {
+      "name": "stored",
+      "columns": [
+        { "name": "id", "type": "integer" }
+      ]
+    }
+  ],
+  "views": [
+    {
+      "name": "barrier",
+      "sql": [
+        "SELECT 1 AS id"
+      ],
+      "columns": [
+        { "name": "id", "type": "integer" }
+      ]
+    },
+    {
+      "name": "cached",
+      "materialized": true,
+      "sql": [
+        "SELECT 1 AS id,",
+        "    'x'::text AS code"
+      ],
+      "columns": [
+        { "name": "id", "type": "integer" },
+        { "name": "code", "type": "text" }
+      ]
+    },
+    {
+      "name": "defaulted",
+      "sql": [
+        "SELECT 1 AS id,",
+        "    'x'::text AS code"
+      ],
+      "columns": [
+        { "name": "id", "type": "integer" },
+        { "name": "code", "type": "text" }
+      ]
+    },
+    {
+      "name": "item_names",
+      "sql": [
+        "SELECT 'x'::text AS code"
+      ],
+      "columns": [
+        { "name": "code", "type": "text" }
+      ]
+    },
+    {
+      "name": "no_columns",
+      "sql": [
+        "SELECT"
+      ],
+      "columns": [
+        { "name": "id" }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "name": "items_action_fkey",
+      "parent": { "table": "parent", "columns": ["id", "other"] },
+      "child": { "table": "items", "columns": ["parent_id", "parent_other"] },
+      "childCardinality": "0..n",
+      "onDelete": "setNull"
+    },
+    {
+      "name": "items_late_fkey",
+      "parent": { "table": "parent", "columns": ["id"] },
+      "child": { "table": "items", "columns": ["parent_id"] },
+      "childCardinality": "0..n"
+    },
+    {
+      "name": "items_other_fkey",
+      "parent": { "table": "parent", "columns": ["id"] },
+      "child": { "table": "items", "columns": ["parent_id"] },
+      "childCardinality": "0..n"
+    },
+    {
+      "name": "items_parent_fkey",
+      "parent": { "table": "parent", "columns": ["id"] },
+      "child": { "table": "items", "columns": ["parent_id"] },
+      "childCardinality": "0..n"
+    }
+  ]
+}

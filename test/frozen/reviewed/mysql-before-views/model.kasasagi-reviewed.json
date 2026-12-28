@@ -1,0 +1,20 @@
+{
+  "formatVersion": 1,
+  "reviewed": [
+    {
+      "id": "column:parent.added",
+      "fingerprint": "sha256:d4360107237671a6611293a66032c93dd41d0be7aff551a6badb7c86b4f99933",
+      "memo": ""
+    },
+    {
+      "id": "table:mine_only",
+      "fingerprint": "sha256:598fcffdbb25d36be5e116718cae68b1241dc7afb41ac47e2e694af42abb57f8",
+      "memo": ""
+    },
+    {
+      "id": "view:item_names",
+      "fingerprint": "sha256:94e666f1a882eb743f564fbf3b69979ddafd1988a7e077f5c5740a85ed684c23",
+      "memo": ""
+    }
+  ]
+}
