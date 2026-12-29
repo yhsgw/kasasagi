@@ -101,8 +101,10 @@ export const test = base.extend<{ workspace: Workspace }>({
     page.on("pageerror", (e) => problems.push(e.message));
     page.on("console", (m) => {
       if (m.type() !== "error" || /status of (4|502)|ERR_CONNECTION_REFUSED/.test(m.text())) return;
-      // 画面は 1 秒ごとにサーバーにたずねるので、テストがサーバーを止めた瞬間の要求は、途中で切れることがある
-      if (workspace.stopped && /ERR_CONNECTION_RESET|ERR_EMPTY_RESPONSE/.test(m.text())) return;
+      // 画面は 1 秒ごとに版をたずねるので、テストがサーバーを止めた瞬間に、その要求が途中で切れることがある。
+      // エラーの名前は、切れた時機で変わる
+      if (workspace.stopped && m.location().url.endsWith("/revision") && m.text().includes("net::ERR_"))
+        return;
       problems.push(m.text());
     });
     // 自分のサーバー以外への通信があれば、失敗にする
