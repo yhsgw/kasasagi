@@ -4,6 +4,16 @@ What changed for users in each version. From 0.2.0 on, each version is described
 
 利用者から見て変わったことを、版ごとに書きます。`0.x` の間は、使い方が変わる変更(引数、終了コード、保存形式、対応する Node.js)で真ん中の数字を、ほかの変更で最後の数字を上げます。
 
+## 0.2.2(unreleased / 未公開)
+
+### English
+
+- The documentation now explains how to verify the certificate of a MySQL or MariaDB server that uses a public certificate authority: set `MYSQL_SSL_CA` to `system`. **With `compare --db`, the certificate isn't verified unless you set `MYSQL_SSL_CA`.** The [command reference](docs/en/commands.md) also said that connections are encrypted “if possible”. In fact they are always encrypted, and kasasagi can't connect to a server that doesn't support encryption.
+
+### 日本語
+
+- MySQL と MariaDB で、公的な認証局を使う DB の証明書を確かめる方法を、文書に書きました。`MYSQL_SSL_CA` に `system` を指定します。**`compare --db` は、`MYSQL_SSL_CA` を指定しないと、証明書を確かめません。** また、[コマンドの説明](docs/commands.md)に「使えるときは暗号化します」と書いていましたが、実際はいつも暗号化し、対応していないサーバーにはつながりません。説明を直しました。
+
 ## 0.2.1(2026-12-29)
 
 ### English

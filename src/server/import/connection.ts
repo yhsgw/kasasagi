@@ -60,7 +60,7 @@ export function withoutConnection(message: string, input: ConnectionInput = {}):
  */
 export async function readAuthority(variable: string): Promise<string | undefined> {
   const path = process.env[variable];
-  // system は、libpq で「OS が信頼する認証局を使う」という意味の値
+  // system は、libpq にある値。ここでは OS の一覧ではなく、指定がないときと同じ、Node.js が信頼する認証局を使う
   if (!path || path === "system") return undefined;
   const text = await readFile(path, "utf8").catch(() => "");
   if (text.includes("-----BEGIN CERTIFICATE-----")) return text;

@@ -16,8 +16,8 @@
     "ja": "45c7f9e1338738a2"
   },
   "commands": {
-    "en": "2dd88e478f893d60",
-    "ja": "1636ee202ab1ae70"
+    "en": "3e7fb18e2a765334",
+    "ja": "10e09d6410d7e7ba"
   },
   "safe-changes": {
     "en": "e273cc9dac816648",
@@ -44,12 +44,12 @@
     "ja": "807cf92ea8634871"
   },
   "databases/mariadb": {
-    "en": "77a95aee3bb7c2c4",
-    "ja": "23da578eb2127ac4"
+    "en": "b44c8e1176629fc0",
+    "ja": "c9f1c6a84856f616"
   },
   "databases/mysql": {
-    "en": "d4680b982cf23658",
-    "ja": "7d3d3ba8d3234945"
+    "en": "643df60e4eeb0301",
+    "ja": "eff24e331902f126"
   },
   "databases/postgresql": {
     "en": "311d1c9cac0c4124",

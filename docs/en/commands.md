@@ -73,7 +73,10 @@ kasasagi compare myapp.kasasagi.json --db
 
 - **Passwords aren't accepted as arguments.** Pass them in an environment variable (`PGPASSWORD` or `MYSQL_PWD`) or, for PostgreSQL, in `~/.pgpass`. Connection strings such as `postgres://…` aren't accepted either.
 - For PostgreSQL, the schema that is compared is the one in the model (`public` if there is none). Change it with `--schema <name>`.
-- For PostgreSQL, `PGSSLMODE` determines whether the connection is encrypted. For MySQL and MariaDB, the connection is encrypted if possible. The server certificate is verified only if you specify `MYSQL_SSL_CA`.
+- For PostgreSQL, `PGSSLMODE` determines whether the connection is encrypted.
+- For MySQL and MariaDB, the connection is always encrypted, so you can't compare with a database that doesn't support encryption. **The server certificate isn't verified unless you set `MYSQL_SSL_CA`.** What to set it to depends on the database's certificate:
+  - From a private certificate authority: the CA certificate file.
+  - From a public certificate authority: `system`. The certificate is checked against the authorities that Node.js trusts, which is normally the list that comes with Node.js. Authorities you've added to your operating system aren't used, so for something like a company-internal authority, specify the CA certificate file.
 - To compare with a database on the same computer, specify `localhost` as the host. If you run kasasagi in a container, you need [a different setting](container.md#databases-on-localhost).
 - If no tables are visible on the other side, nothing is compared and the exit code is 2.
 
