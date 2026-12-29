@@ -20,8 +20,18 @@ import {
   updateTable,
 } from "../../src/core/edit.ts";
 import { parseModel, serializeModel } from "../../src/core/file.ts";
+import { type Box, tableSize } from "../../src/core/geometry.ts";
 import { placeAdded } from "../../src/core/layout.ts";
-import { type Domain, type Model, relationKey, type Table } from "../../src/core/model.ts";
+import {
+  type Domain,
+  emptyModel,
+  type Item,
+  itemsOf,
+  type Model,
+  type Position,
+  relationKey,
+  type Table,
+} from "../../src/core/model.ts";
 import {
   addUnchecked,
   bring,
@@ -88,7 +98,9 @@ class Screen {
     const plan = this.plan(...pairs);
     const ids = choose(plan, new Set(), [...plan.differences.keys()].filter(wanted));
     expect(ids.size).toBeGreaterThan(0);
-    return this.edit((m) => adopt(plan, m, ids, (x) => placeReturned(x, plan.other.model)).model);
+    return this.edit(
+      (m) => adopt(plan, m, ids, (x) => placeReturned(x, plan.other.model, this.present)).model,
+    );
   }
 }
 const all = () => true;
@@ -407,6 +419,104 @@ describe("選んで戻す", () => {
   });
 });
 
+describe("消えたものを戻す場所", () => {
+  // 中身が同じだと、改名の候補になる
+  const table = (name: string): Table => ({ name, columns: [{ name: `${name}_id`, type: "bigint" }] });
+  /** 名前と位置だけの図 */
+  const chart = (places: Model["layout"]): Model =>
+    startLineage({ ...emptyModel("x"), tables: Object.keys(places).map(table), layout: places });
+  const without =
+    (...names: string[]) =>
+    (m: Model) =>
+      names.reduce(deleteItem, m);
+  const plus = (places: Model["layout"]) => (m: Model) => ({
+    ...m,
+    tables: [...m.tables, ...Object.keys(places).map(table)],
+    layout: { ...m.layout, ...places },
+  });
+  const back = (s: Screen, ...names: string[]) => {
+    const before = s.present;
+    s.revert((id) => names.some((name) => id === `table:${name}`));
+    // 今あるものは、どれも動かさない
+    expect(s.present.layout).toMatchObject(before.layout);
+    return s.present;
+  };
+  const collide = (m: Model, a: string, b: string): boolean => {
+    const [p, q] = [a, b].map((name) => {
+      const item = itemsOf(m).find((t) => t.name === name) as Item;
+      return { ...(m.layout[name] as Position), ...tableSize(m, item, "both") };
+    }) as [Box, Box];
+    return p.x < q.x + q.width && q.x < p.x + p.width && p.y < q.y + q.height && q.y < p.y + p.height;
+  };
+  const far = (m: Model, name: string, from: Position) =>
+    Math.hypot((m.layout[name]?.x ?? 0) - from.x, (m.layout[name]?.y ?? 0) - from.y);
+
+  test("前の位置が空いていれば、近くに新しいものがあっても、前の位置に戻す", () => {
+    const start = chart({ a: { x: 0, y: 0 }, b: { x: 600, y: 0 } });
+    const s = new Screen(start).outside((m) => plus({ n: { x: 600, y: 60 } })(without("b")(m)));
+    expect(back(s, "b").layout.b).toEqual({ x: 600, y: 0 });
+  });
+
+  test("テーブルやビューがふさいでいれば、前の位置に近い、空いた場所に戻す", () => {
+    const start = chart({ a: { x: 0, y: 0 }, b: { x: 600, y: 0 } });
+    const view = (m: Model): Model => ({
+      ...m,
+      views: [{ name: "n", sql: ["SELECT 1"], columns: [] }],
+      layout: { ...m.layout, n: { x: 620, y: 10 } },
+    });
+    for (const change of [plus({ n: { x: 620, y: 10 } }), view]) {
+      const m = back(
+        new Screen(start).outside((x) => change(without("b")(x))),
+        "b",
+      );
+      expect(m.layout.b).not.toEqual({ x: 600, y: 0 });
+      expect(collide(m, "b", "n")).toBe(false);
+      expect(far(m, "b", { x: 600, y: 0 })).toBeLessThan(250);
+    }
+  });
+
+  test("まとめて戻すとき、空いている前の位置は、そこにあったもののために取っておく", () => {
+    // a の前の位置はふさがり、上には c があるので、いちばん近い空きは b の前の位置になる
+    const start = chart({ a: { x: 0, y: 0 }, b: { x: 0, y: 120 }, c: { x: 0, y: -120 } });
+    const s = new Screen(start).outside((m) => plus({ n: { x: 0, y: 0 } })(without("a", "b")(m)));
+    const m = back(s, "a", "b");
+    expect(m.layout.b).toEqual({ x: 0, y: 120 });
+    for (const [x, y] of [
+      ["a", "b"],
+      ["a", "n"],
+      ["b", "n"],
+    ] as const)
+      expect(collide(m, x, y)).toBe(false);
+  });
+
+  test("ふさがっていたものどうしも重ねない", () => {
+    // 前の位置がほとんど同じなので、いちばん近い空きも同じになる
+    const start = chart({ a: { x: 0, y: 0 }, b: { x: 10, y: 0 }, c: { x: 2000, y: 0 } });
+    const s = new Screen(start).outside((m) => plus({ n: { x: 0, y: 0 } })(without("a", "b")(m)));
+    const m = back(s, "a", "b");
+    expect([collide(m, "a", "b"), collide(m, "a", "n"), collide(m, "b", "n")]).toEqual([false, false, false]);
+  });
+
+  test("消える前から重なっていた相手は、ふさがっているとみなさない", () => {
+    const start = chart({ a: { x: 0, y: 0 }, b: { x: 20, y: 10 }, c: { x: 40, y: 20 } });
+    expect(back(new Screen(start).outside(without("b")), "b").layout).toEqual(start.layout);
+    expect(back(new Screen(start).outside(without("b", "c")), "b", "c").layout).toEqual(start.layout);
+    // 相手を自分が改名していても、同じものだと分かる
+    const renamed = new Screen(start).outside(without("b")).edit((m) => renameTable(m, "a", "z"));
+    expect(back(renamed, "b").layout.b).toEqual({ x: 20, y: 10 });
+    // 前からの相手のほかに、新しいものがふさいでいれば、どれとも重ねない
+    const more = new Screen(start).outside((m) => plus({ n: { x: 20, y: 10 } })(without("b")(m)));
+    const m = back(more, "b");
+    for (const name of ["a", "c", "n"]) expect(collide(m, "b", name), name).toBe(false);
+  });
+
+  test("前は離れていた相手が、あとで前の位置に動いていれば、重ねない", () => {
+    const start = chart({ a: { x: 0, y: 0 }, b: { x: 600, y: 0 } });
+    const s = new Screen(start).outside(without("b")).edit((m) => moveTables(m, { a: { x: 600, y: 0 } }));
+    expect(collide(back(s, "b"), "a", "b")).toBe(false);
+  });
+});
+
 // 種を理由に入れるので、失敗したら同じ種で繰り返せる
 describe("どんな変更でも", () => {
   const mineOnly = { name: "zz_mine", columns: [{ name: "id", type: "integer" }] };
@@ -442,7 +552,7 @@ describe("どんな変更でも", () => {
         new Set(),
         [...plan.differences.keys()].filter((id) => !id.includes(mineOnly.name)),
       );
-      s.edit((m) => adopt(plan, m, ids, (x) => placeReturned(x, plan.other.model)).model);
+      s.edit((m) => adopt(plan, m, ids, (x) => placeReturned(x, plan.other.model, s.present)).model);
       const left = [...s.plan(...pairs).differences.keys()];
       if (left.length > 1) return;
       s.edit((m) => (s.remaining ? returnMoved(m, s.remaining) : m));

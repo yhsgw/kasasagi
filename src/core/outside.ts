@@ -5,7 +5,7 @@ import { type Message, message } from "../i18n/message.ts";
 import { countItems } from "./changes.ts";
 import { numbersOf, renamesBetween } from "./compare/lineage.ts";
 import { visible } from "./compare/safe-text.ts";
-import { placeAdded, placeArrived } from "./layout.ts";
+import { placeAdded, placeArrived, placeBack } from "./layout.ts";
 import { type Item, itemsOf, type Model, own, type Position, relationKey } from "./model.ts";
 import { serializeModel, writeDomain, writeRelation, writeTable, writeView } from "./serialize.ts";
 import { stillThere, tracesOf } from "./traces.ts";
@@ -110,14 +110,18 @@ export interface Unchecked {
   moves: ReadonlyMap<number, { from: Position; to: Position }>;
 }
 
+/** 今の名前から、確認したときの名前を引く。その名前のものを人が改名していれば、別のものなので空にする */
+function earlierNames(now: Model, base: Model): (name: string) => string {
+  const renamed = renamesBetween(now, base).tables;
+  const taken = new Set(renamed.values());
+  return (name) => renamed.get(name) ?? (taken.has(name) ? "" : name);
+}
+
 /** 反映した変更を足す。before は反映する前、after は反映したあとの画面の内容 */
 export function addUnchecked(earlier: Unchecked | undefined, before: Model, after: Model): Unchecked {
   const base = earlier?.base ?? before;
   const moves = new Map(earlier?.moves);
-  const renamed = renamesBetween(after, base).tables;
-  const taken = new Set(renamed.values());
-  /** 確認したときの名前。その名前のものを人が改名していれば、別のもの */
-  const earlierName = (name: string) => renamed.get(name) ?? (taken.has(name) ? "" : name);
+  const earlierName = earlierNames(after, base);
   for (const [name, { id }] of numbersOf(after)) {
     const [was, to] = [own(before.layout, name), own(after.layout, name)];
     const from = own(base.layout, earlierName(name));
@@ -185,14 +189,12 @@ export function returnMoved(model: Model, { moved }: Pick<Remaining, "moved">): 
   return { ...model, layout: { ...model.layout, ...Object.fromEntries(places) } };
 }
 
-/** 消えたものを戻すときの置き場所。確認したときの位置に置き、分からないものは空いた場所に置く */
-export function placeReturned(model: Model, base: Model): Model {
-  const known = itemsOf(model).flatMap(({ name }): [string, Position][] => {
-    const position = own(model.layout, name) ?? own(base.layout, name);
-    return position ? [[name, position]] : [];
-  });
-  return placeAdded({ ...model, layout: Object.fromEntries(known) });
-}
+/**
+ * 消えたものを戻すときの置き場所。確認したときの位置に置き、ふさがっていれば、その近くに置く。
+ * present は、戻す前の画面の内容。位置の分からないものは、空いた場所に置く
+ */
+export const placeReturned = (model: Model, base: Model, present: Model): Model =>
+  placeAdded(placeBack(model, base, earlierNames(present, base)));
 
 const SHOWN = 5;
 

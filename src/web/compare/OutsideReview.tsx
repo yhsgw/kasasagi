@@ -100,7 +100,7 @@ export function OutsideReview(props: {
                 mine={mine}
                 waiting={state.stale}
                 onAdopt={props.onRevert}
-                place={(m) => placeReturned(m, base)}
+                place={(m) => placeReturned(m, base, mine)}
                 onDone={state.renamed}
                 onClosed={focus}
               />

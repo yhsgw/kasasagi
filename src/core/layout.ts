@@ -327,6 +327,42 @@ export function placeArrived(file: Model, shown: Model["layout"]): Model {
   return placeAdded({ ...file, layout: Object.fromEntries(kept) });
 }
 
+const overlaps = (a: Box, b: Box): boolean =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+/**
+ * 消えていたものを、前の図 base での位置に戻す。ほかのものは動かさない。その間に別のものがふさいでいれば、
+ * 近くの空いた場所に置く。前の図でも重なっていた相手は、ふさいでいるとみなさない。
+ * earlierName は、今の名前から、前の図での名前を引く。base にもないものは、置かずに残す
+ */
+export function placeBack(model: Model, base: Model, earlierName: (name: string) => string): Model {
+  const items = itemsOf(model);
+  const before = new Map(itemsOf(base).map((t) => [t.name, boxOf(base, t)]));
+  const placed = items.filter((t) => own(model.layout, t.name) !== undefined);
+  const present = placed.map((t) => ({ box: boxOf(model, t), was: before.get(earlierName(t.name)) }));
+  const layout = { ...model.layout };
+  const taken = present.map(({ box }) => box);
+  const blocked: { name: string; box: Box }[] = [];
+  for (const t of items) {
+    const [was, position] = [before.get(t.name), own(base.layout, t.name)];
+    if (own(model.layout, t.name) !== undefined || !was || !position) continue;
+    const box = { ...position, ...tableSize(model, t, "both") };
+    if (present.some((p) => overlaps(p.box, box) && !(p.was && overlaps(p.was, was))))
+      blocked.push({ name: t.name, box });
+    else {
+      layout[t.name] = position;
+      taken.push(box);
+    }
+  }
+  // 前の位置に戻れるものを先に置いてから、残りの場所を探す
+  for (const { name, box } of blocked) {
+    const p = nearestFree(taken, box, box);
+    layout[name] = { x: Math.round(p.x), y: Math.round(p.y) };
+    taken.push({ ...box, ...layout[name] });
+  }
+  return { ...model, layout };
+}
+
 /** 並べ直す。names が 2 つ以上ならそれだけを、そうでなければ全体を並べる */
 export function arrange(model: Model, names: readonly string[]): Model {
   if (names.length < 2) return { ...model, layout: autoLayout(model) };
