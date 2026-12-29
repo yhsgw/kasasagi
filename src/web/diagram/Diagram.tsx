@@ -175,6 +175,15 @@ function OverviewNames({ container }: { container: RefObject<HTMLDivElement | nu
   return null;
 }
 
+/** 頼んだあとで、利用者がほかの欄に移っていたら、何もしないようにする。欄が消えただけなら、移ったとはみなさない */
+function unlessLeft(move: () => void): () => void {
+  const from = document.activeElement;
+  return () => {
+    const now = document.activeElement;
+    if (now === from || now === document.body) move();
+  };
+}
+
 export function Diagram(props: DiagramProps) {
   const {
     model,
@@ -473,6 +482,14 @@ export function Diagram(props: DiagramProps) {
     [reveal],
   );
 
+  /** 図を動かせるようになる前に頼まれた動かし方。最後の 1 つだけを覚え、ほかの動かし方をしたら忘れる */
+  const waiting = useRef<() => void>(undefined);
+  /** 図を動かす。まだ動かせなければ、動かせるようになったときに動かす */
+  const whenReady = useCallback((move: () => void) => {
+    if (flow.current) move();
+    else waiting.current = move;
+  }, []);
+
   // 図を動かす依頼は、モデルや編集欄の変更と一緒に画面へ反映し、その直後の effect で済ませる。
   // この時点で、図は新しいテーブルを、DOM は編集欄が開いたあとの広さを持っている。次の描画まで
   // 待つと、その前に名前が変わったり別の操作が来たりしたときに、対象を見失う
@@ -481,35 +498,20 @@ export function Diagram(props: DiagramProps) {
     if (!changed) return;
     const linked = model.relations.filter((r) => changed.relations.includes(relationKey(r)));
     const names = [...changed.tables, ...linked.flatMap((r) => [r.parent.table, r.child.table])];
-    revealAll(names);
     // 使っていた欄が、戻したことで消えたとき
     if (document.activeElement === document.body) container.current?.focus({ preventScroll: true });
+    whenReady(unlessLeft(() => revealAll(names)));
   }, [changed]);
 
-  /** 図を動かせるようになる前に頼まれた、見せるテーブル。最後の 1 つだけを覚え、ほかの動かし方をしたら忘れる */
-  const waiting = useRef<string>(undefined);
   const [shown, setShown] = useState<{ name: string }>();
   useEffect(() => {
-    if (!shown) return;
-    if (flow.current) reveal(shown.name);
-    else waiting.current = shown.name;
-  }, [shown, reveal]);
+    if (shown) whenReady(() => reveal(shown.name));
+  }, [shown, reveal, whenReady]);
 
   const [goal, setGoal] = useState<{ name: string; column?: string | undefined }>();
   useEffect(() => {
     const area = container.current;
-    const node = goal && flow.current?.getNode(goal.name);
-    if (!node || !area || !flow.current) return;
-    const zoom = Math.min(Math.max(flow.current.getZoom(), READABLE.min), READABLE.max);
-    const [width, height] = [node.width ?? 0, node.height ?? 0];
-    // 図より背の高いテーブルは上端から、カラムを探したときはその行を中央に出す
-    const row = goal.column === undefined ? undefined : columnOffset(node.data.columns, goal.column);
-    const top = Math.min(height / 2, area.offsetHeight / 2 / zoom - 12);
-    centerAt(node.position.x + width / 2, node.position.y + (row ?? top), zoom);
-
-    // 続けて打つキーが前の欄に入らないよう、まず図に移る。画面の外にあったテーブルは、図が動いた
-    // あとで描かれるので、少しの間だけ待つ。その間にほかへ移っていたら、フォーカスを奪わない
-    area.focus({ preventScroll: true });
+    if (!goal || !area) return;
     let frame = 0;
     const focus = (left: number) => {
       if (document.activeElement !== area) return;
@@ -517,9 +519,26 @@ export function Diagram(props: DiagramProps) {
       if (drawn) drawn.focus({ preventScroll: true });
       else if (left > 0) frame = requestAnimationFrame(() => focus(left - 1));
     };
-    focus(30);
+    const move = () => {
+      const node = flow.current?.getNode(goal.name);
+      if (!node || !flow.current) return;
+      const zoom = Math.min(Math.max(flow.current.getZoom(), READABLE.min), READABLE.max);
+      const [width, height] = [node.width ?? 0, node.height ?? 0];
+      // 図より背の高いテーブルは上端から、カラムを探したときはその行を中央に出す
+      const row = goal.column === undefined ? undefined : columnOffset(node.data.columns, goal.column);
+      const top = Math.min(height / 2, area.offsetHeight / 2 / zoom - 12);
+      centerAt(node.position.x + width / 2, node.position.y + (row ?? top), zoom);
+
+      // 続けて打つキーが前の欄に入らないよう、まず図に移る。画面の外にあったテーブルは、図が動いた
+      // あとで描かれるので、少しの間だけ待つ。その間にほかへ移っていたら、フォーカスを奪わない
+      area.focus({ preventScroll: true });
+      focus(30);
+    };
+    // まだ動かせないときも、続けて打つキーが前の欄に入らないよう、図には先に移っておく
+    if (!flow.current) area.focus({ preventScroll: true });
+    whenReady(unlessLeft(move));
     return () => cancelAnimationFrame(frame);
-  }, [goal, centerAt]);
+  }, [goal, centerAt, whenReady]);
 
   // 標準の全体表示(fitView)は、全テーブルの実測が済むまで保留される。テーブルは選択や移動で
   // 未測定に戻り、画面の外では測られないので、計算で決めた寸法を使って自分で合わせる
@@ -615,11 +634,11 @@ export function Diagram(props: DiagramProps) {
       edgeTypes={edgeTypes}
       onInit={(instance) => {
         flow.current = instance;
-        const name = waiting.current;
+        const move = waiting.current;
         waiting.current = undefined;
         showFirst();
-        // なくなったテーブルなら、何もしない
-        if (name !== undefined) reveal(name);
+        // 見せるテーブルがなくなっていれば、何もしない
+        move?.();
         // 開いてすぐ、図のキー操作を使えるようにする
         if (document.activeElement === document.body) container.current?.focus({ preventScroll: true });
       }}
