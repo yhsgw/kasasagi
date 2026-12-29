@@ -81,6 +81,7 @@ If you want to keep kasasagi isolated, for example when you handle files you don
 - `PGPASSWORD` and `MYSQL_PWD` aren't passed on to a browser that is opened automatically.
 - When the screen shows why a connection failed, the host, user name, and password you entered, and IP addresses, are hidden.
 - Names and comments read from databases and files are always displayed as plain text. In comparison results, control characters and characters that change the direction of text are shown in a visible form.
+- To notice when an open file changes elsewhere, a tab you can see asks this server for the version of the file (a hash of its contents) every second. It can only ask about models that are already open, and the token and the location are checked in the same way as for reading and writing.
 - The app doesn't send usage data, and doesn't load any part of the screen from external servers. The internet is used only when you install the package from npm, when the Docker image is built, and when you connect to a database over the internet.
 
 ### Files you can open
@@ -113,7 +114,7 @@ If you want to keep kasasagi isolated, for example when you handle files you don
 ### Files
 
 - A file is replaced only after everything has been written to a temporary file, so the original isn't damaged if saving is interrupted.
-- If the file was changed elsewhere after you opened it, you are told before it is overwritten.
+- If the file was changed elsewhere after you opened it, you are told before it is overwritten. The screen shows such changes automatically only when you have no unsaved edits, or when all you did was move tables in the diagram.
 - For a symbolic link, the target file is rewritten, and the link stays a link. A link whose target doesn't exist and a link that points back to itself are refused, not treated as “file not found”.
 - If kasasagi is interrupted, it deletes unfinished temporary files before it exits. It deletes only the ones that it created itself in that run.
 

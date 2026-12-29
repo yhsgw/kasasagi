@@ -8,12 +8,14 @@ What changed for users in each version. From 0.2.0 on, each version is described
 
 ### English
 
+- **When an open model's file changes elsewhere, the diagram now updates by itself within about a second.** This covers changes made by `git pull`, another editor, an AI agent, or another kasasagi tab. A message lists the tables that were added, changed, or deleted, and stays until you close it. You can undo the changes in one step. If you have unsaved edits, nothing is overwritten: you get a message, and you can compare the two versions and choose. The exception is when all you did was move tables in the diagram: the changes are shown, and the tables stay where you put them. See [When the file changes elsewhere](docs/en/usage.md#when-the-file-changes-elsewhere).
 - Fixed more actions being lost right after a model opens. If you pick a table or column with search (`Ctrl+K`), or undo or redo a change, before the diagram is ready, the diagram moves there once it's ready. If you move the diagram yourself or go to another field in the meantime, it stays where it is.
 - On the screen for choosing a model, pressing `Ctrl+O` as soon as the screen appears no longer opens the browser's own file dialog.
 - The documentation now explains how to verify the certificate of a MySQL or MariaDB server that uses a public certificate authority: set `MYSQL_SSL_CA` to `system`. **With `compare --db`, the certificate isn't verified unless you set `MYSQL_SSL_CA`.** The [command reference](docs/en/commands.md) also said that connections are encrypted “if possible”. In fact they are always encrypted, and kasasagi can't connect to a server that doesn't support encryption.
 
 ### 日本語
 
+- **開いているモデルのファイルがほかで変わると、1 秒ほどで図に自動で反映するようにしました。** `git pull`、ほかのエディター、AI エージェント、kasasagi の別のタブなどによる変更が対象です。追加、変更、削除されたテーブルの名前を知らせ、閉じるまで残します。「元に戻す」1 回で戻せます。保存していない編集があるときは、上書きせずに知らせるので、違いを見て選べます。図の配置だけを変えていたときは、動かした位置を残したまま反映します。詳しくは[ほかでファイルが変わったとき](docs/usage.md#ほかでファイルが変わったとき)を見てください。
 - モデルを開いた直後の操作が無視される所が、ほかにもあったのを直しました。図の準備が終わる前に、検索(`Ctrl+K`)でテーブルやカラムを選んだり、「元に戻す」「やり直し」をしたりすると、準備ができたときに、図がそこへ動きます。その間に自分で図を動かしたり、ほかの欄に移ったりしたときは、動きません。
 - モデルを選ぶ画面で、画面が出てすぐに `Ctrl+O` を押しても、ブラウザのファイルを開く画面が出ないようにしました。
 - MySQL と MariaDB で、公的な認証局を使う DB の証明書を確かめる方法を、文書に書きました。`MYSQL_SSL_CA` に `system` を指定します。**`compare --db` は、`MYSQL_SSL_CA` を指定しないと、証明書を確かめません。** また、[コマンドの説明](docs/commands.md)に「使えるときは暗号化します」と書いていましたが、実際はいつも暗号化し、対応していないサーバーにはつながりません。説明を直しました。

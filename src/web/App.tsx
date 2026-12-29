@@ -15,6 +15,7 @@ import {
 import type { Detail, NameMode } from "../core/geometry.ts";
 import { align, arrange, fillLayout, placeNew } from "../core/layout.ts";
 import { type Item, itemsOf, type Model, own, type Position, relationKey } from "../core/model.ts";
+import type { OutsideChange } from "../core/outside.ts";
 import { message } from "../i18n/message.ts";
 import { CompareDialog } from "./compare/CompareDialog.tsx";
 import { ComparePanel } from "./compare/ComparePanel.tsx";
@@ -33,6 +34,7 @@ import { ImportDialog } from "./panels/ImportDialog.tsx";
 import { KeysDialog } from "./panels/KeysDialog.tsx";
 import { OpenDialog } from "./panels/OpenDialog.tsx";
 import { OpenFailure } from "./panels/OpenFailure.tsx";
+import { OutsideBar } from "./panels/OutsideBar.tsx";
 import { RelationDialog } from "./panels/RelationDialog.tsx";
 import { RelationEditor } from "./panels/RelationEditor.tsx";
 import { SaveAsDialog } from "./panels/SaveAsDialog.tsx";
@@ -116,6 +118,21 @@ export function App({ id }: { id: string }) {
   const view =
     selection.tables.length === 1 ? model?.views.find((v) => v.name === selection.tables[0]) : undefined;
   const relation = model?.relations.find((r) => relationKey(r) === selection.relation);
+
+  /** ほかの変更を反映したら、なくなったものを選択から外す。残すと、次に選んだものと 2 つ選んだことになる */
+  const [brought, setBrought] = useState(doc?.unseen);
+  if (brought !== doc?.unseen) {
+    setBrought(doc?.unseen);
+    if (doc?.unseen && model) {
+      const names = new Set(itemsOf(model).map((t) => t.name));
+      const gone = selection.tables.some((name) => !names.has(name));
+      if (gone || (selection.relation !== undefined && !relation))
+        setSelection({
+          tables: selection.tables.filter((name) => names.has(name)),
+          relation: relation && selection.relation,
+        });
+    }
+  }
 
   if (opened && selection.tables.length === 0 && selection.relation === undefined) setOpened(false);
 
@@ -201,7 +218,13 @@ export function App({ id }: { id: string }) {
   const undecided = doc?.undecided === true;
   useEffect(() => {
     if (undecided) setPopup({ type: "database" });
+    // 選ぶ前に、ほかで作られたファイルを開いたとき
+    else setPopup((p) => (p?.type === "database" ? undefined : p));
   }, [undecided]);
+  const appeared = doc?.appeared === true;
+  useEffect(() => {
+    if (appeared) diagram.current?.showImported();
+  }, [appeared]);
 
   useEffect(() => {
     if (!entering) return;
@@ -407,6 +430,7 @@ export function App({ id }: { id: string }) {
   );
   const empty = model.tables.length + model.views.length === 0;
   const hidden = shown.views.length < model.views.length;
+  const shownChange = changeIn(document.unseen, model);
   return (
     <div className="app">
       <header className="toolbar">
@@ -601,6 +625,30 @@ export function App({ id }: { id: string }) {
           </fieldset>
         )}
         {empty && <p className="empty">{t("app.empty")}</p>}
+        <OutsideBar
+          outside={document.outside}
+          unseen={document.unseen}
+          canShow={shownChange !== undefined}
+          canUndo={document.canUndoOutside}
+          onShow={() => travel(shownChange)}
+          onUndo={() => {
+            travel(undo());
+            diagram.current?.focus();
+          }}
+          onSeen={() => {
+            document.markSeen();
+            diagram.current?.focus(selection.tables[0]);
+          }}
+          onSettle={document.settle}
+          onReopen={() => {
+            // 図の配置に、保存していない変更が残っていることがある
+            if (dirty) document.settle();
+            else {
+              setSelection(NOTHING);
+              void document.open();
+            }
+          }}
+        />
       </main>
       {comparing && (
         <ComparePanel
@@ -859,6 +907,15 @@ export function App({ id }: { id: string }) {
       )}
     </div>
   );
+}
+
+/** 反映したほかの変更のうち、今の図で見せられるもの */
+function changeIn(unseen: OutsideChange | undefined, model: Model): Change | undefined {
+  if (!unseen) return undefined;
+  const tables = itemsOf(model).flatMap(({ name }) => (unseen.items.has(name) ? [name] : []));
+  const relations =
+    tables.length > 0 ? [] : model.relations.map(relationKey).filter((key) => unseen.relations.has(key));
+  return tables.length + relations.length > 0 ? { tables, relations, text: "" } : undefined;
 }
 
 /**

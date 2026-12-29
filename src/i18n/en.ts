@@ -69,6 +69,32 @@ export const en: Texts = {
   "file.alsoLost": "Also deleted: {what}",
   "file.undone": "Undone: {what}",
   "file.redone": "Redone: {what}",
+  // ほかで変わったファイルについての知らせ
+  "outside.label": "File changes",
+  "outside.applied": "The file was changed elsewhere, and the diagram now shows the changes.",
+  "outside.appliedBefore": "Earlier changes are already in the diagram.",
+  "outside.added": "Added: {names}",
+  "outside.changed": "Changed: {names}",
+  "outside.removed": "Deleted: {names}",
+  "outside.moved": "Moved in the diagram: {what}",
+  "outside.unsaved":
+    "The file was changed elsewhere. You have unsaved edits, so the diagram doesn't show those changes.",
+  "outside.waiting":
+    "The file was changed elsewhere. The diagram will update once you finish what you're doing.",
+  "outside.database":
+    "The kind of database in the file has changed. The diagram doesn't show the file's current contents.",
+  "outside.gone": "The file no longer exists. Your model is still open here.",
+  "outside.unreadable":
+    "The file was changed elsewhere but can't be read, so the diagram hasn't changed: {reason}",
+  "outside.unreadableAt":
+    "The file was changed elsewhere but can't be read, so the diagram hasn't changed: {reason} ({path}: {issue})",
+  "outside.show": "Show changes",
+  "outside.compare": "See the differences…",
+  "outside.choose": "Choose what to do…",
+  "outside.reopen": "Reload",
+  "outside.appeared": "The file was created elsewhere, so it's now open here",
+  "outside.name": "changes made elsewhere",
+  "outside.undone": "They're still in the file. If you save, the file goes back to how it was too",
   // 上のボタンと、図のまわり
   "app.fileHint": "Open, Save as",
   "app.saving": "Saving…",

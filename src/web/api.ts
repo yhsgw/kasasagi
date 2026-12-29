@@ -240,6 +240,10 @@ export interface OpenedFile {
 export const openModel = (target: Target, missing = true) =>
   ofModel<OpenedFile>(target, "GET", "model", missing);
 
+/** 今のファイルの版。開いてから変わったかを、中身を読まずに確かめる */
+export const loadRevision = (target: Target) =>
+  ofModel<{ revision: string | null }>(target, "GET", "revision", true);
+
 export const saveModel = (target: Target, model: Model, baseRevision: string | null) =>
   ofModel<{ revision: string }>(target, "PUT", "model", true, { model, baseRevision });
 

@@ -193,7 +193,7 @@ describe("範囲の外", () => {
 });
 
 describe("開いたあとの差し替え", () => {
-  /** 読む、保存する、記録を読む、記録を書くの 4 つの道 */
+  /** 読む、保存する、記録を読む、記録を書く、版をたずねるの 5 つの道 */
   const all = async (id: string) => {
     const model = JSON.parse(example);
     const review = { id: "table:x", fingerprint: `sha256:${"a".repeat(64)}`, baseRevision: null };
@@ -202,6 +202,7 @@ describe("開いたあとの差し替え", () => {
       await call("PUT", `/api/models/${id}/model`, { model, baseRevision: null }),
       await call("GET", `/api/models/${id}/reviewed`),
       await call("PUT", `/api/models/${id}/reviewed`, review),
+      await call("GET", `/api/models/${id}/revision`),
     ];
   };
   const untouched = () => {
@@ -212,9 +213,9 @@ describe("開いたあとの差し替え", () => {
     const id = await idOf(put("home/proj/x.kasasagi.json"));
     rmSync(at("home/proj/x.kasasagi.json"));
     symlinkSync(at("outside/x.kasasagi.json"), at("home/proj/x.kasasagi.json"));
-    const [read, write] = await all(id);
-    for (const found of [read, write]) expect(found?.status).toBe(422);
-    expect(JSON.stringify([read, write])).not.toContain("ひみつ");
+    const [read, write, , , asked] = await all(id);
+    for (const found of [read, write, asked]) expect(found?.status).toBe(422);
+    expect(JSON.stringify([read, write, asked])).not.toContain("ひみつ");
     untouched();
   });
   test.each(["home/proj/db", "home/proj"])(
@@ -471,6 +472,7 @@ describe("道が 1 つであること", () => {
       "DELETE /api/recent",
       "GET /api/models/:id/model",
       "GET /api/models/:id/reviewed",
+      "GET /api/models/:id/revision",
       "GET /api/recent",
       "GET /api/start",
       "POST /api/browse",

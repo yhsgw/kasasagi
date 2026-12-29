@@ -7,10 +7,21 @@ import { chooseDatabase, EditError } from "../core/edit.ts";
 import { type History, record, redo, startHistory, undo } from "../core/history.ts";
 import { fillLayout } from "../core/layout.ts";
 import type { Database, Model } from "../core/model.ts";
+import { addChange, bring, type OutsideChange, outsideChange } from "../core/outside.ts";
 import { type Message, message, sentences, type Text } from "../i18n/message.ts";
-import { ApiError, onEnter, openModel, recallPlace, rememberPlace, saveModel } from "./api.ts";
+import {
+  ApiError,
+  type OpenedFile,
+  onEnter,
+  openModel,
+  recallPlace,
+  rememberPlace,
+  saveModel,
+} from "./api.ts";
+import { keepingFocus } from "./hands.ts";
 import { nameTab, urlOf } from "./tabs.ts";
 import { reasonOf } from "./text.tsx";
+import { useOutside } from "./useOutside.ts";
 
 export interface Doc {
   /** サーバーがファイルの場所から決めた番号。開いてから閉じるまで変わらない */
@@ -28,6 +39,10 @@ export interface Doc {
   undecided: boolean;
   /** 直前の編集のまとまり。同じまとまりの編集が続く間は、1 回で戻せるようにまとめる */
   group?: string | undefined;
+  /** ほかの変更を反映して、人がまだ見ていないところ。before は、その前の内容 */
+  unseen?: { before: Model; change: OutsideChange } | undefined;
+  /** 待っている間にほかで作られたファイルを開いた */
+  appeared?: true;
 }
 
 export interface Notice {
@@ -35,6 +50,8 @@ export interface Notice {
   error: boolean;
   /** 「元に戻す」のボタンを付ける。次の編集をすると消える */
   undoable?: boolean;
+  /** 長い文なので、長めに出す */
+  long?: boolean;
 }
 
 /** 編集を適用する。断られたら理由を通知し、false を返す。group が同じ編集が続くと、1 回で戻せる */
@@ -56,7 +73,12 @@ type Action =
   | { type: "edit"; model: Model; group?: string | undefined }
   | { type: "undo" }
   | { type: "redo" }
-  | { type: "saved"; model: Model; revision: string };
+  | { type: "saved"; model: Model; revision: string }
+  | { type: "outside"; saved: Model; present: Model; revision: string | null }
+  | { type: "seen" };
+
+/** ほかの変更を続けて反映したときの、編集のまとまり。間に人の編集がなければ、まとめて 1 回で戻る */
+const OUTSIDE = "outside";
 
 function reduce(doc: Doc | undefined, action: Action): Doc | undefined {
   if (action.type === "open") return action.doc;
@@ -75,6 +97,26 @@ function reduce(doc: Doc | undefined, action: Action): Doc | undefined {
       return { ...doc, history: redo(doc.history), group: undefined };
     case "saved":
       return { ...doc, saved: action.model, revision: action.revision, group: undefined };
+    case "outside": {
+      const { saved, present, revision } = action;
+      const before = doc.history.present;
+      if (present === before) return { ...doc, saved, revision };
+      // 元に戻して、反映する前の内容になっていれば、前の分はもう画面にない
+      const earlier = doc.unseen?.before === before ? undefined : doc.unseen;
+      const change = outsideChange(before, present);
+      return {
+        ...doc,
+        saved,
+        revision,
+        history: record(doc.history, present, doc.group === OUTSIDE),
+        group: OUTSIDE,
+        unseen: earlier
+          ? { before: earlier.before, change: addChange(earlier.change, change) }
+          : { before, change },
+      };
+    }
+    case "seen":
+      return { ...doc, unseen: undefined, group: undefined };
   }
 }
 
@@ -91,6 +133,23 @@ export type Saved = "saved" | "changed" | "failed";
 
 /** 1 回の編集でまとめて取り入れたあとのモデルと、その名前。元に戻したときとやり直したときに出す */
 const names = new WeakMap<Model, Message>();
+/** ほかの変更を反映したあとのモデルと、そのときのファイルの内容。元に戻しても、ファイルは変わらないことを伝える */
+const brought = new WeakMap<Model, Model>();
+
+function docOf(file: OpenedFile): Doc {
+  const model = startLineage(fillLayout(file.model));
+  return {
+    id: file.id,
+    place: file.place,
+    folder: file.folder,
+    fileName: file.fileName,
+    revision: file.revision,
+    opened: model,
+    saved: model,
+    history: startHistory(model),
+    undecided: file.undecided,
+  };
+}
 
 /** 保存できなかった理由に、次にすることを添える。編集はタブに残っている */
 function explain(e: unknown): Text {
@@ -127,22 +186,9 @@ export function useDocument(id: string) {
       history.replaceState(null, "", urlOf(file.id));
       nameTab(file.id);
       rememberPlace(file);
-      const model = startLineage(fillLayout(file.model));
+      const doc = docOf(file);
       setOpenError(undefined);
-      dispatch({
-        type: "open",
-        doc: {
-          id: file.id,
-          place: file.place,
-          folder: file.folder,
-          fileName: file.fileName,
-          revision: file.revision,
-          opened: model,
-          saved: model,
-          history: startHistory(model),
-          undecided: file.undecided,
-        },
-      });
+      dispatch({ type: "open", doc });
     } catch (e) {
       dispatch({ type: "open", doc: undefined });
       setOpenError(e as ApiError);
@@ -249,8 +295,11 @@ export function useDocument(id: string) {
       if (!before || !after || before === after) return undefined;
       const change = describeChange(before, after, type === "undo");
       const what = names.get(type === "undo" ? before : after) ?? change.text;
-      const done = type === "undo" ? "file.undone" : "file.redone";
-      setNotice({ text: message(done, { what }), error: false });
+      const done = message(type === "undo" ? "file.undone" : "file.redone", { what });
+      const { saved } = latest.current as Doc;
+      if (type === "undo" && brought.get(before) === saved)
+        setNotice({ text: sentences(done, message("outside.undone")), error: false, long: true });
+      else setNotice({ text: done, error: false });
       return change;
     },
     [dispatch],
@@ -308,9 +357,38 @@ export function useDocument(id: string) {
     [dispatch],
   );
 
+  const outside = useOutside(
+    latest,
+    busy,
+    useCallback(
+      (file) => {
+        const doc = latest.current;
+        if (!doc) return;
+        if (doc.revision === null) {
+          dispatch({ type: "open", doc: { ...docOf(file), appeared: true } });
+          setNotice({ text: message("outside.appeared"), error: false });
+          return;
+        }
+        const before = doc.history.present;
+        const next = bring(doc.saved, before, file.model);
+        // 改名しても同じものだと分かるように付けた番号を、同じ名前のものに引き継ぐ
+        const saved = next.saved === doc.saved ? doc.saved : follow(before, () => next.saved);
+        const present = next.present === before ? before : follow(saved, () => next.present);
+        if (present !== before) {
+          names.set(present, message("outside.name"));
+          brought.set(present, saved);
+        }
+        keepingFocus(() => dispatch({ type: "outside", saved, present, revision: file.revision }));
+      },
+      [dispatch],
+    ),
+  );
+  /** 反映していない変更とこちらの編集の違いを見せ、どちらを残すかを選んでもらう */
+  const settle = useCallback(() => setConflict(true), []);
+
   useEffect(() => {
     if (!notice || notice.error) return;
-    const timer = setTimeout(() => setNotice(undefined), notice.undoable ? 10_000 : 2500);
+    const timer = setTimeout(() => setNotice(undefined), notice.undoable || notice.long ? 10_000 : 2500);
     return () => clearTimeout(timer);
   }, [notice]);
 
@@ -339,6 +417,13 @@ export function useDocument(id: string) {
     notice,
     setNotice,
     conflict,
+    outside,
+    settle,
+    /** 反映したほかの変更のうち、まだ見ていないもの。元に戻したあとは出さない */
+    unseen: doc?.unseen && doc.unseen.before !== doc.history.present ? doc.unseen.change : undefined,
+    /** 今すぐ「元に戻す」と、反映したほかの変更だけが戻るか */
+    canUndoOutside: doc?.group === OUTSIDE,
+    markSeen: useCallback(() => dispatch({ type: "seen" }), [dispatch]),
     keepEditing: useCallback(() => setConflict(false), []),
     undo: useCallback(() => travel("undo"), [travel]),
     redo: useCallback(() => travel("redo"), [travel]),
