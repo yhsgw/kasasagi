@@ -127,6 +127,18 @@ Relationships and the layout refer to tables and columns by their physical names
 
 This is why table names must be unique within the file, and column names within their table. When you rename something on the screen, the places that refer to it are updated too. However, the SELECT statements of views aren't updated.
 
+### When positions are missing
+
+You can leave out all or part of `layout`. When you add tables by hand or with a tool, you don't need to work out where they go. Missing positions are chosen when the file is opened.
+
+| In the file | How positions are chosen |
+|---|---|
+| No positions at all | The whole diagram is arranged automatically |
+| Some positions are missing | Each table or view goes in a free space near the ones it is connected to, or below the diagram if it isn't connected to any. Those that already have a position don't move |
+| More than 50 positions are missing | The ones without a position are arranged automatically as a group and placed below the diagram |
+
+These positions aren't written to the file until you save on the screen. If more tables without positions are added before you save, the ones you had may appear in a different place the next time you open the file. To keep them where they are, save once.
+
 ## Readable diffs
 
 The file is always written in a fixed form, so that changes are easy to follow in git.

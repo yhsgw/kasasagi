@@ -5,7 +5,7 @@ import { type Message, message } from "../i18n/message.ts";
 import { countItems } from "./changes.ts";
 import { numbersOf, renamesBetween } from "./compare/lineage.ts";
 import { visible } from "./compare/safe-text.ts";
-import { fillLayout, placeAdded } from "./layout.ts";
+import { placeAdded, placeArrived } from "./layout.ts";
 import { type Item, itemsOf, type Model, own, type Position, relationKey } from "./model.ts";
 import { serializeModel, writeDomain, writeRelation, writeTable, writeView } from "./serialize.ts";
 import { stillThere, tracesOf } from "./traces.ts";
@@ -82,19 +82,19 @@ export function sameDesign(a: Model, b: Model): boolean {
  * この 2 つの違いは、図の配置だけでなければならない。人が動かした位置は、保存していない編集として残す
  */
 export function bring(saved: Model, present: Model, file: Model): { saved: Model; present: Model } {
-  // 位置の書かれていないものは、今の場所のままにする
-  const known: Layout = {};
-  for (const { name } of itemsOf(file)) {
-    const position = own(file.layout, name) ?? own(saved.layout, name);
-    if (position) known[name] = position;
-  }
-  const base = reuse(saved, fillLayout({ ...file, layout: known }));
-  const moved = Object.entries(present.layout).filter(
-    ([name, p]) =>
-      !samePosition(p, own(saved.layout, name)) &&
-      own(base.layout, name) !== undefined &&
-      !samePosition(p, own(base.layout, name)),
+  const dragged = Object.entries(present.layout).filter(
+    ([name, p]) => !samePosition(p, own(saved.layout, name)),
   );
+  // 位置の書かれていないものは、今の場所のままにする
+  const known: Layout = { ...saved.layout, ...file.layout };
+  // 新しいものは、人が動かしたものにも重ねない
+  const placed = placeArrived(file, { ...known, ...Object.fromEntries(dragged) }).layout;
+  const layout = itemsOf(file).map(({ name }) => [name, own(known, name) ?? own(placed, name)]);
+  const base = reuse(saved, { ...file, layout: Object.fromEntries(layout) });
+  const moved = dragged.filter(([name, p]) => {
+    const position = own(base.layout, name);
+    return position !== undefined && !samePosition(p, position);
+  });
   if (moved.length === 0) return { saved: base, present: base };
   if (base === saved) return { saved, present };
   return { saved: base, present: { ...base, layout: { ...base.layout, ...Object.fromEntries(moved) } } };

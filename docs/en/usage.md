@@ -491,6 +491,7 @@ There is no autosave. If “Unsaved changes” is shown at the top, save before 
 If something else changes the open file, such as `git pull`, another editor, an AI agent, or another kasasagi tab, the diagram shows the changes within about a second. The changed tables are labeled, and their names appear at the top right of the diagram. The part of the diagram you are looking at and your selection stay as they are.
 
 - Edits that you had undone before the changes came in can no longer be redone.
+- If a new table has no position in the file, it goes in a free space near the tables it is connected to, for example by a relationship. Tables already in the diagram don't move. The position is written to the file the next time you save ([how positions are chosen](file-format.md#when-positions-are-missing)).
 - While you are typing, dragging something such as a table, or have a dialog open, the diagram waits until you finish.
 
 In the following cases, you get a message and the diagram isn't updated.

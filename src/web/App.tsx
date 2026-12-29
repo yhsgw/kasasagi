@@ -13,7 +13,7 @@ import {
   updateTable,
 } from "../core/edit.ts";
 import type { Detail, NameMode } from "../core/geometry.ts";
-import { align, arrange, fillLayout, placeNew } from "../core/layout.ts";
+import { align, arrange, placeAdded, placeNew } from "../core/layout.ts";
 import { type Item, itemsOf, type Model, own, type Position, relationKey } from "../core/model.ts";
 import type { Remaining } from "../core/outside.ts";
 import { type Message, message, type Text } from "../i18n/message.ts";
@@ -861,7 +861,7 @@ export function App({ id }: { id: string }) {
           onImported={(imported) => {
             setSelection(NOTHING);
             diagram.current?.showImported();
-            apply(() => fillLayout(imported));
+            apply(() => placeAdded(imported));
           }}
           onCompare={(initial) => setPopup({ type: "compare", initial })}
           onClose={() => setPopup(undefined)}

@@ -997,3 +997,110 @@ test("英語の画面では、英語で知らせる", async ({ workspace, page }
   await region.getByRole("button", { name: "Undo" }).click();
   await expect(page.getByText(/They're still in the file/)).toBeVisible();
 });
+
+test.describe("配置の書かれていないテーブル", () => {
+  /** 図の座標での位置。見えている範囲によらない */
+  const spot = (workspace: Workspace, name: string) =>
+    workspace.table(name).evaluate((e) => (e.closest(".react-flow__node") as HTMLElement).style.transform);
+  const LINE = {
+    name: "order_items",
+    columns: [
+      { name: "id", type: "bigint" },
+      { name: "order_id", type: "bigint" },
+    ],
+  };
+  /** 注文を参照するテーブル、つながりのないテーブル、ビューを、配置を書かずに足したもの */
+  const added = (m: Model): Model => ({
+    ...m,
+    tables: [...m.tables, LINE, { name: "settings", columns: [{ name: "id", type: "bigint" }] }],
+    views: [{ name: "order_list", sql: ["SELECT id FROM orders"], columns: [{ name: "id" }] }],
+    relations: [
+      ...m.relations,
+      {
+        name: "order_items_order_id_fkey",
+        parent: { table: "orders", columns: ["id"] },
+        child: { table: "order_items", columns: ["order_id"] },
+        childCardinality: "0..n",
+      },
+    ],
+  });
+  const NEW = ["order_items", "settings", "order_list"];
+  const spots = (workspace: Workspace, names: readonly string[]) =>
+    Promise.all(names.map((name) => spot(workspace, name)));
+
+  test("反映したときも、開き直したときも同じ場所に置く。開いただけでは、未保存にもファイルの変更にもならない", async ({
+    workspace,
+    page,
+  }) => {
+    await workspace.open(exampleText);
+    await expect(workspace.table("orders")).toBeVisible();
+    const old = await spots(workspace, ["customers", "orders"]);
+    await writeFile(workspace.path, text(added));
+    await expect(bar(page)).toContainText("追加: order_items、settings、order_list");
+    const placed = await spots(workspace, NEW);
+    expect(new Set(placed).size).toBe(3);
+    await expect(status(page)).toHaveText("保存済み");
+
+    // あとで足したものがあっても、先に足したものは動かない
+    const more = (m: Model): Model => ({
+      ...added(m),
+      tables: [...added(m).tables, { name: "tags", columns: [{ name: "id", type: "bigint" }] }],
+    });
+    await writeFile(workspace.path, text(more));
+    await expect(bar(page)).toContainText("tags");
+    // 見えていないテーブルは描かれない
+    await button(page, "全体を表示").click();
+    await expect(workspace.table("tags")).toBeVisible();
+    expect(await spots(workspace, NEW)).toEqual(placed);
+    const last = await spot(workspace, "tags");
+
+    await page.reload();
+    await expect(workspace.table("tags")).toBeVisible();
+    expect(await spots(workspace, [...NEW, "tags"])).toEqual([...placed, last]);
+    expect(await spots(workspace, ["customers", "orders"])).toEqual(old);
+    await asked(page, 2);
+    await expect(status(page)).toHaveText("保存済み");
+    expect(await workspace.read()).toBe(text(more));
+  });
+
+  test("外で足す、反映、選んで戻す、確認する、保存、開き直すまでの一連の流れ", async ({
+    workspace,
+    page,
+  }) => {
+    await workspace.open(exampleText);
+    await expect(workspace.table("orders")).toBeVisible();
+    const written = text((m) => patch(added(m), "customers", { logicalName: "お客様" }));
+    await writeFile(workspace.path, written);
+    await expect(bar(page)).toContainText("追加: order_items、settings、order_list");
+    await expect(bar(page)).toContainText("変更: お客様");
+    await expect(markOf(workspace, "order_items")).toHaveText("追加");
+    const placed = await spots(workspace, NEW);
+
+    await button(bar(page), "変わった所を見る").click();
+    await choose(page, /お客様/);
+    await button(review(page), "選んだ 1 件を戻す").click();
+    await expect(workspace.table("customers")).toContainText("顧客");
+    await expect(markOf(workspace, "customers")).toHaveCount(0);
+    await expect(markOf(workspace, "order_items")).toHaveText("追加");
+    await expect(status(page)).toHaveText("未保存の変更あり");
+    await button(review(page), "確認した").click();
+    await expect(marked(page)).toHaveCount(0);
+    await expect(bar(page)).toHaveCount(0);
+    expect(await spots(workspace, NEW)).toEqual(placed);
+    // ここまでは、ファイルを変えていない
+    expect(await workspace.read()).toBe(written);
+
+    await workspace.save();
+    const saved = await fileOf(workspace);
+    expect(Object.keys(saved.layout).sort()).toEqual(["customers", "orders", ...NEW].sort());
+    expect(saved.layout).toMatchObject(shop.layout);
+    expect(serializeModel({ ...saved, layout: shop.layout })).toBe(text(added));
+
+    await page.reload();
+    await expect(workspace.table("order_items")).toBeVisible();
+    expect(await spots(workspace, NEW)).toEqual(placed);
+    await asked(page, 2);
+    await expect(status(page)).toHaveText("保存済み");
+    await expect(marked(page)).toHaveCount(0);
+  });
+});

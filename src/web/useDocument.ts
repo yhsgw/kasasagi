@@ -5,7 +5,7 @@ import { follow, startLineage } from "../core/compare/lineage.ts";
 import { visible } from "../core/compare/safe-text.ts";
 import { chooseDatabase, EditError } from "../core/edit.ts";
 import { type History, record, redo, startHistory, undo } from "../core/history.ts";
-import { fillLayout } from "../core/layout.ts";
+import { placeAdded } from "../core/layout.ts";
 import type { Database, Model } from "../core/model.ts";
 import { addUnchecked, bring, type Remaining, remainingOf, type Unchecked } from "../core/outside.ts";
 import { type Message, message, sentences, type Text } from "../i18n/message.ts";
@@ -157,7 +157,7 @@ const names = new WeakMap<Model, Message>();
 const brought = new WeakMap<Model, Model>();
 
 function docOf(file: OpenedFile): Doc {
-  const model = startLineage(fillLayout(file.model));
+  const model = startLineage(placeAdded(file.model));
   return {
     id: file.id,
     place: file.place,
