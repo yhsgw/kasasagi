@@ -1,6 +1,6 @@
 {
   "README": {
-    "en": "6a77859a528160c7",
+    "en": "2d3df29a2160c392",
     "ja": "3c5295b11c37f915"
   },
   "SECURITY": {
@@ -12,12 +12,16 @@
     "ja": "96d93331cbe524b1"
   },
   "usage": {
-    "en": "6a8d20b1e1279c77",
+    "en": "99ca17d35eb1c35b",
     "ja": "aa76fa9936da1fc1"
   },
   "commands": {
-    "en": "f6f033d04c701608",
+    "en": "54d2ff3efe8f7dc2",
     "ja": "12a51d6acab2b0ab"
+  },
+  "safe-changes": {
+    "en": "5a2f3def60dc16c8",
+    "ja": "3cdd5cea09c34642"
   },
   "databases/bigquery": {
     "en": "ebbe443c2802b4e5",

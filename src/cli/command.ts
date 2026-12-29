@@ -309,7 +309,7 @@ async function alter(args: string[], terminal: Terminal): Promise<ExitCode> {
   refuseProblems(alteration);
   const { sql, summary } = writeAlteration(alteration, {
     transaction: !values["no-transaction"],
-    guide: documentUrl("docs/safe-changes.md"),
+    guide: documentUrl(t.language === "ja" ? "docs/safe-changes.md" : "docs/en/safe-changes.md"),
     language: t.language,
   });
   const needless = [...include].filter((id) => alteration.verdicts.get(id) === "safe");

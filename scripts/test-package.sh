@@ -207,6 +207,8 @@ kasasagi 1 compare shop.kasasagi.json --db
 kasasagi 3 alter shop.kasasagi.json --db
 version=$(sed -n 's/^  "version": "\(.*\)",$/\1/p' package.json)
 grep -qF "https://github.com/yhsgw/kasasagi/blob/v$version/docs/safe-changes.md" "$work/out" || fail "alter が、この版の文書を案内していない"
+kasasagi 3 alter shop.kasasagi.json --db --lang en
+grep -qF "https://github.com/yhsgw/kasasagi/blob/v$version/docs/en/safe-changes.md" "$work/out" || fail "英語の alter が、英語の文書を案内していない"
 kasasagi 0 alter shop.kasasagi.json --db --include column:orders.ordered_at
 sql_postgres <"$work/out"
 kasasagi 0 compare shop.kasasagi.json --db

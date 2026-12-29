@@ -390,7 +390,7 @@ Click “Compare” and choose what to compare with. The differences from the cu
 
 You can't compare models for different kinds of database.
 
-To catch drift automatically, see the [CI guide](../ci.md) (Japanese). To change the database to match the model instead, you can generate SQL for PostgreSQL with the [`alter` command](commands.md#generating-sql-that-changes-a-database). [Making changes safely, without downtime](../safe-changes.md) (Japanese) explains how to run it.
+To catch drift automatically, see the [CI guide](../ci.md) (Japanese). To change the database to match the model instead, you can generate SQL for PostgreSQL with the [`alter` command](commands.md#generating-sql-that-changes-a-database). [Making changes safely, without downtime](safe-changes.md) explains how to run it.
 
 ### Reading the list
 

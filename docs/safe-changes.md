@@ -1,5 +1,7 @@
 # 止めずに、安全に変える手順
 
+[English](en/safe-changes.md) | **日本語**
+
 動いている PostgreSQL の表を、サービスを長く止めず、データを失わずに変える手順です。MySQL と MariaDB の違いは[最後](#mysql-と-mariadb)にまとめています。
 
 kasasagi は DB に何も書きません。[`alter`](commands.md#db-を変える-sql-を作る) は SQL を作るだけで、流すのは人です。何も指定しなければ、安全な変更だけを SQL にします。

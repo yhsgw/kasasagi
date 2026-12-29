@@ -110,6 +110,19 @@ test("alter: 読み取りだけの利用者で SQL を作り、流すと違い�
       const made = await command("alter", env, ...args);
       expect(made.code).toBe(0);
       expect(made.err).toContain("[時間] 表の全部の行を書き直します");
+      // 止めずに変える手順は、出力と同じ言語のものを案内する
+      language = "en";
+      const inEnglish = await command("alter", env, ...args);
+      language = "ja";
+      for (const [{ out, err }, guide] of [
+        [made, "docs/safe-changes.md"],
+        [inEnglish, "docs/en/safe-changes.md"],
+      ] as const)
+        for (const text of [out, err])
+          expect(
+            text.match(/\bdocs\/\S+\.md\b/g)?.filter((x) => x !== guide),
+            text,
+          ).toEqual([]);
       const file = await command("alter", env, ...args, "--no-transaction", "--output", output);
       expect(file).toMatchObject({ code: 0, out: "" });
       expect(file.err).toContain("change.sql に書きました。DB には流していません");

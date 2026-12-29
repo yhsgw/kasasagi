@@ -182,7 +182,7 @@ These are the main fields in the JSON. More fields may be added. If the meaning 
 kasasagi alter myapp.kasasagi.json --db --output change.sql
 ```
 
-The SQL goes to the file in `--output`, and a summary goes to standard error. Without `--output`, the SQL goes to standard output. **Running the SQL is up to you.** For the steps until you run it, see [Making changes safely, without downtime](../safe-changes.md) (Japanese).
+The SQL goes to the file in `--output`, and a summary goes to standard error. Without `--output`, the SQL goes to standard output. **Running the SQL is up to you.** For the steps until you run it, see [Making changes safely, without downtime](safe-changes.md).
 
 ```
 Wrote SQL to change.sql that changes the database to match the model myapp. It has not been run on the database.

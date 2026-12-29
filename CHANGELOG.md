@@ -9,10 +9,12 @@ What changed for users in each version. From 0.2.0 on, each version is described
 ### English
 
 - Fixed actions being ignored for a moment right after a model opens. `Ctrl+O` now works as soon as the file name appears. If you select a table or view in the list on the left before the diagram is ready, the diagram moves to it once it's ready.
+- [Making changes safely, without downtime](docs/en/safe-changes.md) is now available in English. When you use `alter` in English, the summary and the SQL link to the English page.
 
 ### 日本語
 
 - モデルを開いた直後の一瞬、操作が無視されることがあったのを直しました。`Ctrl+O` は、ファイル名が出たときから使えます。図の準備が終わる前に左の一覧でテーブルやビューを選ぶと、準備ができたときに、図がそこへ動きます。
+- [止めずに、安全に変える手順](docs/safe-changes.md)に、英語のものを加えました。`alter` を英語で使うと、要約と SQL は英語のページを案内します。
 
 ## 0.2.0(2026-12-29)
 
