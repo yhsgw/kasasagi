@@ -261,6 +261,35 @@ export const SCENES: [string, (scene: Scene) => Promise<void>, Database?][] = [
       await expect(dialog(s.page, s.t("database.title"))).toBeVisible();
     },
   ],
+  [
+    "31-outside",
+    async (s) => {
+      await writeFile(s.workspace.path, serializeModel(changed(s.model)));
+      const bar = s.page.getByRole("region", { name: s.t("outside.label") });
+      await expect(bar).toContainText(s.t("outside.applied"));
+    },
+  ],
+  [
+    "32-outside-review",
+    async (s) => {
+      await writeFile(s.workspace.path, serializeModel(changed(s.model)));
+      await button(s.page, s.t("outside.show")).click();
+      const review = s.page.getByRole("complementary", { name: s.t("review.title") });
+      await review.getByRole("option").first().click();
+      await expect(review.getByRole("region", { name: s.t("compare.chosen") })).toBeVisible();
+    },
+  ],
+  [
+    "33-outside-revert",
+    async (s) => {
+      await writeFile(s.workspace.path, serializeModel(changed(s.model)));
+      await button(s.page, s.t("outside.show")).click();
+      await button(s.page, s.t("apply.all")).click();
+      const chosen = s.t("revert.chosen", { count: 7 }).replace("7", "\\d+");
+      await s.page.getByRole("button", { name: new RegExp(`^${chosen}$`) }).click();
+      await expect(dialog(s.page, s.t("revert.confirm"))).toBeVisible();
+    },
+  ],
 ];
 
 /** 「選んだ 5 件を取り入れる」の、数を問わない名前 */

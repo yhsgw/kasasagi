@@ -89,6 +89,7 @@ export const en: Texts = {
   "outside.unreadableAt":
     "The file was changed elsewhere but can't be read, so the diagram hasn't changed: {reason} ({path}: {issue})",
   "outside.show": "Show changes",
+  "outside.check": "Done reviewing",
   "outside.compare": "See the differences…",
   "outside.choose": "Choose what to do…",
   "outside.reopen": "Reload",
@@ -497,7 +498,7 @@ export const en: Texts = {
   "shortcuts.insertRow": "Insert below the current row",
   "shortcuts.compare": "Comparison results",
   "shortcuts.pick": "Select a difference and show it in the diagram",
-  "shortcuts.choose": "Choose it to apply / don't apply it (when comparing with a database or file)",
+  "shortcuts.choose": "Select / clear a difference to apply or revert",
   "shortcuts.jump": "Select the first / last difference, or one page up / down",
   "shortcuts.toTable": "Go to the table in the diagram",
   "shortcuts.toDiagram": "Go back to the diagram, keeping the list open",
@@ -648,6 +649,60 @@ export const en: Texts = {
   "apply.selectHere": "Select all {count} here",
   "apply.clearHere": "Clear all {count} here",
   "apply.decideFirst": "First decide whether to treat it as a rename",
+  // 確認していないほかの変更の一覧と、選んで戻す操作
+  "review.title": "Changes to review",
+  "review.close": "Close the changes to review",
+  "review.hint":
+    "What has changed since just before the changes made elsewhere came in. Edits you made after that are listed too.",
+  "review.checkHint": "Clears the labels. The file doesn't change.",
+  "revert.label": "Revert",
+  "revert.changed": "Not reverted, because the list has changed. Check your selection, then click again",
+  "revert.name": {
+    one: "revert {count} selected change",
+    other: "revert {count} selected changes",
+  },
+  "revert.done": {
+    one: "Reverted {count} change. Save to update the file too",
+    other: "Reverted {count} changes. Save to update the file too",
+  },
+  "revert.places": "Move back",
+  "revert.placesName": {
+    one: "move {count} item back in the diagram",
+    other: "move {count} items back in the diagram",
+  },
+  "revert.placesDone": {
+    one: "Moved {count} item back in the diagram. Save to update the file too",
+    other: "Moved {count} items back in the diagram. Save to update the file too",
+  },
+  "revert.chosen": {
+    one: "Revert {count} selected change",
+    other: "Revert {count} selected changes",
+  },
+  "revert.choose": "Choose the changes to revert.",
+  "revert.how":
+    "Click the check box or press Space to choose the changes to revert. Everything else stays as it is now.",
+  "revert.undecidedCount": {
+    one: "{count} possible rename can't be reverted until you decide whether it is a rename.",
+    other: "{count} possible renames can't be reverted until you decide whether they are renames.",
+  },
+  "revert.confirm": "Check before reverting",
+  "revert.confirmHint": {
+    one: "{count} change will go back to how it was before. If you change your mind, a single “Undo” brings it back. The file doesn't change until you save.",
+    other:
+      "{count} changes will go back to how they were before. If you change your mind, a single “Undo” brings them all back. The file doesn't change until you save.",
+  },
+  "revert.select": "Select to revert",
+  "revert.clear": "Don't revert",
+  "revert.lockedRow": "{row} (can't be reverted)",
+  "revert.undecided": "Can be reverted once you decide whether to treat it as a rename.",
+  "revert.taken": "Can't be reverted, because something else that stays in the model has the same name.",
+  "revert.inUse": "Can't be reverted, because something else that stays in the model uses it.",
+  "revert.undecidedBecause":
+    "Can't be reverted, because it isn't decided whether {what}, which must be reverted with it, is a rename.",
+  "revert.takenBecause":
+    "Can't be reverted, because the name of {what}, which must be reverted with it, is already used by something else.",
+  "revert.inUseBecause":
+    "Can't be reverted, because {what}, which must be reverted with it, is used by something else that stays in the model.",
   // 取り入れられない理由。Because は、一緒に取り入れるもののほうに理由があるとき
   "refusal.note": "Can't be applied, because the diagram can't show this definition.",
   "refusal.hidden":
@@ -756,6 +811,7 @@ export const en: Texts = {
   "target.opened": "the contents when opened",
   "target.saved": "the last saved contents",
   "target.disk": "the contents saved elsewhere",
+  "target.checked": "the contents you last reviewed",
   "side.database.mine": "Model",
   "side.database.theirs": "Database",
   "side.model.mine": "Model",

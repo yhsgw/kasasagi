@@ -15,11 +15,12 @@ import {
 import type { Detail, NameMode } from "../core/geometry.ts";
 import { align, arrange, fillLayout, placeNew } from "../core/layout.ts";
 import { type Item, itemsOf, type Model, own, type Position, relationKey } from "../core/model.ts";
-import type { OutsideChange } from "../core/outside.ts";
-import { message } from "../i18n/message.ts";
+import type { Remaining } from "../core/outside.ts";
+import { type Message, message, type Text } from "../i18n/message.ts";
 import { CompareDialog } from "./compare/CompareDialog.tsx";
 import { ComparePanel } from "./compare/ComparePanel.tsx";
 import { ConflictDialog } from "./compare/ConflictDialog.tsx";
+import { OutsideReview } from "./compare/OutsideReview.tsx";
 import type { Source } from "./compare/source.ts";
 import { Diagram, type DiagramHandle } from "./diagram/Diagram.tsx";
 import { baseName } from "./image.ts";
@@ -96,6 +97,9 @@ export function App({ id }: { id: string }) {
   const [comparing, setComparing] = useState<{ id: number; source: Source }>();
   /** 比べて違いのあったテーブルとビューに付ける印 */
   const [marks, setMarks] = useState<ReadonlyMap<string, Mark>>();
+  /** 確認していないほかの変更の一覧を開いているか。開いている間は、比べる欄を隠す */
+  const [reviewing, setReviewing] = useState(false);
+  const [uncheckedMarks, setUncheckedMarks] = useState<ReadonlyMap<string, Mark>>();
 
   useAnnounce(doc?.id);
   const elsewhere = useOpenModels().has(doc?.id ?? "");
@@ -120,10 +124,10 @@ export function App({ id }: { id: string }) {
   const relation = model?.relations.find((r) => relationKey(r) === selection.relation);
 
   /** ほかの変更を反映したら、なくなったものを選択から外す。残すと、次に選んだものと 2 つ選んだことになる */
-  const [brought, setBrought] = useState(doc?.unseen);
-  if (brought !== doc?.unseen) {
-    setBrought(doc?.unseen);
-    if (doc?.unseen && model) {
+  const [arrived, setArrived] = useState(doc?.arrived);
+  if (arrived !== doc?.arrived) {
+    setArrived(doc?.arrived);
+    if (doc?.arrived && model) {
       const names = new Set(itemsOf(model).map((t) => t.name));
       const gone = selection.tables.some((name) => !names.has(name));
       if (gone || (selection.relation !== undefined && !relation))
@@ -135,6 +139,14 @@ export function App({ id }: { id: string }) {
   }
 
   if (opened && selection.tables.length === 0 && selection.relation === undefined) setOpened(false);
+
+  /** すべて戻すか確認して、一覧に出すものがなくなったら閉じる。次の変更では、また知らせから始める */
+  const nothingLeft = reviewing && document.unchecked === undefined;
+  useEffect(() => {
+    if (!nothingLeft) return;
+    setReviewing(false);
+    diagram.current?.focus();
+  }, [nothingLeft]);
 
   /** 選んで編集欄を開く。テーブルが見えていなければ、見える位置まで図を動かす */
   const open = useCallback(
@@ -430,7 +442,16 @@ export function App({ id }: { id: string }) {
   );
   const empty = model.tables.length + model.views.length === 0;
   const hidden = shown.views.length < model.views.length;
-  const shownChange = changeIn(document.unseen, model);
+  const { unchecked } = document;
+  /** 選んだ違いを、1 回の編集で取り入れるか戻し、変わったところを見せる。断られたら、理由を返す */
+  const onAdopt = (name: Message, done: Message, change: (model: Model) => Model): Text | undefined => {
+    const adopted = document.adopt(name, done, change);
+    if ("refused" in adopted) return adopted.refused;
+    // 選んでいたテーブルが、消えたか改名されたかもしれない
+    setSelection(NOTHING);
+    diagram.current?.showChange(adopted);
+    return undefined;
+  };
   return (
     <div className="app">
       <header className="toolbar">
@@ -607,7 +628,7 @@ export function App({ id }: { id: string }) {
           mode={mode}
           detail={detail}
           spot={spot && selection.tables.includes(spot.table) ? spot : undefined}
-          marks={marks}
+          marks={comparing && !reviewing ? marks : uncheckedMarks}
           selection={selection}
           onSelect={setSelection}
           onMove={onMove}
@@ -627,16 +648,18 @@ export function App({ id }: { id: string }) {
         {empty && <p className="empty">{t("app.empty")}</p>}
         <OutsideBar
           outside={document.outside}
-          unseen={document.unseen}
-          canShow={shownChange !== undefined}
+          unchecked={reviewing ? undefined : unchecked}
           canUndo={document.canUndoOutside}
-          onShow={() => travel(shownChange)}
+          onShow={() => {
+            setReviewing(true);
+            travel(unchecked && changeIn(unchecked, model));
+          }}
           onUndo={() => {
             travel(undo());
             diagram.current?.focus();
           }}
-          onSeen={() => {
-            document.markSeen();
+          onCheck={() => {
+            document.check();
             diagram.current?.focus(selection.tables[0]);
           }}
           onSettle={document.settle}
@@ -661,16 +684,26 @@ export function App({ id }: { id: string }) {
           onMarks={setMarks}
           onPick={point}
           onGo={visit}
-          onAdopt={(name, done, change) => {
-            const adopted = document.adopt(name, done, change);
-            if ("refused" in adopted) return adopted.refused;
-            // 選んでいたテーブルが、消えたか改名されたかもしれない
-            setSelection(NOTHING);
-            diagram.current?.showChange(adopted);
-            return undefined;
-          }}
+          onAdopt={onAdopt}
+          hidden={reviewing}
           onClose={() => {
             setComparing(undefined);
+            diagram.current?.focus(selection.tables[0]);
+          }}
+        />
+      )}
+      {unchecked && (
+        <OutsideReview
+          doc={doc}
+          unchecked={unchecked}
+          open={reviewing}
+          onMarks={setUncheckedMarks}
+          onPick={point}
+          onGo={visit}
+          onRevert={onAdopt}
+          onCheck={document.check}
+          onClose={() => {
+            setReviewing(false);
             diagram.current?.focus(selection.tables[0]);
           }}
         />
@@ -840,6 +873,7 @@ export function App({ id }: { id: string }) {
           initial={popup.initial}
           onCompare={(source) => {
             setPopup(undefined);
+            setReviewing(false);
             setComparing((c) => ({ id: (c?.id ?? 0) + 1, source }));
           }}
           onClose={() => setPopup(undefined)}
@@ -910,11 +944,13 @@ export function App({ id }: { id: string }) {
 }
 
 /** 反映したほかの変更のうち、今の図で見せられるもの */
-function changeIn(unseen: OutsideChange | undefined, model: Model): Change | undefined {
-  if (!unseen) return undefined;
-  const tables = itemsOf(model).flatMap(({ name }) => (unseen.items.has(name) ? [name] : []));
+function changeIn({ change, moved }: Remaining, model: Model): Change | undefined {
+  const places = new Set(moved.map(({ item }) => item.name));
+  const tables = itemsOf(model).flatMap(({ name }) =>
+    change.items.has(name) || places.has(name) ? [name] : [],
+  );
   const relations =
-    tables.length > 0 ? [] : model.relations.map(relationKey).filter((key) => unseen.relations.has(key));
+    tables.length > 0 ? [] : model.relations.map(relationKey).filter((key) => change.relations.has(key));
   return tables.length + relations.length > 0 ? { tables, relations, text: "" } : undefined;
 }
 

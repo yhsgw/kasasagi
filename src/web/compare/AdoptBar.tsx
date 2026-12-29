@@ -10,7 +10,7 @@ import type { Model } from "../../core/model.ts";
 import { type Message, message, type Text } from "../../i18n/message.ts";
 import { Dialog } from "../panels/fields.tsx";
 import { useText } from "../text.tsx";
-import { describeEffect, EFFECTS } from "./adoption-text.ts";
+import { describeEffect, EFFECTS, isRevert, wordsOf } from "./adoption-text.ts";
 import type { Adoption } from "./useAdoption.ts";
 
 interface Ready {
@@ -18,7 +18,6 @@ interface Ready {
   chosen: ReadonlySet<string>;
   effects: Adopted["effects"];
 }
-const CHANGED = message("apply.changed");
 
 export function AdoptBar(props: {
   howId: string;
@@ -28,13 +27,17 @@ export function AdoptBar(props: {
   /** 読み直しているか、比べ直している。終わるまで、取り入れられない */
   waiting: boolean;
   onAdopt(name: Message, done: Message, change: (model: Model) => Model): Text | undefined;
+  /** 足したものを図に置く部品 */
+  place?: ((model: Model) => Model) | undefined;
   /** 取り入れた。tables は、改名したテーブルとビュー */
   onDone(tables: ReadonlyMap<string, string>): void;
   /** 取り入れて、確認の画面も閉じた */
   onClosed(): void;
 }) {
   const t = useText();
-  const { adoption, report, waiting } = props;
+  const { adoption, report, waiting, place = placeAdded } = props;
+  const words = wordsOf(report.theirs);
+  const changed = message(words.changed);
   const { plan, chosen } = adoption;
   const [asking, setAsking] = useState<Ready>();
   const [problem, setProblem] = useState<Text>();
@@ -51,15 +54,16 @@ export function AdoptBar(props: {
     setAsking(undefined);
     // 確かめている間に読み直しが終わるなどして、一覧が変わったら、前の選択を使わない
     if (!current || seen !== plan || ids !== chosen) {
-      setProblem(CHANGED);
+      setProblem(changed);
       return;
     }
     const count = ids.size;
-    const [name, done] =
-      report.theirs.kind === "database"
+    const [name, done] = isRevert(report.theirs)
+      ? [message("revert.name", { count }), message("revert.done", { count })]
+      : report.theirs.kind === "database"
         ? [message("apply.fromDatabase", { count }), message("apply.databaseDone", { count })]
         : [message("apply.fromFile", { count }), message("apply.fileDone", { count })];
-    const refused = props.onAdopt(name, done, (m) => adopt(plan, m, ids, placeAdded).model);
+    const refused = props.onAdopt(name, done, (m) => adopt(plan, m, ids, place).model);
     setProblem(refused);
     if (refused !== undefined) return;
     const tables = new Map(
@@ -76,9 +80,9 @@ export function AdoptBar(props: {
   };
   const start = () => {
     setProblem(undefined);
-    if (!current) return setProblem(CHANGED);
+    if (!current) return setProblem(changed);
     try {
-      const { effects } = adopt(plan, plan.mine, chosen, placeAdded);
+      const { effects } = adopt(plan, plan.mine, chosen, place);
       if (effects.length > 0) setAsking({ plan, chosen, effects });
       else run({ plan, chosen });
     } catch (e) {
@@ -89,18 +93,20 @@ export function AdoptBar(props: {
 
   const { renameCandidates, notCompared } = report;
   return (
-    <section className="adopt-bar" aria-label={t("apply.label")}>
+    <section className="adopt-bar" aria-label={t(words.label)}>
       {chosen.size > 0 ? (
         <button type="button" className="primary" disabled={waiting} onClick={start}>
-          {t("apply.chosen", { count: chosen.size })}
+          {t(words.chosen, { count: chosen.size })}
         </button>
       ) : (
-        <p>{t("apply.choose")}</p>
+        <p>{t(words.choose)}</p>
       )}
       <div>
-        <button type="button" onClick={adoption.reset}>
-          {t("apply.reset")}
-        </button>
+        {!isRevert(report.theirs) && (
+          <button type="button" onClick={adoption.reset}>
+            {t("apply.reset")}
+          </button>
+        )}
         <button type="button" onClick={adoption.all}>
           {t("apply.all")}
         </button>
@@ -109,7 +115,7 @@ export function AdoptBar(props: {
         </button>
       </div>
       <p className="hint" id={props.howId}>
-        {t("apply.how")}
+        {t(words.how)}
       </p>
       {adoption.outdated > 0 && (
         <p className="problem" role="status">
@@ -117,7 +123,11 @@ export function AdoptBar(props: {
         </p>
       )}
       {renameCandidates.length > 0 && (
-        <p className="hint">{t("apply.undecided", { count: renameCandidates.length })}</p>
+        <p className="hint">
+          {t(words.undecided, {
+            count: renameCandidates.length,
+          })}
+        </p>
       )}
       {notCompared.length > 0 && (
         <p className="hint">{t("apply.notCompared", { count: notCompared.length })}</p>
@@ -127,7 +137,14 @@ export function AdoptBar(props: {
           {visible(t.say(problem))}
         </p>
       )}
-      {asking && <EffectsDialog {...asking} onRun={() => run(asking)} onClose={() => setAsking(undefined)} />}
+      {asking && (
+        <EffectsDialog
+          {...asking}
+          words={words}
+          onRun={() => run(asking)}
+          onClose={() => setAsking(undefined)}
+        />
+      )}
     </section>
   );
 }
@@ -136,12 +153,13 @@ export function AdoptBar(props: {
 const SHOWN = 100;
 
 /** 選んだもののほかに起きることと、消えるものを、適用の前に出す */
-function EffectsDialog(props: Ready & { onRun(): void; onClose(): void }) {
+function EffectsDialog(props: Ready & { words: ReturnType<typeof wordsOf>; onRun(): void; onClose(): void }) {
   const t = useText();
+  const { words } = props;
   const groups = Map.groupBy(props.effects, (e) => e.kind);
   return (
-    <Dialog title={t("apply.confirm")} onClose={props.onClose}>
-      <p>{t("apply.confirmHint", { count: props.chosen.size })}</p>
+    <Dialog title={t(words.confirm)} onClose={props.onClose}>
+      <p>{t(words.confirmHint, { count: props.chosen.size })}</p>
       <div className="effects">
         {(Object.keys(EFFECTS) as (keyof typeof EFFECTS)[]).map((kind) => {
           const found = groups.get(kind);
@@ -165,7 +183,7 @@ function EffectsDialog(props: Ready & { onRun(): void; onClose(): void }) {
           {t("apply.cancel")}
         </button>
         <button type="button" className="primary" onClick={props.onRun}>
-          {t("apply.label")}
+          {t(words.label)}
         </button>
       </div>
     </Dialog>

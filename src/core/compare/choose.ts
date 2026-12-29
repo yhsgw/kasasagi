@@ -29,9 +29,12 @@ import {
 } from "./diff.ts";
 import { compareWith, contentOf, type Other, type Report, type Target } from "./evaluate.ts";
 
-/** 取り入れる操作を付けられる相手か。開いている間の自分と、衝突した相手には付けない */
+/**
+ * 取り入れる操作を付けられる相手か。開いている間の自分と、衝突した相手には付けない。
+ * checked から取り入れるのは、ほかの変更を戻すこと
+ */
 export const canAdopt = ({ kind }: Pick<Target, "kind">): boolean =>
-  kind === "database" || kind === "file" || kind === "model";
+  kind === "database" || kind === "file" || kind === "model" || kind === "checked";
 
 /**
  * 取り入れられない理由。
@@ -148,7 +151,8 @@ export const columnsIn = (key: Unique | Index): string[] =>
   key.columns.map((c: string | Index["columns"][number]) => (typeof c === "string" ? c : c.name));
 
 /** 取り込んだものが、DB の返す形か */
-export const isFromDatabase = ({ theirs }: Other): boolean => theirs.kind !== "model";
+export const isFromDatabase = ({ theirs }: Other): boolean =>
+  theirs.kind === "database" || theirs.kind === "file";
 
 /** 両側のモデルを、比べたときと同じ形と対応で引く */
 export class Sides {
@@ -279,6 +283,8 @@ class Planner {
 
   /** 相手だけにあるものと、値の違い。手元の設計や説明が消えるものは、利用者が選んだときだけにする */
   private isInitial(d: Difference): boolean {
+    // 戻すものは、いつも利用者が選ぶ
+    if (this.other.theirs.kind === "checked") return false;
     if (d.certainty !== "sure" || d.op === "remove") return false;
     // 主キーの名前だけは、指定がなければ既定の名前という値になる
     if (d.field !== undefined && d.theirs === undefined && d.object !== "primaryKey") return false;

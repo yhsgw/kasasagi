@@ -209,7 +209,7 @@ On macOS, use `Cmd` for `Ctrl`, `Option` for `Alt`, and `Fn+Delete` for `Delete`
 | | `Enter` | Look in the folder, or open the model |
 | | `Backspace` | Go to the parent folder |
 | Comparison results | `↑` / `↓` | Select a difference and show it in the diagram |
-| | `Space` | Choose the difference to apply / don't apply it (when comparing with a database or file) |
+| | `Space` | Choose the difference to apply / don't apply it (when comparing with a database or file). In the [list of changes made elsewhere](#reviewing-the-changes-and-keeping-or-reverting-them): select it to revert / clear it |
 | | `Home` / `End` / `PageUp` / `PageDown` | Select the first / last difference, or one page up / down |
 | | `Enter` / `Esc` | Go to the table in the diagram / go back to the diagram, keeping the list open |
 | A view's SELECT statement | `Ctrl+Enter` | Confirm the statement and stay in the field |
@@ -488,10 +488,8 @@ There is no autosave. If “Unsaved changes” is shown at the top, save before 
 
 ### When the file changes elsewhere
 
-If something else changes the open file, such as `git pull`, another editor, an AI agent, or another kasasagi tab, the diagram shows the changes within about a second, and the names of the changed tables appear at its top right. The part of the diagram you are looking at and your selection stay as they are.
+If something else changes the open file, such as `git pull`, another editor, an AI agent, or another kasasagi tab, the diagram shows the changes within about a second. The changed tables are labeled, and their names appear at the top right of the diagram. The part of the diagram you are looking at and your selection stay as they are.
 
-- The message stays until you click “Close”. Click “Show changes” to go to the tables that changed. Deleted tables are no longer in the diagram, so check the message for them.
-- Click “Undo” to go back to how the model was before the changes. If the file changed several times in a row and you made no edits in between, one undo is enough. **Undoing doesn't change the file.** If you then save, the file goes back to how it was too.
 - Edits that you had undone before the changes came in can no longer be redone.
 - While you are typing, dragging something such as a table, or have a dialog open, the diagram waits until you finish.
 
@@ -507,6 +505,25 @@ In the following cases, you get a message and the diagram isn't updated.
 Your unsaved edits are never merged with changes made elsewhere, with one exception: if all you did was move tables in the diagram, the changes are shown and the tables stay where you put them. kasasagi also checks whether the file has changed when you save.
 
 While you are looking at another tab, or the window is minimized, the diagram isn't updated. It catches up as soon as you can see it again. After you restart kasasagi, tabs that were already open don't show changes until you save or reload them.
+
+#### Reviewing the changes, and keeping or reverting them
+
+The labels in the diagram and the message stay until you have reviewed the changes. They don't go away over time, when you save, when you make other edits, or when the file changes again. They do go away once you have reverted every change made elsewhere, even if your own edits remain, and when you reload the page. To compare the model before and after a long piece of work, use git.
+
+Click “Show changes” to go to the tables that changed and open the “Changes to review” list on the right. It compares the model as it was just before the changes came in with the model as it is now. If the file changed several times, everything you haven't reviewed yet is listed. Edits you made after the changes came in are listed too.
+
+| What you do | Result | The file |
+|---|---|---|
+| Click “Done reviewing” | The labels and the message go away. The model stays as it is, and later changes are compared with it | Doesn't change |
+| Select what you don't want and click “Revert N selected changes” | Only the selected changes are reverted. Everything else stays | Changes when you save |
+| Click “Move back” | Everything that was moved elsewhere goes back to its earlier position. Tables you have moved since then stay where they are | Changes when you save |
+| Click “Undo” in the message, or press `Ctrl+Z` | All the changes that came in are reverted. If the file changed several times in a row and you made no edits in between, one undo is enough | Changes when you save |
+
+- Deleted tables are no longer in the diagram, so check the message or the list for them. When you revert the deletion, the table comes back in its earlier position.
+- Anything that a selected change depends on is selected with it. If reverting has other effects, such as deleting something from the model, you are asked to confirm first.
+- If you select a row that you edited yourself, that edit is reverted too. If you revert too much, a single “Undo” brings it back.
+- Tables and columns renamed elsewhere look as if one was deleted and another added. Select the “Possible rename” row and click “Treat as a rename”, and you can then revert just the name.
+- If you had a comparison open, it comes back when you close the list.
 
 ### Screen settings
 

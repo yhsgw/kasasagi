@@ -5,7 +5,7 @@ import { logRenames } from "../edit.ts";
 import { itemsOf, type Model } from "../model.ts";
 import type { Renames } from "./diff.ts";
 
-interface Entry {
+export interface Entry {
   id: number;
   /** カラムの名前ごとの番号 */
   columns: ReadonlyMap<string, number>;
@@ -33,6 +33,10 @@ export function startLineage(model: Model): Model {
   entriesOf.set(model, number(model, new Map()));
   return model;
 }
+
+/** テーブルとビューの名前ごとの番号。まだ付けていなければ付ける */
+export const numbersOf = (model: Model): Entries =>
+  entriesOf.get(model) ?? (entriesOf.get(startLineage(model)) as Entries);
 
 /** 編集を行い、変わった名前へ番号を移す。編集が断られたら、そのまま投げる */
 export function follow(model: Model, change: (model: Model) => Model): Model {

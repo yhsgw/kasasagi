@@ -1,5 +1,5 @@
 // 開いているファイルの状態。読み込み、編集の履歴、保存、他での変更の検出を受け持つ。
-import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { type Change, describeChange, describeImpact, lostByRemoval } from "../core/changes.ts";
 import { follow, startLineage } from "../core/compare/lineage.ts";
 import { visible } from "../core/compare/safe-text.ts";
@@ -7,7 +7,7 @@ import { chooseDatabase, EditError } from "../core/edit.ts";
 import { type History, record, redo, startHistory, undo } from "../core/history.ts";
 import { fillLayout } from "../core/layout.ts";
 import type { Database, Model } from "../core/model.ts";
-import { addChange, bring, type OutsideChange, outsideChange } from "../core/outside.ts";
+import { addUnchecked, bring, type Remaining, remainingOf, type Unchecked } from "../core/outside.ts";
 import { type Message, message, sentences, type Text } from "../i18n/message.ts";
 import {
   ApiError,
@@ -39,8 +39,10 @@ export interface Doc {
   undecided: boolean;
   /** 直前の編集のまとまり。同じまとまりの編集が続く間は、1 回で戻せるようにまとめる */
   group?: string | undefined;
-  /** ほかの変更を反映して、人がまだ見ていないところ。before は、その前の内容 */
-  unseen?: { before: Model; change: OutsideChange } | undefined;
+  /** 「確認した」を押した回数。前の回の、確認していない変更の記録は使わない */
+  checks: number;
+  /** 最後にほかの変更を反映したときの内容 */
+  arrived?: Model;
   /** 待っている間にほかで作られたファイルを開いた */
   appeared?: true;
 }
@@ -75,22 +77,43 @@ type Action =
   | { type: "redo" }
   | { type: "saved"; model: Model; revision: string }
   | { type: "outside"; saved: Model; present: Model; revision: string | null }
-  | { type: "seen" };
+  | { type: "checked" };
 
 /** ほかの変更を続けて反映したときの、編集のまとまり。間に人の編集がなければ、まとめて 1 回で戻る */
 const OUTSIDE = "outside";
+
+/**
+ * 確認していない変更の、モデルごとの記録。履歴のどこへ移っても、その時点で確認していないものが分かる。
+ * 人の編集は記録を引き継ぐので、編集しても保存しても、確認したことにはならない
+ */
+const uncheckedOf = new WeakMap<
+  Model,
+  { checks: number; unchecked: Unchecked; remaining?: { value: Remaining | undefined } }
+>();
+
+/** 今の内容に残っている、確認していない変更 */
+function uncheckedIn(doc: Doc): Remaining | undefined {
+  const found = uncheckedOf.get(doc.history.present);
+  if (!found || found.checks !== doc.checks) return undefined;
+  // 1 回の編集で何度もたずねる。モデルごとの記録なので、答えは変わらない
+  found.remaining ??= { value: remainingOf(found.unchecked, doc.history.present) };
+  return found.remaining.value;
+}
 
 function reduce(doc: Doc | undefined, action: Action): Doc | undefined {
   if (action.type === "open") return action.doc;
   if (!doc) return doc;
   switch (action.type) {
-    case "edit":
+    case "edit": {
       if (action.model === doc.history.present) return doc;
+      const unchecked = uncheckedIn(doc)?.left;
+      if (unchecked) uncheckedOf.set(action.model, { checks: doc.checks, unchecked });
       return {
         ...doc,
         history: record(doc.history, action.model, action.group !== undefined && action.group === doc.group),
         group: action.group,
       };
+    }
     case "undo":
       return { ...doc, history: undo(doc.history), group: undefined };
     case "redo":
@@ -101,22 +124,19 @@ function reduce(doc: Doc | undefined, action: Action): Doc | undefined {
       const { saved, present, revision } = action;
       const before = doc.history.present;
       if (present === before) return { ...doc, saved, revision };
-      // 元に戻して、反映する前の内容になっていれば、前の分はもう画面にない
-      const earlier = doc.unseen?.before === before ? undefined : doc.unseen;
-      const change = outsideChange(before, present);
+      const unchecked = addUnchecked(uncheckedIn(doc)?.left, before, present);
+      uncheckedOf.set(present, { checks: doc.checks, unchecked });
       return {
         ...doc,
         saved,
         revision,
         history: record(doc.history, present, doc.group === OUTSIDE),
         group: OUTSIDE,
-        unseen: earlier
-          ? { before: earlier.before, change: addChange(earlier.change, change) }
-          : { before, change },
+        arrived: present,
       };
     }
-    case "seen":
-      return { ...doc, unseen: undefined, group: undefined };
+    case "checked":
+      return { ...doc, checks: doc.checks + 1, group: undefined };
   }
 }
 
@@ -148,6 +168,7 @@ function docOf(file: OpenedFile): Doc {
     saved: model,
     history: startHistory(model),
     undecided: file.undecided,
+    checks: 0,
   };
 }
 
@@ -393,6 +414,7 @@ export function useDocument(id: string) {
   }, [notice]);
 
   const dirty = doc !== undefined && doc.history.present !== doc.saved;
+  const unchecked = useMemo(() => doc && uncheckedIn(doc), [doc]);
 
   useEffect(() => {
     document.title = doc ? `${dirty ? "● " : ""}${visible(doc.fileName)} - kasasagi` : "kasasagi";
@@ -419,11 +441,12 @@ export function useDocument(id: string) {
     conflict,
     outside,
     settle,
-    /** 反映したほかの変更のうち、まだ見ていないもの。元に戻したあとは出さない */
-    unseen: doc?.unseen && doc.unseen.before !== doc.history.present ? doc.unseen.change : undefined,
+    /** 反映したほかの変更のうち、まだ確認していないもの。自分の編集だけが残っていれば undefined */
+    unchecked,
     /** 今すぐ「元に戻す」と、反映したほかの変更だけが戻るか */
     canUndoOutside: doc?.group === OUTSIDE,
-    markSeen: useCallback(() => dispatch({ type: "seen" }), [dispatch]),
+    /** 今の内容を、次に比べるもとにする。モデルもファイルも変わらない */
+    check: useCallback(() => dispatch({ type: "checked" }), [dispatch]),
     keepEditing: useCallback(() => setConflict(false), []),
     undo: useCallback(() => travel("undo"), [travel]),
     redo: useCallback(() => travel("redo"), [travel]),

@@ -114,7 +114,7 @@ If you want to keep kasasagi isolated, for example when you handle files you don
 ### Files
 
 - A file is replaced only after everything has been written to a temporary file, so the original isn't damaged if saving is interrupted.
-- If the file was changed elsewhere after you opened it, you are told before it is overwritten. The screen shows such changes automatically only when you have no unsaved edits, or when all you did was move tables in the diagram.
+- If the file was changed elsewhere after you opened it, you are told before it is overwritten. The screen shows such changes automatically only when you have no unsaved edits, or when all you did was move tables in the diagram. Those changes stay labeled until you have reviewed them. The earlier contents they are compared with are kept only in the memory of the screen, and are never written to a file.
 - For a symbolic link, the target file is rewritten, and the link stays a link. A link whose target doesn't exist and a link that points back to itself are refused, not treated as “file not found”.
 - If kasasagi is interrupted, it deletes unfinished temporary files before it exits. It deletes only the ones that it created itself in that run.
 

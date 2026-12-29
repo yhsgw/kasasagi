@@ -3,18 +3,30 @@
 // 同じオブジェクトかどうかで決まるので、読み直したモデルをそのまま使うと、全部が変わったことになる。
 import { type Message, message } from "../i18n/message.ts";
 import { countItems } from "./changes.ts";
+import { numbersOf, renamesBetween } from "./compare/lineage.ts";
 import { visible } from "./compare/safe-text.ts";
-import { fillLayout } from "./layout.ts";
+import { fillLayout, placeAdded } from "./layout.ts";
 import { type Item, itemsOf, type Model, own, type Position, relationKey } from "./model.ts";
 import { serializeModel, writeDomain, writeRelation, writeTable, writeView } from "./serialize.ts";
+import { stillThere, tracesOf } from "./traces.ts";
 
 type Layout = Model["layout"];
 
 const samePosition = (a: Position | undefined, b: Position | undefined): boolean =>
   a?.x === b?.x && a?.y === b?.y;
 
+/** 書き出した内容。編集のたびに比べるので、変わっていないものを書き出し直さない */
+const written = new WeakMap<object, string>();
+function textOf<T extends object>(item: T, write: (item: T) => string): string {
+  const known = written.get(item);
+  if (known !== undefined) return known;
+  const text = write(item);
+  written.set(item, text);
+  return text;
+}
+
 /** 同じ名前で内容も同じものは、前のものに置き換える。すべて同じなら、前の並びをそのまま返す */
-function keep<T>(
+function keep<T extends object>(
   before: readonly T[],
   after: readonly T[],
   keyOf: (item: T) => string,
@@ -24,7 +36,7 @@ function keep<T>(
   let kept = 0;
   const items = after.map((item) => {
     const was = old.get(keyOf(item));
-    if (was === undefined || write(was) !== write(item)) return item;
+    if (was === undefined || (was !== item && textOf(was, write) !== textOf(item, write))) return item;
     kept++;
     return was;
   });
@@ -88,64 +100,105 @@ export function bring(saved: Model, present: Model, file: Model): { saved: Model
   return { saved: base, present: { ...base, layout: { ...base.layout, ...Object.fromEntries(moved) } } };
 }
 
-/** ほかの変更で変わったところ。人が見るまでの分をためる */
+/** 反映して、人がまだ確認していないほかの変更 */
+export interface Unchecked {
+  /** 最後に確認したときの内容。続けて反映しても、別の編集をしても変わらない */
+  base: Model;
+  /** ほかで変わった場所。人が戻したり、違いがなくなったりしたものは除いていく */
+  touched: ReadonlySet<string>;
+  /** テーブルとビューの番号ごとの、ほかで変わった位置。確認したときの値と、最後に反映した値 */
+  moves: ReadonlyMap<number, { from: Position; to: Position }>;
+}
+
+/** 反映した変更を足す。before は反映する前、after は反映したあとの画面の内容 */
+export function addUnchecked(earlier: Unchecked | undefined, before: Model, after: Model): Unchecked {
+  const base = earlier?.base ?? before;
+  const moves = new Map(earlier?.moves);
+  const renamed = renamesBetween(after, base).tables;
+  const taken = new Set(renamed.values());
+  /** 確認したときの名前。その名前のものを人が改名していれば、別のもの */
+  const earlierName = (name: string) => renamed.get(name) ?? (taken.has(name) ? "" : name);
+  for (const [name, { id }] of numbersOf(after)) {
+    const [was, to] = [own(before.layout, name), own(after.layout, name)];
+    const from = own(base.layout, earlierName(name));
+    if (from && was && to && !samePosition(was, to)) moves.set(id, { from, to });
+  }
+  const places = tracesOf(before, after).flatMap((trace) => trace.places);
+  return { base, touched: new Set([...(earlier?.touched ?? []), ...places]), moves };
+}
+
+/** ほかで変わったところ。人があとで編集しただけのものは入らない */
 export interface OutsideChange {
-  /** テーブルとビューの名前ごとの、変わり方。moved は、図の位置だけが変わったもの */
-  items: ReadonlyMap<string, { how: "added" | "changed" | "moved" | "removed"; item: Item }>;
+  /** 今の名前ごとの、テーブルとビューの変わり方。消えたものの名前が今あれば、別の値で引く */
+  items: ReadonlyMap<string, { how: "added" | "changed" | "removed"; item: Item }>;
   /** 変わったリレーションの relationKey の値 */
   relations: ReadonlySet<string>;
   domains: boolean;
   settings: boolean;
 }
 
-export function outsideChange(before: Model, after: Model): OutsideChange {
-  const items = new Map<string, { how: "added" | "changed" | "moved" | "removed"; item: Item }>();
-  const old = new Map(itemsOf(before).map((t) => [t.name, t]));
-  for (const item of itemsOf(after)) {
-    const was = old.get(item.name);
-    old.delete(item.name);
-    if (!was) items.set(item.name, { how: "added", item });
-    else if (was !== item) items.set(item.name, { how: "changed", item });
-    else if (!samePosition(own(before.layout, item.name), own(after.layout, item.name)))
-      items.set(item.name, { how: "moved", item });
-  }
-  for (const [name, item] of old) items.set(name, { how: "removed", item });
-  const [left, now] = [new Set(before.relations), new Set(after.relations)];
-  const relations = [
-    ...after.relations.filter((r) => !left.has(r)),
-    ...before.relations.filter((r) => !now.has(r)),
-  ];
+/** 確認していない変更のうち、今も残っているもの */
+export interface Remaining {
+  /** 残っているものだけの記録。次の編集へ引き継ぐ */
+  left: Unchecked;
+  change: OutsideChange;
+  /** ほかで動いたものと、確認したときの位置。人があとで動かしたものは入らない */
+  moved: readonly { item: Item; from: Position }[];
+}
+
+/** ほかの変更が、もう 1 つも残っていなければ undefined。人の編集が残っているかどうかは問わない */
+export function remainingOf({ base, touched, moves }: Unchecked, present: Model): Remaining | undefined {
+  const { traces, left } = stillThere(tracesOf(base, present), touched);
+  const numbers = numbersOf(present);
+  const still = new Map<number, { from: Position; to: Position }>();
+  const moved = itemsOf(present).flatMap((item) => {
+    const id = numbers.get(item.name)?.id ?? 0;
+    const move = moves.get(id);
+    if (!move || samePosition(move.from, move.to)) return [];
+    if (!samePosition(own(present.layout, item.name), move.to)) return [];
+    still.set(id, move);
+    return [{ item, from: move.from }];
+  });
+  if (traces.length + moved.length === 0) return undefined;
+  const about = (what: string) => traces.some(({ places }) => places.some((p) => p.startsWith(`${what}\n`)));
+  const items = traces.flatMap(({ item }) => (item ? [item] : []));
   return {
-    items,
-    relations: new Set(relations.map(relationKey)),
-    domains: before.domains !== after.domains,
-    settings: before.name !== after.name || before.schema !== after.schema,
+    left: { base, touched: left, moves: still },
+    change: {
+      items: new Map(
+        items.map((x) => [
+          x.how === "removed" && numbers.has(x.item.name) ? `\n${x.item.name}` : x.item.name,
+          x,
+        ]),
+      ),
+      relations: new Set(traces.flatMap(({ relation }) => (relation ? [relation] : []))),
+      domains: about("domain"),
+      settings: about("setting"),
+    },
+    moved,
   };
 }
 
-/** 続けて起きた変更を 1 つにまとめる */
-export function addChange(first: OutsideChange, next: OutsideChange): OutsideChange {
-  const items = new Map(first.items);
-  for (const [name, { how, item }] of next.items) {
-    const was = items.get(name)?.how;
-    if (was === "added" && how === "removed") items.delete(name);
-    else if (was === "added") items.set(name, { how: was, item });
-    else if (was === "removed" || (was === "changed" && how === "moved"))
-      items.set(name, { how: "changed", item });
-    else items.set(name, { how, item });
-  }
-  return {
-    items,
-    relations: new Set([...first.relations, ...next.relations]),
-    domains: first.domains || next.domains,
-    settings: first.settings || next.settings,
-  };
+/** ほかで動いたものを、確認したときの位置に戻す。人があとで動かしたものは、そのままにする */
+export function returnMoved(model: Model, { moved }: Pick<Remaining, "moved">): Model {
+  const places = moved.map(({ item, from }): [string, Position] => [item.name, from]);
+  return { ...model, layout: { ...model.layout, ...Object.fromEntries(places) } };
+}
+
+/** 消えたものを戻すときの置き場所。確認したときの位置に置き、分からないものは空いた場所に置く */
+export function placeReturned(model: Model, base: Model): Model {
+  const known = itemsOf(model).flatMap(({ name }): [string, Position][] => {
+    const position = own(model.layout, name) ?? own(base.layout, name);
+    return position ? [[name, position]] : [];
+  });
+  return placeAdded({ ...model, layout: Object.fromEntries(known) });
 }
 
 const SHOWN = 5;
 
 /** 変わったところを、種類ごとに名前を挙げて表す。消えたものは図に出ないので、必ず文に入れる */
-export function describeOutside({ items, relations, domains, settings }: OutsideChange): Message[] {
+export function describeOutside({ change, moved }: Pick<Remaining, "change" | "moved">): Message[] {
+  const { items, relations, domains, settings } = change;
   const list = (how: "added" | "changed" | "removed", key: `outside.${typeof how}`): Message[] => {
     const found = [...items.values()].filter((x) => x.how === how).map(({ item }) => item);
     if (found.length === 0) return [];
@@ -153,7 +206,6 @@ export function describeOutside({ items, relations, domains, settings }: Outside
     const more = found.length - SHOWN;
     return [message(key, { names: more > 0 ? [...names, message("common.more", { count: more })] : names })];
   };
-  const moved = [...items.values()].filter((x) => x.how === "moved").map(({ item }) => item);
   return [
     ...list("removed", "outside.removed"),
     ...list("added", "outside.added"),
@@ -161,6 +213,8 @@ export function describeOutside({ items, relations, domains, settings }: Outside
     ...(relations.size > 0 ? [message("change.relationships", { count: relations.size })] : []),
     ...(domains ? [message("change.domains")] : []),
     ...(settings ? [message("change.settings")] : []),
-    ...(moved.length > 0 ? [message("outside.moved", { what: countItems(moved) })] : []),
+    ...(moved.length > 0
+      ? [message("outside.moved", { what: countItems(moved.map(({ item }) => item)) })]
+      : []),
   ];
 }
