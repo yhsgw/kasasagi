@@ -19,7 +19,7 @@ function issuesOf(raw: unknown): string {
 }
 
 describe("書き出し", () => {
-  test.each(["shop", "library", "library-views"])(
+  test.each(["shop", "library", "library-views", "en/shop", "en/library-views"])(
     "例のファイルは、読んで書いても 1 文字も変わらない: %s",
     (name) => {
       const text = readFileSync(new URL(`../../examples/${name}.kasasagi.json`, import.meta.url), "utf8");
@@ -27,9 +27,12 @@ describe("書き出し", () => {
     },
   );
 
-  test("保存形式の説明にある例は examples/shop.kasasagi.json と同じ", () => {
-    const doc = readFileSync(new URL("../../docs/file-format.md", import.meta.url), "utf8");
-    expect(doc.match(/```json\n([\s\S]*?)```/)?.[1]).toBe(exampleText);
+  test.each([
+    ["docs/file-format.md", "examples/shop.kasasagi.json"],
+    ["docs/en/file-format.md", "examples/en/shop.kasasagi.json"],
+  ])("保存形式の説明にある例は、例のファイルと同じ: %s", (path, example) => {
+    const read = (name: string) => readFileSync(new URL(`../../${name}`, import.meta.url), "utf8");
+    expect(read(path).match(/```json\n([\s\S]*?)```/)?.[1]).toBe(read(example));
   });
 
   test("並び順が違っても、同じ内容なら同じ文字列になる", () => {

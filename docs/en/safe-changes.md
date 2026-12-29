@@ -39,7 +39,7 @@ PGOPTIONS='-c lock_timeout=5s' psql --no-psqlrc --set ON_ERROR_STOP=1 --file=cha
 kasasagi compare myapp.kasasagi.json --db
 ```
 
-All of these commands take the connection from environment variables. If you run kasasagi in a container and connect to a database on the same computer, you need [a different setting](../container.md#localhost-の-db) (Japanese). A read-only user is enough for `alter` and `compare`, but running the SQL requires the privileges of the table owner.
+All of these commands take the connection from environment variables. If you run kasasagi in a container and connect to a database on the same computer, you need [a different setting](container.md#databases-on-localhost). A read-only user is enough for `alter` and `compare`, but running the SQL requires the privileges of the table owner.
 
 ### If something fails
 
@@ -383,7 +383,7 @@ Partway through, the database has temporary columns and triggers, so `compare` s
 
 - **Don't add the temporary columns to the model.** If the only differences shown are `payments.amount_new` or `payments.amount_old`, everything is going as planned.
 - Change the type of `amount` in the model at the same time as the swap in step 6. If you change it earlier, `compare` also shows a type difference in the meantime.
-- If you want to keep the number of differences at 0, for example in [CI](../ci.md) (Japanese), mark only that difference as reviewed, as in `compare --accept column:payments.amount_new`. After you drop the original column, delete the record too.
+- If you want to keep the number of differences at 0, for example in [CI](ci.md), mark only that difference as reviewed, as in `compare --accept column:payments.amount_new`. After you drop the original column, delete the record too.
 - **Don't run SQL that you generated with `alter` partway through.** It may contain the very type change that you are making by moving to a new column. Don't use the `--rename` and `--include` options shown in the summary until step 7 either.
 
 ## MySQL and MariaDB

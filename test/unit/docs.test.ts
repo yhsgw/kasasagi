@@ -96,8 +96,10 @@ test("英語の文書は、英語の文書につなぎ、まだ英語のない�
         const target = relative(root, resolve(root, dirname(path), to as string));
         // 同じ文書の日本語への案内
         if (label === "日本語" || to === "README.ja.md") return false;
-        const japanese = /^docs\/(?!en\/).*\.md$/.test(target);
-        const translated = existsSync(join(root, target.replace(/^docs\//, "docs/en/")));
+        // JSON Schema は、中の説明が日本語
+        const schema = target === "schema/kasasagi.schema.json";
+        const japanese = schema || /^docs\/(?!en\/).*\.md$/.test(target);
+        const translated = !schema && existsSync(join(root, target.replace(/^docs\//, "docs/en/")));
         const marked = /^(?: \(|, )Japanese\b/.test(after as string);
         return japanese ? translated || !marked : marked;
       })

@@ -1,10 +1,10 @@
 {
   "README": {
-    "en": "2d3df29a2160c392",
+    "en": "ab5f4a2b5777afca",
     "ja": "3c5295b11c37f915"
   },
   "SECURITY": {
-    "en": "9279de90e2c53e57",
+    "en": "e1b9daf0486c5e4c",
     "ja": "a9b17b425d5069ea"
   },
   "CONTRIBUTING": {
@@ -12,16 +12,32 @@
     "ja": "96d93331cbe524b1"
   },
   "usage": {
-    "en": "99ca17d35eb1c35b",
+    "en": "0da633d6cb9fde7d",
     "ja": "aa76fa9936da1fc1"
   },
   "commands": {
-    "en": "54d2ff3efe8f7dc2",
+    "en": "67d60c3800f7dfd0",
     "ja": "12a51d6acab2b0ab"
   },
   "safe-changes": {
-    "en": "5a2f3def60dc16c8",
+    "en": "7d34a850fa142715",
     "ja": "3cdd5cea09c34642"
+  },
+  "ci": {
+    "en": "5fee094920b167aa",
+    "ja": "59e1311278d2e6d0"
+  },
+  "container": {
+    "en": "528af35ba6e26f69",
+    "ja": "d0fe0054001be16f"
+  },
+  "file-format": {
+    "en": "6edcc2177c7db4ff",
+    "ja": "e875a8dcb5f5f070"
+  },
+  "design": {
+    "en": "f4dea25d7c0e8e99",
+    "ja": "1e28de873eaae8ec"
   },
   "databases/bigquery": {
     "en": "ebbe443c2802b4e5",

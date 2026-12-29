@@ -41,9 +41,15 @@ const COMMENT: Record<string, RegExp> = {
 const codeOf = (line: string, info: string, language: string) =>
   line
     .replace(COMMENT[info] ?? /$^/, "$1")
+    .replace(info === "yaml" ? /^( *- name: ).+$/ : /$^/, "$1_") // CI のステップの名前
     .replace(/<\S(?:[^<>]*\S)?>|\[[\p{L} ]+\]/gu, "_")
     .replace(/[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}ー]+/gu, "_")
     .replace(/\b(?:DATABASE|DATASET|HOST|INSTANCE|PASSWORD|PROJECT|REGION|TABLE|USER|VIEW)\b/g, "_")
+    // モデルの例の論理名と型ドメイン。英語では大文字で始め、小文字で始まる物理名と区別する
+    .replace(
+      info === "json" || info === "diff" ? /("(?:name|logicalName|domain)": )"[A-Z_][^"]*"/g : /$^/g,
+      '$1"_"',
+    )
     .replaceAll("examples/en/", "examples/")
     .replace(new RegExp(`\\b${language}\\b`, "g"), "_")
     .trim();

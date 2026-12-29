@@ -14,7 +14,7 @@ Only the latest published version and `main` receive fixes, and each fix is rele
 
 ## Scope
 
-The following kinds of problems are in scope. For details of what kasasagi aims to protect, see [Design and security](docs/design.md#安全性) (Japanese).
+The following kinds of problems are in scope. For details of what kasasagi aims to protect, see [Design and security](docs/en/design.md#security).
 
 - **Local server**: being able to operate it from another computer or another website, or to bypass the token or the `Host` / `Origin` checks
 - **Connection details**: passwords and similar data being left in files, logs, the screen, or the browser's storage

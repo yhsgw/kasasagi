@@ -1,5 +1,7 @@
 # 保存形式
 
+[English](en/file-format.md) | **日本語**
+
 モデルは、拡張子 `.kasasagi.json` の JSON ファイルに保存されます。1 つのモデルが 1 つのファイルになります。文字コードは UTF-8 です。
 
 他のツールで読み書きするときは、[JSON Schema](../schema/kasasagi.schema.json) を使えます。
