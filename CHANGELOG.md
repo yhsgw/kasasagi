@@ -4,6 +4,16 @@ What changed for users in each version. From 0.2.0 on, each version is described
 
 利用者から見て変わったことを、版ごとに書きます。`0.x` の間は、使い方が変わる変更(引数、終了コード、保存形式、対応する Node.js)で真ん中の数字を、ほかの変更で最後の数字を上げます。
 
+## 0.2.1(unreleased / 未公開)
+
+### English
+
+- Fixed actions being ignored for a moment right after a model opens. `Ctrl+O` now works as soon as the file name appears. If you select a table or view in the list on the left before the diagram is ready, the diagram moves to it once it's ready.
+
+### 日本語
+
+- モデルを開いた直後の一瞬、操作が無視されることがあったのを直しました。`Ctrl+O` は、ファイル名が出たときから使えます。図の準備が終わる前に左の一覧でテーブルやビューを選ぶと、準備ができたときに、図がそこへ動きます。
+
 ## 0.2.0(2026-12-29)
 
 ### English

@@ -486,9 +486,13 @@ export function Diagram(props: DiagramProps) {
     if (document.activeElement === document.body) container.current?.focus({ preventScroll: true });
   }, [changed]);
 
+  /** 図を動かせるようになる前に頼まれた、見せるテーブル。最後の 1 つだけを覚え、ほかの動かし方をしたら忘れる */
+  const waiting = useRef<string>(undefined);
   const [shown, setShown] = useState<{ name: string }>();
   useEffect(() => {
-    if (shown) reveal(shown.name);
+    if (!shown) return;
+    if (flow.current) reveal(shown.name);
+    else waiting.current = shown.name;
   }, [shown, reveal]);
 
   const [goal, setGoal] = useState<{ name: string; column?: string | undefined }>();
@@ -520,6 +524,7 @@ export function Diagram(props: DiagramProps) {
   // 標準の全体表示(fitView)は、全テーブルの実測が済むまで保留される。テーブルは選択や移動で
   // 未測定に戻り、画面の外では測られないので、計算で決めた寸法を使って自分で合わせる
   const fit = (names?: readonly string[]) => {
+    waiting.current = undefined;
     const all = flow.current?.getNodes() ?? [];
     const targets = names ? all.filter((n) => names.includes(n.id)) : all;
     const area = container.current;
@@ -566,10 +571,19 @@ export function Diagram(props: DiagramProps) {
       ((node ?? area) as HTMLElement | null)?.focus({ preventScroll: true });
     },
     show: (name) => setShown({ name }),
-    go: (name, column) => setGoal({ name, column }),
+    go(name, column) {
+      waiting.current = undefined;
+      setGoal({ name, column });
+    },
     fit,
-    showChange: setChanged,
-    showImported: () => setReplaced({}),
+    showChange(change) {
+      waiting.current = undefined;
+      setChanged(change);
+    },
+    showImported() {
+      waiting.current = undefined;
+      setReplaced({});
+    },
     spot() {
       const area = container.current?.getBoundingClientRect();
       if (!area || !flow.current) return ORIGIN;
@@ -601,9 +615,16 @@ export function Diagram(props: DiagramProps) {
       edgeTypes={edgeTypes}
       onInit={(instance) => {
         flow.current = instance;
+        const name = waiting.current;
+        waiting.current = undefined;
         showFirst();
+        // なくなったテーブルなら、何もしない
+        if (name !== undefined) reveal(name);
         // 開いてすぐ、図のキー操作を使えるようにする
         if (document.activeElement === document.body) container.current?.focus({ preventScroll: true });
+      }}
+      onMoveStart={() => {
+        waiting.current = undefined;
       }}
       tabIndex={-1}
       onPaneClick={() => container.current?.focus({ preventScroll: true })}
