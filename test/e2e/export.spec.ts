@@ -44,6 +44,8 @@ test("77 テーブルの SVG がブラウザで開け、すべての名前とカ
   const model = generateModel(77);
   model.layout = autoLayout(model);
   await workspace.open(serializeModel(model));
+  // 図を描き終えるまでは、押しても受け付けない。描く時間を、押す時間に含めない
+  await expect(page.locator(".react-flow__node").first()).toBeVisible();
   await button(page, "図を書き出す").click();
   const file = await save(page);
   expect(file.name).toMatch(/\.svg$/);
