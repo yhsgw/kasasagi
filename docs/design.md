@@ -24,7 +24,7 @@
 | `src/web` | 画面 |
 | `src/i18n` | 画面とコマンドが出す文と、値を入れて文にする部品。日本語は `ja.ts`、英語は `en.ts` にあります |
 | `docker/messages` | 起動スクリプト `./kasasagi` が出す文 |
-| `schema` | 保存形式の JSON Schema。`src/core/schema.ts` から作ります |
+| `schema` | 保存形式の JSON Schema。説明が日本語のものと英語のものを、`src/core/schema.ts` から作ります |
 | `packaging` | 配布用のパッケージの入り口。Node.js の版を確かめて、画面かコマンドを動かします([作り方](development.md#配布用のパッケージ)) |
 
 主に使っているライブラリは、React、React Flow(図)、dagre(自動配置)、Hono(サーバー)、pg(PostgreSQL への接続)、mysql2(MySQL と MariaDB への接続)、Zod(検証)です。SQLite は、Node.js に含まれるものを使います。

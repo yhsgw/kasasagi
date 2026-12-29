@@ -12,6 +12,7 @@ What changed for users in each version. From 0.2.0 on, each version is described
 - More of the documentation is now available in English: [Making changes safely, without downtime](docs/en/safe-changes.md), the [CI guide](docs/en/ci.md), [Running in a container](docs/en/container.md), [File format](docs/en/file-format.md), and [Design and security](docs/en/design.md).
 - When you use `alter` in English, the summary and the SQL now link to the English page about making changes safely.
 - Corrected [Making changes safely, without downtime](docs/en/safe-changes.md). It now says exactly which steps block reads and writes, and limits the waiting time in every step that does. It also has SQL for backing out partway through, and explains how to tell an invalid index from one that is still being built. **Dropping an index that is still being built undoes that work, so check before you drop it.**
+- Added a JSON Schema with descriptions in English: `schema/kasasagi.en.schema.json`. The existing `schema/kasasagi.schema.json` hasn't changed.
 - The CI guide now explains how to verify the server certificate of MySQL and MariaDB: **unless you specify `MYSQL_SSL_CA`, the certificate isn't verified.** The container example now includes the step that runs the migration SQL, which was missing.
 - Added an English version of the shop example: `examples/en/shop.kasasagi.json`.
 
@@ -21,6 +22,7 @@ What changed for users in each version. From 0.2.0 on, each version is described
 - 次の文書に、英語のものを加えました: [止めずに、安全に変える手順](docs/safe-changes.md)、[CI の手引き](docs/ci.md)、[コンテナで動かす](docs/container.md)、[保存形式](docs/file-format.md)、[設計と安全性](docs/design.md)。
 - `alter` を英語で使うと、要約と SQL は、安全に変える手順の英語のページを案内します。
 - [止めずに、安全に変える手順](docs/safe-changes.md)を直しました。どの手順で読み書きが止まるかを正しく書き、止まる手順のすべてで、待つ時間に上限を付けました。途中でやめるときの SQL と、使えないインデックスと作っている途中のインデックスの見分け方も足しました。**作っている途中のインデックスを消すと、その作業が無駄になるので、消す前に確かめてください。**
+- 説明が英語の JSON Schema を加えました(`schema/kasasagi.en.schema.json`)。今までの `schema/kasasagi.schema.json` は変わりません。
 - CI の手引きに、MySQL と MariaDB でサーバーの証明書を確かめる方法を書きました。**`MYSQL_SSL_CA` を指定しないと、証明書は確かめません。** コンテナの例に抜けていた、移行の SQL を流すステップも足しました。
 - 注文管理の例に、英語のものを加えました(`examples/en/shop.kasasagi.json`)。
 

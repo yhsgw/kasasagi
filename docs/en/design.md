@@ -24,7 +24,7 @@ The server runs directly in Node.js if you use the npm package, and inside a Doc
 | `src/web` | The screen |
 | `src/i18n` | The messages of the screen and the commands, and the code that puts values into them. Japanese is in `ja.ts`, and English is in `en.ts` |
 | `docker/messages` | The messages of the start script, `./kasasagi` |
-| `schema` | The JSON Schema of the file format. Generated from `src/core/schema.ts` |
+| `schema` | The JSON Schema of the file format, with descriptions in Japanese and in English. Both are generated from `src/core/schema.ts` |
 | `packaging` | The entry point of the package for distribution. It checks the Node.js version, and then runs the screen or a command (see [how the package is built](../development.md#配布用のパッケージ), Japanese) |
 
 The main libraries are React, React Flow (the diagram), dagre (automatic layout), Hono (the server), pg (connecting to PostgreSQL), mysql2 (connecting to MySQL and MariaDB), and Zod (validation). For SQLite, the one included in Node.js is used.

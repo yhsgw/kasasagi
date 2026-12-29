@@ -4,7 +4,7 @@
 
 A model is saved as a JSON file with the extension `.kasasagi.json`. Each model is one file. The character encoding is UTF-8.
 
-To read or write the file with other tools, you can use the [JSON Schema](../../schema/kasasagi.schema.json) (Japanese). Only the descriptions in it are in Japanese. The names of the fields are the same as on this page.
+To read or write the file with other tools, you can use the [JSON Schema](../../schema/kasasagi.en.schema.json).
 
 ## Example
 
