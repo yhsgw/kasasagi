@@ -694,7 +694,7 @@ test.describe("入力や操作の途中では反映せず、終わってから�
       await waiting;
       await route.fulfill({ response });
     });
-    await page.keyboard.press("Control+s");
+    await page.keyboard.press("ControlOrMeta+s");
     await expect.poll(() => workspace.read()).toContain("受注");
     await expect(status(page)).toHaveText("保存中…");
     count = 0;
@@ -749,7 +749,7 @@ test.describe("入力や操作の途中では反映せず、終わってから�
     await reading;
     await field(page, "テーブルの論理名").fill("こちらの編集");
     await page.keyboard.press("Enter");
-    await page.keyboard.press("Control+s");
+    await page.keyboard.press("ControlOrMeta+s");
     await expect(conflict(page).getByRole("option")).toHaveCount(2);
     await button(page, "こちらの内容で上書きする").click();
     await expect(status(page)).toHaveText("保存済み");
@@ -779,7 +779,7 @@ test.describe("保存していない編集があるとき", () => {
     // 見ただけでは、何も変わらず、知らせも残る
     await expect(bar(page)).toContainText("保存していない編集があるので");
     await expect(workspace.table("orders")).toContainText("こちらの編集");
-    await page.keyboard.press("Control+s");
+    await page.keyboard.press("ControlOrMeta+s");
     await expect(conflict(page)).toBeVisible();
     await page.keyboard.press("Escape");
 

@@ -69,7 +69,7 @@ test("止まっているときの保存は、起動し直す案内を出し、�
       ),
     )
     .toBe(false);
-  await page.keyboard.press("Control+s");
+  await page.keyboard.press("ControlOrMeta+s");
   const problem = page.getByText("保存できませんでした");
   await expect(problem).toContainText("kasasagi につながりません");
   await expect(problem).toContainText(`--port ${new URL(page.url()).port}`);
@@ -104,7 +104,7 @@ test("起動し直したあとに新しい URL を別のタブで開くと、残
   await expect(page.getByTestId("status")).toHaveText("未保存の変更あり");
 
   const url = await workspace.restart();
-  await page.keyboard.press("Control+s");
+  await page.keyboard.press("ControlOrMeta+s");
   await expect(page.getByText("保存できませんでした")).toContainText("#token= の付いた URL を別のタブで");
   const other = await context.newPage();
   await other.goto(url);

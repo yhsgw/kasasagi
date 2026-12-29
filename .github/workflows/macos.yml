@@ -1,0 +1,66 @@
+# 配布用のパッケージを macOS に入れて、起動、保存、ほかでの変更の反映などを、Chromium で確かめる。
+# DB を使う検査は、Linux の CI(ci.yml)だけで行う。この検査は、マージの必須チェックにしていない。
+# 外部からの PR でも動くので、権限は読み取りだけにし、シークレットは使わない。
+# ジョブの形は test/unit/macos.test.ts で固定している。
+name: macOS
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # 公開するものと同じ手順で作る。macOS の実行環境では Docker を使えないので、作ったものを渡す
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ./dev setup dev
+      - run: ./dev package
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package
+          path: out/*.tgz
+          if-no-files-found: error
+          retention-days: 1
+
+  macos:
+    needs: package
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # docker/Dockerfile と同じ版
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.15.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package
+          path: package
+      - run: npm ci --ignore-scripts
+      # 入れたばかりの Playwright が、自分の版に合うブラウザを取る
+      - run: npx playwright install --only-shell chromium
+      # ジョブより先に時間切れにして、画像を残せるようにする
+      - run: scripts/test-macos.sh package/*.tgz
+        timeout-minutes: 12
+      # だれでも見られるので、画像だけにする。通信の記録には、画面とサーバーの間の token が入る
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screenshots
+          path: /tmp/test-results/**/*.png
+          if-no-files-found: ignore
+          retention-days: 7

@@ -1,4 +1,4 @@
-// パッケージを入れて動かす。通信できないコンテナの中で、KASASAGI_TGZ に .tgz の場所を渡し、node --test で動かす。
+// パッケージを入れて動かす。Linux では通信できないコンテナの中、macOS では CI の環境で、KASASAGI_TGZ に .tgz の場所を渡し、node --test で動かす。
 // 入れる場所と呼び方を変えながら、画面の起動、保存、SQLite の読み取り、コマンドを確かめる。
 import assert from "node:assert/strict";
 import { type ChildProcess, execFileSync, spawn, spawnSync } from "node:child_process";
@@ -237,8 +237,12 @@ for (const [title, install] of Object.entries(places)) {
         server.kill("SIGTERM");
         if (server.exitCode === null && server.signalCode === null) await once(server, "exit");
       }
-      const recent = "home/.local/state/kasasagi";
-      assert.deepEqual(added(before), ["home/.local", "home/.local/state", recent, `${recent}/recent.json`]);
+      const state =
+        process.platform === "darwin"
+          ? ["home/Library", "home/Library/Application Support"]
+          : ["home/.local", "home/.local/state"];
+      const recent = `${state[1]}/kasasagi`;
+      assert.deepEqual(added(before), [...state, recent, `${recent}/recent.json`]);
       // 自分が待ち受ける場所のほかには、名前を引くことも、つなぐこともしない
       const [listen, reader, ...others] = recorded();
       assert.deepEqual([listen, reader?.[0], others], [["dns", "127.0.0.1"], "process", []]);

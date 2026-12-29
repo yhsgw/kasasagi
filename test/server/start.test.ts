@@ -20,7 +20,7 @@ import { createApp } from "../../src/server/app.ts";
 import { browserCommand, openBrowser } from "../../src/server/browser.ts";
 import { Places } from "../../src/server/places.ts";
 import { Ticket } from "../../src/server/ticket.ts";
-import { CLI, PACKAGED, SERVER } from "../program.ts";
+import { CLI, PACKAGED, recentIn, SERVER } from "../program.ts";
 import { received } from "../texts.ts";
 
 const example = readFileSync(new URL("../../examples/shop.kasasagi.json", import.meta.url), "utf8");
@@ -159,7 +159,7 @@ describe("サーバーの起動", () => {
     const [command, ...first] = SERVER;
     // 画面のファイルがなくても動かせる指定。パッケージには画面が入っていて、この指定は受け取らない
     const child = spawn(command, [...first, ...(PACKAGED ? [] : ["--api-only"]), ...args], {
-      env: { ...process.env, TMPDIR: dir, XDG_STATE_HOME: at(".state"), ...env },
+      env: { ...process.env, TMPDIR: dir, ...recentIn(at(".state")).env, ...env },
     });
     children.push(child);
     let output = "";
@@ -267,7 +267,8 @@ describe("サーバーの起動", () => {
     expect(given.map((g) => [g.label, g.isNew])).toEqual([
       ["~/a", undefined],
       ["~/new.kasasagi.json", true],
-      [at("shop.kasasagi.json"), false],
+      // 本当の場所で出す。macOS の一時フォルダは、途中がリンクになっている
+      [realpathSync(at("shop.kasasagi.json")), false],
     ]);
   });
   test("最近使ったファイルは、場所だけを残す。残さない指定と、コンテナの中では、何も作らない", async () => {
@@ -286,7 +287,7 @@ describe("サーバーの起動", () => {
       expect((await list(await url)).any).toBe(kept);
       expect(existsSync(at(".state"))).toBe(kept);
     }
-    expect(JSON.parse(readFileSync(at(".state/kasasagi/recent.json"), "utf8"))).toEqual({
+    expect(JSON.parse(readFileSync(recentIn(at(".state")).path, "utf8"))).toEqual({
       formatVersion: 1,
       recent: [realpathSync(file)],
     });

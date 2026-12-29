@@ -2,7 +2,7 @@
 import { chmod, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Page } from "@playwright/test";
-import { PACKAGED } from "../program.ts";
+import { PACKAGED, recentIn } from "../program.ts";
 import { exampleText, expect, test, type Workspace } from "./fixture.ts";
 
 async function home(workspace: Workspace): Promise<(name: string) => string> {
@@ -85,7 +85,7 @@ test("編集中に新しく作ると、別のタブで開く。同じ名前は�
   const at = await home(workspace);
   await begin(page, workspace, at, "a/shop.kasasagi.json");
   await edit(page);
-  await page.keyboard.press("Control+o");
+  await page.keyboard.press("ControlOrMeta+o");
   await nameField(page).fill("BILLING");
   await create(page).click();
   await expect(page.getByRole("alert")).toContainText("同じ名前のファイルがあります: billing.kasasagi.json");
@@ -100,7 +100,7 @@ test("編集中に新しく作ると、別のタブで開く。同じ名前は�
   await expect(dialog(page, "モデルを開く")).toHaveCount(0);
   await expect(status(page)).toHaveText("未保存の変更あり");
 
-  await page.keyboard.press("Control+o");
+  await page.keyboard.press("ControlOrMeta+o");
   await nameField(page).fill("new.kasasagi.json");
   await create(page).click();
   await expect(dialog(page, "モデルを開く")).toHaveCount(0);
@@ -147,9 +147,9 @@ test("別名で保存すると、編集も含めて別のタブで開く。元�
   expect(await readFile(at("a/shop.kasasagi.json"), "utf8")).toBe(exampleText);
   // 2 つのタブは、別々のファイルに保存する
   await edit(other, "発注");
-  await other.keyboard.press("Control+s");
+  await other.keyboard.press("ControlOrMeta+s");
   await expect(status(other)).toHaveText("保存済み");
-  await page.keyboard.press("Control+s");
+  await page.keyboard.press("ControlOrMeta+s");
   await expect(status(page)).toHaveText("保存済み");
   expect(await readFile(at("b/copy.kasasagi.json"), "utf8")).toContain('"発注"');
   expect(await readFile(at("a/shop.kasasagi.json"), "utf8")).toContain('"受注"');
@@ -192,7 +192,7 @@ test("ほかで変更されたときに、別名で保存すると、どちら�
   await edit(page);
   const theirs = exampleText.replace("注文日時", "ほかの編集");
   await writeFile(at("a/shop.kasasagi.json"), theirs);
-  await page.keyboard.press("Control+s");
+  await page.keyboard.press("ControlOrMeta+s");
   const conflict = dialog(page, "ファイルが他で変更されています");
   await conflict.getByRole("button", { name: "こちらの内容を別名で保存する…" }).click();
   await nameField(page).fill("mine");
@@ -204,7 +204,7 @@ test("ほかで変更されたときに、別名で保存すると、どちら�
 
   // なくなっていたときも同じ
   await rename(at("a/shop.kasasagi.json"), at("a/moved.kasasagi.json"));
-  await page.keyboard.press("Control+s");
+  await page.keyboard.press("ControlOrMeta+s");
   await expect(conflict).toContainText("ファイルがなくなっています");
   await conflict.getByRole("button", { name: "こちらの内容を別名で保存する…" }).click();
   await nameField(page).fill("mine2");
@@ -224,7 +224,7 @@ test("名前を付けてから保存するまでに同じ名前のファイル�
   await page.getByRole("button", { name: "始める" }).click();
   await page.getByRole("button", { name: "テーブルを追加" }).click();
   await writeFile(at("empty/new.kasasagi.json"), exampleText);
-  await page.keyboard.press("Control+s");
+  await page.keyboard.press("ControlOrMeta+s");
   await expect(dialog(page, "ファイルが他で変更されています")).toBeVisible();
   expect(await readFile(at("empty/new.kasasagi.json"), "utf8")).toBe(exampleText);
 
@@ -253,7 +253,7 @@ test("書けないフォルダでは作れないことが分かる。保存に�
   await edit(page);
   await chmod(at("a"), 0o555);
   try {
-    await page.keyboard.press("Control+s");
+    await page.keyboard.press("ControlOrMeta+s");
     await expect(page.getByText("保存できませんでした")).toContainText("「別名で保存」で別の場所に残す");
     await expect(status(page)).toHaveText("未保存の変更あり");
     await pick(page, "別名で保存…");
@@ -318,7 +318,7 @@ test("最近使ったファイルから、起動し直したあとも開ける�
   await page.locator(".file-name").click();
   await expect(menu(page)).toContainText("今開けるものは、ほかにありません");
   await page.keyboard.press("Escape");
-  await page.keyboard.press("Control+o");
+  await page.keyboard.press("ControlOrMeta+o");
   const [shop] = await Promise.all([
     context.waitForEvent("page"),
     dialog(page, "モデルを開く").getByRole("link", { name: /^shop/ }).click(),
@@ -334,7 +334,8 @@ test("最近使ったファイルから、起動し直したあとも開ける�
   await menu(page).getByRole("menuitem", { name: "一覧を消す" }).click();
   await expect(menu(page).getByText("最近使ったファイル")).toHaveCount(0);
   await expect(menu(page).getByRole("menuitem", { name: /^開く/ })).toBeFocused();
-  expect(await readdir(join(dirname(workspace.path), "../state/kasasagi"))).toEqual([]);
+  const state = process.platform === "darwin" ? at("") : join(dirname(workspace.path), "../state");
+  expect(await readdir(dirname(recentIn(state).path))).toEqual([]);
   // 場所は、ブラウザに残さない
   const kept = await page.evaluate(() => JSON.stringify([location.href, { ...localStorage }]));
   expect(kept).not.toContain("home");
@@ -376,7 +377,7 @@ test("メニューは、キーでも、押し直しても、外を押しても�
   await expect(button).not.toBeFocused();
   // メニューからキーで開いても、閉じるとボタンに戻る
   await button.click();
-  await page.keyboard.press("Control+o");
+  await page.keyboard.press("ControlOrMeta+o");
   await expect(dialog(page, "モデルを開く")).toBeVisible();
   await expect(menu(page)).toHaveCount(0);
   await page.keyboard.press("Escape");
@@ -401,7 +402,7 @@ test("別のフォルダで起動し直され、元の場所に保存できな�
   const fresh = await context.newPage();
   await fresh.goto(url);
   await expect(fresh.locator(".app")).toBeVisible();
-  await page.keyboard.press("Control+s");
+  await page.keyboard.press("ControlOrMeta+s");
   await expect(page.getByText("このモデルの場所を開けません")).toContainText("「別名で保存」");
   await pick(page, "別名で保存…");
   await expect(page.getByText("other.kasasagi.json")).toBeVisible();

@@ -18,7 +18,7 @@ usage() {
   cat <<'TEXT'
 使い方: ./dev <コマンド>
 
-  setup            開発用のイメージを作る(最初と、依存を変えたとき)
+  setup [dev]      開発用のイメージを作る(最初と、依存を変えたとき)。dev を付けると、画面テスト用を省く
   start [ファイル]  開発サーバーを起動する(既定: examples/shop.kasasagi.json)
   check            lint、型検査、ビルド、全テストを実行する
   fast             DB と画面を使わない検査だけを実行する
@@ -124,7 +124,10 @@ check() {
 command=${1:-help}
 [ $# -gt 0 ] && shift
 case "$command" in
-  setup) compose build dev e2e ;;
+  setup)
+    [ $# -gt 0 ] || set -- dev e2e
+    compose build "$@"
+    ;;
   start) compose run --rm --no-deps --service-ports dev npm run -s dev -- "${1:-examples/shop.kasasagi.json}" ;;
   check) check ;;
   fast) fast ;;
