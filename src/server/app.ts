@@ -233,6 +233,16 @@ export function createApp(options: AppOptions): Hono {
     }),
   );
 
+  // 開いている画面が、ほかで変わっていないかを繰り返したずねる。中身は返さない
+  app.get(
+    "/api/models/:id/revision",
+    forModel(async (c, opened) => {
+      const revision = await opened.store.revision();
+      if (revision !== null) opened.existed = true;
+      return c.json({ revision });
+    }),
+  );
+
   app.put(
     "/api/models/:id/model",
     forModel(async (c, opened) => {

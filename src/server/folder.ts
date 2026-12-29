@@ -56,7 +56,7 @@ export class FixedStore extends ModelStore {
     return inFolder(dirname(this.path), (via) => work(join(via, basename(this.path))));
   }
 
-  protected override async load(path: string): Promise<string | undefined> {
+  protected override async load(path: string): Promise<Buffer | undefined> {
     // O_NONBLOCK は、名前付きパイプなどを開いて止まらないため
     const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(
       (e) => {
@@ -71,7 +71,7 @@ export class FixedStore extends ModelStore {
     try {
       if (!(await handle.stat()).isFile())
         throw new ModelFileError(message("server.notFile", { file: this.fileName }));
-      return await handle.readFile("utf8");
+      return await handle.readFile();
     } finally {
       await handle.close();
     }

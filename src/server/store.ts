@@ -14,7 +14,7 @@ export class ConflictError extends TextError {
   override name = "ConflictError";
 }
 
-const revisionOf = (content: string): string => createHash("sha256").update(content).digest("hex");
+const revisionOf = (content: string | Buffer): string => createHash("sha256").update(content).digest("hex");
 
 export const codeOf = (e: unknown) => (e as NodeJS.ErrnoException).code;
 
@@ -83,6 +83,8 @@ async function placeNew(temporary: string, target: string): Promise<void> {
 export class ModelStore {
   readonly path: string;
   private queue: Promise<unknown> = Promise.resolve();
+  /** 最後に版をたずねられたときの中身 */
+  private asked: { content: Buffer; revision: string } | undefined;
 
   constructor(path: string) {
     this.path = path;
@@ -98,9 +100,9 @@ export class ModelStore {
   }
 
   /** ファイルがなければ undefined */
-  protected async load(path: string): Promise<string | undefined> {
+  protected async load(path: string): Promise<Buffer | undefined> {
     try {
-      return await readFile(path, "utf8");
+      return await readFile(path);
     } catch (e) {
       if (codeOf(e) !== "ENOENT" && codeOf(e) !== "ELOOP") throw e;
       await followLinks(path);
@@ -118,9 +120,22 @@ export class ModelStore {
     return this.hold((path) => this.current(path));
   }
 
+  /**
+   * 版だけを返す。繰り返したずねられるので、中身が前と同じなら計算し直さない。
+   * 更新日時は、続けて書かれると変わらないことがあるので、使わない
+   */
+  revision(): Promise<Revision> {
+    return this.hold(async (path) => {
+      const content = await this.load(path);
+      if (content === undefined) return null;
+      if (!this.asked?.content.equals(content)) this.asked = { content, revision: revisionOf(content) };
+      return this.asked.revision;
+    });
+  }
+
   private async current(path: string): Promise<{ text: string; revision: string } | null> {
-    const text = await this.load(path);
-    return text === undefined ? null : { text, revision: revisionOf(text) };
+    const content = await this.load(path);
+    return content === undefined ? null : { text: content.toString("utf8"), revision: revisionOf(content) };
   }
 
   /** base は、編集を始めたときの版。今のファイルと違えば ConflictError を投げる */

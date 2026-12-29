@@ -1,4 +1,15 @@
-import { chmod, lstat, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  lstat,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  symlink,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
@@ -137,6 +148,101 @@ describe("読み込みと保存", () => {
     expect((await call("PUT", {}, "{")).status).toBe(400);
     expect((await call("PUT", {}, { model })).status).toBe(400);
     expect(await readFile(path, "utf8")).toBe(example);
+  });
+});
+
+describe("ほかで変わったかをたずねる", () => {
+  const ask = async (headers = {}, to = id) => {
+    const res = await call("GET", headers, undefined, `/api/models/${to}/revision`);
+    return { status: res.status, body: await res.json(), cache: res.headers.get("cache-control") };
+  };
+
+  test("版だけを返し、読み込みと保存で返す版と同じ", async () => {
+    const { model, revision } = await load();
+    expect(await ask()).toEqual({ status: 200, body: { revision }, cache: "no-store" });
+    model.layout.orders.x = 1;
+    const saved = await (await call("PUT", {}, { model, baseRevision: revision })).json();
+    expect(saved.revision).not.toBe(revision);
+    expect((await ask()).body).toEqual({ revision: saved.revision });
+  });
+
+  test("書き方だけの違いでも変わり、同じ内容の書き直しでは変わらない", async () => {
+    const { revision } = (await ask()).body;
+    await writeFile(path, `${example}\n`);
+    expect((await ask()).body.revision).not.toBe(revision);
+    await rm(path);
+    expect((await ask()).body).toEqual({ revision: null });
+    await writeFile(path, example);
+    expect((await ask()).body).toEqual({ revision });
+  });
+
+  test("続けて書かれて、大きさも更新日時も同じでも見落とさない", async () => {
+    const { revision } = (await ask()).body;
+    const { atime, mtime } = await stat(path);
+    await writeFile(path, example.replace("注文日時", "受注日時"));
+    await utimes(path, atime, mtime);
+    expect((await ask()).body.revision).not.toBe(revision);
+    await writeFile(path, example);
+    await utimes(path, atime, mtime);
+    expect((await ask()).body.revision).toBe(revision);
+  });
+
+  test("モデルとして読めない内容でも、版は答える", async () => {
+    await writeFile(path, "{");
+    const { status, body } = await ask();
+    expect(status).toBe(200);
+    expect(Object.keys(body)).toEqual(["revision"]);
+  });
+
+  const [before, after] = example.split("注文日時").map((part) => Buffer.from(part)) as [Buffer, Buffer];
+  const broken = Buffer.concat([before, Buffer.from([0xff]), after]);
+  test.each<[string, Buffer]>([
+    ["先頭に BOM のある", Buffer.from(`\ufeff${example}`)],
+    ["UTF-8 として正しくないバイトを含む", broken],
+  ])("%s ファイルでも、読み込みで返す版と同じ", async (_title, content) => {
+    await writeFile(path, content);
+    expect((await ask()).body).toEqual({ revision: (await load()).revision });
+  });
+
+  test("なくなったことは、このあとの読み込みでも分かる", async () => {
+    await rm(path);
+    await ask();
+    await writeFile(path, example);
+    await ask();
+    await rm(path);
+    expect((await load()).gone).toBe(true);
+  });
+
+  test("同じ確認を通らなければ、版も分からない", async () => {
+    for (const headers of [
+      { "x-kasasagi-token": "" },
+      { "x-kasasagi-token": "test-tokex" },
+      { host: "evil.example:5178" },
+      { origin: "http://evil.example" },
+      { origin: "null" },
+    ]) {
+      const { status, body } = await ask(headers);
+      expect({ headers, status }).toEqual({ headers, status: 403 });
+      expect(body).not.toHaveProperty("revision");
+    }
+  });
+
+  test("開いていないファイルは、あってもなくても、同じ答えになる", async () => {
+    await writeFile(join(dir, "other.kasasagi.json"), example);
+    // 番号は場所から決まる。開いていないファイルの番号と、ないファイルの番号を、別のサーバーで求める
+    const answers = [];
+    for (const name of ["other", "none"]) {
+      const { id: unopened } = await openApp(join(dir, `${name}.kasasagi.json`), {
+        token: TOKEN,
+        publicPort: 5178,
+      });
+      expect(unopened).not.toBe(id);
+      answers.push(await ask({}, unopened));
+    }
+    answers.push(await ask({}, "..%2Fother.kasasagi.json"));
+    expect(answers[0]).toMatchObject({ status: 404, body: { code: "unknown" } });
+    expect(answers[1]).toEqual(answers[0]);
+    expect(answers[2]).toEqual(answers[0]);
   });
 });
 

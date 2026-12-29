@@ -53,7 +53,7 @@ const column = (c: Column) =>
     comment: c.comment,
   });
 
-const domain = (d: Domain) => inline({ name: d.name, type: d.type, comment: d.comment });
+export const writeDomain = (d: Domain): string => inline({ name: d.name, type: d.type, comment: d.comment });
 
 const index = (i: Index) =>
   inline({
@@ -62,7 +62,7 @@ const index = (i: Index) =>
     columns: i.columns.map((c) => ({ name: c.name, order: c.order === "desc" ? "desc" : undefined })),
   });
 
-function table(t: Table): string {
+export function writeTable(t: Table): string {
   const at = "    ";
   return block(
     [
@@ -89,7 +89,7 @@ function table(t: Table): string {
 const raw = (v: boolean | number | undefined): string | undefined =>
   v === undefined ? undefined : String(v);
 
-function view(v: View): string {
+export function writeView(v: View): string {
   const at = "    ";
   return block(
     [
@@ -129,7 +129,7 @@ function view(v: View): string {
   );
 }
 
-function relation(r: Relation): string {
+export function writeRelation(r: Relation): string {
   const action = (a: Relation["onDelete"]) => (a === "noAction" ? undefined : text(a));
   return block(
     [
@@ -158,10 +158,10 @@ export function serializeModel(model: Model): string {
       ["name", text(model.name)],
       ["database", text(model.database)],
       ["schema", text(model.schema)],
-      ["domains", list(byName(model.domains).map(domain), "  ")],
-      ["tables", list(byName(model.tables).map(table), "  ") ?? "[]"],
-      ["views", list(byName(model.views).map(view), "  ")],
-      ["relations", list(relations.map(relation), "  ")],
+      ["domains", list(byName(model.domains).map(writeDomain), "  ")],
+      ["tables", list(byName(model.tables).map(writeTable), "  ") ?? "[]"],
+      ["views", list(byName(model.views).map(writeView), "  ")],
+      ["relations", list(relations.map(writeRelation), "  ")],
       ["layout", layout.length > 0 ? `{\n    ${layout.join(",\n    ")}\n  }` : undefined],
     ],
     "",

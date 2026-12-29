@@ -42,8 +42,14 @@ test("論理名、物理名、両方の表示を切り替える", async ({ works
 });
 
 test("他で変更されたファイルは、確認なしに上書きしない", async ({ workspace, page }) => {
+  // 図の配置だけの編集は、ほかの変更と一緒に残るので、内容を変える
+  const edit = async (name: string) => {
+    await page.getByLabel("テーブルの論理名", { exact: true }).fill(name);
+    await page.keyboard.press("Enter");
+  };
   await workspace.open(exampleText);
-  await workspace.drag("orders", 50, 50);
+  await workspace.table("orders").click({ position: { x: 40, y: 10 } });
+  await edit("受注");
   await writeFile(workspace.path, exampleText.replace("注文日時", "受注日時"));
   await page.keyboard.press("Control+s");
   await expect(page.getByRole("dialog")).toContainText("他で変更されています");
@@ -52,7 +58,7 @@ test("他で変更されたファイルは、確認なしに上書きしない",
   await expect(workspace.table("orders")).toContainText("受注日時");
   await expect(page.getByTestId("status")).toHaveText("保存済み");
 
-  await workspace.drag("orders", 50, 50);
+  await edit("発注");
   await writeFile(workspace.path, exampleText.replace("注文日時", "発注日時"));
   await page.keyboard.press("Control+s");
   await page.getByRole("button", { name: "上書きする" }).click();

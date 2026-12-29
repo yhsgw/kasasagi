@@ -486,7 +486,29 @@ Automated tests confirm that the DDL of drafts created from the example models r
 
 There is no autosave. If “Unsaved changes” is shown at the top, save before you quit.
 
-If the file changed while it was open, for example because of `git pull`, you are told when you save. The same happens if the file no longer exists. You can check a list of the differences between your edits and the file, and then reload the file, overwrite it, or [save under another name](#saving-under-another-name). Changes on both sides are never merged automatically.
+### When the file changes elsewhere
+
+If something else changes the open file, such as `git pull`, another editor, an AI agent, or another kasasagi tab, the diagram shows the changes within about a second, and the names of the changed tables appear at its top right. The part of the diagram you are looking at and your selection stay as they are.
+
+- The message stays until you click “Close”. Click “Show changes” to go to the tables that changed. Deleted tables are no longer in the diagram, so check the message for them.
+- Click “Undo” to go back to how the model was before the changes. If the file changed several times in a row and you made no edits in between, one undo is enough. **Undoing doesn't change the file.** If you then save, the file goes back to how it was too.
+- Edits that you had undone before the changes came in can no longer be redone.
+- While you are typing, dragging something such as a table, or have a dialog open, the diagram waits until you finish.
+
+In the following cases, you get a message and the diagram isn't updated.
+
+| The file | What you can do |
+|---|---|
+| Has changed, but you have unsaved edits | Click “See the differences…” and check the list. Then reload the file, overwrite it, or [save under another name](#saving-under-another-name) |
+| Can't be read, because it is only partly written or contains errors | Check the reason and fix the file. The diagram then updates by itself |
+| No longer exists | The diagram stays. Click “Choose what to do…” to save it to the same place or under another name |
+| Is now for a different kind of database | Click “Reload” to open the new contents |
+
+Your unsaved edits are never merged with changes made elsewhere, with one exception: if all you did was move tables in the diagram, the changes are shown and the tables stay where you put them. kasasagi also checks whether the file has changed when you save.
+
+While you are looking at another tab, or the window is minimized, the diagram isn't updated. It catches up as soon as you can see it again. After you restart kasasagi, tabs that were already open don't show changes until you save or reload them.
+
+### Screen settings
 
 The language, names, detail, whether views are shown, and the height of the editor are saved in the browser, not in the file. Browsers keep these separately for each port, so if you start kasasagi on a different port, the settings are different too.
 
