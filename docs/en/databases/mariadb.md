@@ -40,7 +40,7 @@ Blank fields use the values of the environment variables from when kasasagi was 
 | Environment variable | Contents |
 |---|---|
 | `MYSQL_HOST`, `MYSQL_TCP_PORT`, `MYSQL_DATABASE`, `MYSQL_USER`, `MYSQL_PWD` | Connection details, user, and password |
-| `MYSQL_SSL_CA` | The CA certificate file used to verify the server certificate |
+| `MYSQL_SSL_CA` | The certificate authority used to verify the server certificate: the CA certificate file for a private authority, or `system` for a public one |
 
 ### Authentication methods
 
@@ -54,8 +54,15 @@ By default, the connection is encrypted, but there is no check that the server i
 MYSQL_SSL_CA=~/certs/ca.pem kasasagi ~/myapp.kasasagi.json
 ```
 
+If the database uses a certificate from a public certificate authority, you don't need `MYSQL_SSL_CA` on the screen. When it isn't set, or is set to `system`, the certificate is checked against the authorities that Node.js trusts, which is normally the list that comes with Node.js. Authorities you've added to your operating system aren't used.
+
 - MariaDB 11.4 and later encrypt connections with an automatically generated certificate even if you haven't set one up. That certificate can't be verified, so you can't connect if you choose to verify the server certificate.
 - 10.11 doesn't support encryption unless a certificate is set up. If you trust the network, you can connect by choosing “Don't encrypt”.
+
+**The screen and the commands decide whether to verify the certificate in different ways.**
+
+- On the screen, it's verified only if you choose “Encrypt and verify the server certificate”. With any other choice, it isn't verified even if `MYSQL_SSL_CA` is set.
+- With [`compare --db`](../commands.md#comparing-with-a-database), it's verified only if `MYSQL_SSL_CA` is set. **If it isn't, kasasagi connects without verifying the certificate.** For a database that uses a public certificate authority, set it to `system`.
 
 ## Importing from a file
 

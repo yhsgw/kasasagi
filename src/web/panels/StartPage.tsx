@@ -1,5 +1,5 @@
 // モデルを 1 つに決めずに起動したときの画面。編集はまだないので、選んだモデルを同じタブで開く。
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { visible } from "../../core/compare/safe-text.ts";
 import { type Message, message } from "../../i18n/message.ts";
 import { clearRecent, createModel, loadRecent, type Recent, type Start } from "../api.ts";
@@ -18,6 +18,9 @@ export function StartPage({ start }: { start: Start }) {
   useEffect(() => {
     nameTab(undefined);
     loadRecent().then(setFound, () => undefined);
+  }, []);
+  // 画面に出た時点で受け付ける。描画のあとに回すと、その間のキーをブラウザが扱う
+  useLayoutEffect(() => {
     // ブラウザに任せると、選んだファイルをこのタブで開いてしまう
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "o") e.preventDefault();

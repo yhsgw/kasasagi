@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -6,6 +7,8 @@ import { type Connection, createConnection } from "mysql2/promise";
 import { describe, expect, test } from "vitest";
 import { MARIADB_SOURCE } from "../../../src/core/dialects/mariadb/catalog.ts";
 import { MYSQL_SOURCE, modelFromDefinition } from "../../../src/core/dialects/mysql/catalog.ts";
+import { serializeModel } from "../../../src/core/file.ts";
+import { emptyModel } from "../../../src/core/model.ts";
 import { readDefinition } from "../../../src/server/import/mysql.ts";
 import { testImport } from "../mysql/import-suite.ts";
 import { MARIADB_HOSTS, HOSTS as MYSQL_HOSTS, withDatabase } from "../mysql/server.ts";
@@ -107,6 +110,8 @@ test("証明書を確かめる設定では、自動で作られた証明書を�
     await writeFile(process.env.MYSQL_SSL_CA, rows[0].ca);
     await read(host, "verify");
     await expect(read(automatic, "verify")).rejects.toThrow("証明書を確かめられません");
+    // 画面では、「証明書も確かめる」を選ばなければ、環境変数があっても確かめない
+    await read(automatic, "");
     // 同じ DB の別の名前。証明書には書いていない
     await expect(read("mariadb-other-name", "verify")).rejects.toThrow(
       "証明書の名前が、接続先のホスト名と一致しません",
@@ -119,4 +124,49 @@ test("証明書を確かめる設定では、自動で作られた証明書を�
       await db.end();
     }
   }
+});
+
+test("compare は、MYSQL_SSL_CA がなければ証明書を確かめない。system なら、Node.js が信頼する認証局で確かめる", async () => {
+  const host = MARIADB_HOSTS[2] as string;
+  await withDatabase(host, async (db, database) => {
+    await db.query("CREATE TABLE a (id int PRIMARY KEY)");
+    const [rows] = (await db.query(
+      "SELECT CONVERT(LOAD_FILE('/tmp/tls/ca.pem') USING utf8mb4) AS ca",
+    )) as never as [[{ ca: string }]];
+    const dir = await mkdtemp(join(tmpdir(), "ca-"));
+    try {
+      const [ca, model] = [join(dir, "ca.pem"), join(dir, "x.kasasagi.json")];
+      await writeFile(ca, rows[0].ca);
+      await writeFile(model, serializeModel(emptyModel("x", "mariadb")));
+      const compare = (env: Record<string, string>) => {
+        const { status, stderr } = spawnSync(
+          process.execPath,
+          ["src/cli/main.ts", "compare", model, "--db", "--lang", "ja"],
+          {
+            env: {
+              PATH: process.env.PATH,
+              MYSQL_HOST: host,
+              MYSQL_USER: "root",
+              MYSQL_DATABASE: database,
+              ...env,
+            },
+            encoding: "utf8",
+          },
+        );
+        return { status, refused: stderr.includes("証明書を確かめられませんでした") };
+      };
+      // 1 は、つながって比べた結果(DB だけにテーブルがある)
+      const connected = { status: 1, refused: false };
+      const refused = { status: 2, refused: true };
+      expect(compare({})).toEqual(connected);
+      expect(compare({ MYSQL_SSL_CA: ca })).toEqual(connected);
+      expect(compare({ MYSQL_SSL_CA: "system" })).toEqual(refused);
+      // Node.js が信頼する認証局に足すと、system でつながる
+      expect(compare({ MYSQL_SSL_CA: "system", NODE_EXTRA_CA_CERTS: ca })).toEqual(connected);
+      // OS の一覧の場所に置いただけでは、つながらない
+      expect(compare({ MYSQL_SSL_CA: "system", SSL_CERT_FILE: ca })).toEqual(refused);
+    } finally {
+      await rm(dir, { recursive: true });
+    }
+  });
 });

@@ -4,6 +4,20 @@ What changed for users in each version. From 0.2.0 on, each version is described
 
 利用者から見て変わったことを、版ごとに書きます。`0.x` の間は、使い方が変わる変更(引数、終了コード、保存形式、対応する Node.js)で真ん中の数字を、ほかの変更で最後の数字を上げます。
 
+## 0.2.2(unreleased / 未公開)
+
+### English
+
+- Fixed more actions being lost right after a model opens. If you pick a table or column with search (`Ctrl+K`), or undo or redo a change, before the diagram is ready, the diagram moves there once it's ready. If you move the diagram yourself or go to another field in the meantime, it stays where it is.
+- On the screen for choosing a model, pressing `Ctrl+O` as soon as the screen appears no longer opens the browser's own file dialog.
+- The documentation now explains how to verify the certificate of a MySQL or MariaDB server that uses a public certificate authority: set `MYSQL_SSL_CA` to `system`. **With `compare --db`, the certificate isn't verified unless you set `MYSQL_SSL_CA`.** The [command reference](docs/en/commands.md) also said that connections are encrypted “if possible”. In fact they are always encrypted, and kasasagi can't connect to a server that doesn't support encryption.
+
+### 日本語
+
+- モデルを開いた直後の操作が無視される所が、ほかにもあったのを直しました。図の準備が終わる前に、検索(`Ctrl+K`)でテーブルやカラムを選んだり、「元に戻す」「やり直し」をしたりすると、準備ができたときに、図がそこへ動きます。その間に自分で図を動かしたり、ほかの欄に移ったりしたときは、動きません。
+- モデルを選ぶ画面で、画面が出てすぐに `Ctrl+O` を押しても、ブラウザのファイルを開く画面が出ないようにしました。
+- MySQL と MariaDB で、公的な認証局を使う DB の証明書を確かめる方法を、文書に書きました。`MYSQL_SSL_CA` に `system` を指定します。**`compare --db` は、`MYSQL_SSL_CA` を指定しないと、証明書を確かめません。** また、[コマンドの説明](docs/commands.md)に「使えるときは暗号化します」と書いていましたが、実際はいつも暗号化し、対応していないサーバーにはつながりません。説明を直しました。
+
 ## 0.2.1(2026-12-29)
 
 ### English
