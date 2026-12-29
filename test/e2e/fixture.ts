@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test as base, expect, type Locator, type Page } from "@playwright/test";
-import { SERVER } from "../program.ts";
+import { recentIn, SERVER } from "../program.ts";
 
 export { expect };
 
@@ -55,7 +55,7 @@ export class Workspace {
     const [command, ...first] = SERVER;
     const server = spawn(command, [...first, ...this.targets, "--port", String(this.port), ...args], {
       // 最近使ったファイルの記録を、ほかのテストと分ける
-      env: { ...process.env, XDG_STATE_HOME: join(dirname(this.path), "../state"), ...env },
+      env: { ...process.env, ...recentIn(join(dirname(this.path), "../state")).env, ...env },
     });
     this.server = server;
     return new Promise<string>((resolve, reject) => {

@@ -33,7 +33,7 @@ async function edit(page: Page, name = "受注"): Promise<void> {
   await expect(status(page)).toHaveText("未保存の変更あり");
 }
 async function save(page: Page): Promise<void> {
-  await page.keyboard.press("Control+s");
+  await page.keyboard.press("ControlOrMeta+s");
   await expect(status(page)).toHaveText("保存済み");
 }
 /** 2 つの開く方法。引数で渡したものは、起動直後の画面の「渡したもの」から選ぶ */
@@ -51,7 +51,7 @@ async function beginBoth(page: Page, workspace: Workspace, at: (name: string) =>
 /** 「開く」で選び、開いたタブを返す */
 async function pick(page: Page, ...names: string[]): Promise<Page> {
   await expect(orders(page)).toBeVisible();
-  await page.keyboard.press("Control+o");
+  await page.keyboard.press("ControlOrMeta+o");
   const popup = page.waitForEvent("popup");
   for (const name of names) {
     await picker(page)
@@ -79,7 +79,7 @@ for (const [way, names] of WAYS)
     await expect(status(page)).toHaveText("未保存の変更あり");
     await edit(other, "請求");
 
-    await page.keyboard.press("Control+o");
+    await page.keyboard.press("ControlOrMeta+o");
     await expect(picker(page).getByRole("link", { name: /^shop/ })).toContainText("このタブ");
     const row = picker(page).getByRole("link", { name: /^billing/ });
     await expect(row).toContainText("別のタブで開いています");
@@ -88,7 +88,7 @@ for (const [way, names] of WAYS)
     expect(pages(context)).toBe(2);
     await expect(status(other)).toHaveText("未保存の変更あり");
     // 開いたタブからも、元のタブへ戻れる
-    await other.keyboard.press("Control+o");
+    await other.keyboard.press("ControlOrMeta+o");
     await picker(other).getByRole("link", { name: /^shop/ }).click();
     await expect(picker(other)).toHaveCount(0);
     expect(pages(context)).toBe(2);
@@ -110,7 +110,7 @@ test("フォルダを移って、同じ名前の別のモデルを開ける。�
   await expect(folder(page)).toHaveText("~/a");
   // ファイル名が出た直後は、まだキーを受け付けていないことがある。図のテーブルは、受け付けたあとに出る
   await expect(orders(page)).toBeVisible();
-  await page.keyboard.press("Control+o");
+  await page.keyboard.press("ControlOrMeta+o");
   await picker(page).getByRole("button", { name: "上のフォルダ" }).click();
   // 戻ってきたフォルダが選ばれている
   await expect(picker(page).getByRole("button", { name: "a/" })).toBeFocused();
@@ -239,7 +239,7 @@ test("同じモデルを 2 つのタブで開くと知らせ、あとから保�
   await edit(page);
   await edit(copy, "発注");
   await save(copy);
-  await page.keyboard.press("Control+s");
+  await page.keyboard.press("ControlOrMeta+s");
   await expect(page.getByRole("dialog", { name: "ファイルが他で変更されています" })).toBeVisible();
   expect(await readFile(at("a/shop.kasasagi.json"), "utf8")).toContain('"発注"');
   await copy.close();
@@ -267,7 +267,7 @@ for (const [way, names] of WAYS)
       p.on("request", (r) => {
         if (r.url().includes("/api/")) sent++;
       });
-      await p.keyboard.press("Control+s");
+      await p.keyboard.press("ControlOrMeta+s");
       await expect(p.getByText("保存できませんでした")).toContainText("#token= の付いた URL を別のタブで");
     }
     const after = sent;
@@ -347,7 +347,7 @@ test("同じポートで別の範囲の kasasagi が動いていたら、編集�
     return fresh;
   };
   const fresh = await open("b");
-  await page.keyboard.press("Control+s");
+  await page.keyboard.press("ControlOrMeta+s");
   const problem = page.getByText("保存できませんでした");
   await expect(problem).toContainText("編集は、このタブに残っています");
   await expect(problem).toContainText(`--port ${new URL(page.url()).port}`);
@@ -393,7 +393,7 @@ test("キーボードだけで選び、閉じると元の場所に戻る。狭�
   // 入力の途中でも、ブラウザの「ファイルを開く」にせず、「開く」を出す
   await page.setViewportSize({ width: 1400, height: 900 });
   await orders(page).click({ position: { x: 40, y: 10 } });
-  await page.getByLabel("テーブルの論理名").press("Control+o");
+  await page.getByLabel("テーブルの論理名").press("ControlOrMeta+o");
   await expect(dialog).toBeVisible();
 });
 
@@ -408,7 +408,7 @@ test("新しいタブを止められたら、リンクを出す。Ctrl を押し
   });
   await begin(page, workspace, at, "a/shop.kasasagi.json");
   await edit(page);
-  await page.keyboard.press("Control+o");
+  await page.keyboard.press("ControlOrMeta+o");
   const row = picker(page).getByRole("link", { name: /billing/ });
   await row.click();
   const [other] = await Promise.all([
@@ -416,7 +416,7 @@ test("新しいタブを止められたら、リンクを出す。Ctrl を押し
     picker(page).getByRole("link", { name: "ここを押して開いてください" }).click(),
   ]);
   await expect(fileName(other)).toHaveText("billing.kasasagi.json");
-  await page.keyboard.press("Control+o");
+  await page.keyboard.press("ControlOrMeta+o");
   const [third] = await Promise.all([
     context.waitForEvent("page"),
     row.click({ modifiers: ["ControlOrMeta"] }),
@@ -433,7 +433,7 @@ test("開いているファイルがなくなったら、保存を止める。�
   await begin(page, workspace, at, "a/shop.kasasagi.json");
   await edit(page);
   await rename(at("a/shop.kasasagi.json"), at("a/moved.kasasagi.json"));
-  await page.keyboard.press("Control+s");
+  await page.keyboard.press("ControlOrMeta+s");
   const dialog = page.getByRole("dialog", { name: "ファイルが他で変更されています" });
   await expect(dialog).toContainText("ファイルがなくなっています");
   await dialog.getByRole("button", { name: "上書きする" }).click();

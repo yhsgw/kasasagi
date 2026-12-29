@@ -49,6 +49,25 @@ HOST_UID=$(id -u) HOST_GID=$(id -g) docker compose up -d --wait db-new db-18 db-
 
 `./dev test-app` と `./dev test-package` はコンテナの外で動きます。どちらも `docker` を使い、`./dev test-app` は `curl`、`git`、`script` も使います。
 
+## CI
+
+`main` へのプッシュとプルリクエストのたびに、GitHub Actions で次の検査が動きます。どれも読み取りの権限だけで動き、シークレットは使いません。
+
+| ジョブ | 確かめること | マージに必須 |
+|---|---|---|
+| `test`(`ci.yml`) | Linux での `./dev check` | はい |
+| `secrets`(`ci.yml`) | 履歴に、パスワードや鍵が入っていないこと | はい |
+| `package` と `macos`(`macos.yml`) | [配布用のパッケージ](#配布用のパッケージ)を macOS(Apple Silicon)に入れて動かすこと | いいえ |
+
+`macos` は、`package` が Linux で公開用と同じ手順で作ったものを受け取り、`scripts/test-macos.sh` で確かめます。macOS の実行環境では Docker を使えないので、コンテナを使わずに直接動かします。ブラウザは、Playwright の版に合う Chromium です。
+
+- **動かすもの**: パッケージを入れて動かすテスト(`installed.test.ts`)、起動のテスト(`start.test.ts`)、画面テストの `start`、`open`、`create`、`outside`、`shortcuts`
+- **動かさないもの**: DB を使うテスト、パッケージの中身のテスト(同じファイルを Linux で確かめています)、OS で結果の変わらない単体テスト、`start`、`open`、`create` のうち、コンテナ用の指定を使うもの
+
+失敗すると、そのときの画面の画像を `screenshots` として 7 日間残します。記録と画像はだれでも見られるので、`scripts/test-macos.sh` は、出力の中の token のような長い文字の並びを伏せます。通信の記録(Playwright の trace)には token が入るので、残さないでください。
+
+macOS でも動かす画面テストでは、`Ctrl` と組み合わせるキーを、`Control` ではなく `ControlOrMeta` と書きます。macOS では `Cmd` になります。
+
 ## よく使うコマンド
 
 | したいこと | コマンド |
@@ -162,7 +181,7 @@ HOST_UID=$(id -u) HOST_GID=$(id -g) docker compose up -d --wait db-new db-18 db-
 
 ### 依存とイメージの更新
 
-仮置きに使うイメージは、`docker/Dockerfile` と同じものです。Node.js を上げるときは、`release.yml` の `container` も一緒に変えます。違っていると、単体テストが失敗します。
+仮置きに使うイメージは、`docker/Dockerfile` と同じものです。Node.js を上げるときは、`release.yml` の `container` と、`macos.yml` の `node-version` も一緒に変えます。違っていると、単体テストが失敗します。
 
 ## 知っておくとよいこと
 
