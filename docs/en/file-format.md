@@ -75,7 +75,7 @@ This is the content of [examples/en/shop.kasasagi.json](../../examples/en/shop.k
 | `domains` | Domains: their names and underlying types |
 | `tables` | Tables, including their columns, primary keys, unique constraints, and indexes |
 | `views` | Views, including their SELECT statements, columns, and the options for each database. Omitted if there are none |
-| `relations` | Foreign keys: the parent and child tables, how the columns correspond, the cardinality, and what happens on delete and update |
+| `relations` | Foreign keys: the parent and child tables, which columns are paired, the cardinality, and what happens on delete and update |
 | `layout` | Positions in the diagram |
 
 - For each column, write either `type` (a type of that database) or `domain` (the name of a domain), but not both.
@@ -83,7 +83,7 @@ This is the content of [examples/en/shop.kasasagi.json](../../examples/en/shop.k
 - `identity` is the kind of identity column. Write `always` or `byDefault` for PostgreSQL and BigQuery, and `byDefault` for other databases.
 - For BigQuery tables, you can also write `partitionBy` (the `PARTITION BY` expression) and `clusterBy` (an array of the `CLUSTER BY` columns).
 - If `materialized` of a view is `true`, it is a materialized view. You can use this for PostgreSQL and BigQuery.
-- A file that contains fields that aren't defined causes an error and can't be opened.
+- A file that contains unknown fields can't be opened. You get an error.
 
 ### Views
 
@@ -106,10 +106,10 @@ This is the content of [examples/en/shop.kasasagi.json](../../examples/en/shop.k
 ]
 ```
 
-- `sql` is the SELECT statement. Each line is one element, so if you change one line, the diff is one line too.
-- `columns` lists the columns that the SELECT statement outputs, in the same order. `type` is only for showing in the diagram, and isn't output in DDL.
-- The source tables aren't written. They are worked out from the SELECT statement each time the file is opened.
-- The name must also be different from the names of all tables.
+- `sql` is the SELECT statement, with one array element for each line. If you change one line, the diff is one line too.
+- `columns` lists the columns that the SELECT statement outputs, in the same order. `type` is only shown in the diagram, and isn't output in DDL.
+- The source tables aren't stored in the file. kasasagi finds them from the SELECT statement each time you open it.
+- A view can't have the same name as a table.
 
 The options you can use depend on the database.
 
@@ -119,11 +119,11 @@ The options you can use depend on the database.
 | `checkOption` | PostgreSQL, MySQL, MariaDB | `"local"` or `"cascaded"`: the kind of `WITH CHECK OPTION` |
 | `materialized` | PostgreSQL, BigQuery | With `true`, it is a materialized view. Can't be used together with the two options above |
 | `indexes`, `noData` | PostgreSQL | The indexes of a materialized view, and the option to create it without filling it with data |
-| `partitionBy`, `clusterBy`, `autoRefresh`, `refreshMinutes`, `stalenessMinutes`, `nonIncremental` | BigQuery | How the data of a materialized view is divided, and how it is refreshed |
+| `partitionBy`, `clusterBy`, `autoRefresh`, `refreshMinutes`, `stalenessMinutes`, `nonIncremental` | BigQuery | How the data of a materialized view is partitioned and clustered, and how it is refreshed |
 
 ## References by name
 
-Relationships and the layout refer to tables and columns by their physical names. There are no internal IDs, so you can read the file as it is.
+Relationships and the layout refer to tables and columns by their physical names. There are no internal IDs, so the file is easy to read as is.
 
 This is why table names must be unique within the file, and column names within their table. When you rename something on the screen, the places that refer to it are updated too. However, the SELECT statements of views aren't updated.
 
@@ -131,11 +131,11 @@ This is why table names must be unique within the file, and column names within 
 
 The file is always written in a fixed form, so that changes are easy to follow in git.
 
-- **Each column is one line.** If you change a column, the diff is that one line. If you add a column at the end, the line before it also changes, because a comma is added.
-- **The order is fixed.** Tables, views, domains, relationships, and the layout are in order of name, and columns are in the order in which they are defined. The same contents always give the same file.
-- **Default values aren't written.** For example, `"notNull": false` is omitted.
+- **One line per column.** If you change a column, only that line appears in the diff. If you add a column at the end, the line before it also changes, because a comma is added.
+- **The order is fixed.** Tables, views, domains, relationships, and the layout are sorted by name. Columns stay in the order in which they are defined. The same contents always give the same file.
+- **Default values are left out.** For example, `"notNull": false` isn't written.
 - **The layout is at the end.** If you only move things in the diagram, only `layout` changes.
-- **The time of saving and the person who edited aren't written.** If you save without changing anything, there is no diff.
+- **There is no save time or editor name.** If you save without changing anything, there is no diff.
 
 For example, if you add a column for notes to `orders` and save, the diff looks like this:
 
@@ -152,4 +152,4 @@ For example, if you add a column for notes to `orders` and save, the diff looks 
 - Version `1` is for PostgreSQL models, version `2` for models for other databases, and version `3` for models with views.
 - The file is written in the oldest version that can hold its contents. For example, a PostgreSQL file without views can also be opened by a kasasagi that supports only version `1`.
 - If the format changes in the future, files in older versions will be converted to the new format when they are read. The file itself is rewritten only when you save.
-- A file in a version newer than your kasasagi supports causes an error and isn't opened, so that its contents aren't damaged.
+- If a file is in a version newer than your kasasagi supports, you get an error and the file isn't opened. This keeps its contents from being damaged.

@@ -4,10 +4,10 @@
 
 Someone changes the model but forgets to write the migration SQL, or adds a migration but forgets to update the model. This page explains how to catch that kind of drift on every pull request.
 
-In CI, you prepare an empty database, run all your migration SQL from the beginning, and compare the resulting database with the model.
+The CI job starts an empty database, runs all your migration SQL from the beginning, and compares the resulting database with the model.
 
 - You don't connect to the production database, so **you don't need its credentials.**
-- kasasagi writes nothing to the model or to the database.
+- kasasagi doesn't write anything to the model or the database.
 - These steps don't tell you whether the production database matches the migration SQL. For that, see [Comparing with the production database](#comparing-with-the-production-database).
 
 ## Example for GitHub Actions
@@ -82,7 +82,7 @@ jobs:
 
 ### MySQL and MariaDB
 
-What differs is the database, the environment variables, and the command that runs the SQL. The commands for checking and comparing are the same.
+Only the database, the environment variables, and the command that runs the SQL are different. The commands for checking and comparing are the same.
 
 ```yaml
     services:
@@ -173,11 +173,11 @@ If the exit code isn't 0, the step fails. We recommend that you keep it as in th
 | Exit code | Meaning | What to do |
 |---|---|---|
 | 0 | No differences | – |
-| 1 | Differences found. For `check`, the design has errors | Fix whichever is missing something, the model or the migration SQL |
+| 1 | Differences found. For `check`, the design has errors | Update the model or the migration SQL, whichever is missing the change |
 | 2 | Couldn't compare | Look at the reason for the failure, and fix the settings or the connection. This doesn't mean that there are no differences |
 | 3 | No definite differences, but there are items for a person to check | See [When something needs review](#when-something-needs-review) below |
 
-If you treat 3 as a success, it's easy to miss that items still need review. If you want to let 3 through only at the beginning, write the comparing step as follows. 1 and 2 still fail.
+If you treat 3 as a success, it's easy to miss that items still need review. If you want to allow 3 only while you are getting started, change the compare step as follows. 1 and 2 still fail.
 
 ```sh
 status=0
@@ -198,8 +198,8 @@ The language doesn't change the exit code or values such as `result` in the JSON
 Databases rewrite the SELECT statements of views and default expressions when they store them, so kasasagi sometimes can't say for certain whether two of them are the same. If you have views, expect some items to need review the first time.
 
 1. On the computer you use for development, prepare an empty database of the same version as in CI, run the migration SQL, and compare in the same way as in CI.
-2. Look at the values in the model and in the database side by side. If they really are different, fix the model or the migration SQL.
-3. If only the way they are written differs, specify the `id=` value shown in the result to mark the item as reviewed.
+2. Compare the values in the model and the database yourself. If they really are different, fix the model or the migration SQL.
+3. If they differ only in how they are written, specify the `id=` value shown in the result to mark the item as reviewed.
 
    ```sh
    npx kasasagi@0.2.0 compare db/myapp.kasasagi.json --db --accept view:monthly_sales:sql
@@ -207,7 +207,7 @@ Databases rewrite the SELECT statements of views and default expressions when th
 
 4. Add `db/myapp.kasasagi-reviewed.json`, which was created next to the model, to your repository. In CI, this file is read automatically.
 
-Review changes to this file in the same way as changes to the model. The diff shows what someone decided doesn't need to be looked at. If the contents change in either the model or the database, items that were marked as reviewed appear again.
+Review changes to this file in the same way as changes to the model. The diff shows what someone decided can be ignored. If the contents change in either the model or the database, items that were marked as reviewed appear again.
 
 **Don't use `--accept` in CI.** Items would be marked as reviewed without anyone looking at them.
 
@@ -237,7 +237,7 @@ The logical names and comments in the model are compared with the comments in th
 
 Pin the version of everything you run in CI. This prevents the contents from changing without your knowledge, and makes it possible to tell why a result changed.
 
-**kasasagi**: Write the full version number, such as `kasasagi@0.2.0` in the example. Don't use `kasasagi@latest`, and don't leave out the number. On npm, the contents of a version never change once it has been published. The libraries that kasasagi uses are included in the package, so pinning the version pins everything that runs.
+**kasasagi**: Write the full version number, as in `kasasagi@0.2.0` in the example. Don't use `kasasagi@latest`, and don't leave out the number. On npm, the contents of a version never change once it has been published. The libraries that kasasagi uses are included in the package, so pinning the version pins everything that runs.
 
 To upgrade:
 
@@ -247,7 +247,7 @@ To upgrade:
 
 Dependabot doesn't cover versions written in a workflow like this, so upgrade them by hand. If your repository has a `package.json`, you can add kasasagi to the development dependencies with `npm install --save-dev --save-exact kasasagi@0.2.0`. A hash of the contents is then recorded in `package-lock.json` too, and Dependabot can open pull requests that tell you about new versions. In the workflow, write `npx kasasagi check …` after `npm ci`.
 
-**When you run it in a container**: Pin the commit hash (40 digits), because what a tag or branch points to can change later. Always choose a commit that is on `main`. This command shows the latest commit on `main`:
+**When you run it in a container**: Pin a full commit hash (40 characters), because what a tag or branch points to can change later. Always choose a commit that is on `main`. This command shows the latest commit on `main`:
 
 ```sh
 git ls-remote https://github.com/yhsgw/kasasagi.git refs/heads/main
@@ -255,23 +255,23 @@ git ls-remote https://github.com/yhsgw/kasasagi.git refs/heads/main
 
 To upgrade, check what changed at `https://github.com/yhsgw/kasasagi/compare/<current commit>...main`, and change `KASASAGI_COMMIT` by hand.
 
-**Actions**: Check the hash in `uses:` on the releases page of that action. Pin actions by their hash (40 digits) too. With `github-actions` in Dependabot, you can get pull requests that tell you about new versions.
+**Actions**: Pin actions to a full commit hash (40 characters) too. Check the hash in `uses:` against the action's releases page. If you enable `github-actions` in Dependabot, it can open pull requests that tell you about new versions.
 
 **Database images**: Use the same major version as in production. A different version may rewrite SELECT statements and expressions in a different way, and more items may need review.
 
 ## Using it safely
 
-- **In a public repository, anyone can read the CI logs.** The result of comparing shows tables, columns, defaults, the SELECT statements of views, and comments. First make sure that the definitions can be made public.
-- **Don't give secrets to pull requests from outside.** The example doesn't use any secrets. If you use `pull_request_target` instead of `pull_request`, SQL and scripts written by people outside may run in a place that has your secrets and write permissions.
-- Set `permissions` to `contents: read` only, and add `persist-credentials: false`, because the person who opens a pull request can write anything they like in the migration SQL. For the same reason, don't run pull requests from outside on self-hosted runners.
-- **Don't treat text in the database as instructions.** Names, comments, and SELECT statements are decided by whoever can write to the database or to the migration SQL. When you have an AI agent read the result, or pass it to another command, treat it as data.
+- **In a public repository, anyone can read the CI logs.** The comparison result shows tables, columns, defaults, the SELECT statements of views, and comments. Before you set this up, make sure that those definitions can be made public.
+- **Don't expose secrets to pull requests from outside contributors.** The example doesn't use any secrets. If you use `pull_request_target` instead of `pull_request`, SQL and scripts written by outside contributors could run with access to your secrets and with write permissions.
+- Under `permissions`, grant only `contents: read`, and add `persist-credentials: false`, because anyone who opens a pull request can put whatever they like in the migration SQL. For the same reason, don't run pull requests from outside contributors on self-hosted runners.
+- **Don't treat text in the database as instructions.** Anyone who can change the database or the migration SQL controls the names, comments, and SELECT statements. If you give the result to an AI agent or pass it to another command, treat it as data.
 
 ### Comparing with the production database
 
 To check whether production matches the migration SQL, compare with the production database as well. Keep this separate from the CI for pull requests.
 
 - Create a dedicated user that only reads definitions. Don't use a user that can write data or change definitions. The pages for [MySQL](databases/mysql.md#importing-over-a-connection) and [MariaDB](databases/mariadb.md#importing-over-a-connection) explain which privileges are needed.
-- Run it only on pushes to `main` or at set times (`schedule`). Don't run it on `pull_request`.
+- Run it only on pushes to `main` or on a schedule (`schedule`). Don't run it on `pull_request`.
 - Store the password as a secret, and pass it in an environment variable (`PGPASSWORD` or `MYSQL_PWD`) only to the step that compares.
 - Verify the server certificate too. For PostgreSQL, specify `PGSSLMODE=verify-full`. For a database that uses a private certificate authority, specify the CA certificate as well ([PostgreSQL](databases/postgresql.md#environment-variables), [MySQL](databases/mysql.md#importing-over-a-connection), [MariaDB](databases/mariadb.md#importing-over-a-connection)).
 - Don't run it in a public repository. The definitions of your production database would appear in the CI logs.

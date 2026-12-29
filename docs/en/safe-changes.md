@@ -4,13 +4,13 @@
 
 This page explains how to change tables in a running PostgreSQL database without stopping your service for long and without losing data. The differences for MySQL and MariaDB are at the [end](#mysql-and-mariadb).
 
-kasasagi writes nothing to the database. [`alter`](commands.md#generating-sql-that-changes-a-database) only generates SQL; running it is up to you. If you don't specify anything else, only safe changes are included in the SQL.
+kasasagi doesn't write anything to the database. [`alter`](commands.md#generating-sql-that-changes-a-database) only generates SQL; running it is up to you. If you don't specify anything else, only safe changes are included in the SQL.
 
-You can also include risky changes, one by one, with `--rename` and `--include`. **However, they are written as ordinary `ALTER` statements, so they don't become a procedure without downtime.** Use them for small tables, or when you can afford to stop the service. For changes to large tables, write the SQL yourself by following this page.
+You can also include risky changes, one by one, with `--rename` and `--include`. **However, they are written as ordinary `ALTER` statements, so this is not a way to avoid downtime.** Use them for small tables, or when you can afford to stop the service. For changes to large tables, write the SQL yourself by following this page.
 
 ## Which method to use
 
-First check whether the simplest method is enough. The longer the procedure, the more places there are to make a mistake.
+First check whether the simplest method is enough. The longer the procedure, the more chances there are to make a mistake.
 
 | Change | Method |
 |---|---|
@@ -24,7 +24,7 @@ Whichever method you use, `ALTER TABLE` blocks reads and writes on the table, ev
 
 ## The basic steps
 
-1. Take a backup. Also check once that you can restore it.
+1. Take a backup. Make sure, at least once, that you can actually restore it.
 2. Generate the SQL.
 3. Rehearse on another database that holds about as much data as production. Measure how long it takes, and how long the tables are blocked.
 4. Read the SQL and the list of changes that aren't included.
@@ -53,7 +53,7 @@ All of these commands take the connection from environment variables. If you run
    ORDER BY xact_start;
   ```
 
-- If you notice a problem after the SQL has finished, write and run the reverse change. If you drop a column you added, the data that was put in it is lost too. Columns and values that were deleted can be restored only from the backup.
+- If you notice a problem after the SQL has finished, write and run SQL that reverses it. If you drop a column you added, the data that was put in it is lost too. Columns and values that were deleted can be restored only from the backup.
 - If you restore the backup, everything written after the backup was taken is lost. The backup is the last resort.
 
 ## Statements that don't block for long
@@ -136,7 +136,7 @@ This SQL doesn't create a view with the old name. To keep both names working, us
 1. Change your programs so that they neither read nor write the column.
 2. [Find the views and other things](#finding-what-uses-the-column) that use the column, and fix them.
 3. If the column is NOT NULL, drop NOT NULL. Otherwise, any `INSERT` that doesn't write the column fails.
-4. Watch how things go for a while, and take a backup before you drop the column.
+4. Let everything run for a while to make sure nothing breaks, and take a backup before you drop the column.
 
 ```sql
 ALTER TABLE payments ALTER COLUMN note DROP NOT NULL;
@@ -174,7 +174,7 @@ CREATE INDEX payments_amount_idx ON payments (amount);
 CREATE VIEW payment_list AS SELECT id, amount FROM payments;
 ```
 
-You can give up at any point in steps 1 to 5. Drop the trigger and the new column, and everything is back as it was.
+You can back out at any point in steps 1 to 5. Drop the trigger and the new column, and everything is back as it was.
 
 ### Finding what uses the column
 
@@ -255,7 +255,7 @@ Don't go on until this is 0. `IS DISTINCT FROM` also counts a row as a mismatch 
 
 ### 5. Add NOT NULL and the index
 
-Give the new column the same things as the original column, using the [statements that don't block for long](#statements-that-dont-block-for-long). Run them one at a time.
+Give the new column the same constraints and indexes as the original column, using the [statements that don't block for long](#statements-that-dont-block-for-long). Run them one at a time.
 
 ```sql
 ALTER TABLE payments ADD CONSTRAINT payments_amount_new_check CHECK (amount_new IS NOT NULL) NOT VALID;
@@ -327,7 +327,7 @@ COMMIT;
 
 After you go back, `amount` is no longer NOT NULL. Set it again by following [Setting NOT NULL](#setting-not-null). To try the change again, drop `amount_new` and start over from step 1.
 
-### 7. Watch how things go, and then drop the original column
+### 7. Let it run for a while, and then drop the original column
 
 ```sql
 BEGIN;
@@ -338,7 +338,7 @@ ALTER TABLE payments DROP COLUMN amount_old;
 COMMIT;
 ```
 
-The index on the original column is dropped along with it. Finally, compare once more with `compare`.
+The index on the original column is dropped along with it. Finally, run `compare` once more.
 
 You can also generate the statement that drops the column with `alter`. **First run the statements above that drop the trigger and the function.** If you drop the column while they are still there, every write to the table fails. `alter` doesn't look inside trigger functions.
 
@@ -353,8 +353,8 @@ Don't use either `--rename` or `--include` in steps 1 to 6. The swap has to be d
 
 | What happens | How to prevent it |
 |---|---|
-| **If the original column is still NOT NULL, `INSERT` fails after the swap,** because nobody writes a value to the original column any more | Drop NOT NULL from the original column when you swap |
-| **After the swap, the view keeps reading the original column, without any error,** because a view remembers the column itself, not its name | Recreate the view in the same transaction |
+| **If the original column is still NOT NULL, `INSERT` fails after the swap,** because nothing writes a value to the original column any more | Drop NOT NULL from the original column when you swap |
+| **After the swap, the view keeps reading the original column, without any error,** because a view is tied to the column itself, not to its name | Recreate the view in the same transaction |
 | **Values written after the swap don't go into the original column.** If you go back right away, you lose what was written in the meantime | Start the reverse synchronization at the same time as the swap |
 | **If a type conversion fails during synchronization, the whole write fails.** An example is converting `'12a'` to a number | Find and fix values that can't be converted beforehand. In the reverse synchronization, watch out for values that fit only the new type |
 | Foreign keys, CHECK constraints, and indexes stay on the original column | Add them to the new column too, before the swap. If other tables reference the column, move the referencing columns in the same way, and create the foreign keys between the new columns |
@@ -370,7 +370,7 @@ Don't use either `--rename` or `--include` in steps 1 to 6. The swap has to be d
 | Task | kasasagi | What you write yourself |
 |---|---|---|
 | Finding out what differs | `compare` | |
-| Adding columns, dropping NOT NULL, defaults, types that get wider, adding tables and indexes | `alter` | For indexes on large tables, change the statement to one with `CONCURRENTLY` |
+| Adding columns, dropping NOT NULL, changing defaults, widening types, adding tables and indexes | `alter` | For indexes on large tables, change the statement to one with `CONCURRENTLY` |
 | On a small table, or when you can stop the service: setting NOT NULL, unique constraints, foreign keys, type changes, renaming, dropping | `alter` with `--rename` or `--include` | Before you run the SQL, check the SELECT statements and every `Warning:` written in it |
 | On a large table: setting NOT NULL, unique constraints, foreign keys | `alter` tells you why it didn't include them | The SQL in [Statements that don't block for long](#statements-that-dont-block-for-long) |
 | Moving to a new column alongside the old one | `alter` with `--include`, only for dropping the original column at the end | The SQL for the triggers, moving the data, and the swap |
@@ -388,7 +388,7 @@ Partway through, the database has temporary columns and triggers, so `compare` s
 
 ## MySQL and MariaDB
 
-You can't use `alter`. The idea of moving to a new column alongside the old one is the same, but the following points differ:
+You can't use `alter`. The approach of moving to a new column alongside the old one is the same, but the following points differ:
 
 - **If something fails partway through, nothing is rolled back.** Each statement that changes a table is committed on its own, and can't be undone even inside `BEGIN`. Check the result after every statement you run.
 - Swap the columns in a single statement. In a combined statement, either everything succeeds or nothing changes.
@@ -401,7 +401,7 @@ You can't use `alter`. The idea of moving to a new column alongside the old one 
 - Create one trigger for `INSERT` and one for `UPDATE`.
 - Views read columns by name, so after the swap they read the new column.
 - `NOT VALID` isn't available. If you add `, ALGORITHM=INPLACE, LOCK=NONE` to the end of a statement, a change that can't be made without blocking writes fails before it starts. Type changes can't be made this way, but adding an index can.
-- The limit on the waiting time is `lock_wait_timeout`. Its initial value is a day or longer, so shorten it before you run anything.
+- The limit on the waiting time is `lock_wait_timeout`. Its default is a day or longer, so set a shorter limit before you run anything.
 
 ## What has been tested
 

@@ -2,7 +2,7 @@
 
 **English** | [日本語](../container.md)
 
-When you run kasasagi in a Docker container, it can read and write only what you pass at startup, such as folders. Choose this if you want to keep it isolated from the rest of your files. [Design and security](design.md#differences-between-npm-and-the-container) explains how the protection differs.
+When you run kasasagi in a Docker container, it can read and write only the folders and other items that you pass at startup. Choose this if you want to keep it isolated from the rest of your files. [Design and security](design.md#differences-between-npm-and-the-container) explains how the protection differs.
 
 The screen and the commands work in the same way as in the npm package. In the [usage guide](usage.md) and [Commands](commands.md), read `kasasagi` as `./kasasagi`. This page covers what is different.
 
@@ -35,13 +35,13 @@ If `~/.local/bin` is in your `PATH`, you can start kasasagi from any folder with
 |---|---|---|
 | Files you can open from the screen | Only those in the folders you passed, and in the folders that contain the files you passed | The same, plus those in your home folder |
 | Recent files | Not recorded, and not shown on the screen | Shown on the screen |
-| Databases on the same computer | [An option or a different host is needed](#databases-on-localhost) | You can connect as usual |
-| CA certificates and `~/.pgpass` | Passed to the container as read-only | Read directly |
+| Databases on the same computer | [You need an option or a different host](#databases-on-localhost) | You can connect as usual |
+| CA certificates and `~/.pgpass` | Shared with the container as read-only | Read directly |
 | `--version` | Not available. To check the version, look at the commit with `git log -1` | Available |
 
-If you pass your home folder, all of it becomes visible to the container. You are told about this at startup. We recommend that you pass only the folders you use.
+If you pass your home folder, all of it becomes visible to the container. kasasagi tells you about this at startup. We recommend that you pass only the folders you use.
 
-Links inside a folder that point to a location starting with `/` aren't listed, even if they point to somewhere you can open. Pass the target file or folder instead.
+Links inside a folder that use an absolute path (one that starts with `/`) aren't listed, even if they point to somewhere you can open. Pass the target file or folder instead.
 
 To open a model in another folder, start kasasagi with that folder in another terminal. A different port is chosen automatically. When you save your edits after a restart, also pass the folder that contains the model.
 
@@ -49,7 +49,7 @@ To open a model in another folder, start kasasagi with that folder in another te
 
 From inside the container, you can't connect to a database on the same computer without an extra step.
 
-- **Linux**: Start kasasagi with `--local-db`, and specify `localhost` as the host. The container then uses the network of the computer that kasasagi runs on directly, so add this option only when you need it.
+- **Linux**: Start kasasagi with `--local-db`, and specify `localhost` as the host. The container then has direct access to the network of the computer that kasasagi runs on, so add this option only when you need it.
 - **macOS**: Start kasasagi without the option, and specify `host.docker.internal` as the host.
 
 The same applies to `compare --db` and `alter --db`. Set the environment variables as follows:

@@ -20,23 +20,23 @@
     "ja": "12a51d6acab2b0ab"
   },
   "safe-changes": {
-    "en": "7d34a850fa142715",
+    "en": "5f401e8a2490049d",
     "ja": "3cdd5cea09c34642"
   },
   "ci": {
-    "en": "5fee094920b167aa",
+    "en": "e4c287a40b4ab103",
     "ja": "59e1311278d2e6d0"
   },
   "container": {
-    "en": "528af35ba6e26f69",
+    "en": "43ecfd8720381243",
     "ja": "d0fe0054001be16f"
   },
   "file-format": {
-    "en": "6edcc2177c7db4ff",
+    "en": "0082510fa78b0a92",
     "ja": "e875a8dcb5f5f070"
   },
   "design": {
-    "en": "f4dea25d7c0e8e99",
+    "en": "747333b9ccb33e5f",
     "ja": "1e28de873eaae8ec"
   },
   "databases/bigquery": {
