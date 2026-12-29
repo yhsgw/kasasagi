@@ -467,7 +467,8 @@ test.each(HOSTS)(
           await builder.query("set lock_timeout = '100ms'");
           expect(await failure(builder, build)).toBe("55P03");
           await writer.query("rollback");
-          expect(await invalid()).toEqual([{ name: "slow_idx", pid: null }]);
+          // エラーは、DB がロックを放すより一瞬早く届くことがある
+          await expect.poll(invalid).toEqual([{ name: "slow_idx", pid: null }]);
           await db.query("drop index concurrently slow_idx");
         }),
       );
