@@ -31,7 +31,8 @@ export function OutsideReview(props: {
 }) {
   const t = useText();
   const { doc, unchecked, onMarks } = props;
-  const { base, moved } = unchecked;
+  const { moved } = unchecked;
+  const { base } = unchecked.left;
   const mine = doc.history.present;
   const other = useMemo(
     (): Other => ({ model: base, skipped: [], theirs: { kind: "checked", database: base.database } }),
@@ -49,11 +50,7 @@ export function OutsideReview(props: {
   const returnPlaces = () => {
     const count = moved.length;
     props.onRevert(message("revert.placesName", { count }), message("revert.placesDone", { count }), (m) =>
-      returnMoved(
-        m,
-        unchecked,
-        moved.map((t) => t.name),
-      ),
+      returnMoved(m, unchecked),
     );
   };
   return (
@@ -73,7 +70,7 @@ export function OutsideReview(props: {
       </div>
       {moved.length > 0 && (
         <div className="compare-tools">
-          <span>{t("outside.moved", { what: countItems(moved) })}</span>
+          <span>{t("outside.moved", { what: countItems(moved.map(({ item }) => item)) })}</span>
           <button type="button" onClick={returnPlaces}>
             {t("revert.places")}
           </button>

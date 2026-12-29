@@ -15,7 +15,7 @@ import { bigqueryViews, mysqlViews, postgresqlViews, sqliteViews } from "./view-
 const example = (name: string) =>
   parseModel(readFileSync(new URL(`../examples/${name}.kasasagi.json`, import.meta.url), "utf8"));
 
-const BASES: [string, () => Model][] = [
+export const BASES: [string, () => Model][] = [
   ["library", () => example("library")],
   ["難しい PostgreSQL", () => trickyModel()],
   ["PostgreSQL のビュー", () => postgresqlViews()],

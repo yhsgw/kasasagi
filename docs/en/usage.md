@@ -508,7 +508,7 @@ While you are looking at another tab, or the window is minimized, the diagram is
 
 #### Reviewing the changes, and keeping or reverting them
 
-The labels in the diagram and the message stay until you have reviewed the changes. They don't go away over time, when you save, when you make other edits, or when the file changes again. They do go away if you reload the page. To compare the model before and after a long piece of work, use git.
+The labels in the diagram and the message stay until you have reviewed the changes. They don't go away over time, when you save, when you make other edits, or when the file changes again. They do go away once you have reverted every change made elsewhere, even if your own edits remain, and when you reload the page. To compare the model before and after a long piece of work, use git.
 
 Click “Show changes” to go to the tables that changed and open the “Changes to review” list on the right. It compares the model as it was just before the changes came in with the model as it is now. If the file changed several times, everything you haven't reviewed yet is listed. Edits you made after the changes came in are listed too.
 

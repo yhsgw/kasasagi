@@ -7,7 +7,7 @@ import { chooseDatabase, EditError } from "../core/edit.ts";
 import { type History, record, redo, startHistory, undo } from "../core/history.ts";
 import { fillLayout } from "../core/layout.ts";
 import type { Database, Model } from "../core/model.ts";
-import { addUnchecked, bring, remainingOf, type Unchecked } from "../core/outside.ts";
+import { addUnchecked, bring, type Remaining, remainingOf, type Unchecked } from "../core/outside.ts";
 import { type Message, message, sentences, type Text } from "../i18n/message.ts";
 import {
   ApiError,
@@ -86,14 +86,18 @@ const OUTSIDE = "outside";
  * 確認していない変更の、モデルごとの記録。履歴のどこへ移っても、その時点で確認していないものが分かる。
  * 人の編集は記録を引き継ぐので、編集しても保存しても、確認したことにはならない
  */
-const uncheckedOf = new WeakMap<Model, { checks: number; unchecked: Unchecked }>();
+const uncheckedOf = new WeakMap<
+  Model,
+  { checks: number; unchecked: Unchecked; remaining?: { value: Remaining | undefined } }
+>();
 
 /** 今の内容に残っている、確認していない変更 */
-function uncheckedIn(doc: Doc) {
+function uncheckedIn(doc: Doc): Remaining | undefined {
   const found = uncheckedOf.get(doc.history.present);
   if (!found || found.checks !== doc.checks) return undefined;
-  const remaining = remainingOf(found.unchecked, doc.history.present);
-  return remaining && { unchecked: found.unchecked, remaining };
+  // 1 回の編集で何度もたずねる。モデルごとの記録なので、答えは変わらない
+  found.remaining ??= { value: remainingOf(found.unchecked, doc.history.present) };
+  return found.remaining.value;
 }
 
 function reduce(doc: Doc | undefined, action: Action): Doc | undefined {
@@ -102,8 +106,8 @@ function reduce(doc: Doc | undefined, action: Action): Doc | undefined {
   switch (action.type) {
     case "edit": {
       if (action.model === doc.history.present) return doc;
-      const left = uncheckedIn(doc);
-      if (left) uncheckedOf.set(action.model, { checks: doc.checks, unchecked: left.unchecked });
+      const unchecked = uncheckedIn(doc)?.left;
+      if (unchecked) uncheckedOf.set(action.model, { checks: doc.checks, unchecked });
       return {
         ...doc,
         history: record(doc.history, action.model, action.group !== undefined && action.group === doc.group),
@@ -120,7 +124,7 @@ function reduce(doc: Doc | undefined, action: Action): Doc | undefined {
       const { saved, present, revision } = action;
       const before = doc.history.present;
       if (present === before) return { ...doc, saved, revision };
-      const unchecked = addUnchecked(uncheckedIn(doc)?.unchecked, before, present);
+      const unchecked = addUnchecked(uncheckedIn(doc)?.left, before, present);
       uncheckedOf.set(present, { checks: doc.checks, unchecked });
       return {
         ...doc,
@@ -410,7 +414,7 @@ export function useDocument(id: string) {
   }, [notice]);
 
   const dirty = doc !== undefined && doc.history.present !== doc.saved;
-  const unchecked = useMemo(() => doc && uncheckedIn(doc)?.remaining, [doc]);
+  const unchecked = useMemo(() => doc && uncheckedIn(doc), [doc]);
 
   useEffect(() => {
     document.title = doc ? `${dirty ? "● " : ""}${visible(doc.fileName)} - kasasagi` : "kasasagi";
@@ -437,7 +441,7 @@ export function useDocument(id: string) {
     conflict,
     outside,
     settle,
-    /** 反映したほかの変更のうち、まだ確認していないもの。違いがなくなれば undefined */
+    /** 反映したほかの変更のうち、まだ確認していないもの。自分の編集だけが残っていれば undefined */
     unchecked,
     /** 今すぐ「元に戻す」と、反映したほかの変更だけが戻るか */
     canUndoOutside: doc?.group === OUTSIDE,

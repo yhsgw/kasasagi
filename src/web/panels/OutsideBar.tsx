@@ -60,7 +60,7 @@ export function OutsideBar(props: {
         <div role="status">
           <p>{t(outside ? "outside.appliedBefore" : "outside.applied")}</p>
           <ul>
-            {describeOutside(unchecked.change, unchecked.moved).map((text) => (
+            {describeOutside(unchecked).map((text) => (
               <li key={text.key}>{t.say(text)}</li>
             ))}
           </ul>

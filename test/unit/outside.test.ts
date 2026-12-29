@@ -5,20 +5,22 @@ import { deleteItem, moveTables, renameTable, updateTable } from "../../src/core
 import { parseModel, serializeModel } from "../../src/core/file.ts";
 import type { Model } from "../../src/core/model.ts";
 import {
-  addChange,
+  addUnchecked,
   bring,
   describeOutside,
-  type OutsideChange,
-  outsideChange,
+  type Remaining,
+  remainingOf,
   reuse,
   sameDesign,
+  type Unchecked,
 } from "../../src/core/outside.ts";
 import { translator } from "../../src/i18n/message.ts";
 import { generateModel, withViews } from "../generate.ts";
 
 const shop = parseModel(readFileSync("examples/shop.kasasagi.json", "utf8"));
 const read = (m: Model) => parseModel(serializeModel(m));
-const kinds = (c: OutsideChange) => Object.fromEntries([...c.items].map(([name, { how }]) => [name, how]));
+const kinds = (left: Remaining | undefined) =>
+  Object.fromEntries([...(left?.change.items ?? [])].map(([name, { how }]) => [name, how]));
 const at = (m: Model, name: string) => m.layout[name];
 const move = (m: Model, name: string, x: number) => moveTables(m, { [name]: { x, y: 80 } });
 
@@ -29,7 +31,7 @@ test("変えた 1 つだけを新しくし、ほかは前のものを使い回�
   expect(after.tables.filter((t) => !before.tables.includes(t)).map((t) => t.name)).toEqual([target]);
   expect(after.views.every((v) => before.views.includes(v))).toBe(true);
   expect(after.relations.every((r) => before.relations.includes(r))).toBe(true);
-  expect(kinds(outsideChange(before, after))).toEqual({ [target]: "changed" });
+  expect(kinds(remainingOf(addUnchecked(undefined, before, after), after))).toEqual({ [target]: "changed" });
 });
 
 test("書き方と並び順だけが違うファイルは、変わっていないとみなす", () => {
@@ -116,31 +118,31 @@ describe("反映", () => {
 describe("まだ見ていない変更", () => {
   const seen = (...steps: Model[]) => {
     let before = shop;
-    let total: OutsideChange | undefined;
+    let total: Unchecked | undefined;
     for (const step of steps) {
       const { present } = bring(before, before, read(step));
-      const change = outsideChange(before, present);
-      total = total ? addChange(total, change) : change;
+      total = addUnchecked(total, before, present);
       before = present;
     }
-    return total as OutsideChange;
+    return total && remainingOf(total, before);
   };
   const without = deleteItem(shop, "orders");
   const changed = updateTable(shop, "orders", { comment: "x" });
 
   test("続けて起きた変更を、名前ごとに 1 つにまとめる", () => {
     expect(kinds(seen(without))).toEqual({ orders: "removed" });
-    expect(kinds(seen(without, shop))).toEqual({ orders: "changed" });
+    expect(seen(without, shop)).toBeUndefined();
+    expect(kinds(seen(without, changed))).toEqual({ orders: "changed" });
     expect(kinds(seen(changed, without))).toEqual({ orders: "removed" });
     expect(kinds(seen(changed, move(changed, "orders", 5)))).toEqual({ orders: "changed" });
-    expect(kinds(seen(move(shop, "orders", 5)))).toEqual({ orders: "moved" });
+    expect(seen(move(shop, "orders", 5))?.moved.map(({ item }) => item.name)).toEqual(["orders"]);
     const more = { ...shop, tables: [...shop.tables, { name: "coupons", columns: [] }] };
     expect(kinds(seen(more, updateTable(more, "coupons", { comment: "x" })))).toEqual({ coupons: "added" });
-    expect(kinds(seen(more, shop))).toEqual({});
+    expect(seen(more, shop)).toBeUndefined();
   });
 
-  const say = (c: OutsideChange, language: "ja" | "en" = "ja") =>
-    describeOutside(c).map((text) => translator(language).say(text));
+  const say = (left: Remaining | undefined, language: "ja" | "en" = "ja") =>
+    describeOutside(left as Remaining).map((text) => translator(language).say(text));
 
   test("消えたものを初めに、名前を挙げて知らせる", () => {
     const next = updateTable(without, "customers", { comment: "x" });

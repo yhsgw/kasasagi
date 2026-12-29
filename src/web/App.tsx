@@ -945,7 +945,7 @@ export function App({ id }: { id: string }) {
 
 /** 反映したほかの変更のうち、今の図で見せられるもの */
 function changeIn({ change, moved }: Remaining, model: Model): Change | undefined {
-  const places = new Set(moved.map(({ name }) => name));
+  const places = new Set(moved.map(({ item }) => item.name));
   const tables = itemsOf(model).flatMap(({ name }) =>
     change.items.has(name) || places.has(name) ? [name] : [],
   );

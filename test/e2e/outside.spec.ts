@@ -369,6 +369,56 @@ test.describe("選んで戻す", () => {
     await expect(bar(page)).toHaveCount(0);
   });
 
+  test("ほかの変更をすべて戻すと、自分の編集が残っていても、印と知らせと一覧が消える", async ({
+    workspace,
+    page,
+  }) => {
+    await openOrders(workspace, page);
+    await writeFile(workspace.path, exampleText.replace('"顧客"', '"お客様"'));
+    await expect(markOf(workspace, "customers")).toHaveText("違い 1");
+    await field(page, "テーブルの論理名").fill("受注");
+    await page.keyboard.press("Enter");
+    await expect(markOf(workspace, "orders")).toHaveText("違い 1");
+    await button(bar(page), "変わった所を見る").click();
+    await choose(page, /customers|お客様/);
+    await button(review(page), "選んだ 1 件を戻す").click();
+    await expect(workspace.table("customers")).toContainText("顧客");
+    await expect(review(page)).toHaveCount(0);
+    await expect(bar(page)).toHaveCount(0);
+    await expect(marked(page)).toHaveCount(0);
+    await expect(workspace.table("orders")).toContainText("受注");
+    // 取り消すと、ほかの変更が戻るので、また知らせる
+    await button(page.getByRole("banner"), "元に戻す").click();
+    await expect(bar(page).getByRole("listitem")).toHaveText(["変更: お客様"]);
+    await expect(marked(page)).toHaveCount(2);
+  });
+
+  test("ほかで増えたテーブルを自分が改名しても、印と知らせは残り、今の名前で知らせる", async ({
+    workspace,
+    page,
+  }) => {
+    await workspace.open(exampleText);
+    await expect(workspace.table("orders")).toBeVisible();
+    const coupons = { name: "coupons", columns: [{ name: "id", type: "bigint" }] };
+    await writeFile(
+      workspace.path,
+      text((m) => ({ ...m, tables: [...m.tables, coupons] })),
+    );
+    await expect(bar(page).getByRole("listitem")).toHaveText(["追加: coupons"]);
+    await workspace.table("coupons").click({ position: { x: 40, y: 10 } });
+    await field(page, "テーブルの物理名").fill("vouchers");
+    await page.keyboard.press("Enter");
+    await expect(markOf(workspace, "vouchers")).toHaveText("追加");
+    await expect(bar(page).getByRole("listitem")).toHaveText(["追加: vouchers"]);
+    await button(bar(page), "変わった所を見る").click();
+    await choose(page, /vouchers/);
+    await button(review(page), "選んだ 1 件を戻す").click();
+    await button(page.getByRole("dialog", { name: "戻す前の確認" }), "戻す").click();
+    await expect(workspace.table("vouchers")).toHaveCount(0);
+    await expect(review(page)).toHaveCount(0);
+    await expect(bar(page)).toHaveCount(0);
+  });
+
   test("改名は決めつけず、選んで元の名前に戻せる", async ({ workspace, page }) => {
     await openOrders(workspace, page);
     await writeFile(
