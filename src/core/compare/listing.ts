@@ -2,7 +2,7 @@
 import { type Message, message, paragraph, type Text } from "../../i18n/message.ts";
 import { compare, itemsOf, type Model, type Item as ModelItem } from "../model.ts";
 import type { Difference, Note } from "./diff.ts";
-import { type Item, isHistory, type Report } from "./evaluate.ts";
+import { type Item, isPast, type Report } from "./evaluate.ts";
 import type { RenameCandidate } from "./renames.ts";
 import { pairOf } from "./report.ts";
 
@@ -93,7 +93,7 @@ export function headline(report: Report): Text | undefined {
   ].filter((x) => x !== false);
   const hidden = report.theirs.partial === true;
   if (others.length === 0 && !hidden)
-    return message(isHistory(report.theirs) ? "headline.unchanged" : "headline.same");
+    return message(isPast(report.theirs) ? "headline.unchanged" : "headline.same");
   return paragraph(
     message(counts.review + counts.unreadable > 0 ? "headline.noSure" : "headline.noneCompared"),
     ...(others.length > 0 ? [message("headline.others", { items: others })] : []),

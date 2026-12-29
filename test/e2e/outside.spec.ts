@@ -73,14 +73,14 @@ test("ほかの変更を反映しても、見えている範囲、選択、フ�
 
   // 図にフォーカスがあるときも同じ
   await workspace.table("orders").focus();
-  await writeFile(workspace.path, exampleText);
-  await expect(workspace.table("customers")).toContainText("メールアドレス");
+  await writeFile(workspace.path, CHANGED.replace("連絡先", "メール"));
+  await expect(workspace.table("customers")).toContainText("メール");
   await expect(workspace.table("orders")).toBeFocused();
   expect(await viewport(page)).toBe(before[0]);
 
-  // 知らせは、時間では消えない。閉じると消え、次の変更でまた出る
+  // 知らせは、時間では消えない。確認すると消え、次の変更でまた出る
   await page.waitForTimeout(3000);
-  await button(bar(page), "閉じる").click();
+  await button(bar(page), "確認した").click();
   await expect(bar(page)).toHaveCount(0);
   await writeFile(workspace.path, CHANGED);
   await expect(bar(page)).toBeVisible();
@@ -124,7 +124,6 @@ test("選んでいたテーブルが消えても、次に選んだテーブル�
   await expect(workspace.table("orders")).toHaveCount(0);
   await expect(page.locator(".editor")).toHaveCount(0);
   await expect(bar(page).getByRole("listitem")).toHaveText(["削除: 注文", "リレーション 1 本"]);
-  await expect(button(bar(page), "変わった所を見る")).toHaveCount(0);
   await workspace.table("customers").click({ position: { x: 40, y: 10 } });
   await expect(field(page, "テーブルの論理名")).toHaveValue("顧客");
 });
@@ -161,6 +160,296 @@ test("続けて何度も書かれたら、最後の内容になり、1 回で元
   await expect(workspace.table("orders")).toContainText("受注 3");
   await button(page, "元に戻す").click();
   await expect(page.getByText(/^元に戻しました: ほかで行われた変更$/)).toBeVisible();
+});
+
+/** 確認していない変更の一覧 */
+const review = (page: Page) => page.getByRole("complementary", { name: "確認していない変更" });
+const row = (page: Page, name: string | RegExp) => review(page).getByRole("option", { name });
+const markOf = (workspace: Workspace, name: string) => workspace.table(name).locator(".differing");
+const marked = (page: Page) => page.locator(".table-node.differs");
+async function choose(page: Page, name: string | RegExp): Promise<void> {
+  await row(page, name).locator(".check").click();
+  await expect(row(page, name)).toBeChecked();
+}
+const fileOf = async (workspace: Workspace) => parseModel(await workspace.read());
+
+test.describe("確認していない変更", () => {
+  test("印と知らせは、時間、保存、別の編集、続けての反映では消えず、確認したで消える", async ({
+    workspace,
+    page,
+  }) => {
+    await openOrders(workspace, page);
+    await expect(marked(page)).toHaveCount(0);
+    await writeFile(workspace.path, CHANGED);
+    // 色だけに頼らず、文字で示す
+    await expect(markOf(workspace, "orders")).toHaveText("違い 1");
+    await expect(markOf(workspace, "customers")).toHaveText("違い 1");
+    const stays = async () => {
+      await expect(markOf(workspace, "customers")).toHaveText("違い 1");
+      await expect(bar(page)).toContainText("図に反映しました。");
+      await expect(bar(page).getByRole("listitem")).toHaveText(["変更: 顧客、受注"]);
+    };
+    await page.waitForTimeout(3500);
+    await stays();
+
+    await field(page, "id の論理名").fill("番号");
+    await page.keyboard.press("Enter");
+    await expect(markOf(workspace, "orders")).toHaveText("違い 2");
+    await stays();
+    await workspace.save();
+    await page.waitForTimeout(1000);
+    await stays();
+
+    // もとにする内容は、続けて反映しても変わらない
+    const saved = await workspace.read();
+    await writeFile(workspace.path, saved.replace('"合計金額"', '"金額の合計"'));
+    await expect(workspace.table("orders")).toContainText("金額の合計");
+    await expect(markOf(workspace, "orders")).toHaveText("違い 3");
+    await stays();
+    // 選び直しても、並べ替えても残る
+    await workspace.table("customers").click({ position: { x: 40, y: 10 } });
+    await workspace.drag("customers", 0, 40);
+    await stays();
+    await workspace.save();
+
+    const before = await workspace.read();
+    await button(bar(page), "確認した").click();
+    await expect(marked(page)).toHaveCount(0);
+    await expect(bar(page)).toHaveCount(0);
+    await expect(status(page)).toHaveText("保存済み");
+    expect(await workspace.read()).toBe(before);
+    // 確認する前の内容へ「元に戻す」で移っても、確認したことは変わらない
+    await button(page, "元に戻す").click();
+    await expect(status(page)).toHaveText("未保存の変更あり");
+    await button(page, "元に戻す").click();
+    await page.waitForTimeout(600);
+    await expect(marked(page)).toHaveCount(0);
+    await button(page, "やり直す").click();
+    await button(page, "やり直す").click();
+    await expect(status(page)).toHaveText("保存済み");
+    // 次の変更では、確認した内容をもとにする
+    await writeFile(workspace.path, before.replace('"連絡先"', '"メール"'));
+    await expect(markOf(workspace, "customers")).toHaveText("違い 1");
+    await expect(marked(page)).toHaveCount(1);
+  });
+
+  test("画面を読み直すと、印は消える", async ({ workspace, page }) => {
+    await workspace.open(exampleText);
+    await expect(workspace.table("orders")).toBeVisible();
+    await writeFile(workspace.path, CHANGED);
+    await expect(marked(page)).toHaveCount(2);
+    await page.reload();
+    await expect(workspace.table("orders")).toContainText("受注");
+    await asked(page, 2);
+    await expect(marked(page)).toHaveCount(0);
+    await expect(bar(page)).toHaveCount(0);
+  });
+
+  test("元に戻すと印が消え、やり直すとまた付く。別の編集を続けても、古い知らせは出ない", async ({
+    workspace,
+    page,
+  }) => {
+    await openOrders(workspace, page);
+    await writeFile(workspace.path, CHANGED);
+    await expect(marked(page)).toHaveCount(2);
+    const undo = button(page.getByRole("banner"), "元に戻す");
+    await undo.click();
+    await expect(marked(page)).toHaveCount(0);
+    await button(page, "やり直す").click();
+    await expect(marked(page)).toHaveCount(2);
+    await expect(bar(page)).toContainText("変更: 顧客、受注");
+    await undo.click();
+    await field(page, "テーブルの論理名").fill("こちらの編集");
+    await page.keyboard.press("Enter");
+    await expect(status(page)).toHaveText("未保存の変更あり");
+    await page.waitForTimeout(600);
+    await expect(marked(page)).toHaveCount(0);
+    await expect(bar(page)).toHaveCount(0);
+  });
+
+  test("一覧を閉じても、比べる画面を使っても、印に戻る", async ({ workspace, page }) => {
+    await workspace.open(exampleText);
+    await expect(workspace.table("orders")).toBeVisible();
+    await button(page, "比べる").click();
+    await page.getByRole("dialog").getByRole("button", { name: "比べる" }).click();
+    const compared = page.getByRole("complementary", { name: "比べた結果" });
+    await expect(compared).toContainText("変えたところはありません。");
+    await writeFile(workspace.path, CHANGED);
+    await button(bar(page), "変わった所を見る").click();
+    // 同じことを、知らせと一覧の両方に出さない
+    await expect(review(page).getByRole("option")).toHaveCount(2);
+    await expect(bar(page)).toHaveCount(0);
+    await expect(compared).toBeHidden();
+    await expect(marked(page)).toHaveCount(2);
+    await button(page, "確認していない変更の一覧を閉じる").click();
+    await expect(compared).toBeVisible();
+    await expect(bar(page)).toContainText("変更: 顧客、受注");
+    await button(page, "比べた結果を閉じる").click();
+    await expect(marked(page)).toHaveCount(2);
+
+    await button(bar(page), "変わった所を見る").click();
+    await button(review(page), "確認した").click();
+    await expect(review(page)).toHaveCount(0);
+    await expect(marked(page)).toHaveCount(0);
+    await expect(page.locator(".canvas .react-flow")).toBeFocused();
+    expect(await workspace.read()).toBe(CHANGED);
+  });
+});
+
+test.describe("選んで戻す", () => {
+  test("2 つのカラムの片方だけを戻す。あとの編集は残り、1 回で取り消せ、保存するまでファイルは変わらない", async ({
+    workspace,
+    page,
+  }) => {
+    await openOrders(workspace, page);
+    const outside = exampleText.replace('"合計金額"', '"金額"').replace('"注文日時"', '"日時"');
+    await writeFile(workspace.path, outside);
+    await expect(workspace.table("orders")).not.toContainText("注文日時");
+    await field(page, "id の論理名").fill("番号");
+    await page.keyboard.press("Enter");
+
+    await button(bar(page), "変わった所を見る").click();
+    await expect(row(page, /orders\.id/)).toBeVisible();
+    // 初めは何も選ばない
+    await expect(review(page).getByRole("option", { checked: true })).toHaveCount(0);
+    await expect(review(page)).toContainText("戻すものを選んでください。");
+    await choose(page, /orders\.total/);
+    await button(review(page), "選んだ 1 件を戻す").click();
+    await expect(workspace.table("orders")).toContainText("合計金額");
+    await expect(page.getByText("1 件を戻しました。保存すると、ファイルにも反映します")).toBeVisible();
+    const node = workspace.table("orders");
+    for (const text of ["番号", "日時"]) await expect(node).toContainText(text);
+    await expect(node).not.toContainText("注文日時");
+    await expect(row(page, /orders\.total/)).toHaveCount(0);
+    await expect(row(page, /orders\.ordered_at/)).toBeVisible();
+    await expect(status(page)).toHaveText("未保存の変更あり");
+    expect(await workspace.read()).toBe(outside);
+
+    // 取り消しも 1 回
+    await button(page.getByRole("banner"), "元に戻す").click();
+    await expect(node).not.toContainText("合計金額");
+    await expect(node).toContainText("番号");
+    await expect(row(page, /orders\.total/)).toBeVisible();
+    await button(page, "やり直す").click();
+    await expect(node).toContainText("合計金額");
+    await workspace.save();
+    const saved = (await fileOf(workspace)).tables[1]?.columns.map((c) => c.logicalName);
+    expect(saved).toEqual(["番号", "顧客ID", "合計金額", "日時"]);
+  });
+
+  test("消えたテーブルを、前の位置に戻す。違いがなくなれば、印も一覧も消える", async ({
+    workspace,
+    page,
+  }) => {
+    await workspace.open(exampleText);
+    await expect(workspace.table("orders")).toBeVisible();
+    await writeFile(
+      workspace.path,
+      text((m) => deleteItem(m, "orders")),
+    );
+    await expect(workspace.table("orders")).toHaveCount(0);
+    await button(bar(page), "変わった所を見る").click();
+    await expect(review(page)).toContainText("orders");
+    // リレーションを選ぶと、つなぐ先のテーブルも一緒に選ぶ
+    await choose(page, /orders_customer_id_fkey/);
+    await button(review(page), "選んだ 2 件を戻す").click();
+    await expect(workspace.table("orders")).toBeVisible();
+    await expect(review(page)).toHaveCount(0);
+    await expect(bar(page)).toHaveCount(0);
+    await expect(marked(page)).toHaveCount(0);
+    await workspace.save();
+    expect(await workspace.read()).toBe(exampleText);
+    // すべて戻したあとの自分の編集を、確認していない変更として出さない
+    await workspace.table("customers").click({ position: { x: 40, y: 10 } });
+    await field(page, "テーブルの論理名").fill("お客様");
+    await page.keyboard.press("Enter");
+    await expect(status(page)).toHaveText("未保存の変更あり");
+    await page.waitForTimeout(600);
+    await expect(marked(page)).toHaveCount(0);
+    await expect(bar(page)).toHaveCount(0);
+  });
+
+  test("改名は決めつけず、選んで元の名前に戻せる", async ({ workspace, page }) => {
+    await openOrders(workspace, page);
+    await writeFile(
+      workspace.path,
+      text((m) => renameTable(m, "orders", "purchases")),
+    );
+    await expect(workspace.table("purchases")).toBeVisible();
+    await button(bar(page), "変わった所を見る").click();
+    await expect(row(page, /改名かもしれない/)).toHaveCount(1);
+    await expect(review(page)).toContainText("改名かどうかを決めるまで戻せません");
+    await row(page, /改名かもしれない/).click();
+    await button(review(page), "改名として扱う").click();
+    await choose(page, /名前を orders から purchases に変えました/);
+    await button(review(page), "選んだ 1 件を戻す").click();
+    await expect(workspace.table("orders")).toBeVisible();
+    await workspace.save();
+    expect(await workspace.read()).toBe(exampleText);
+  });
+
+  test("型ドメインを戻すと、使うカラムにも効く", async ({ workspace, page }) => {
+    await workspace.open(exampleText);
+    await expect(workspace.table("orders")).toBeVisible();
+    await writeFile(workspace.path, exampleText.replace("numeric(12,0)", "numeric(20,2)"));
+    await expect(bar(page).getByRole("listitem")).toHaveText(["型ドメイン"]);
+    await button(bar(page), "変わった所を見る").click();
+    await choose(page, /金額/);
+    await button(review(page), "選んだ 1 件を戻す").click();
+    await expect(review(page)).toHaveCount(0);
+    await workspace.save();
+    expect(await workspace.read()).toBe(exampleText);
+  });
+
+  test("図の位置は、まとめて戻す。あとで自分が動かしたものは、そのままにする", async ({
+    workspace,
+    page,
+  }) => {
+    await workspace.open(exampleText);
+    await expect(workspace.table("orders")).toBeVisible();
+    const moved = { ...shop, layout: { customers: { x: 80, y: 300 }, orders: { x: 520, y: 200 } } };
+    await writeFile(workspace.path, serializeModel(moved));
+    await expect(bar(page).getByRole("listitem")).toHaveText(["図の位置: 2 テーブル"]);
+    await workspace.drag("customers", 0, 60);
+    await expect(bar(page).getByRole("listitem")).toHaveText(["図の位置: 1 テーブル"]);
+    await button(bar(page), "変わった所を見る").click();
+    await expect(review(page)).toContainText("図の位置: 1 テーブル");
+    await button(review(page), "位置を戻す").click();
+    await expect(review(page)).toHaveCount(0);
+    await workspace.save();
+    const { layout } = await fileOf(workspace);
+    expect(layout.orders).toEqual(shop.layout.orders);
+    expect(layout.customers).not.toEqual(shop.layout.customers);
+    expect(layout.customers).not.toEqual(moved.layout.customers);
+  });
+
+  test("選んだあとや確認の途中にほかで変わっても、見ていない内容は戻さない", async ({ workspace, page }) => {
+    await workspace.open(exampleText);
+    await expect(workspace.table("orders")).toBeVisible();
+    const added = {
+      ...shop,
+      tables: [...shop.tables, { name: "coupons", columns: [{ name: "id", type: "bigint" }] }],
+    };
+    await writeFile(workspace.path, serializeModel(added));
+    await expect(markOf(workspace, "coupons")).toHaveText("追加");
+    await button(bar(page), "変わった所を見る").click();
+    await choose(page, /coupons/);
+    // 選んだものの内容が変わったら、選択から外す
+    const again = { name: "coupons", columns: [{ name: "id", type: "text" }] };
+    await writeFile(workspace.path, serializeModel({ ...added, tables: [...shop.tables, again] }));
+    await expect(review(page)).toContainText("選んだあとで内容が変わった 1 件は、外しました。");
+    await choose(page, /coupons/);
+    await button(review(page), "選んだ 1 件を戻す").click();
+    const confirm = page.getByRole("dialog", { name: "戻す前の確認" });
+    await expect(confirm).toContainText("モデルから消えるもの");
+    await writeOutside(workspace, page, CHANGED);
+    await expect(workspace.table("orders")).not.toContainText("受注");
+    await button(confirm, "戻す").click();
+    await expect(workspace.table("coupons")).toHaveCount(0);
+    // 戻した内容は、まだ保存していない。ほかの変更は混ぜずに知らせる
+    await expect(bar(page)).toContainText("保存していない編集があるので");
+    expect(await workspace.read()).toBe(CHANGED);
+  });
 });
 
 test("変わった所を見るを押したときだけ、図が動く", async ({ workspace, page }) => {

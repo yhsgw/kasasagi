@@ -11,9 +11,10 @@ import { type RenameCandidate, renameCandidates } from "./renames.ts";
 export interface Target {
   /**
    * database は DB、file は DB から書き出した定義、model は別のモデルのファイル。
-   * opened と saved は、開いたときと最後に保存したときの自分。disk は、ほかで保存された同じファイル
+   * opened と saved は、開いたときと最後に保存したときの自分。disk は、ほかで保存された同じファイル。
+   * checked は、ほかの変更を反映する前の、人が最後に確認した自分
    */
-  kind: "database" | "file" | "model" | "opened" | "saved" | "disk";
+  kind: "database" | "file" | "model" | "opened" | "saved" | "disk" | "checked";
   database: Database;
   schema?: string;
   file?: string;
@@ -62,6 +63,9 @@ export const NO_RENAMES: Renames = { tables: new Map(), columns: new Map() };
 
 /** 相手が、開いている間の自分か。改名は編集の記録から分かり、確認済みの記録は使わない */
 export const isHistory = ({ kind }: Pick<Target, "kind">): boolean => kind === "opened" || kind === "saved";
+/** 相手が、手元の前の内容か。checked からの改名は、ほかで行われたものなら編集の記録がなく、候補として出す */
+export const isPast = (theirs: Pick<Target, "kind">): boolean =>
+  isHistory(theirs) || theirs.kind === "checked";
 
 /** 相手が、DB の定義から作ったものか */
 const fromDatabase = ({ kind }: Target): boolean => kind === "database" || kind === "file";
@@ -78,7 +82,7 @@ export const compareWith = (mine: Model, other: Other, renames: Renames): Compar
     skipped: other.skipped,
     partial: other.partial ?? false,
     renames,
-    history: isHistory(other.theirs),
+    history: isPast(other.theirs),
   });
 
 /** 人に見せるもの。知らせるだけのものは含まない */

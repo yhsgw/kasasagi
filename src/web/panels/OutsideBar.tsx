@@ -1,6 +1,6 @@
 // ほかで変わったファイルについての知らせ。図の上に重ね、図の大きさも見えている範囲も変えない。
 // 見落とさないよう、時間では消さない。
-import { describeOutside, type OutsideChange } from "../../core/outside.ts";
+import { describeOutside, type Remaining } from "../../core/outside.ts";
 import { type Message, message } from "../../i18n/message.ts";
 import { useText } from "../text.tsx";
 import type { Outside } from "../useOutside.ts";
@@ -27,22 +27,20 @@ function textOf(outside: Outside): Message {
 export function OutsideBar(props: {
   /** 反映していない変更 */
   outside: Outside | undefined;
-  /** 反映して、まだ見ていない変更 */
-  unseen: OutsideChange | undefined;
-  /** 図で見せられるものがあるか */
-  canShow: boolean;
+  /** 反映して、まだ確認していない変更。一覧を開いている間は、同じことを重ねて出さないように省く */
+  unchecked: Remaining | undefined;
   canUndo: boolean;
+  /** 図で見せ、一覧を開く */
   onShow(): void;
   onUndo(): void;
-  /** 見終わった */
-  onSeen(): void;
+  onCheck(): void;
   /** 違いを見て、どちらを残すかを選ぶ */
   onSettle(): void;
   onReopen(): void;
 }) {
   const t = useText();
-  const { outside, unseen } = props;
-  if (!outside && !unseen) return null;
+  const { outside, unchecked } = props;
+  if (!outside && !unchecked) return null;
   const button = (label: string, onClick: () => void) => (
     <button type="button" onClick={onClick}>
       {label}
@@ -58,17 +56,17 @@ export function OutsideBar(props: {
           {outside.kind === "database" && button(t("outside.reopen"), props.onReopen)}
         </div>
       )}
-      {unseen && (
+      {unchecked && (
         <div role="status">
           <p>{t(outside ? "outside.appliedBefore" : "outside.applied")}</p>
           <ul>
-            {describeOutside(unseen).map((text) => (
+            {describeOutside(unchecked.change, unchecked.moved).map((text) => (
               <li key={text.key}>{t.say(text)}</li>
             ))}
           </ul>
-          {props.canShow && button(t("outside.show"), props.onShow)}
+          {button(t("outside.show"), props.onShow)}
           {props.canUndo && button(t("common.undo"), props.onUndo)}
-          {button(t("common.close"), props.onSeen)}
+          {button(t("outside.check"), props.onCheck)}
         </div>
       )}
     </section>

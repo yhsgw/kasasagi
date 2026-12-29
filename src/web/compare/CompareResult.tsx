@@ -1,7 +1,7 @@
 // 比べた結果の一覧と、選んだ 1 件の詳しい内容。比べる欄と、衝突の画面の両方で使う。
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Difference } from "../../core/compare/diff.ts";
-import { canReview, type Ignored, isHistory, type Report } from "../../core/compare/evaluate.ts";
+import { canReview, type Ignored, isHistory, isPast, type Report } from "../../core/compare/evaluate.ts";
 import { candidateKey, countsOf, headline, listRows, ownerOf, type Row } from "../../core/compare/listing.ts";
 import {
   type Description,
@@ -21,7 +21,7 @@ import type { Language } from "../../i18n/languages.ts";
 import { type Code, type Key, message as say, type Text, type Translator } from "../../i18n/message.ts";
 import { Dialog } from "../panels/fields.tsx";
 import { Rich, useText } from "../text.tsx";
-import { describeRefusal, isShown, type Reply } from "./adoption-text.ts";
+import { describeRefusal, isRevert, isShown, type Reply, wordsOf } from "./adoption-text.ts";
 import { type ListRow, RowList } from "./RowList.tsx";
 import type { Adoption } from "./useAdoption.ts";
 import type { ComparisonState } from "./useComparison.ts";
@@ -61,7 +61,8 @@ export function CompareResult(props: {
   state: ComparisonState;
   mine: Model;
   ignore: readonly Ignored[];
-  onIgnore(ignore: readonly Ignored[]): void;
+  /** 省くと、いつもすべてを出す */
+  onIgnore?: (ignore: readonly Ignored[]) => void;
   /** 選んだ行のテーブル。図のないところでは省く */
   onPick?: (table: string, column: string | undefined) => void;
   /** 図へ移る */
@@ -75,6 +76,7 @@ export function CompareResult(props: {
 }) {
   const t = useText();
   const { report, mine, ignore, adoption } = props;
+  const words = wordsOf(report.theirs);
   const [showsReviewed, setShowsReviewed] = useState(false);
   const [chosen, setChosen] = useState<{ key: string; at: number }>();
   const [message, setMessage] = useState<Reply>(NOTHING);
@@ -187,7 +189,7 @@ export function CompareResult(props: {
     const [sign, name] =
       r.type === "note"
         ? ([t("compare.sign.notCompared"), "compare.kind.notCompared"] as const)
-        : signOf(r.item, isHistory(report.theirs));
+        : signOf(r.item, isPast(report.theirs));
     const { place, what, body } =
       r.type === "note" ? describeNote(r.item, report) : describeDifference(r.item, report);
     // テーブルの名前は見出しにあるので、画面ではカラムなどの名前だけを出す
@@ -202,7 +204,7 @@ export function CompareResult(props: {
     });
     const read = r.reviewed ? say("compare.reviewedRow", { row: reads }) : reads;
     return {
-      label: t.say(adoption && checked === undefined ? say("compare.lockedRow", { row: read }) : read),
+      label: t.say(adoption && checked === undefined ? say(words.lockedRow, { row: read }) : read),
       ...(checked === undefined ? {} : { checked }),
       className: r.reviewed ? "reviewed" : r.type === "note" ? "note" : r.item.certainty,
       content: (
@@ -225,7 +227,7 @@ export function CompareResult(props: {
         type="checkbox"
         checked={!ignore.includes(group)}
         onChange={(e) =>
-          props.onIgnore(e.target.checked ? ignore.filter((g) => g !== group) : [...ignore, group])
+          props.onIgnore?.(e.target.checked ? ignore.filter((g) => g !== group) : [...ignore, group])
         }
       />
       {t(label)}
@@ -237,7 +239,8 @@ export function CompareResult(props: {
       const { kind, name, detail } = noteText(n);
       return [t.say(kind), visible(t.say(name)), visible(t.say(detail))].filter((x) => x !== "").join(" ");
     }),
-    ...(report.moved > 0 ? [t("compare.moved", { count: report.moved })] : []),
+    // 前に確認した内容との違いでは、ほかで動いたものだけを、呼んだ側が出す
+    ...(report.moved > 0 && !isRevert(report.theirs) ? [t("compare.moved", { count: report.moved })] : []),
   ];
   const quiet = headline(report);
   return (
@@ -267,24 +270,26 @@ export function CompareResult(props: {
             </ul>
           </details>
         )}
-        <fieldset className="choices" aria-label={t("compare.shown")}>
-          {toggle("definition", "compare.show.definition")}
-          {toggle("description", "compare.show.description")}
-          {toggle("order", "compare.show.order")}
-          {report.reviewed.length + report.unusedReviews.length > 0 && (
-            <label>
-              <input
-                type="checkbox"
-                checked={showsReviewed}
-                onChange={(e) => setShowsReviewed(e.target.checked)}
-              />
-              {t("compare.show.reviewed", { count: report.reviewed.length })}
-              {report.unusedReviews.length > 0 && (
-                <small>{t("compare.unused", { count: report.unusedReviews.length })}</small>
-              )}
-            </label>
-          )}
-        </fieldset>
+        {props.onIgnore && (
+          <fieldset className="choices" aria-label={t("compare.shown")}>
+            {toggle("definition", "compare.show.definition")}
+            {toggle("description", "compare.show.description")}
+            {toggle("order", "compare.show.order")}
+            {report.reviewed.length + report.unusedReviews.length > 0 && (
+              <label>
+                <input
+                  type="checkbox"
+                  checked={showsReviewed}
+                  onChange={(e) => setShowsReviewed(e.target.checked)}
+                />
+                {t("compare.show.reviewed", { count: report.reviewed.length })}
+                {report.unusedReviews.length > 0 && (
+                  <small>{t("compare.unused", { count: report.unusedReviews.length })}</small>
+                )}
+              </label>
+            )}
+          </fieldset>
+        )}
       </div>
       {rows.length > 0 && (
         <RowList
@@ -493,7 +498,7 @@ function Detail(props: {
       <PairPicker {...props} item={d} />
     </>,
     <>
-      {!blocked && toggle([d.id], !on, t(on ? "apply.clear" : "apply.select"))}
+      {!blocked && toggle([d.id], !on, t(wordsOf(report.theirs)[on ? "clear" : "select"]))}
       {siblings.length > 1 &&
         toggle(
           siblings,

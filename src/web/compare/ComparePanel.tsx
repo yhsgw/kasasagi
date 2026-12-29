@@ -30,6 +30,8 @@ export function ComparePanel(props: {
   /** 選んだ違いを、1 回の編集で取り入れる。断られたら、理由を返す */
   onAdopt(name: Message, done: Message, change: (model: Model) => Model): Text | undefined;
   onClose(): void;
+  /** 確認していないほかの変更の一覧を、代わりに出している。読んだ内容と選んだものは残す */
+  hidden: boolean;
 }) {
   const t = useText();
   const { doc, source, onMarks } = props;
@@ -78,7 +80,12 @@ export function ComparePanel(props: {
   const target = visible(t.say(describeTarget(other.theirs)));
   const reread = "reload" in source ? source.reload : undefined;
   return (
-    <aside className="compare" aria-label={t("compare.result")} aria-busy={busy || state.stale}>
+    <aside
+      className="compare"
+      aria-label={t("compare.result")}
+      aria-busy={busy || state.stale}
+      hidden={props.hidden}
+    >
       <div className="compare-head">
         <h2>{t("compare.title", { target })}</h2>
         <button

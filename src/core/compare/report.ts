@@ -148,7 +148,7 @@ function valueText(d: Difference, value: unknown): Text | undefined {
   return String(value);
 }
 
-/** 両側の呼び方の組。history は開いている間の自分、disk はほかで保存された同じファイル */
+/** 両側の呼び方の組。history は手元の前の内容、disk はほかで保存された同じファイル */
 export type Pair = "database" | "model" | "history" | "disk";
 const PAIRS: Readonly<Record<Target["kind"], Pair>> = {
   database: "database",
@@ -157,6 +157,7 @@ const PAIRS: Readonly<Record<Target["kind"], Pair>> = {
   opened: "history",
   saved: "history",
   disk: "disk",
+  checked: "history",
 };
 export const pairOf = ({ kind }: Pick<Target, "kind">): Pair => PAIRS[kind];
 /** 両側の呼び方 */

@@ -1,21 +1,61 @@
 // 取り入れる操作で出す言葉。
 import type { Effect } from "../../core/compare/adopt.ts";
-import type { Blocked } from "../../core/compare/choose.ts";
+import type { Blocked, Refusal } from "../../core/compare/choose.ts";
 import type { Difference } from "../../core/compare/diff.ts";
-import type { Report } from "../../core/compare/evaluate.ts";
+import type { Report, Target } from "../../core/compare/evaluate.ts";
 import { describeDifference, fieldLabel, objectLabel } from "../../core/compare/report.ts";
 import { visible } from "../../core/compare/safe-text.ts";
 import { type Key, type Message, message, type Text, type Translator } from "../../i18n/message.ts";
+
+/** 取り入れる操作の言葉。前に確認した内容から取り入れるのは、ほかの変更を戻すことなので、「戻す」と書く */
+const WORDS = {
+  apply: {
+    label: "apply.label",
+    changed: "apply.changed",
+    chosen: "apply.chosen",
+    choose: "apply.choose",
+    how: "apply.how",
+    undecided: "apply.undecided",
+    confirm: "apply.confirm",
+    confirmHint: "apply.confirmHint",
+    select: "apply.select",
+    clear: "apply.clear",
+    lockedRow: "compare.lockedRow",
+  },
+  revert: {
+    label: "revert.label",
+    changed: "revert.changed",
+    chosen: "revert.chosen",
+    choose: "revert.choose",
+    how: "revert.how",
+    undecided: "revert.undecidedCount",
+    confirm: "revert.confirm",
+    confirmHint: "revert.confirmHint",
+    select: "revert.select",
+    clear: "revert.clear",
+    lockedRow: "revert.lockedRow",
+  },
+} as const;
+export const isRevert = ({ kind }: Pick<Target, "kind">): boolean => kind === "checked";
+export const wordsOf = (theirs: Pick<Target, "kind">) => WORDS[isRevert(theirs) ? "revert" : "apply"];
 
 const titleOf = (d: Difference, report: Report): Message => {
   const { place, what } = describeDifference(d, report);
   return message("together.item", { place: visible(place), what });
 };
 
-export const describeRefusal = ({ reason, because }: Blocked, report: Report): Message =>
-  because
+export const describeRefusal = ({ reason, because }: Blocked, report: Report): Message => {
+  // 前に確認した内容との違いで、選べない理由は、この 3 つだけ
+  if (isRevert(report.theirs) && isRevertRefusal(reason))
+    return because
+      ? message(`revert.${reason}Because`, { what: titleOf(because, report) })
+      : message(`revert.${reason}`);
+  return because
     ? message(`refusal.${reason}Because`, { what: titleOf(because, report) })
     : message(`refusal.${reason}`);
+};
+const isRevertRefusal = (reason: Refusal) =>
+  reason === "undecided" || reason === "taken" || reason === "inUse";
 
 /** 操作のあとに出す知らせ */
 export interface Reply {
