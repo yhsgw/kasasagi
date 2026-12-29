@@ -37,10 +37,10 @@ What the screen does, how databases are read, and the checks described below are
 
 | | npm package | Container (`./kasasagi`) |
 |---|---|---|
-| Files the program can read and write | **Everything that the person who started it can read and write** | Only the folders you passed, and the folders that contain the files you passed. `~/.pgpass` and the CA certificates can only be read |
+| Files the program can read and write | **Everything that the person who started it can read and write** | Only the folders you passed, and the folders that contain the files you passed (for a link, also the folder that contains the target file). `~/.pgpass` and the CA certificates can only be read |
 | Files you can open from the screen | Only models in your home folder and in the folders you passed | Only models in the folders you passed |
 | Network | Not restricted. Commands without `--db` don't run any code that uses the network | Commands without `--db` can't use the network |
-| Environment variables | All are visible | Only those used for the model's type of database are passed |
+| Environment variables | All are visible | Only those used for the model's type of database are passed. If the type isn't known, those for all types are passed |
 | If it is killed | A copy of the data being imported may be left in the temporary folder | Removed together with the container |
 | Libraries | Pinned versions, included in the package | Pinned versions, included in the image |
 
@@ -64,7 +64,7 @@ If you want to keep kasasagi isolated, for example when you handle files you don
 - Only the definitions (the catalog) are read, in a read-only transaction. The data in the tables isn't read.
 - For MySQL and MariaDB, authentication methods that send a password or token without encrypting it are used only if the server certificate has been verified. If the server requests a file from your computer, kasasagi doesn't send it.
 - When you import from a file, its contents are validated before they are read. The file that was received is deleted once it has been read.
-- SQLite files are opened in a separate process that isn't allowed to do anything except read and write the selected file. Statements that open other files and statements that load extensions are refused, and there are limits on size and time. This process contains no code that uses the network, and in Node.js 26, which the container uses, network access itself is also blocked. Node.js 24 has no way to block network access. For `.sql` files, only the statements that create definitions are run, in an empty in-memory database.
+- SQLite files are copied to a temporary folder, and the copy is opened in a separate process that isn't allowed to do anything except read and write that copy. The original file isn't changed. Statements that open other files and statements that load extensions are refused, and there are limits on size and time. This process contains no code that uses the network, and in Node.js 26, which the container uses, network access itself is also blocked. Node.js 24 has no way to block network access. For `.sql` files, only the statements that create definitions are run, in an empty in-memory database.
 - The SELECT statements of views and default expressions are treated as text and never run. If they contain something that could act as another statement or command (such as `;` or `\` outside quotation marks, or the executable comment `/*! … */`), they aren't output in DDL, and the reason is shown.
 - DDL and the SQL from `alter` are only shown on the screen or written to a file. They are never run.
 - `alter` writes SQL only for changes that are confirmed to succeed whatever the current data is, and to change neither the data nor the definitions the diagram can't show. For changes that can't be confirmed, only the reason is written. Such a change is included in the SQL only if you specify it individually with `--include`, and it comes with the reason it is dangerous and a SELECT statement for checking before you run the SQL. If what you specified isn't enough, kasasagi refuses. It doesn't fill in the rest for you. `CASCADE` is never written.
@@ -81,7 +81,7 @@ If you want to keep kasasagi isolated, for example when you handle files you don
 - `PGPASSWORD` and `MYSQL_PWD` aren't passed on to a browser that is opened automatically.
 - When the screen shows why a connection failed, the host, user name, and password you entered, and IP addresses, are hidden.
 - Names and comments read from databases and files are always displayed as plain text. In comparison results, control characters and characters that change the direction of text are shown in a visible form.
-- The app doesn't send usage data, and doesn't load any part of the screen from external servers. The internet is used only when you install the package from npm and when the Docker image is built.
+- The app doesn't send usage data, and doesn't load any part of the screen from external servers. The internet is used only when you install the package from npm, when the Docker image is built, and when you connect to a database over the internet.
 
 ### Files you can open
 

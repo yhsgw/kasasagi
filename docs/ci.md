@@ -159,6 +159,11 @@ npm のパッケージの代わりに、[コンテナ](container.md)でも動か
           git -C .kasasagi checkout --quiet FETCH_HEAD
       - name: 設計を検査する
         run: .kasasagi/kasasagi check db/myapp.kasasagi.json
+      - name: 移行の SQL を流す
+        run: |
+          for file in db/migrations/*.sql; do
+            psql --no-psqlrc --quiet --set ON_ERROR_STOP=1 --file "$file"
+          done
       - name: モデルと比べる
         run: .kasasagi/kasasagi compare db/myapp.kasasagi.json --db --local-db
 ```
@@ -273,5 +278,7 @@ git ls-remote https://github.com/yhsgw/kasasagi.git refs/heads/main
 - 定義を読むだけの、専用の利用者を作ります。データの書き込みや、定義の変更ができる利用者を使わないでください。MySQL と MariaDB で要る権限は、[MySQL](databases/mysql.md#db-に接続して取り込む)と [MariaDB](databases/mariadb.md#db-に接続して取り込む)の説明にあります。
 - 動かすのは、`main` への push や、決まった時刻(`schedule`)だけにします。`pull_request` では動かしません。
 - パスワードはシークレットに入れ、環境変数(`PGPASSWORD`、`MYSQL_PWD`)で、比べるステップだけに渡します。
-- サーバーの証明書も確かめます。PostgreSQL では `PGSSLMODE=verify-full` を、専用の認証局を使う DB では CA 証明書も指定します([PostgreSQL](databases/postgresql.md#環境変数)、[MySQL](databases/mysql.md#db-に接続して取り込む)、[MariaDB](databases/mariadb.md#db-に接続して取り込む))。
+- サーバーの証明書も確かめます。何を指定するかは、DB によって違います。
+  - [PostgreSQL](databases/postgresql.md#環境変数): `PGSSLMODE=verify-full` を指定します。専用の認証局を使う DB では、`PGSSLROOTCERT` に CA 証明書のファイルも指定します。
+  - [MySQL](databases/mysql.md#db-に接続して取り込む) と [MariaDB](databases/mariadb.md#db-に接続して取り込む): **`MYSQL_SSL_CA` を指定しないと、証明書を確かめずに接続します。** 専用の認証局を使う DB では CA 証明書のファイルを、公的な認証局を使う DB では `system` を指定します。
 - 公開のリポジトリでは動かさないでください。本番の定義が、CI の記録に出ます。

@@ -203,6 +203,7 @@ expect_step() { # 引数: 終了コード 例のファイル ステップの名�
   expect_script "$1" "$log/run.sh"
 }
 check_step="設計を検査する" migrate_step="移行の SQL を流す" compare_step="モデルと比べる"
+[ "$(step "$container" "$migrate_step")" = "$(step "$example" "$migrate_step")" ] || fail "コンテナの例で、移行の SQL の流し方が違う"
 
 # kasasagi を取り出すステップ。取り出し元を、小さなリポジトリに置き換える。最新ではなく、指定したコミットになること
 mkdir "$work/fetch"

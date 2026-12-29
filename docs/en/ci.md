@@ -159,6 +159,11 @@ Instead of the npm package, you can also use the [container](container.md). In p
           git -C .kasasagi checkout --quiet FETCH_HEAD
       - name: Check the design
         run: .kasasagi/kasasagi check db/myapp.kasasagi.json
+      - name: Run the migration SQL
+        run: |
+          for file in db/migrations/*.sql; do
+            psql --no-psqlrc --quiet --set ON_ERROR_STOP=1 --file "$file"
+          done
       - name: Compare with the model
         run: .kasasagi/kasasagi compare db/myapp.kasasagi.json --db --local-db
 ```
@@ -273,5 +278,7 @@ To check whether production matches the migration SQL, compare with the producti
 - Create a dedicated user that only reads definitions. Don't use a user that can write data or change definitions. The pages for [MySQL](databases/mysql.md#importing-over-a-connection) and [MariaDB](databases/mariadb.md#importing-over-a-connection) explain which privileges are needed.
 - Run it only on pushes to `main` or on a schedule (`schedule`). Don't run it on `pull_request`.
 - Store the password as a secret, and pass it in an environment variable (`PGPASSWORD` or `MYSQL_PWD`) only to the step that compares.
-- Verify the server certificate too. For PostgreSQL, specify `PGSSLMODE=verify-full`. For a database that uses a private certificate authority, specify the CA certificate as well ([PostgreSQL](databases/postgresql.md#environment-variables), [MySQL](databases/mysql.md#importing-over-a-connection), [MariaDB](databases/mariadb.md#importing-over-a-connection)).
+- Verify the server certificate too. What you need to specify depends on the database.
+  - [PostgreSQL](databases/postgresql.md#environment-variables): Specify `PGSSLMODE=verify-full`. If the database uses a private certificate authority, also specify the CA certificate file in `PGSSLROOTCERT`.
+  - [MySQL](databases/mysql.md#importing-over-a-connection) and [MariaDB](databases/mariadb.md#importing-over-a-connection): **Unless you specify `MYSQL_SSL_CA`, kasasagi connects without verifying the certificate.** Specify the CA certificate file if the database uses a private certificate authority, or `system` if it uses a public one.
 - Don't run it in a public repository. The definitions of your production database would appear in the CI logs.

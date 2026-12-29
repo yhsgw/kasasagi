@@ -297,6 +297,11 @@ test.each([
       expect(await compare(env)).toMatchObject({ code: 0, err: "" });
       await db.query("DROP TABLE unseen");
       expect((await compare(env)).code).toBe(1);
+
+      // system は、公的な認証局で確かめる。テスト用の DB の証明書は、自分で作ったものなので断る
+      const verified = await compare({ ...env, MYSQL_SSL_CA: "system" });
+      expect(verified).toMatchObject({ code: 2, out: "" });
+      expect(verified.err).toContain("証明書を確かめられません");
     } finally {
       await clean();
     }
