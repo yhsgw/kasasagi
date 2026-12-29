@@ -207,8 +207,9 @@ export const SCENES: [string, (scene: Scene) => Promise<void>, Database?][] = [
   [
     "25-conflict",
     async (s) => {
-      await writeFile(s.workspace.path, serializeModel(changed(s.model)));
+      // 編集する前に書くと、図に反映されて、衝突にならない
       await button(s.page, s.t("sidebar.addTable")).click();
+      await writeFile(s.workspace.path, serializeModel(changed(s.model)));
       await button(s.page, s.t("app.save")).click();
       await expect(dialog(s.page, s.t("conflict.title"))).toBeVisible();
     },

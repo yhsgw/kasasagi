@@ -12,6 +12,9 @@ const status = (page: Page) => page.getByTestId("status");
 const bar = (page: Page) => page.getByRole("region", { name: "ファイルの変更" });
 const conflict = (page: Page) => page.getByRole("dialog", { name: "ファイルが他で変更されています" });
 
+// どのテストも、画面がたずねる間隔を何度か待つので、混んだ環境では時間がかかる
+test.beforeEach(() => test.slow());
+
 const shop = parseModel(exampleText);
 const patch = (m: Model, name: string, fields: Partial<Table>): Model => ({
   ...m,
@@ -29,13 +32,18 @@ const CHANGED = text((m) =>
 const viewport = (page: Page) =>
   page.locator(".react-flow__viewport").evaluate((e) => getComputedStyle(e).transform);
 
+/** 画面は、続けて遅いときには 5 秒まで間を空けてたずねる。それより長く待つ */
+const PATIENT = { timeout: 15_000 };
 /** 画面が、あと times 回、版をたずねて答えを受け取るまで待つ */
 async function asked(page: Page, times: number): Promise<void> {
-  for (let i = 0; i < times; i++) await page.waitForResponse(/\/revision$/);
+  for (let i = 0; i < times; i++) await page.waitForResponse(/\/revision$/, PATIENT);
 }
 /** 外から書き、画面がそれを読むまで待つ。読んだあとも、反映できるだけの間を空ける */
 async function writeOutside(workspace: Workspace, page: Page, content: string): Promise<void> {
-  const read = page.waitForResponse((r) => r.url().endsWith("/model") && r.request().method() === "GET");
+  const read = page.waitForResponse(
+    (r) => r.url().endsWith("/model") && r.request().method() === "GET",
+    PATIENT,
+  );
   await writeFile(workspace.path, content);
   await read;
   await asked(page, 2);
@@ -382,7 +390,7 @@ test.describe("入力や操作の途中では反映せず、終わってから�
   test("読んでいる間に始めた編集", async ({ workspace, page }) => {
     await openOrders(workspace, page);
     const answer = await holdReading(page);
-    const reading = page.waitForRequest((r) => r.url().endsWith("/model"));
+    const reading = page.waitForRequest((r) => r.url().endsWith("/model"), PATIENT);
     await writeFile(workspace.path, CHANGED);
     await reading;
     const name = field(page, "テーブルの論理名");
@@ -397,7 +405,7 @@ test.describe("入力や操作の途中では反映せず、終わってから�
   test("読んでいる間にした保存", async ({ workspace, page }) => {
     await openOrders(workspace, page);
     const answer = await holdReading(page);
-    const reading = page.waitForRequest((r) => r.url().endsWith("/model"));
+    const reading = page.waitForRequest((r) => r.url().endsWith("/model"), PATIENT);
     await writeFile(workspace.path, CHANGED);
     await reading;
     await field(page, "テーブルの論理名").fill("こちらの編集");
@@ -569,6 +577,33 @@ test("新しいモデルを編集していたら、ほかで作られたファ�
   await expect(bar(page)).toContainText("保存していない編集があるので");
   await expect(workspace.table("mine")).toBeVisible();
   await expect(page.locator(".react-flow__node")).toHaveCount(1);
+});
+
+test("サーバーを起動し直したら、保存するまで何も送らず、保存したあとはまた反映する", async ({
+  workspace,
+  page,
+  context,
+}) => {
+  await openOrders(workspace, page);
+  await asked(page, 1);
+  const url = await workspace.restart();
+  // 前の token は断られる
+  await page.waitForResponse((r) => r.url().endsWith("/revision") && r.status() === 403, PATIENT);
+  const sent: string[] = [];
+  page.on("request", (r) => sent.push(r.url()));
+  const fresh = await context.newPage();
+  await fresh.goto(url);
+  await expect(fresh.locator('.react-flow__node[data-id="orders"]')).toBeVisible();
+  await page.waitForTimeout(3000);
+  expect(sent).toEqual([]);
+  await expect(bar(page)).toHaveCount(0);
+
+  await page.bringToFront();
+  await field(page, "テーブルの論理名").fill("受注");
+  await page.keyboard.press("Enter");
+  await workspace.save();
+  await writeFile(workspace.path, CHANGED.replace("受注", "受注 2"));
+  await expect(workspace.table("orders")).toContainText("受注 2");
 });
 
 test("隠れている間はたずねず、見えたときにすぐ反映する", async ({ workspace, page }) => {

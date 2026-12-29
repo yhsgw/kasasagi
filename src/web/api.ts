@@ -240,9 +240,16 @@ export interface OpenedFile {
 export const openModel = (target: Target, missing = true) =>
   ofModel<OpenedFile>(target, "GET", "model", missing);
 
-/** 今のファイルの版。開いてから変わったかを、中身を読まずに確かめる */
-export const loadRevision = (target: Target) =>
-  ofModel<{ revision: string | null }>(target, "GET", "revision", true);
+/**
+ * 今のファイルの版。開いてから変わったかを、中身を読まずに確かめる。
+ * 裏で繰り返し呼ぶので、利用者が何かしたときと違い、token をほかのタブからもらうことも、モデルを開き直すことも
+ * しない。サーバーが token を受け付けると分かっているときだけたずね、そうでなければ undefined を返す。
+ * 起動し直されて断られたら、次に保存するか読み込むまで、何も送らない
+ */
+export async function loadRevision({ id }: Target): Promise<{ revision: string | null } | undefined> {
+  if (!accepted) return undefined;
+  return send("GET", `api/models/${encodeURIComponent(id)}/revision`);
+}
 
 export const saveModel = (target: Target, model: Model, baseRevision: string | null) =>
   ofModel<{ revision: string }>(target, "PUT", "model", true, { model, baseRevision });

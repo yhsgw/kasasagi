@@ -506,7 +506,7 @@ In the following cases, you get a message and the diagram isn't updated.
 
 Your unsaved edits are never merged with changes made elsewhere, with one exception: if all you did was move tables in the diagram, the changes are shown and the tables stay where you put them. kasasagi also checks whether the file has changed when you save.
 
-While you are looking at another tab, or the window is minimized, the diagram isn't updated. It catches up as soon as you can see it again.
+While you are looking at another tab, or the window is minimized, the diagram isn't updated. It catches up as soon as you can see it again. After you restart kasasagi, tabs that were already open don't show changes until you save or reload them.
 
 ### Screen settings
 

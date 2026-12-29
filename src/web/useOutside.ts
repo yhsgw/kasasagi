@@ -22,8 +22,10 @@ export type Outside =
 const EVERY = 1000;
 /** 手がふさがっていて待つときに、もう一度確かめるまで */
 const SOON = 250;
+/** 続けて遅いときに空ける、いちばん長い間 */
+const LONGEST = 5000;
 /** サーバーにつながらないときに空ける、いちばん長い間 */
-const LONGEST = 10_000;
+const OFFLINE = 10_000;
 /** 読めないかなくなった状態が、これより長く続いたら知らせる。書きかけや、消してからの作り直しでは知らせない */
 const SETTLED = 900;
 
@@ -61,6 +63,8 @@ export function useOutside(
     let stopped = false;
     let asking = false;
     let failures = 0;
+    /** 前の答えにかかった時間 */
+    let slow = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     /** 最後に読んだ中身。版が同じ間は、読み直さない */
     let read: { revision: string; found: Found } | undefined;
@@ -80,8 +84,12 @@ export function useOutside(
       };
 
       const began = performance.now();
-      const answer = await loadRevision(before).then(({ revision }) => ({ revision }), orUnreadable);
-      const next = Math.max(EVERY, (performance.now() - began) * 20);
+      const answer = await loadRevision(before).catch(orUnreadable);
+      if (!answer) return EVERY;
+      const took = performance.now() - began;
+      // 一瞬だけ重くなったときに、反映を遅らせない。大きなファイルや遅いディスクでは、続けて遅くなる
+      const next = Math.min(LONGEST, Math.max(EVERY, Math.min(took, slow) * 20));
+      slow = took;
       if (stopped || isStale()) return SOON;
 
       let found: Found;
@@ -149,7 +157,7 @@ export function useOutside(
         failures = 0;
       } catch {
         // サーバーが止まっている、起動し直されたなど。理由は、保存するときに伝える
-        wait = Math.min(LONGEST, EVERY * 2 ** ++failures);
+        wait = Math.min(OFFLINE, EVERY * 2 ** ++failures);
       }
       asking = false;
       if (!stopped) again(wait);
