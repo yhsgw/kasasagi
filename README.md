@@ -122,7 +122,7 @@ Press `?` in the diagram to see all keyboard shortcuts. For details, see the [us
 | [SQLite](docs/en/databases/sqlite.md) | 3.54, 3.51 (the versions included in Node.js) | Other versions, Cloudflare D1 |
 | [BigQuery](docs/en/databases/bigquery.md) (experimental) | – | The real BigQuery service |
 
-The automated tests run on Linux with Chromium. On macOS, the following was checked by hand in Chrome:
+The automated tests run on Linux and macOS with Chromium. On macOS, only some of them run, using the npm package with the Node.js 26 series. They cover starting kasasagi, opening, creating, and saving models, showing changes made elsewhere, and the main keyboard shortcuts. On macOS, the following was also checked by hand in Chrome:
 
 - **npm package** (Node.js 26 series): starting and stopping, editing diagrams, saving, saving under another name, recent files, importing SQLite files, and the `check` command
 - **Container**: starting, editing diagrams, and saving

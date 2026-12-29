@@ -14,7 +14,7 @@ kasasagi alter   myapp.kasasagi.json --db            # DB をモデルに合わ�
 
 モデルのファイルは書き換えません。DB からは、読み取り専用で定義だけを読みます。**どのコマンドも、DB には何も書きません。** 結果は標準出力に、知らせと失敗の理由は標準エラーに出します。
 
-このページのコマンドは、`npm install -g kasasagi` で[入れた](usage.md#入れる更新する削除する)ときの書き方です。入れずに使うときは `kasasagi` を `npx kasasagi` に、[コンテナで動かす](container.md)ときは `./kasasagi` に読み替えてください。スクリプトの中では、`npx --yes kasasagi@0.2.1` のように版を決めて使うと、入れてよいかを聞かれず、結果も変わりません。
+このページのコマンドは、`npm install -g kasasagi` で[入れた](usage.md#入れる更新する削除する)ときの書き方です。入れずに使うときは `kasasagi` を `npx kasasagi` に、[コンテナで動かす](container.md)ときは `./kasasagi` に読み替えてください。スクリプトの中では、`npx --yes kasasagi@0.2.2` のように版を決めて使うと、入れてよいかを聞かれず、結果も変わりません。
 
 ## 終了コード
 
