@@ -20,7 +20,7 @@ First check whether the simplest method is enough. The longer the procedure, the
 | Adding an index, unique constraint, foreign key, or NOT NULL to a large table | [Statements that don't block for long](#statements-that-dont-block-for-long) |
 | On a large table, a type change that rewrites the rows, such as `integer` to `bigint`. A change that recalculates values | [Moving to a new column alongside the old one](#moving-to-a-new-column-alongside-the-old-one) |
 
-Whichever method you use, `ALTER TABLE` blocks reads and writes on the table, even if only for a moment. **If a long-running operation is using the table, `ALTER TABLE` waits for it to finish, and every read and write that arrives later has to wait too.** This is why a table can be blocked even by a change that should finish quickly. Limit the waiting time with `lock_timeout`, as shown below.
+Whichever method you use, running `ALTER TABLE` blocks reads and writes on the table for at least a moment. A change that has to process every row, such as a type change that rewrites the rows or running `SET NOT NULL` straight away, keeps them blocked until it finishes. **If a long-running operation is using the table, `ALTER TABLE` waits for it to finish, and every read and write that arrives later has to wait too.** This is why a table can be blocked even by a change that should finish quickly. Limit the waiting time with `lock_timeout`, as shown below.
 
 ## The basic steps
 
@@ -62,6 +62,8 @@ All of these commands take the connection from environment variables. If you run
 
 Statements with `CONCURRENTLY` can't be run inside a transaction. Don't put them between `BEGIN` and `COMMIT`. Run them one at a time.
 
+**Before you use the `ALTER TABLE` statements in this section, run `SET lock_timeout = '5s';` on the same connection.** It limits the waiting time, and stays in effect for as long as the connection is open. **Before a statement with `CONCURRENTLY`, remove the limit with `SET lock_timeout = 0;`.** If such a statement times out, it can leave an invalid index behind. Statements with `CONCURRENTLY` may wait for a long time, but they don't block reads or writes on the table while they wait.
+
 ### Indexes and unique constraints
 
 ```sql
@@ -75,11 +77,18 @@ CREATE UNIQUE INDEX CONCURRENTLY payments_code_key ON payments (code);
 ALTER TABLE payments ADD CONSTRAINT payments_code_key UNIQUE USING INDEX payments_code_key;
 ```
 
-If this fails, for example because of duplicate values, an invalid index is left behind. Drop it with `DROP INDEX CONCURRENTLY` before you try again. The following SQL shows whether any are left:
+If this fails, for example because of duplicate values or a timeout, an invalid index is left behind. The following SQL shows whether any are left:
 
 ```sql
-SELECT indexrelid::regclass AS name FROM pg_index WHERE NOT indisvalid;
+SELECT i.indexrelid::regclass AS name, l.pid
+  FROM pg_index i
+  LEFT JOIN pg_locks l ON l.relation = i.indrelid AND l.mode = 'ShareUpdateExclusiveLock'
+ WHERE NOT i.indisvalid;
 ```
+
+**The result also includes indexes that are still being built. Don't drop an index if its row has a number in `pid`.** The process with that number may be building the index right now. Wait for it to finish, and check again. To see what the process is doing, use the SQL in [If something fails](#if-something-fails).
+
+If `pid` is empty, nothing is working on the index. Drop it with `DROP INDEX CONCURRENTLY`, and then create it again.
 
 ### Setting NOT NULL
 
@@ -156,7 +165,15 @@ Dropping a column finishes quickly, but it can't be undone. **Don't add `CASCADE
 
 ## Moving to a new column alongside the old one
 
-You create a new column next to the old one, move the values while writing the same value to both columns, and swap the names at the end. The table is blocked only for the moment of the swap.
+You create a new column next to the old one, move the values while writing the same value to both columns, and swap the names at the end. The table as a whole is blocked only in the following steps, for a moment each time.
+
+| Step | What is blocked |
+|---|---|
+| 1, 5, 6, 7 | Both reads and writes. In step 5, `VALIDATE CONSTRAINT` and `CREATE INDEX CONCURRENTLY` block neither, however long they take |
+| 2 | Writes only |
+| 3, 4 | Nothing. In step 3, however, writes to the rows being moved wait until that batch of 1,000 rows is committed |
+
+**If a long-running operation is using the table, a statement that blocks it waits for that operation to finish, and every read and write that arrives later (in step 2, every write) has to wait too.** This is why the SQL in steps 1, 2, 5, 6, and 7 limits the waiting time with `lock_timeout`. If it fails with `lock timeout`, wait until the table is free, and run it again. In step 5, continue from the statement that failed. In the other steps, nothing has changed, so run the whole step again.
 
 As an example, we change `amount` in the following table to `bigint`. `payment_list` is a view that reads this column.
 
@@ -174,7 +191,18 @@ CREATE INDEX payments_amount_idx ON payments (amount);
 CREATE VIEW payment_list AS SELECT id, amount FROM payments;
 ```
 
-You can back out at any point in steps 1 to 5. Drop the trigger and the new column, and everything is back as it was.
+You can back out at any point in steps 1 to 5. Drop the trigger, the function, and the new column, in that order, and everything is back as it was.
+
+```sql
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+DROP TRIGGER IF EXISTS zz_payments_amount_sync ON payments;
+DROP FUNCTION IF EXISTS payments_amount_sync();
+ALTER TABLE payments DROP COLUMN amount_new;
+COMMIT;
+```
+
+**Don't drop the column while the trigger is still there.** Every write to the table would fail. The constraints and indexes that you added to the new column are dropped along with it.
 
 ### Finding what uses the column
 
@@ -194,7 +222,10 @@ This doesn't find uses inside the bodies of functions and triggers, or in the SQ
 ### 1. Add the new column
 
 ```sql
+BEGIN;
+SET LOCAL lock_timeout = '5s';
 ALTER TABLE payments ADD COLUMN amount_new bigint DEFAULT 0;
+COMMIT;
 ```
 
 Don't make it NOT NULL at this point.
@@ -202,6 +233,8 @@ Don't make it NOT NULL at this point.
 ### 2. Write new data to both columns
 
 ```sql
+BEGIN;
+SET LOCAL lock_timeout = '5s';
 CREATE FUNCTION payments_amount_sync() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   NEW.amount_new := NEW.amount;
@@ -209,6 +242,7 @@ BEGIN
 END $$;
 CREATE TRIGGER zz_payments_amount_sync BEFORE INSERT OR UPDATE ON payments
   FOR EACH ROW EXECUTE FUNCTION payments_amount_sync();
+COMMIT;
 ```
 
 **Create this before you move the existing data.** If you do it the other way around, anything written between the move and the creation of the trigger is missed.
@@ -255,15 +289,19 @@ Don't go on until this is 0. `IS DISTINCT FROM` also counts a row as a mismatch 
 
 ### 5. Add NOT NULL and the index
 
-Give the new column the same constraints and indexes as the original column, using the [statements that don't block for long](#statements-that-dont-block-for-long). Run them one at a time.
+Give the new column the same constraints and indexes as the original column, using the [statements that don't block for long](#statements-that-dont-block-for-long). Run them one at a time, on a single connection.
 
 ```sql
+SET lock_timeout = '5s';
 ALTER TABLE payments ADD CONSTRAINT payments_amount_new_check CHECK (amount_new IS NOT NULL) NOT VALID;
 ALTER TABLE payments VALIDATE CONSTRAINT payments_amount_new_check;
 ALTER TABLE payments ALTER COLUMN amount_new SET NOT NULL;
 ALTER TABLE payments DROP CONSTRAINT payments_amount_new_check;
+SET lock_timeout = 0;
 CREATE INDEX CONCURRENTLY payments_amount_new_idx ON payments (amount_new);
 ```
+
+The limit is removed before `CREATE INDEX CONCURRENTLY` so that a timeout doesn't leave an invalid index behind.
 
 If the original column has CHECK constraints, foreign keys, column privileges, or a comment, add those too.
 
