@@ -1,5 +1,7 @@
 # 止めずに、安全に変える手順
 
+[English](en/safe-changes.md) | **日本語**
+
 動いている PostgreSQL の表を、サービスを長く止めず、データを失わずに変える手順です。MySQL と MariaDB の違いは[最後](#mysql-と-mariadb)にまとめています。
 
 kasasagi は DB に何も書きません。[`alter`](commands.md#db-を変える-sql-を作る) は SQL を作るだけで、流すのは人です。何も指定しなければ、安全な変更だけを SQL にします。
@@ -18,7 +20,7 @@ kasasagi は DB に何も書きません。[`alter`](commands.md#db-を変える
 | 大きな表への、インデックス、ユニーク制約、外部キー、必須の追加 | [長く止めない書き方](#長く止めない書き方) |
 | 大きな表で、`integer` を `bigint` にするなど、行を書き直す型の変更。値を計算し直す変更 | [列を並べて移す](#列を並べて移す) |
 
-どの方法でも、`ALTER TABLE` は一瞬だけ表の読み書きを止めます。**長い処理がその表を使っていると、`ALTER TABLE` はその終わりを待ち、後から来た読み書きもすべて待たせます。** すぐ終わるはずの変更でも止まるのは、このためです。下の `lock_timeout` で、待つ時間に上限を付けてください。
+どの方法でも、`ALTER TABLE` を流すと、短くても一瞬は、表の読み書きが止まります。型の変更で行を書き直すときや、`SET NOT NULL` をいきなり流すときのように、全部の行を処理する変更では、終わるまで止まり続けます。**長い処理がその表を使っていると、`ALTER TABLE` はその終わりを待ち、後から来た読み書きもすべて待たせます。** すぐ終わるはずの変更でも止まるのは、このためです。下の `lock_timeout` で、待つ時間に上限を付けてください。
 
 ## 基本の流れ
 
@@ -60,6 +62,8 @@ kasasagi compare myapp.kasasagi.json --db
 
 `CONCURRENTLY` の付いた文は、トランザクションの中では流せません。`BEGIN` と `COMMIT` で囲まず、1 つずつ流します。
 
+**この節の `ALTER TABLE` は、同じ接続で、先に `SET lock_timeout = '5s';` を流してから使ってください。** 待つ時間に上限が付き、その接続の間、効き続けます。**`CONCURRENTLY` の付いた文の前には、`SET lock_timeout = 0;` で上限を外します。** 時間切れになると、使えないインデックスが残ることがあるためです。`CONCURRENTLY` の付いた文は、長く待つことがありますが、その間も表の読み書きを止めません。
+
 ### インデックスとユニーク制約
 
 ```sql
@@ -73,11 +77,18 @@ CREATE UNIQUE INDEX CONCURRENTLY payments_code_key ON payments (code);
 ALTER TABLE payments ADD CONSTRAINT payments_code_key UNIQUE USING INDEX payments_code_key;
 ```
 
-重なる値などで失敗すると、使えないインデックスが残ります。`DROP INDEX CONCURRENTLY` で消してから、やり直してください。残っていないかは、次の SQL で分かります。
+重なる値や時間切れなどで失敗すると、使えないインデックスが残ります。残っていないかは、次の SQL で調べます。
 
 ```sql
-SELECT indexrelid::regclass AS name FROM pg_index WHERE NOT indisvalid;
+SELECT i.indexrelid::regclass AS name, l.pid
+  FROM pg_index i
+  LEFT JOIN pg_locks l ON l.relation = i.indrelid AND l.mode = 'ShareUpdateExclusiveLock'
+ WHERE NOT i.indisvalid;
 ```
+
+**この SQL には、作っている途中のインデックスも出ます。`pid` に番号のある行は、消さないでください。** その番号の処理が、インデックスを作っている最中かもしれません。終わるのを待って、もう一度調べます。何をしている処理かは、[失敗したとき](#失敗したとき)の SQL で分かります。
+
+`pid` が空なら、作業中ではありません。`DROP INDEX CONCURRENTLY` で消してから、作り直してください。
 
 ### 必須にする
 
@@ -154,7 +165,15 @@ kasasagi alter myapp.kasasagi.json --db --output change.sql --include column:pay
 
 ## 列を並べて移す
 
-新しい列を隣に作り、両方に同じ値を書きながら移し、最後に名前を入れ替えます。止まるのは、入れ替える一瞬だけです。
+新しい列を隣に作り、両方に同じ値を書きながら移し、最後に名前を入れ替えます。表の全体が止まるのは、次の手順の、それぞれ一瞬です。
+
+| 手順 | 止まるもの |
+|---|---|
+| 1、5、6、7 | 読み書きの両方。手順 5 の `VALIDATE CONSTRAINT` と `CREATE INDEX CONCURRENTLY` は、時間がかかっても止めません |
+| 2 | 書き込みだけ |
+| 3、4 | 止まりません。ただし手順 3 では、移している行への書き込みが、その 1,000 行を確定するまで待たされます |
+
+**長い処理がその表を使っていると、止める文はその終わりを待ち、後から来た読み書き(手順 2 では書き込み)も待たせます。** そこで、手順 1、2、5、6、7 の SQL では、`lock_timeout` で待つ時間に上限を付けています。`lock timeout` で失敗したら、表が空くのを待って流し直します。手順 5 は、失敗した文から続けます。ほかの手順は何も変わっていないので、初めから流します。
 
 例として、次の表の `amount` を `bigint` にします。`payment_list` は、この列を読むビューです。
 
@@ -172,7 +191,18 @@ CREATE INDEX payments_amount_idx ON payments (amount);
 CREATE VIEW payment_list AS SELECT id, amount FROM payments;
 ```
 
-手順 1 から 5 までは、いつでもやめられます。トリガーと新しい列を消せば、元に戻ります。
+手順 1 から 5 までは、いつでもやめられます。トリガー、関数、新しい列の順に消すと、元に戻ります。
+
+```sql
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+DROP TRIGGER IF EXISTS zz_payments_amount_sync ON payments;
+DROP FUNCTION IF EXISTS payments_amount_sync();
+ALTER TABLE payments DROP COLUMN amount_new;
+COMMIT;
+```
+
+**トリガーを残したまま、列を消さないでください。** その表への書き込みが、すべて失敗します。新しい列に付けた制約とインデックスは、列と一緒に消えます。
 
 ### 使っているものを調べる
 
@@ -192,7 +222,10 @@ SELECT DISTINCT pg_describe_object(d.classid, d.objid, d.objsubid) AS used_by
 ### 1. 新しい列を足す
 
 ```sql
+BEGIN;
+SET LOCAL lock_timeout = '5s';
 ALTER TABLE payments ADD COLUMN amount_new bigint DEFAULT 0;
+COMMIT;
 ```
 
 この時点では、必須にしません。
@@ -200,6 +233,8 @@ ALTER TABLE payments ADD COLUMN amount_new bigint DEFAULT 0;
 ### 2. 新しい書き込みを、両方の列に入れる
 
 ```sql
+BEGIN;
+SET LOCAL lock_timeout = '5s';
 CREATE FUNCTION payments_amount_sync() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   NEW.amount_new := NEW.amount;
@@ -207,6 +242,7 @@ BEGIN
 END $$;
 CREATE TRIGGER zz_payments_amount_sync BEFORE INSERT OR UPDATE ON payments
   FOR EACH ROW EXECUTE FUNCTION payments_amount_sync();
+COMMIT;
 ```
 
 **今あるデータを移すより先に作ります。** 逆にすると、移してからトリガーを作るまでの書き込みが漏れます。
@@ -253,15 +289,19 @@ SELECT count(*) AS mismatches FROM payments WHERE amount_new IS DISTINCT FROM am
 
 ### 5. 必須とインデックスを付ける
 
-[長く止めない書き方](#長く止めない書き方)で、元の列と同じものを付けます。1 つずつ流します。
+[長く止めない書き方](#長く止めない書き方)で、元の列と同じものを付けます。1 つの接続で、1 つずつ流します。
 
 ```sql
+SET lock_timeout = '5s';
 ALTER TABLE payments ADD CONSTRAINT payments_amount_new_check CHECK (amount_new IS NOT NULL) NOT VALID;
 ALTER TABLE payments VALIDATE CONSTRAINT payments_amount_new_check;
 ALTER TABLE payments ALTER COLUMN amount_new SET NOT NULL;
 ALTER TABLE payments DROP CONSTRAINT payments_amount_new_check;
+SET lock_timeout = 0;
 CREATE INDEX CONCURRENTLY payments_amount_new_idx ON payments (amount_new);
 ```
+
+`CREATE INDEX CONCURRENTLY` の前に上限を外すのは、時間切れで、使えないインデックスを残さないためです。
 
 CHECK 制約、外部キー、列の権限、コメントも、元の列にあれば付けます。
 

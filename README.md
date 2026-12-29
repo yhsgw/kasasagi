@@ -27,7 +27,7 @@ A local app, used in your browser, for designing PostgreSQL, MySQL, MariaDB, SQL
 | Comparing | See the [differences](docs/en/usage.md#comparing) from a database, another file, or the model as you opened or last saved it, both in a list and in the diagram |
 | Applying differences | [Apply only the differences you choose](docs/en/usage.md#applying-selected-differences) from a database or another file to the model. The layout and logical names are kept |
 | SQL that changes a database | For PostgreSQL, [generate SQL](docs/en/commands.md#generating-sql-that-changes-a-database) that changes the database to match the model. Only safe changes are included unless you ask for more, and kasasagi never runs the SQL |
-| Commands | Check a design, output DDL, and compare with a database or another file from the [command line](docs/en/commands.md) or a script, without opening the screen. In [CI](docs/ci.md) (Japanese), this catches a model and a database that have drifted apart |
+| Commands | Check a design, output DDL, and compare with a database or another file from the [command line](docs/en/commands.md) or a script, without opening the screen. In [CI](docs/en/ci.md), this catches a model and a database that have drifted apart |
 | Drafts for another database | For example, create a draft MySQL model from a PostgreSQL model. Everything that was changed is listed |
 
 ## Getting started
@@ -86,7 +86,7 @@ cd kasasagi
 ./kasasagi ~/myapp.kasasagi.json
 ```
 
-[Running in a container](docs/container.md) (Japanese) covers what works differently, such as connecting to a database on the same computer. [Design and security](docs/design.md#npm-とコンテナの違い) (Japanese) explains how the protection differs.
+[Running in a container](docs/en/container.md) covers what works differently, such as connecting to a database on the same computer. [Design and security](docs/en/design.md#differences-between-npm-and-the-container) explains how the protection differs.
 
 ## Basic operations
 
@@ -147,16 +147,16 @@ The [usage guide](docs/en/usage.md#limitations-and-known-issues) lists the finer
 
 ## Documentation
 
-Documents marked “(Japanese)” are available only in Japanese for now.
+Documents marked “(Japanese)” are available only in Japanese.
 
 - [Usage guide](docs/en/usage.md): opening several models, creating models, saving under another name, editing, keyboard shortcuts, DDL, exporting diagrams, importing from a database, comparing, startup options, updating and uninstalling
-- [Running in a container](docs/container.md) (Japanese): getting started with Docker isolation, and what works differently
+- [Running in a container](docs/en/container.md): getting started with Docker isolation, and what works differently
 - [Commands](docs/en/commands.md): checking a design, outputting DDL, comparing with a database or another file, and generating SQL that changes a database to match the model
-- [Making changes safely, without downtime](docs/safe-changes.md) (Japanese): the steps and pitfalls of changing tables in a running PostgreSQL database
-- [CI guide](docs/ci.md) (Japanese): catching differences between the model and your migration SQL on every pull request
+- [Making changes safely, without downtime](docs/en/safe-changes.md): the steps and pitfalls of changing tables in a running PostgreSQL database
+- [CI guide](docs/en/ci.md): catching differences between the model and your migration SQL on every pull request
 - Notes for each database: [PostgreSQL](docs/en/databases/postgresql.md), [MySQL](docs/en/databases/mysql.md), [MariaDB](docs/en/databases/mariadb.md), [SQLite and Cloudflare D1](docs/en/databases/sqlite.md), [BigQuery](docs/en/databases/bigquery.md)
-- [File format](docs/file-format.md) (Japanese): the specification of `.kasasagi.json`
-- [Design and security](docs/design.md) (Japanese): the overall structure, and how data and connection details are handled
+- [File format](docs/en/file-format.md): the specification of `.kasasagi.json`
+- [Design and security](docs/en/design.md): the overall structure, and how data and connection details are handled
 - [Performance](docs/performance.md) (Japanese): measurements with large models
 - [Development](docs/development.md) (Japanese): the development environment, tests, and releases
 - [Translating](docs/en/translating.md): adding a language to the screen, the commands, and the documentation

@@ -1,5 +1,6 @@
-// 他のツール向けに、保存形式の JSON Schema を書き出す。
+// 他のツール向けに、保存形式の JSON Schema を、日本語と英語で書き出す。
 import { writeFileSync } from "node:fs";
-import { jsonSchemaText } from "../src/core/json-schema.ts";
+import { JSON_SCHEMA_PATHS, jsonSchemaText, type SchemaLanguage } from "../src/core/json-schema.ts";
 
-writeFileSync("schema/kasasagi.schema.json", jsonSchemaText());
+for (const [language, path] of Object.entries(JSON_SCHEMA_PATHS))
+  writeFileSync(path, jsonSchemaText(language as SchemaLanguage));

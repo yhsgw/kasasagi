@@ -14,7 +14,7 @@ kasasagi alter   myapp.kasasagi.json --db            # Generate SQL that changes
 
 Model files aren't changed. From a database, only the definitions are read, in read-only mode. **No command writes anything to a database.** Results go to standard output. Notices and the reasons for failures go to standard error.
 
-The commands on this page are written for kasasagi [installed](usage.md#installing-updating-and-uninstalling) with `npm install -g kasasagi`. If you use it without installing it, read `kasasagi` as `npx kasasagi`. If you [run it in a container](../container.md) (Japanese), read it as `./kasasagi`. In scripts, specify the version, as in `npx --yes kasasagi@0.2.0`. You then aren't asked whether to install the package, and the results don't change.
+The commands on this page are written for kasasagi [installed](usage.md#installing-updating-and-uninstalling) with `npm install -g kasasagi`. If you use it without installing it, read `kasasagi` as `npx kasasagi`. If you [run it in a container](container.md), read it as `./kasasagi`. In scripts, specify the version, as in `npx --yes kasasagi@0.2.0`. You then aren't asked whether to install the package, and the results don't change.
 
 ## Exit codes
 
@@ -27,7 +27,7 @@ The commands on this page are written for kasasagi [installed](usage.md#installi
 
 For `alter`, 0 and 3 have a slightly different meaning. See [Exit codes of alter](#exit-codes-of-alter).
 
-For the steps and example configuration for CI, see the [CI guide](../ci.md) (Japanese).
+For the steps and example configuration for CI, see the [CI guide](ci.md).
 
 ### Messages change between versions
 
@@ -74,7 +74,7 @@ kasasagi compare myapp.kasasagi.json --db
 - **Passwords aren't accepted as arguments.** Pass them in an environment variable (`PGPASSWORD` or `MYSQL_PWD`) or, for PostgreSQL, in `~/.pgpass`. Connection strings such as `postgres://…` aren't accepted either.
 - For PostgreSQL, the schema that is compared is the one in the model (`public` if there is none). Change it with `--schema <name>`.
 - For PostgreSQL, `PGSSLMODE` determines whether the connection is encrypted. For MySQL and MariaDB, the connection is encrypted if possible. The server certificate is verified only if you specify `MYSQL_SSL_CA`.
-- To compare with a database on the same computer, specify `localhost` as the host. If you run kasasagi in a container, you need [a different setting](../container.md#localhost-の-db) (Japanese).
+- To compare with a database on the same computer, specify `localhost` as the host. If you run kasasagi in a container, you need [a different setting](container.md#databases-on-localhost).
 - If no tables are visible on the other side, nothing is compared and the exit code is 2.
 
 ### Comparing with a file
@@ -182,7 +182,7 @@ These are the main fields in the JSON. More fields may be added. If the meaning 
 kasasagi alter myapp.kasasagi.json --db --output change.sql
 ```
 
-The SQL goes to the file in `--output`, and a summary goes to standard error. Without `--output`, the SQL goes to standard output. **Running the SQL is up to you.** For the steps until you run it, see [Making changes safely, without downtime](../safe-changes.md) (Japanese).
+The SQL goes to the file in `--output`, and a summary goes to standard error. Without `--output`, the SQL goes to standard output. **Running the SQL is up to you.** For the steps until you run it, see [Making changes safely, without downtime](safe-changes.md).
 
 ```
 Wrote SQL to change.sql that changes the database to match the model myapp. It has not been run on the database.

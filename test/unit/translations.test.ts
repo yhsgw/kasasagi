@@ -51,6 +51,21 @@ test("文書の形を比べるとき、コメントと、日本語で書いた�
   differs(en.replace("```sh", "```sql"));
 });
 
+test("CI のステップの名前と、モデルの例の論理名は、言語で違ってよい", () => {
+  const ja =
+    '```yaml\n- name: SQL を流す\n  run: tool --db\n```\n```json\n{ "name": "id", "logicalName": "顧客ID", "domain": "金額" }\n{ "name": "金額" }\n```\n';
+  const en =
+    '```yaml\n- name: Run the SQL\n  run: tool --db\n```\n```json\n{ "name": "id", "logicalName": "Customer ID", "domain": "Amount" }\n{ "name": "Amount" }\n```\n';
+  expect(shapeOf(en, "en")).toEqual(shapeOf(ja, "ja"));
+  for (const [from, to] of [
+    ["tool --db", "tool"],
+    ["- name: Run the SQL\n", ""],
+    ['"name": "id"', '"name": "key"'],
+    ['"logicalName": "Customer ID", ', ""],
+  ] as const)
+    expect(shapeOf(en.replace(from, to), "en"), from).not.toEqual(shapeOf(ja, "ja"));
+});
+
 test("ほかの言語の文書は、訳したあとに英語が変わったものを知らせるだけにする", () => {
   const texts: Record<string, string> = { "docs/en/usage.md": "new", "docs/fr/usage.md": "traduction" };
   const read = (path: string) => texts[path] ?? "";

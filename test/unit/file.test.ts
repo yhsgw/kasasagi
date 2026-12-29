@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { ModelFileError, parseModel, serializeModel } from "../../src/core/file.ts";
-import { jsonSchemaText } from "../../src/core/json-schema.ts";
+import { JSON_SCHEMA_PATHS, jsonSchemaText } from "../../src/core/json-schema.ts";
 import { emptyModel, type Model } from "../../src/core/model.ts";
+import { JAPANESE } from "../japanese.ts";
 import { say } from "../texts.ts";
 
 const exampleText = readFileSync(new URL("../../examples/shop.kasasagi.json", import.meta.url), "utf8");
@@ -19,7 +20,7 @@ function issuesOf(raw: unknown): string {
 }
 
 describe("書き出し", () => {
-  test.each(["shop", "library", "library-views"])(
+  test.each(["shop", "library", "library-views", "en/shop", "en/library-views"])(
     "例のファイルは、読んで書いても 1 文字も変わらない: %s",
     (name) => {
       const text = readFileSync(new URL(`../../examples/${name}.kasasagi.json`, import.meta.url), "utf8");
@@ -27,9 +28,12 @@ describe("書き出し", () => {
     },
   );
 
-  test("保存形式の説明にある例は examples/shop.kasasagi.json と同じ", () => {
-    const doc = readFileSync(new URL("../../docs/file-format.md", import.meta.url), "utf8");
-    expect(doc.match(/```json\n([\s\S]*?)```/)?.[1]).toBe(exampleText);
+  test.each([
+    ["docs/file-format.md", "examples/shop.kasasagi.json"],
+    ["docs/en/file-format.md", "examples/en/shop.kasasagi.json"],
+  ])("保存形式の説明にある例は、例のファイルと同じ: %s", (path, example) => {
+    const read = (name: string) => readFileSync(new URL(`../../${name}`, import.meta.url), "utf8");
+    expect(read(path).match(/```json\n([\s\S]*?)```/)?.[1]).toBe(read(example));
   });
 
   test("並び順が違っても、同じ内容なら同じ文字列になる", () => {
@@ -170,8 +174,32 @@ describe("DB の種類と、形式の版", () => {
   });
 });
 
-test("公開している JSON Schema は、今の定義と同じ(違うときは ./dev run npm run schema)", () => {
-  expect(readFileSync(new URL("../../schema/kasasagi.schema.json", import.meta.url), "utf8")).toBe(
-    jsonSchemaText(),
-  );
+describe("公開している JSON Schema", () => {
+  const written = (language: "ja" | "en") =>
+    readFileSync(new URL(`../../${JSON_SCHEMA_PATHS[language]}`, import.meta.url), "utf8");
+
+  test.each(["ja", "en"] as const)("今の定義と同じ(違うときは ./dev run npm run schema): %s", (language) => {
+    expect(written(language)).toBe(jsonSchemaText(language));
+  });
+
+  test("日本語のファイルの名前は変えない。エディタなどの設定から参照されている", () => {
+    expect(JSON_SCHEMA_PATHS.ja).toBe("schema/kasasagi.schema.json");
+  });
+
+  test("日本語と英語で違うのは、説明とタイトルだけ", () => {
+    const texts = { ja: [] as string[], en: [] as string[] };
+    const rest = (language: "ja" | "en") =>
+      JSON.stringify(
+        JSON.parse(written(language), (key, value) => {
+          if ((key !== "description" && key !== "title") || typeof value !== "string") return value;
+          texts[language].push(value);
+          return "";
+        }),
+      );
+    // 説明のある場所と並び順も含めて比べる
+    expect(rest("en")).toBe(rest("ja"));
+    expect(texts.ja.length).toBeGreaterThan(100);
+    expect(texts.ja.filter((t) => !JAPANESE.test(t))).toEqual([]);
+    expect(texts.en.filter((t) => t === "" || JAPANESE.test(t))).toEqual([]);
+  });
 });

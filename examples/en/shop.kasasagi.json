@@ -1,0 +1,51 @@
+{
+  "format": "kasasagi",
+  "formatVersion": 1,
+  "name": "shop",
+  "database": "postgresql",
+  "schema": "public",
+  "domains": [
+    { "name": "Amount", "type": "numeric(12,0)" }
+  ],
+  "tables": [
+    {
+      "name": "customers",
+      "logicalName": "Customers",
+      "columns": [
+        { "name": "id", "logicalName": "Customer ID", "type": "bigint", "notNull": true, "identity": "always" },
+        { "name": "email", "logicalName": "Email address", "type": "text", "notNull": true }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "uniques": [
+        { "name": "customers_email_key", "columns": ["email"] }
+      ]
+    },
+    {
+      "name": "orders",
+      "logicalName": "Orders",
+      "columns": [
+        { "name": "id", "logicalName": "Order ID", "type": "bigint", "notNull": true, "identity": "always" },
+        { "name": "customer_id", "logicalName": "Customer ID", "type": "bigint", "notNull": true },
+        { "name": "total", "logicalName": "Total amount", "domain": "Amount", "notNull": true, "default": "0" },
+        { "name": "ordered_at", "logicalName": "Ordered at", "type": "timestamptz", "notNull": true, "default": "now()" }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "indexes": [
+        { "name": "orders_customer_id_idx", "columns": [{ "name": "customer_id" }, { "name": "ordered_at", "order": "desc" }] }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "name": "orders_customer_id_fkey",
+      "parent": { "table": "customers", "columns": ["id"] },
+      "child": { "table": "orders", "columns": ["customer_id"] },
+      "childCardinality": "0..n",
+      "onDelete": "restrict"
+    }
+  ],
+  "layout": {
+    "customers": { "x": 80, "y": 80 },
+    "orders": { "x": 420, "y": 80 }
+  }
+}

@@ -64,6 +64,7 @@ const code = (e: { code?: string }) => e.code;
 const failure = (db: pg.Client, s: string) => db.query(s).then(() => "成功した", code);
 
 const EXAMPLE = () => sql("列を並べて移す");
+const UNDO = () => sql("列を並べて移す", 1);
 const STEP = {
   add: "1. 新しい列を足す",
   sync: "2. 新しい書き込みを、両方の列に入れる",
@@ -255,7 +256,7 @@ test.each(HOSTS)("落とし穴は、書いてあるとおりに起きる: %s", a
   // 変換に失敗すると、書き込みごと失敗する
   await withDatabase(host, async (db) => {
     await db.query("create table payments (id integer primary key, amount text, amount_new integer)");
-    const [create, trigger] = sql(STEP.sync) as [string, string];
+    const [create, trigger] = sql(STEP.sync).filter((s) => /^CREATE/.test(s)) as [string, string];
     await run(db, [create, trigger]);
     expect(await failure(db, "insert into payments (id, amount) values (1, '12a')")).not.toBe("成功した");
     await db.query("drop trigger zz_payments_amount_sync on payments");
@@ -334,7 +335,7 @@ test.each(HOSTS)("長く止めない書き方は、読み書きを止めずに�
     expect(await run(db, sql("インデックスとユニーク制約", 2))).toEqual([]);
     await db.query("create table d (a integer); insert into d values (1), (1)");
     expect(await failure(db, "create unique index concurrently d_key on d (a)")).toBe("23505");
-    expect(await run(db, sql("インデックスとユニーク制約", 2))).toEqual([{ name: "d_key" }]);
+    expect(await run(db, sql("インデックスとユニーク制約", 2))).toEqual([{ name: "d_key", pid: null }]);
 
     const [add, validate, require, remove] = sql("必須にする") as [string, string, string, string];
     await db.query(add);
@@ -385,6 +386,125 @@ test.each(HOSTS)("長く止めない書き方は、読み書きを止めずに�
       await other.query("rollback");
     });
   });
+});
+
+test.each(HOSTS)("表が止まる手順と、止まるものは、書いてあるとおり: %s", async (host) => {
+  await withDatabase(host, async (db, name) => {
+    await connected(host, name, async (other) => {
+      const [table = ""] = guide.split("## 列を並べて移す")[1]?.match(/\| 手順 \|[\s\S]*?\n\n/) ?? [];
+      const rowOf = (n: number) =>
+        table.split("\n").find((l) =>
+          l
+            .split("|")[1]
+            ?.split("、")
+            .some((s) => Number(s) === n),
+        ) ?? "";
+      /** 読み取りか書き込みの途中の処理があるとき、それに待たされるか */
+      const stopped = async (lock: "ACCESS SHARE" | "ROW EXCLUSIVE", s: string) => {
+        await other.query(`begin; lock table payments in ${lock} mode`);
+        await db.query("set lock_timeout = '100ms'");
+        // 流せたときは取り消す。自分で確定しながら進む DO は囲めないが、何度流しても同じ
+        const cancel = !s.startsWith("DO");
+        if (cancel) await db.query("begin");
+        const result = await failure(db, s);
+        if (cancel) await db.query("rollback");
+        await other.query("rollback");
+        expect(["成功した", "55P03"], s).toContain(result);
+        return result === "55P03";
+      };
+      const SETTING = /^(BEGIN|COMMIT|SET)\b/;
+      await run(db, EXAMPLE());
+      await db.query("insert into customers values (1, 'a')");
+      await db.query(ROWS);
+      for (const [i, step] of Object.values(STEP).entries()) {
+        const seen = { reads: false, writes: false };
+        for (const s of sql(step).filter((s) => !SETTING.test(s))) {
+          // CONCURRENTLY は、ほかの処理の終わりを待つが、後から来たものを止めない。下のテストで確かめる
+          if (!/CONCURRENTLY/.test(s)) {
+            const [reads, writes] = [await stopped("ACCESS SHARE", s), await stopped("ROW EXCLUSIVE", s)];
+            if (/VALIDATE/.test(s)) expect([reads, writes]).toEqual([false, false]);
+            seen.reads ||= reads;
+            seen.writes ||= writes;
+          }
+          await db.query("set lock_timeout = 0");
+          if (!s.startsWith("LOCK")) await db.query(s);
+        }
+        const words = seen.reads ? "読み書きの両方" : seen.writes ? "書き込みだけ" : "止まりません";
+        expect(rowOf(i + 1), step).toContain(words);
+      }
+    });
+  });
+});
+
+test.each(HOSTS)(
+  "CONCURRENTLY は、待つ間も読み書きを止めない。途中のものは pid で分かる: %s",
+  async (host) => {
+    await withDatabase(host, async (db, name) => {
+      await run(db, EXAMPLE());
+      await db.query("insert into customers values (1, 'a')");
+      await db.query(ROWS);
+      const build = "create index concurrently slow_idx on payments (code)";
+      const invalid = () => run(db, sql("インデックスとユニーク制約", 2));
+      await connected(host, name, (writer) =>
+        connected(host, name, async (builder) => {
+          // 書き込みの途中の処理があると、終わるまで待つ
+          await writer.query("begin; update payments set code = 'x' where id = 1");
+          const { rows } = await builder.query("select pg_backend_pid() as pid");
+          await builder.query("set lock_timeout = 0");
+          const building = builder.query(build);
+          building.catch(() => undefined);
+          await expect.poll(invalid).toEqual([{ name: "slow_idx", pid: rows[0].pid }]);
+          await db.query("set lock_timeout = '2s'");
+          await db.query("select count(*) from payments");
+          await db.query("insert into payments (customer_id) values (1)");
+          await writer.query("rollback");
+          await building;
+          expect(await invalid()).toEqual([]);
+          await db.query("drop index slow_idx");
+
+          // 上限を付けると、時間切れで、使えないインデックスが残る
+          await writer.query("begin; update payments set code = 'x' where id = 1");
+          await builder.query("set lock_timeout = '100ms'");
+          expect(await failure(builder, build)).toBe("55P03");
+          await writer.query("rollback");
+          expect(await invalid()).toEqual([{ name: "slow_idx", pid: null }]);
+          await db.query("drop index concurrently slow_idx");
+        }),
+      );
+    });
+  },
+);
+
+test.each(HOSTS)("手順 1 から 5 までの、どこでやめても元に戻る: %s", async (host) => {
+  const shape = async (db: pg.Client) =>
+    (
+      await db.query(`select array_agg(what order by what) as all from (
+        select attname || format_type(atttypid, atttypmod) || attnotnull as what from pg_attribute
+          where attrelid = 'payments'::regclass and attnum > 0 and not attisdropped
+        union all select indexname from pg_indexes where tablename = 'payments'
+        union all select conname from pg_constraint where conrelid = 'payments'::regclass
+        union all select tgname from pg_trigger where tgrelid = 'payments'::regclass and not tgisinternal
+        union all select proname from pg_proc where pronamespace = 'public'::regnamespace) x`)
+    ).rows;
+  let before: unknown;
+  await withDatabase(host, async (db) => {
+    await run(db, EXAMPLE());
+    before = await shape(db);
+  });
+  for (const last of ["add", "sync", "move", "check", "require"] as const)
+    await withDatabase(host, async (db) => {
+      await until(db, last);
+      const written = "insert into payments (customer_id, amount) values (1, 5)";
+      if (last === "require") {
+        // 列を先に消すと、書き込みが失敗する
+        await db.query("begin; alter table payments drop column amount_new");
+        expect(await failure(db, written)).toBe("42703");
+        await db.query("rollback");
+      }
+      await run(db, UNDO());
+      expect(await shape(db), last).toEqual(before);
+      expect(await failure(db, written)).toBe("成功した");
+    });
 });
 
 /** 手引きに書いた alter の指定。モデルのファイルと --output は除く */

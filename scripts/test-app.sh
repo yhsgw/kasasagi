@@ -81,6 +81,9 @@ check() { # 引数: 名前 ポート オプション…
   echo "OK: $name"
 }
 
+# 初めて作るときや、版や依存を変えたあとは、時間がかかる。URL を待つ時間に含めないよう、先に作っておく
+docker build --quiet --target app --tag kasasagi:local --file docker/Dockerfile . >/dev/null || fail "イメージを作れない"
+
 check "通常の起動" 5191
 echo '-----BEGIN CERTIFICATE-----' >"$work/社内 CA.pem"
 PGSSLROOTCERT="$work/社内 CA.pem" check "CA 証明書を指定した起動" 5194

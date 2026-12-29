@@ -2,7 +2,7 @@
 
 **English** | [日本語](../usage.md)
 
-The commands on this page are written for kasasagi installed with `npm install -g kasasagi`. If you use it without installing it, read `kasasagi` as `npx kasasagi`. If you [run it in a container](../container.md) (Japanese), read it as `./kasasagi`.
+The commands on this page are written for kasasagi installed with `npm install -g kasasagi`. If you use it without installing it, read `kasasagi` as `npx kasasagi`. If you [run it in a container](container.md), read it as `./kasasagi`.
 
 ## Starting and stopping
 
@@ -128,7 +128,7 @@ To open a model in any other folder, start kasasagi with that folder.
 
 - If you pass a file that is a link, you can open the folder that contains the link, and the target file. If the target's folder is outside your home folder, the other models in it can't be seen.
 - Links inside a folder are shown only if they point to somewhere you can open.
-- In a container, you can open fewer places. See [the differences](../container.md#npm-のパッケージとの違い) (Japanese).
+- In a container, you can open fewer places. See [the differences](container.md#differences-from-the-npm-package).
 
 On macOS, don't keep models in a folder that other users can write to, such as a shared folder or `/tmp`.
 
@@ -356,7 +356,7 @@ We recommend `~/.pgpass`, because you don't have to type the password. The host 
 
 ### Databases on localhost
 
-To connect to a database on the same computer as kasasagi, enter `localhost` as the host. If you run kasasagi in a container, you need [a different setting](../container.md#localhost-の-db) (Japanese).
+To connect to a database on the same computer as kasasagi, enter `localhost` as the host. If you run kasasagi in a container, you need [a different setting](container.md#databases-on-localhost).
 
 ### What isn't imported
 
@@ -390,7 +390,7 @@ Click “Compare” and choose what to compare with. The differences from the cu
 
 You can't compare models for different kinds of database.
 
-To catch drift automatically, see the [CI guide](../ci.md) (Japanese). To change the database to match the model instead, you can generate SQL for PostgreSQL with the [`alter` command](commands.md#generating-sql-that-changes-a-database). [Making changes safely, without downtime](../safe-changes.md) (Japanese) explains how to run it.
+To catch drift automatically, see the [CI guide](ci.md). To change the database to match the model instead, you can generate SQL for PostgreSQL with the [`alter` command](commands.md#generating-sql-that-changes-a-database). [Making changes safely, without downtime](safe-changes.md) explains how to run it.
 
 ### Reading the list
 
@@ -490,7 +490,7 @@ If the file changed while it was open, for example because of `git pull`, you ar
 
 The language, names, detail, whether views are shown, and the height of the editor are saved in the browser, not in the file. Browsers keep these separately for each port, so if you start kasasagi on a different port, the settings are different too.
 
-For the contents of the file, see the [file format](../file-format.md) (Japanese).
+For the contents of the file, see the [file format](file-format.md).
 
 ## Limitations and known issues
 
