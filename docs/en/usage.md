@@ -520,7 +520,7 @@ Click “Show changes” to go to the tables that changed and open the “Change
 | Click “Move back” | Everything that was moved elsewhere goes back to its earlier position. Tables you have moved since then stay where they are | Changes when you save |
 | Click “Undo” in the message, or press `Ctrl+Z` | All the changes that came in are reverted. If the file changed several times in a row and you made no edits in between, one undo is enough | Changes when you save |
 
-- Deleted tables are no longer in the diagram, so check the message or the list for them. When you revert the deletion, the table comes back in its earlier position.
+- Deleted tables are no longer in the diagram, so check the message or the list for them. When you revert the deletion, the table comes back in its earlier position, or in a free space nearby if something else is there now.
 - Anything that a selected change depends on is selected with it. If reverting has other effects, such as deleting something from the model, you are asked to confirm first.
 - If you select a row that you edited yourself, that edit is reverted too. If you revert too much, a single “Undo” brings it back.
 - Tables and columns renamed elsewhere look as if one was deleted and another added. Select the “Possible rename” row and click “Treat as a rename”, and you can then revert just the name.

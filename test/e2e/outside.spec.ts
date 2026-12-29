@@ -1063,6 +1063,48 @@ test.describe("配置の書かれていないテーブル", () => {
     expect(await workspace.read()).toBe(text(more));
   });
 
+  test("消えたテーブルを戻すとき、前の位置が新しいテーブルでふさがっていれば、重ねずに近くへ置く", async ({
+    workspace,
+    page,
+  }) => {
+    await workspace.open(exampleText);
+    await expect(workspace.table("orders")).toBeVisible();
+    const columns = ["id", "customer_id"].map((name) => ({ name, type: "bigint" }));
+    const swapped = (m: Model): Model => ({
+      ...deleteItem(m, "orders"),
+      tables: [...deleteItem(m, "orders").tables, { name: "purchases", columns }],
+      relations: [
+        {
+          name: "purchases_customer_id_fkey",
+          parent: { table: "customers", columns: ["id"] },
+          child: { table: "purchases", columns: ["customer_id"] },
+          childCardinality: "0..n",
+        },
+      ],
+    });
+    await writeFile(workspace.path, text(swapped));
+    await expect(workspace.table("purchases")).toBeVisible();
+    await expect(workspace.table("orders")).toHaveCount(0);
+    const others = await spots(workspace, ["customers", "purchases"]);
+
+    await button(bar(page), "変わった所を見る").click();
+    await choose(page, /orders_customer_id_fkey/);
+    await button(review(page), "選んだ 2 件を戻す").click();
+    await button(page, "全体を表示").click();
+    await expect(workspace.table("orders")).toBeVisible();
+    expect(await spots(workspace, ["customers", "purchases"])).toEqual(others);
+    const boxes = await Promise.all(["orders", "purchases"].map((n) => workspace.table(n).boundingBox()));
+    const [a, b] = boxes as { x: number; y: number; width: number; height: number }[];
+    const apart = (p: typeof a, q: typeof a) => p && q && (p.x + p.width <= q.x || p.y + p.height <= q.y);
+    expect(apart(a, b) || apart(b, a), JSON.stringify(boxes)).toBe(true);
+
+    // 取り消しは 1 回
+    await button(page.getByRole("banner"), "元に戻す").click();
+    await expect(workspace.table("orders")).toHaveCount(0);
+    expect(await spots(workspace, ["customers", "purchases"])).toEqual(others);
+    expect(await workspace.read()).toBe(text(swapped));
+  });
+
   test("外で足す、反映、選んで戻す、確認する、保存、開き直すまでの一連の流れ", async ({
     workspace,
     page,
