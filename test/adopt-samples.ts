@@ -14,7 +14,7 @@ import { defaultPrimaryKeyName } from "../src/core/dialects/postgresql/check.ts"
 import * as edit from "../src/core/edit.ts";
 import { EditError } from "../src/core/edit.ts";
 import { validateModel } from "../src/core/file.ts";
-import { fillLayout, placeAdded } from "../src/core/layout.ts";
+import { placeAdded } from "../src/core/layout.ts";
 import {
   CARDINALITIES,
   type Database,
@@ -454,7 +454,7 @@ export function scramble(
     const composite = attempted(() => settle(CHANGES.addComposite?.(named, rand) ?? named));
     named = composite ?? named;
   }
-  const mine = startLineage(fillLayout(named));
+  const mine = startLineage(placeAdded(named));
   let theirs = mine;
   const names = Object.keys(CHANGES);
   for (let done = 0, tried = 0; done < times && tried < times * 20; tried++) {
@@ -727,7 +727,7 @@ export function withPlainViews(base: Model): Model {
     const index = { name: `${view.name}_idx`, columns: [{ name: names[0] as string }] };
     return { ...view, materialized: true as const, indexes: [index] };
   });
-  return fillLayout({ ...base, views });
+  return placeAdded({ ...base, views });
 }
 
 /**

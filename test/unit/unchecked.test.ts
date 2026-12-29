@@ -20,7 +20,7 @@ import {
   updateTable,
 } from "../../src/core/edit.ts";
 import { parseModel, serializeModel } from "../../src/core/file.ts";
-import { fillLayout } from "../../src/core/layout.ts";
+import { placeAdded } from "../../src/core/layout.ts";
 import { type Domain, type Model, relationKey, type Table } from "../../src/core/model.ts";
 import {
   addUnchecked,
@@ -36,7 +36,7 @@ import { translator } from "../../src/i18n/message.ts";
 import { scramble, withSeeds } from "../adopt-samples.ts";
 import { BASES } from "../adopt-suite.ts";
 
-const shop = startLineage(fillLayout(parseModel(readFileSync("examples/shop.kasasagi.json", "utf8"))));
+const shop = startLineage(placeAdded(parseModel(readFileSync("examples/shop.kasasagi.json", "utf8"))));
 const read = (m: Model) => parseModel(serializeModel(m));
 
 /** 画面と同じ順に、ほかの変更の反映と、人の編集を重ねる */

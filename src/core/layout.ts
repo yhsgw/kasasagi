@@ -200,14 +200,19 @@ function nearestFree(
   size: { width: number; height: number },
   from: Position,
 ): Position {
-  const isFree = (p: Position) =>
-    taken.every(
-      (b) =>
-        p.x >= b.x + b.width + MARGIN ||
-        b.x >= p.x + size.width + MARGIN ||
-        p.y >= b.y + b.height + MARGIN ||
-        b.y >= p.y + size.height + MARGIN,
-    );
+  const avoids = (p: Position, b: Box) =>
+    p.x >= b.x + b.width + MARGIN ||
+    b.x >= p.x + size.width + MARGIN ||
+    p.y >= b.y + b.height + MARGIN ||
+    b.y >= p.y + size.height + MARGIN;
+  // 隣の場所は、たいてい同じものにふさがれている。先に調べると、大きな図でも待たせない
+  let blocker = taken[0];
+  const isFree = (p: Position) => {
+    if (blocker && !avoids(p, blocker)) return false;
+    const found = taken.find((b) => !avoids(p, b));
+    blocker = found ?? blocker;
+    return found === undefined;
+  };
   for (let ring = 0; ; ring++) {
     let best: { p: Position; far: number } | undefined;
     for (let i = -ring; i <= ring; i++) {
@@ -250,7 +255,10 @@ export function placeNew(model: Model, near: string | undefined, otherwise: Posi
 /** これより多くを一度に足すときは、1 つずつ場所を探さず、まとめて並べる */
 const MANY = 50;
 
-/** まとめて足した、配置のないものを置く。置いてあるものは動かさない */
+/**
+ * 配置のないものを置く。置いてあるものは動かさない。どれにも配置がなければ、全体を自動で並べる。
+ * 開くときも、ほかの変更を反映するときも、選んで取り入れるときも、同じ場所になるように、これを使う
+ */
 export function placeAdded(model: Model): Model {
   const items = itemsOf(model);
   const missing = items.filter((t) => own(model.layout, t.name) === undefined);
@@ -294,6 +302,29 @@ export function placeAdded(model: Model): Model {
     waiting.delete(next);
   }
   return { ...model, layout };
+}
+
+/**
+ * 開いている間に変わったファイルに、位置を補う。shown は、今の図での位置。
+ * ファイルに位置がなくても、今の図にあるものは動かさない。それで済むなら、開き直したときと同じ場所に置く
+ */
+export function placeArrived(file: Model, shown: Model["layout"]): Model {
+  const names = itemsOf(file).map((t) => t.name);
+  const kept = names.flatMap((name): [string, Position][] => {
+    const position = own(shown, name) ?? own(file.layout, name);
+    return position ? [[name, position]] : [];
+  });
+  const missing = names.filter((name) => own(file.layout, name) === undefined);
+  // まとめて並べるほど多ければ、1 つ増えるだけで全体が動くので、試さない
+  if (kept.length < names.length && missing.length <= MANY && missing.length < names.length) {
+    const reopened = placeAdded(file);
+    const stays = kept.every(([name, p]) => {
+      const q = own(reopened.layout, name);
+      return p.x === q?.x && p.y === q.y;
+    });
+    if (stays) return reopened;
+  }
+  return placeAdded({ ...file, layout: Object.fromEntries(kept) });
 }
 
 /** 並べ直す。names が 2 つ以上ならそれだけを、そうでなければ全体を並べる */
@@ -353,19 +384,4 @@ export function align(model: Model, names: readonly string[], how: "left" | "top
     next = along + b[length] + (how === "even" ? gap : MARGIN);
   }
   return { ...model, layout };
-}
-
-/** 配置が一部だけ欠けているモデルを補う。手で書いたファイルや、他のツールが作ったファイルのため */
-export function fillLayout(model: Model): Model {
-  const items = itemsOf(model);
-  const missing = items.filter((t) => !Object.hasOwn(model.layout, t.name));
-  if (missing.length === 0) return model;
-  if (missing.length === items.length) return { ...model, layout: autoLayout(model) };
-  let bottom = 0;
-  for (const t of items) {
-    const p = own(model.layout, t.name);
-    if (p) bottom = Math.max(bottom, p.y + tableSize(model, t, "both").height + GAP_Y * 2);
-  }
-  const added = placeInRows(model, missing, { x: 0, y: bottom }, 2400);
-  return { ...model, layout: { ...model.layout, ...added } };
 }

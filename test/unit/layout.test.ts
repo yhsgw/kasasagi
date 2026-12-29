@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import { parseModel } from "../../src/core/file.ts";
 import { connect, routePath, tableSize, textWidth, visibleRoute } from "../../src/core/geometry.ts";
-import { align, arrange, autoLayout, fillLayout, placeNew } from "../../src/core/layout.ts";
+import { align, arrange, autoLayout, placeAdded, placeNew } from "../../src/core/layout.ts";
 import { emptyModel, itemsOf, type Model, type Table } from "../../src/core/model.ts";
 import { generateModel } from "../generate.ts";
 import { builtinNamesModel, cyclicModel, trickyModel } from "../samples.ts";
@@ -156,11 +156,11 @@ test("親を左、子を右に置く", () => {
 test("足りない配置だけを補い、決まっている配置は動かさない", () => {
   const model = generateModel(20);
   const kept = { table_00003: { x: -500, y: 40 }, table_00004: { x: 900, y: 40 } };
-  const filled = fillLayout({ ...model, layout: { ...kept } });
+  const filled = placeAdded({ ...model, layout: { ...kept } });
   expect(filled.layout).toMatchObject(kept);
   expect(overlaps(filled)).toEqual([]);
-  expect(fillLayout(filled)).toBe(filled);
-  expect(fillLayout(emptyModel("x")).layout).toEqual({});
+  expect(placeAdded(filled)).toBe(filled);
+  expect(placeAdded(emptyModel("x")).layout).toEqual({});
 });
 
 test("線は、近い側面どうしをつなぐ", () => {

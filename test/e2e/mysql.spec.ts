@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import type { Page } from "@playwright/test";
 import { generateDdl } from "../../src/core/dialects/index.ts";
 import { parseModel, serializeModel } from "../../src/core/file.ts";
-import { fillLayout } from "../../src/core/layout.ts";
+import { placeAdded } from "../../src/core/layout.ts";
 import { emptyModel, type Model } from "../../src/core/model.ts";
 import { withDatabase } from "../db/mysql/server.ts";
 import { MARIADB_TARGET, MYSQL_TARGET } from "../db/mysql/target.ts";
@@ -56,7 +56,7 @@ for (const { source, hosts } of [MYSQL_TARGET, MARIADB_TARGET]) {
   const host = hosts[0] as string;
   /** t(x, y) が p(b, a) を参照する */
   const wrongOrder = (keys: ParentKeys): Model =>
-    fillLayout({ ...emptyModel("x", database), ...compositeReference("ba", keys) });
+    placeAdded({ ...emptyModel("x", database), ...compositeReference("ba", keys) });
   const run = (ddl: string) => withDatabase(host, (db) => db.query(ddl));
 
   test(`${label} で、キーと並びの違う参照先を、エラーの文のとおりに作り直すと、DDL が通る`, async ({

@@ -1,7 +1,7 @@
 // 図の上のビュー: 大きさ、自動配置、画像、検索。
 import { expect, test } from "vitest";
 import { shownColumns, tableSize } from "../../src/core/geometry.ts";
-import { arrange, autoLayout, fillLayout, placeNew } from "../../src/core/layout.ts";
+import { arrange, autoLayout, placeAdded, placeNew } from "../../src/core/layout.ts";
 import { emptyModel, type Model, type View } from "../../src/core/model.ts";
 import { buildIndex, search } from "../../src/core/search.ts";
 import { renderSvg } from "../../src/core/svg.ts";
@@ -130,10 +130,10 @@ test("新しいものの場所と、足りない配置と、一部の並べ直�
   expect(placeNew(placed, "monthly", { x: 0, y: 0 }).x).toBeGreaterThan(placed.layout.monthly?.x ?? 0);
 
   const { monthly: _, ...rest } = placed.layout;
-  const filled = fillLayout({ ...placed, layout: rest });
+  const filled = placeAdded({ ...placed, layout: rest });
   expect(overlaps(filled)).toEqual([]);
   expect(filled.layout.customers).toEqual(placed.layout.customers);
-  expect(fillLayout(filled)).toBe(filled);
+  expect(placeAdded(filled)).toBe(filled);
 
   const arranged = arrange(placed, ["orders", "monthly"]);
   expect(overlaps(arranged)).toEqual([]);
