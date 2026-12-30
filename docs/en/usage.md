@@ -38,7 +38,7 @@ kasasagi needs [Node.js](https://nodejs.org/en/download): version 24.15 or later
 |---|---|---|
 | Use it | `npm install -g kasasagi`, then `kasasagi` | `npx kasasagi` |
 | Update to the latest version | `npm install -g kasasagi@latest` | `npx kasasagi@latest` |
-| Use a specific version | `npm install -g kasasagi@0.2.3` | `npx kasasagi@0.2.3` |
+| Use a specific version | `npm install -g kasasagi@0.3.0` | `npx kasasagi@0.3.0` |
 | Stop using it | `npm uninstall -g kasasagi` | Nothing to do (a copy stays in npm's cache) |
 
 - The package name is `kasasagi`. Watch out for other packages with similar names.
