@@ -4,6 +4,16 @@ What changed for users in each version. From 0.2.0 on, each version is described
 
 利用者から見て変わったことを、版ごとに書きます。`0.x` の間は、使い方が変わる変更(引数、終了コード、保存形式、対応する Node.js)で真ん中の数字を、ほかの変更で最後の数字を上げます。
 
+## 0.3.1(unreleased / 未公開)
+
+### English
+
+- “Add view” and the box for filtering by name in the left panel are no longer cut off at the right edge. This happened in both English and Japanese, depending on the font your browser uses.
+
+### 日本語
+
+- 左の欄の「ビューを追加」と「名前で絞り込む」の右端が、図の下に隠れて見切れることがあったのを直しました。ブラウザの表示に使われるフォントによって、日本語でも英語でも起きていました。
+
 ## 0.3.0(2026-12-30)
 
 ### English
