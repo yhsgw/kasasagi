@@ -1,4 +1,4 @@
-// 誤りと注意を、プログラムで読む形にする。check、compare、alter、format の JSON に出すほか、別の入口からも使える。
+// 誤りと注意を、プログラムで読む形にする。check、compare、alter、format、show の JSON に出すほか、別の入口からも使える。
 import type { Language } from "../i18n/languages.ts";
 import { type Message, message, type Text, translator } from "../i18n/message.ts";
 import type { ModelFileError } from "./file.ts";

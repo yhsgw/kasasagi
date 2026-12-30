@@ -50,6 +50,7 @@ text_usage='Usage: ./kasasagi [<file.kasasagi.json or folder> …] [options]
 Commands that do not open the screen:
   ./kasasagi check <file>      Check the design for errors
   ./kasasagi format <file>     Format the file the way saving on the screen does (rewrites it)
+  ./kasasagi show <file>       List the tables and views, or show the contents of the ones you choose
   ./kasasagi ddl <file>        Generate DDL
   ./kasasagi compare <file> …  Compare with a database or another file
   ./kasasagi alter <file> …    Generate SQL that changes the database to match the model (does not run it)
@@ -58,6 +59,7 @@ Commands that do not open the screen:
 text_command_usage='Usage:
   ./kasasagi check   <model> [--strict] [--format text|json]
   ./kasasagi format  <model> [--check] [--format text|json]
+  ./kasasagi show    <model> [--table <name>] [--around <steps>] [--format text|json]
   ./kasasagi ddl     <model> [--output <file>]
   ./kasasagi compare <model> --db [--schema <name>] [--local-db]
   ./kasasagi compare <model> --with <another .kasasagi.json, or a file exported from the database>
@@ -68,6 +70,10 @@ check
 format
   Rewrites the model file in the same layout as saving on the screen
   --check                     Only check, without writing. Exits with 1 if the file is not formatted
+show
+  Lists the tables and views. The file is not changed
+  --table <name>              Show the contents as written in the file (repeatable)
+  --around <steps>            Also show what is connected by foreign keys and view references, up to that many steps (default: 0)
 compare
   --db                        Compare with the database set in environment variables (such as PGHOST or MYSQL_HOST). Nothing is written to the database
   --schema <name>             Schema to compare (PostgreSQL only. Default: the schema in the model)

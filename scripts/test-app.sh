@@ -131,7 +131,7 @@ for kind in mysql mariadb; do
 done
 echo "OK: DB の種類ごとの環境変数"
 
-# ここから、check、ddl、compare、alter、format のコマンド
+# ここから、check、ddl、compare、alter、format、show のコマンド
 expect_code() { # 引数: 終了コード 引数…。出力は $work/out と $work/err に残す
   local expected=$1 actual=0
   shift
@@ -175,7 +175,7 @@ grep -q himitsu "$work/out" "$work/err" && fail "断る文に値が出る"
 
 # docker に渡す引数。接続しないコマンドは、ネットワークも接続情報も使わない
 cp examples/shop.kasasagi.json "$work/a.kasasagi.json"
-for command in "check $work/a.kasasagi.json" "ddl $work/a.kasasagi.json" "format $work/a.kasasagi.json --check" "format --check $work/a.kasasagi.json" "compare $work/a.kasasagi.json --with $work/a.kasasagi.json"; do
+for command in "check $work/a.kasasagi.json" "ddl $work/a.kasasagi.json" "format $work/a.kasasagi.json --check" "format --check $work/a.kasasagi.json" "show $work/a.kasasagi.json" "show $work/a.kasasagi.json --table orders --around 1 --format json" "compare $work/a.kasasagi.json --with $work/a.kasasagi.json"; do
   # shellcheck disable=SC2086
   out=$(passed $command)
   case "$out" in *"--network none"*) ;; *) fail "ネットワークにつながる: $command" ;; esac
@@ -221,11 +221,17 @@ out=$(passed alter "$work/a.kasasagi.json" --db --format json \
 for given in "--include=column:t.\"it's \$HOME\"" '--include=table:"a\u003a//b"' '--rename="-a"="b c"' --format=json; do
   printf '%s\n' "$out" | grep -qxF -- "$given" || fail "alter に渡らない指定: $given"
 done
+out=$(passed show "$work/a.kasasagi.json" --table "it's \$HOME" --table -a --around -1)
+for given in "--table=it's \$HOME" --table=-a --around=-1; do
+  printf '%s\n' "$out" | grep -qxF -- "$given" || fail "show に渡らない指定: $given"
+done
 printf '#!/bin/sh\n[ "$1" = run ] && echo "$@"\nexit 0\n' >"$work/bin/docker"
 # そのコマンドにない指定は、起動する前に断る
 for command in "alter $work/a.kasasagi.json --db --accept x" "alter $work/a.kasasagi.json --with $work/a.kasasagi.json" \
   "compare $work/a.kasasagi.json --db --include x" "ddl $work/a.kasasagi.json --include x" \
   "format $work/a.kasasagi.json --db" "format $work/a.kasasagi.json --local-db" "format $work/a.kasasagi.json --output $work/x" \
+  "show $work/a.kasasagi.json --db" "show $work/a.kasasagi.json --local-db" "show $work/a.kasasagi.json --output $work/x" "show $work/a.kasasagi.json --check" \
+  "check $work/a.kasasagi.json --table x" "compare $work/a.kasasagi.json --db --around 1" \
   "check $work/a.kasasagi.json --check" "format $work/other.kasasagi.json" "format $work/none.kasasagi.json" \
   "check $work/a.kasasagi.json --db" "ddl $work/a.kasasagi.json --db" "compare $work/a.kasasagi.json --db --output $work/x"; do
   # shellcheck disable=SC2086
@@ -253,6 +259,19 @@ expect_code 1 compare "$model" --with "$work/b.kasasagi.json" --accept table:ord
 [ -O "$work/設計, 1/shop.kasasagi-reviewed.json" ] || fail "確認済みの記録を書けない"
 expect_code 1 compare "$model" --with "$work/b.kasasagi.json"
 grep -q '確認済みの 1 件' "$work/out" || fail "確認済みの記録を読まない"
+cmp -s examples/shop.kasasagi.json "$model" || fail "モデルが書き換わっている"
+
+# 一部だけを読む。知らせのほかの行は、ファイルにそのままある
+expect_code 0 show "$model"
+grep -qxF '  "orders" "注文" 4' "$work/out" || fail "一覧が出ない"
+expect_code 0 show "$model" --table orders --around 1
+[ ! -s "$work/err" ] || fail "成功したのに、標準エラーに何かが出る"
+[ "$(grep -c '^ ' "$work/out")" -gt 20 ] || fail "中身が出ない"
+grep '^ ' "$work/out" | grep -vxFf "$model" && fail "ファイルと違う行が出る"
+expect_code 2 show "$model" --table order
+grep -q '近い名前: "orders"' "$work/err" || fail "近い名前が出ない"
+expect_code 2 show "$model" --table orders --around -1
+grep -q '0 以上の整数' "$work/err" || fail "--around の値を断らない"
 cmp -s examples/shop.kasasagi.json "$model" || fail "モデルが書き換わっている"
 
 # 整える。書き換えるのは、そのファイルだけ

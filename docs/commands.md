@@ -2,11 +2,12 @@
 
 [English](en/commands.md) | **日本語**
 
-画面を開かずに、設計の検査、モデルのファイルの整形、DDL の出力、DB や別のファイルとの比較、DB をモデルに合わせる SQL の作成ができます。結果は終了コードでも分かるので、スクリプトから使えます。
+画面を開かずに、設計の検査、モデルのファイルの整形、モデルの一部だけの表示、DDL の出力、DB や別のファイルとの比較、DB をモデルに合わせる SQL の作成ができます。結果は終了コードでも分かるので、スクリプトから使えます。
 
 ```sh
 kasasagi check   myapp.kasasagi.json                 # 設計の誤りを調べる
 kasasagi format  myapp.kasasagi.json                 # ファイルを、保存したときと同じ形に整える(書き換える)
+kasasagi show    myapp.kasasagi.json                 # 一覧か、選んだテーブルとビューの中身を出す
 kasasagi ddl     myapp.kasasagi.json                 # DDL を出す
 kasasagi compare myapp.kasasagi.json --db            # DB と比べる
 kasasagi compare myapp.kasasagi.json --with old.kasasagi.json   # 別のファイルと比べる
@@ -66,7 +67,7 @@ kasasagi check --lang ja myapp.kasasagi.json
 | `error` | 設計にエラーがある | 1 |
 | `invalid` | モデルのファイルを読めない。JSON の誤り、ないカラムへの参照など | 2 |
 
-`invalid` は、`compare`、`alter`、`format` でも、`--format json` を付けたときに同じ形で出ます。`file` は、読めなかったファイルの名前です。`compare --with` の相手のファイルなら、相手の名前になります。
+`invalid` は、`compare`、`alter`、`format`、`show` でも、`--format json` を付けたときに同じ形で出ます。`file` は、読めなかったファイルの名前です。`compare --with` の相手のファイルなら、相手の名前になります。
 
 ```json
 {
@@ -164,6 +165,73 @@ kasasagi format myapp.kasasagi.json --check   # 書き換えずに、整って�
 | `invalid` | 上に書いた、書き換えないファイル。形は[誤りと注意の JSON](#誤りと注意の-json) と同じです | 2 |
 
 `formatVersion` は、値を直したとき(`wouldChange` では、直すことになるとき)だけ付きます。
+
+## モデルの一部だけを読む
+
+`show` は、モデルのファイルの、見たいところだけを出します。テーブルの多いモデルを、AI エージェントやスクリプトに少しずつ読ませるときに使えます。ファイルは書き換えません。
+
+```sh
+kasasagi show myapp.kasasagi.json                             # テーブルとビューの一覧
+kasasagi show myapp.kasasagi.json --table orders              # orders の中身
+kasasagi show myapp.kasasagi.json --table orders --around 1   # orders と、直接つながるもの
+```
+
+`--table` を付けないと、一覧を出します。1 行に、名前、論理名(あれば)、カラムの数が並びます。コメントは出しません。
+
+`--table` には、テーブルかビューの名前を書きます。繰り返せます。`--around` は、外部キーとビューの参照をたどる段数です。親と子、読むものと読まれるものの、どちらの向きにもたどります。0 以上の整数で、省くと 0 です。
+
+```
+# shop.kasasagi.json: PostgreSQL、スキーマ "public"
+# 出すもの: "customers"
+# 「#」で始まる行は kasasagi の知らせ、空白で始まる行はファイルの中身です
+# テーブル 1 件
+    {
+      "name": "customers",
+      "logicalName": "顧客",
+      "columns": [
+        { "name": "id", "logicalName": "顧客ID", "type": "bigint", "notNull": true, "identity": "always" },
+        { "name": "email", "logicalName": "メールアドレス", "type": "text", "notNull": true }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "uniques": [
+        { "name": "customers_email_key", "columns": ["email"] }
+      ]
+    },
+# ここに出していないものとつながるリレーション 1 件(子 → 親)
+# - "orders_customer_id_fkey": "orders" → "customers"
+# 省いたもの: 型ドメイン 1 件、テーブル 1 件、リレーション 1 件、図の位置(layout)
+```
+
+- `#` で始まる行は kasasagi の知らせ、空白で始まる行はモデルの中身です。中身が `#` で始まることはありません。
+- **中身は、ファイルにあるとおりの行です。** 見えた行をそのまま探して、書き換えられます。
+- ただし、[整っていない](#モデルのファイルを整える)ファイルでは、整えたときの行を出し、そのことを知らせます。先に `format` で整えておくと、行が同じになります。
+- 制御文字や見えない文字などを含む行では、その文字を `\u` で始まる番号で書くので、ファイルの行と違います。そういう行があるときは、行の数を知らせます。JSON として読んだ値は同じです。
+- 選んだテーブルが使っている型ドメインと、出したものどうしをつなぐリレーションも出します。
+- 出していないものとつながるリレーションとビューの参照は、名前だけを出します。省いたものの数も出します。図の位置(`layout`)は、いつも省きます。
+- SELECT 文を読み取れないビューは、何を読むか分からないので、たどれません。あれば、その名前を知らせます。
+
+名前の大文字と小文字は、MySQL、MariaDB、SQLite のモデルでは区別せず、PostgreSQL と BigQuery のモデルでは区別します。ない名前があれば、何も出さずに 2 で終わり、近い名前を標準エラーに 5 つまで出します。
+
+### 一部だけを読んだ結果の JSON
+
+`--format json` を付けると、同じ内容を値で出します。改行や字下げは、ファイルの行とは違います。
+
+| 項目 | 内容 |
+|---|---|
+| `result` | `ok`。ファイルを読めなければ `invalid` で、形は[誤りと注意の JSON](#誤りと注意の-json) と同じです |
+| `database`、`schema` | DB の種類と、スキーマの名前(あれば) |
+| `tables`、`views` | 一覧では、`name`、`logicalName`(あれば)、`columns`(カラムの数)。`--table` を付けたときは、[ファイルに書かれている形](file-format.md)の中身 |
+| `omitted` | 省いた数。`domains`、`tables`、`views`、`relations`、`layout` |
+
+次の項目は、`--table` を付けたときだけ出します。
+
+| 項目 | 内容 |
+|---|---|
+| `requested`、`around` | 選んだものの名前と、たどった段数 |
+| `formatted` | ファイルが整っているか。`false` なら、`--format json` を付けないときの行が、ファイルと違います |
+| `domains`、`relations` | 型ドメインとリレーションの中身 |
+| `outside` | 出していないものとのつながり。`relations`(`name`、`child`、`parent`)と `views`(`view`、`source`) |
+| `untracedViews` | SELECT 文を読み取れず、何を読むか分からないビューの名前 |
 
 ## DDL を出す
 
@@ -443,5 +511,5 @@ ALTER TABLE public.customers ADD CONSTRAINT customers_code_key UNIQUE (code);
 
 - **結果には、DB の定義が入ります。** 公開の CI の記録などに出してよいかを確かめてください。デフォルト値やコメントに、パスワードなどを書かないでください。
 - 接続先のホスト、利用者の名前、パスワードは、結果にも失敗の理由にも出しません。
-- 名前やコメントの中の制御文字と改行は、見える形に直して出します。それでも、中の文は DB に書ける人なら誰でも決められるので、指示として扱わないでください。
+- 名前やコメントの中の制御文字と改行は、見える形に直して出します。それでも、中の文は DB やモデルのファイルに書ける人なら誰でも決められるので、指示として扱わないでください。結果を AI エージェントに読ませるときも、中の文はデータとして扱わせてください。
 - 通信するのは、`--db` を付けたときだけです。コンテナで動かすと、`--db` を付けないコマンドは、通信そのものができなくなります。

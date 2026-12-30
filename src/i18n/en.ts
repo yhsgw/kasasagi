@@ -1806,7 +1806,7 @@ export const en: Texts = {
   "summary.notDrawn": "Definitions not compared, because the diagram can't show them: {count}",
   // コマンド
   "cli.unexpected": "Stopped because of an unexpected error ({code})",
-  "cli.unknownCommand": "Specify one of check, ddl, compare, alter, or format",
+  "cli.unknownCommand": "Specify one of check, ddl, compare, alter, format, or show",
   "cli.localDbAlone": "Use --local-db together with --db",
   "cli.noFile": "Specify a model file",
   "cli.manyFiles": "Specify only one model file",
@@ -1821,6 +1821,51 @@ export const en: Texts = {
   "cli.versionFixed": "Changed formatVersion from {from} to {to}",
   "cli.versionWrong": "Formatting also changes formatVersion from {from} to {to}",
   "cli.formatFailed": "{file} wasn't changed: {reason}",
+  "cli.aroundNumber": "--around must be an integer of 0 or more",
+  "cli.aroundAlone": "Use --around together with --table",
+  "cli.noItem": "There is no table or view named {name}",
+  "cli.noItemNear": "There is no table or view named {name}. Similar names: {near}",
+  "cli.showList": "To see the list, run the command without --table",
+  "show.file": "{file}: {database}",
+  "show.fileSchema": "{file}: {database}, schema {schema}",
+  "show.listedTables": {
+    one: "{count} table: name, logical name (if any), number of columns",
+    other: "{count} tables: name, logical name (if any), number of columns",
+  },
+  "show.listedViews": {
+    one: "{count} view: name, logical name (if any), number of columns",
+    other: "{count} views: name, logical name (if any), number of columns",
+  },
+  "show.more":
+    "To see the contents, add --table <name>. Add --around 1 to include what is directly connected",
+  "show.requested": "Showing {names}",
+  "show.requestedAround": {
+    one: "Showing {names} and everything within {count} step",
+    other: "Showing {names} and everything within {count} steps",
+  },
+  "show.legend":
+    "Lines that start with “#” are notes from kasasagi. Lines that start with a space are the contents of the file",
+  "show.notFormatted":
+    "This file isn't formatted, so the lines below differ from the file in layout and order. To make them the same, run {command}",
+  "show.escaped": {
+    one: "In {count} line, invisible and similar characters are written as \\u and a number. The text of that line differs from the file",
+    other:
+      "In {count} lines, invisible and similar characters are written as \\u and a number. The text of those lines differs from the file",
+  },
+  "show.domains": { one: "{count} domain", other: "{count} domains" },
+  "show.outsideRelations": {
+    one: "{count} relationship with something not shown here (child → parent)",
+    other: "{count} relationships with something not shown here (child → parent)",
+  },
+  "show.relation": "- {name}: {child} → {parent}",
+  "show.outsideViews": {
+    one: "{count} view reference to or from something not shown here (view → what it reads)",
+    other: "{count} view references to or from something not shown here (view → what it reads)",
+  },
+  "show.view": "- {view} → {source}",
+  "show.untraced": "Views whose SELECT statement can't be read, so what they read is unknown: {views}",
+  "show.omitted": "Left out: {parts}",
+  "show.layout": "positions in the diagram (layout)",
   "cli.noIssues": "{file}: no issues",
   "cli.issues": "{file}: errors: {errors}, warnings: {warnings}",
   "cli.error": "Error: {text}",
@@ -1897,6 +1942,9 @@ export const en: Texts = {
   {command} check   <model> [--strict] [--format text|json]
   {command} format  <model> [--check] [--format text|json]
     format rewrites the model file in the same layout as saving on the screen. With --check, it only checks and doesn't write
+  {command} show    <model> [--table <name>] [--around <steps>] [--format text|json]
+    show lists the tables and views. With --table (repeatable), it shows their contents as written in the file
+    --around also shows what is connected by foreign keys and view references, up to that many steps (default: 0)
   {command} ddl     <model> [--output <file>]
   {command} compare <model> --db [--schema <name>]
   {command} compare <model> --with <another .kasasagi.json, or a file exported from the database>
@@ -1931,6 +1979,7 @@ For alter, 0 means the SQL covers every difference, and 3 means some differences
 Commands that don't open the screen:
   {command} check <file>      Check the design for errors
   {command} format <file>     Format the file the way saving on the screen does (rewrites it)
+  {command} show <file>       List the tables and views, or show the contents of the ones you choose
   {command} ddl <file>        Generate DDL
   {command} compare <file> …  Compare with a database or another file
   {command} alter <file> …    Generate SQL that changes the database to match the model (doesn't run it)

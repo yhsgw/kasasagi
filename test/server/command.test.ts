@@ -223,7 +223,7 @@ describe("終了コード", () => {
 describe("コマンドの名前", () => {
   const source = (path: string) => readFileSync(join(import.meta.dirname, "../..", path), "utf8");
   test("3 つの入り口でそろっている。漏れると、画面の起動として扱われる", () => {
-    expect(COMMAND_NAMES).toEqual(["check", "ddl", "compare", "alter", "format"]);
+    expect(COMMAND_NAMES).toEqual(["check", "ddl", "compare", "alter", "format", "show"]);
     const packaged = source("packaging/bin/kasasagi.js").match(/^var isCommand = (\[.*\])\.indexOf/m)?.[1];
     expect(JSON.parse(packaged ?? "[]")).toEqual(COMMAND_NAMES);
     const script = source("kasasagi").match(/^case "\$\{1:-\}" in (.*)\) run_command "\$@" ;; esac$/m)?.[1];
@@ -279,7 +279,7 @@ describe("コンテナを使わないときの引数", () => {
     // --local-db を付けて起動すると、空の値になる
     const inside = help({ KASASAGI_IN_CONTAINER: "" });
     expect(inside).toMatch(/^ {2}\.\/kasasagi check/m);
-    expect(inside).not.toMatch(/(?<!\.\/)kasasagi (check|ddl|compare|alter|format) /);
+    expect(inside).not.toMatch(/(?<!\.\/)kasasagi (check|ddl|compare|alter|format|show) /);
   });
 });
 

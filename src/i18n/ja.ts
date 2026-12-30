@@ -1667,7 +1667,7 @@ export const ja = {
   "summary.notDrawn": "図にできないので、比べていない定義 {count} 件",
   // コマンド
   "cli.unexpected": "思わぬ失敗で終わりました({code})",
-  "cli.unknownCommand": "check、ddl、compare、alter、format のどれかを指定してください",
+  "cli.unknownCommand": "check、ddl、compare、alter、format、show のどれかを指定してください",
   "cli.localDbAlone": "--local-db は --db と一緒に使ってください",
   "cli.noFile": "モデルのファイルを指定してください",
   "cli.manyFiles": "モデルのファイルは 1 つだけ指定してください",
@@ -1682,6 +1682,32 @@ export const ja = {
   "cli.versionFixed": "formatVersion を {from} から {to} に直しました",
   "cli.versionWrong": "formatVersion も {from} から {to} に直ります",
   "cli.formatFailed": "{file} は書き換えていません: {reason}",
+  "cli.aroundNumber": "--around には、0 以上の整数を指定してください",
+  "cli.aroundAlone": "--around は --table と一緒に使ってください",
+  "cli.noItem": "{name} という名前のテーブルもビューもありません",
+  "cli.noItemNear": "{name} という名前のテーブルもビューもありません。近い名前: {near}",
+  "cli.showList": "--table を付けずに動かすと、一覧が見られます",
+  // show の結果。出すときに、行の初めに # を付ける
+  "show.file": "{file}: {database}",
+  "show.fileSchema": "{file}: {database}、スキーマ {schema}",
+  "show.listedTables": "テーブル {count} 件。名前、論理名(あれば)、カラムの数",
+  "show.listedViews": "ビュー {count} 件。名前、論理名(あれば)、カラムの数",
+  "show.more": "中身は、--table <名前> で見られます。--around 1 を足すと、直接つながるものも出します",
+  "show.requested": "出すもの: {names}",
+  "show.requestedAround": "出すもの: {names} と、そこから {count} 段までつながるもの",
+  "show.legend": "「#」で始まる行は kasasagi の知らせ、空白で始まる行はファイルの中身です",
+  "show.notFormatted":
+    "このファイルは整っていないので、下の行の書き方と並びは、ファイルと違います。{command} で整えると、同じになります",
+  "show.escaped":
+    "見えない文字などを \\u で始まる番号で書いた行が {count} 行あります。その行の文字は、ファイルと違います",
+  "show.domains": "型ドメイン {count} 件",
+  "show.outsideRelations": "ここに出していないものとつながるリレーション {count} 件(子 → 親)",
+  "show.relation": "- {name}: {child} → {parent}",
+  "show.outsideViews": "ここに出していないものとつながるビューの参照 {count} 件(ビュー → 読むもの)",
+  "show.view": "- {view} → {source}",
+  "show.untraced": "SELECT 文を読み取れず、何を読むか分からないビュー: {views}",
+  "show.omitted": "省いたもの: {parts}",
+  "show.layout": "図の位置(layout)",
   "cli.noIssues": "{file}: 誤りはありません",
   "cli.issues": "{file}: エラー {errors} 件、注意 {warnings} 件",
   "cli.error": "エラー {text}",
@@ -1753,6 +1779,9 @@ export const ja = {
   {command} check   <モデル> [--strict] [--format text|json]
   {command} format  <モデル> [--check] [--format text|json]
     format は、モデルのファイルを、画面で保存したときと同じ形に書き換える。--check を付けると、書き換えずに調べる
+  {command} show    <モデル> [--table <名前>] [--around <段数>] [--format text|json]
+    show は、テーブルとビューの一覧を出す。--table(繰り返し可)を付けると、その中身を、ファイルに書かれている形で出す
+    --around は、外部キーとビューの参照を、その段数までたどって、つながるものも出す(既定は 0)
   {command} ddl     <モデル> [--output <ファイル>]
   {command} compare <モデル> --db [--schema <名前>]
   {command} compare <モデル> --with <別の .kasasagi.json か、DB から書き出したファイル>
@@ -1787,6 +1816,7 @@ alter では、0 は違いのすべてを SQL にした、3 は SQL に含めて
 画面を開かずに使うコマンド:
   {command} check <ファイル>      設計の誤りを調べる
   {command} format <ファイル>     ファイルを、保存したときと同じ形に整える(書き換える)
+  {command} show <ファイル>       一覧か、選んだテーブルとビューの中身を出す
   {command} ddl <ファイル>        DDL を出す
   {command} compare <ファイル> …  DB や別のファイルと比べる
   {command} alter <ファイル> …    DB をモデルに合わせる SQL を出す(DB には流さない)
