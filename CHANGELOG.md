@@ -4,7 +4,7 @@ What changed for users in each version. From 0.2.0 on, each version is described
 
 利用者から見て変わったことを、版ごとに書きます。`0.x` の間は、使い方が変わる変更(引数、終了コード、保存形式、対応する Node.js)で真ん中の数字を、ほかの変更で最後の数字を上げます。
 
-## 0.3.1(unreleased / 未公開)
+## 0.3.1(2026-12-30)
 
 ### English
 
