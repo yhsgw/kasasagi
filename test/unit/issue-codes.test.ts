@@ -2,8 +2,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { findIssues } from "../../src/core/dialects/index.ts";
-import { ModelFileError, readModelText } from "../../src/core/file.ts";
-import { formatModel } from "../../src/core/format.ts";
+import { ModelFileError, readModelFile } from "../../src/core/file.ts";
 import { ISSUE_CODES, type IssueCode } from "../../src/core/issue-codes.ts";
 import { type ReportedIssue, reportDesign, reportInvalid } from "../../src/core/issue-report.ts";
 import { type Database, emptyModel, FORMAT_VERSION } from "../../src/core/model.ts";
@@ -20,7 +19,7 @@ import { REJECTED_MATERIALIZED, REJECTED_VIEWS, shopTables } from "../view-sampl
 function report(raw: unknown, language: Language = "ja"): ReportedIssue[] {
   const text = typeof raw === "string" ? raw : JSON.stringify(raw);
   try {
-    const { model, raw } = readModelText(text);
+    const { model, raw } = readModelFile(new TextEncoder().encode(text));
     return reportDesign(model, raw, findIssues(model), language);
   } catch (e) {
     if (e instanceof ModelFileError) return reportInvalid(e, "x", language).issues;
@@ -191,15 +190,15 @@ test.each(EXAMPLES.map((e) => [e[0], e[1], e] as const))(
     if (pointer !== undefined) expect(follow(raw, pointer)).toEqual(value);
   },
 );
-/** format だけが出す符号。詳しい例は test/server/format.test.ts にある */
-const FORMAT_ONLY: [IssueCode, content: Uint8Array][] = [
+/** 値にすると消えるので、ファイルの中身で示す例。詳しくは test/server/format.test.ts と strict-read.test.ts にある */
+const LOST_IF_READ: [IssueCode, content: Uint8Array][] = [
   ["notUtf8", new Uint8Array([0x22, 0xff, 0x22])],
   ["duplicateProperty", new TextEncoder().encode('{ "format": "kasasagi", "a": 1, "a": 1 }')],
 ];
-test.each(FORMAT_ONLY)("format だけ: %s", (code, content) => {
+test.each(LOST_IF_READ)("読むと消える内容: %s", (code, content) => {
   for (const language of LANGUAGES) {
     try {
-      formatModel(content);
+      readModelFile(content);
     } catch (e) {
       const { issues } = reportInvalid(e as ModelFileError, "x", language);
       expect(issues).toMatchObject([{ code, line: 1, column: expect.any(Number) }]);
@@ -210,7 +209,7 @@ test.each(FORMAT_ONLY)("format だけ: %s", (code, content) => {
   }
 });
 test("すべての符号に、例がある", () => {
-  expect([...new Set([...EXAMPLES, ...FORMAT_ONLY].map(([code]) => code))].sort()).toEqual(
+  expect([...new Set([...EXAMPLES, ...LOST_IF_READ].map(([code]) => code))].sort()).toEqual(
     [...ISSUE_CODES].sort(),
   );
 });

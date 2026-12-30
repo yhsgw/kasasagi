@@ -121,17 +121,12 @@ test("--table は繰り返せる。1,000 テーブルでも、出した行はす
   expect(body).toContain('      "name": "view_00002",');
 });
 
-/** 論理名の 1 文字だけが、UTF-8 として正しくない */
-const invalidUtf8 = Buffer.from(example.replace('"注文"', '"\u0001"')).map((b) => (b === 1 ? 0xff : b));
-
 describe("整っていないファイル", () => {
   test.each([
     ["1 行に書いたもの", JSON.stringify(JSON.parse(example))],
     ["改行が CRLF", example.replaceAll("\n", "\r\n")],
     ["空白だけが違う", example.replace('"name": "orders"', '"name":  "orders"')],
     ["先頭に BOM がある", `\ufeff${example}`],
-    ["UTF-8 でない文字がある。check と同じく読める", invalidUtf8],
-    ["同じ項目の重複。check と同じく読める", example.replace("{", '{ "name": "x",')],
   ])("%s なら、行が違うことを知らせる", async (_, text) => {
     const path = save(text);
     const { code, out } = await show(path, "--table", "orders");

@@ -36,6 +36,8 @@ export interface OpenedModel {
   database: Database | undefined;
   /** 一度はあったファイルか。なくなったことと、まだないことを分ける */
   existed: boolean;
+  /** このサーバーが、最後に読めたか、書いた版 */
+  readable?: string;
 }
 
 export interface Listed {

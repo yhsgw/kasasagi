@@ -66,7 +66,7 @@ The language changes only text for people to read. Exit codes, the values that p
 | `ok` | No errors or warnings | 0 |
 | `warning` | Only warnings | 0, or 1 with `--strict` |
 | `error` | The design has errors | 1 |
-| `invalid` | The model file can't be read: for example, broken JSON or a reference to a column that doesn't exist | 2 |
+| `invalid` | The model file can't be read: for example, broken JSON, a property written more than once, or a reference to a column that doesn't exist | 2 |
 
 With `--format json`, `compare`, `alter`, `format`, and `show` output `invalid` in the same format. `file` is the name of the file that couldn't be read. If that is the file given to `compare --with`, it is the name of that file.
 
@@ -132,13 +132,8 @@ Only the way the file is written changes: the order, line breaks and spaces, def
 
 For these files, the command exits with 2 without rewriting them, with or without `--check`.
 
-- **A model that can't be read**: one that `check` reports as `invalid`, unless the only problem is that the value of `formatVersion` doesn't fit.
-- **A file with the same property more than once** (`duplicateProperty`). Formatting would keep only the last one and lose what came before it. This applies even if the values are the same. Decide which one to keep, and delete the other.
-- **A file with text that isn't valid UTF-8** (`notUtf8`). Formatting would damage that text beyond recovery. Open the file in its original encoding, and then save it as UTF-8.
-
-`check` doesn't report the last two.
-
-The command also stops, as for a model that can't be read, if `layout` still has a position for a table that doesn't exist. If the table was renamed and `layout` wasn't updated, its position would be lost. Change it to the new name, or delete it.
+- **A model that can't be read**: one that `check` reports as `invalid`, unless the only problem is that the value of `formatVersion` doesn't fit. This includes [files with the same property more than once, and files with text that isn't valid UTF-8](file-format.md#files-that-cant-be-read).
+- **A model whose `layout` still has a position for a table that doesn't exist.** `check` reports this as `invalid` too. If the table was renamed and `layout` wasn't updated, formatting would lose its position. Change it to the new name, or delete it.
 
 On the other hand, if a table has no position in `layout`, `format` doesn't add one. The screen [chooses a position](file-format.md#when-positions-are-missing) when it opens the file, and writes it when you save. So for a file with missing positions, the results of `format` and of saving on the screen differ in `layout`.
 

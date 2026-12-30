@@ -84,9 +84,8 @@ function after(text: string, start: TextPosition = { line: 1, column: 1 }): Text
   return { line: start.line + lines.length - 1, column: column + (lines.length > 1 ? 1 : start.column) };
 }
 
-/** UTF-8 として読めない、初めの場所。すべて読めれば undefined */
-export function unreadablePosition(content: Uint8Array): TextPosition | undefined {
-  const text = new TextDecoder("utf-8", { ignoreBOM: true }).decode(content);
+/** UTF-8 として読めない、初めの場所。すべて読めれば undefined。text は、content を BOM も残して文字にしたもの */
+export function unreadablePosition(content: Uint8Array, text: string): TextPosition | undefined {
   let [at, byte] = [0, 0];
   for (;;) {
     // 読めないところは U+FFFD になる。もとから U+FFFD が書かれていることもあるので、元の値と比べる

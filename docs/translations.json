@@ -16,12 +16,12 @@
     "ja": "091953e498f5e465"
   },
   "commands": {
-    "en": "1d71a19856afc0ef",
-    "ja": "2dc0bfa20863279a"
+    "en": "137b3646276c08ae",
+    "ja": "fb4ca8fcc62ba293"
   },
   "issue-codes": {
-    "en": "eef7c9610d93ef4e",
-    "ja": "8820d52d15192f30"
+    "en": "79064ba57b7c42ab",
+    "ja": "ee30e5300ca1ca2d"
   },
   "safe-changes": {
     "en": "e273cc9dac816648",
@@ -36,12 +36,12 @@
     "ja": "37bf8b0857c8b5b4"
   },
   "file-format": {
-    "en": "2ba63c01c285e0b1",
-    "ja": "19401300a98df9b5"
+    "en": "900e3cd2bb9cc698",
+    "ja": "08244bee250f4086"
   },
   "design": {
-    "en": "11715e000234cc94",
-    "ja": "9d47ac931f65d58a"
+    "en": "ea213a0860d68e3d",
+    "ja": "e3b3a72f9604c224"
   },
   "databases/bigquery": {
     "en": "ebbe443c2802b4e5",

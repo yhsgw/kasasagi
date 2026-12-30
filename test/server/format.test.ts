@@ -374,7 +374,7 @@ const COLUMN = '{ "name": "id", "type": "integer" }';
 const withTables = (tables: string, more = "") =>
   `{ "format": "kasasagi", "formatVersion": 1, "name": "m", "database": "postgresql", "schema": "public",\n"tables": ${tables}${more} }`;
 
-describe("整えると消える内容があれば、書き換えずに 2 で終わる", () => {
+describe("読むと消える内容があれば、書き換えずに 2 で終わる", () => {
   const issueOf = async (content: string | Uint8Array) => {
     const path = save(content);
     let issues: InvalidFile["issues"] = [];
@@ -450,7 +450,7 @@ describe("整えると消える内容があれば、書き換えずに 2 で終�
     );
     expect(await command("format", path)).toEqual({
       ...{ code: 2, out: "" },
-      err: "同じ項目が 2 回以上書かれているところがあります。整えると片方の内容が消えるので、書き換えませんでした\n  tables[0](t).columns[0](id).type: 3 行目の 36 文字目に、同じ項目がもう一度書かれています。どちらかを消してください\n",
+      err: "同じ項目が 2 回以上書かれているところがあります。どちらを使うか決められないので、読めません\n  tables[0](t).columns[0](id).type: 3 行目の 36 文字目に、同じ項目がもう一度書かれています。どちらかを消してください\n",
     });
   });
 
@@ -497,11 +497,11 @@ describe("整えると消える内容があれば、書き換えずに 2 で終�
     }
   });
 
-  test("check と画面の動きは変わらない", async () => {
+  test("check と同じ結果になる", async () => {
     for (const content of [withTables("[]", ', "tables": []'), bytes(start, 0x8e, 0xf3)]) {
       const path = save(content);
-      expect((await command("check", path)).err).toBe("");
-      await savedOnScreen(path);
+      for (const more of [[], JSON_FORMAT])
+        expect(await command("format", path, ...more)).toEqual(await command("check", path, ...more));
     }
   });
 });

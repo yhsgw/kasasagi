@@ -4,7 +4,7 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import * as z from "zod";
-import { ModelFileError, parseModel, serializeModel, validateModel } from "../core/file.ts";
+import { ModelFileError, readModelFile, serializeModel, validateModel } from "../core/file.ts";
 import { DATABASES, emptyModel } from "../core/model.ts";
 import { type Message, message, type Text } from "../i18n/message.ts";
 import { hideConnection, ImportError } from "./import/connection.ts";
@@ -206,12 +206,15 @@ export function createApp(options: AppOptions): Hono {
     "/api/models/:id/model",
     forModel(async (c, opened) => {
       const { store } = opened;
-      const file = await store.read();
+      const file = await store.readContent();
       if (file) opened.existed = true;
       const name = store.fileName.slice(0, -SUFFIX.length) || "model";
       const folder = dirname(opened.path);
-      const model = file ? parseModel(file.text) : emptyModel(name, opened.database);
-      if (file) places.used(opened);
+      const model = file ? readModelFile(file.content).model : emptyModel(name, opened.database);
+      if (file) {
+        opened.readable = file.revision;
+        places.used(opened);
+      }
       return c.json({
         id: opened.id,
         place: places.placeOf(opened.path),
@@ -242,8 +245,14 @@ export function createApp(options: AppOptions): Hono {
       const base = body?.baseRevision;
       if (base !== null && typeof base !== "string") return fail(c, 400, message("server.badRequest"));
       const text = serializeModel(validateModel(body?.model));
+      // 起動し直す前から開いているタブは、今は読めないファイルの版を持っていることがある。読めないものは上書きしない
+      if (base !== null && base !== opened.readable) {
+        const now = await opened.store.readContent();
+        if (now?.revision === base) readModelFile(now.content);
+      }
       const revision = await opened.store.write(text, base);
       opened.existed = true;
+      opened.readable = revision;
       places.used(opened);
       return c.json({ revision });
     }),
