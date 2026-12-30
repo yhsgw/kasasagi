@@ -28,6 +28,10 @@ export function hasRequired(child: Table, r: Relation): boolean {
   );
 }
 
+/** その動作を指定している項目 */
+export const actionField = (r: Relation, action: Relation["onDelete"]): "onDelete" | "onUpdate" =>
+  r.onDelete === action ? "onDelete" : "onUpdate";
+
 export const relationTables = (model: Model, r: Relation) => ({
   parent: model.tables.find((t) => t.name === r.parent.table),
   child: model.tables.find((t) => t.name === r.child.table),

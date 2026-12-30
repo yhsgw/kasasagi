@@ -1,7 +1,7 @@
 {
   "README": {
-    "en": "030ea545b7308074",
-    "ja": "2ab959eea535d5e9"
+    "en": "16b3e53c5e48f94d",
+    "ja": "f0aedba0c6351e19"
   },
   "SECURITY": {
     "en": "e1b9daf0486c5e4c",
@@ -16,16 +16,20 @@
     "ja": "a6d7dcc5d28ca059"
   },
   "commands": {
-    "en": "e6f39610c3834fc8",
-    "ja": "2bf8dc207a686758"
+    "en": "40cf33426f9f0798",
+    "ja": "a28fb853b70792b3"
+  },
+  "issue-codes": {
+    "en": "1644e3fa0b7d830d",
+    "ja": "ed91f1d1f1eed071"
   },
   "safe-changes": {
     "en": "e273cc9dac816648",
     "ja": "653ee11ef3f729b0"
   },
   "ci": {
-    "en": "5ab12af5fbff5058",
-    "ja": "3b315cab327f7dce"
+    "en": "22fc982807e06b61",
+    "ja": "e009cc809e7ac2af"
   },
   "container": {
     "en": "43ecfd8720381243",

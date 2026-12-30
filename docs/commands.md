@@ -31,7 +31,7 @@ CI で使うときの手順と設定の例は、[CI の手引き](ci.md)にあ�
 
 ### 文は版によって変わります
 
-画面やコマンドに出る文は、版によって変わることがあります。JSON でも、`message`、`action`、`reason`、`detail` などの文は、人が読むためのものです。プログラムでは、終了コードと、`result`、`risk`、`code`、`id` を使ってください。
+画面やコマンドに出る文は、版によって変わることがあります。JSON でも、`message`、`action`、`reason`、`detail` などの文は、人が読むためのものです。プログラムでは、終了コードと、`result`、`risk`、`severity`、`code`、`pointer`、`id` を使ってください。
 
 ### 文の言語
 
@@ -53,6 +53,58 @@ kasasagi check --lang ja myapp.kasasagi.json
 ## 設計を検査する
 
 `check` は、実行すると失敗する設計をエラー、確かめたほうがよいものを注意として出します。画面の検査と同じものです。注意だけなら 0 で終わります。`--strict` を付けると、注意だけでも 1 で終わります。`--format json` で JSON にできます。
+
+### 誤りと注意の JSON
+
+モデルを読めたかどうかで、`result` が変わります。**成功したかどうかは、標準出力が空かどうかではなく、終了コードで見てください。**
+
+| `result` | 意味 | 終了コード |
+|---|---|---|
+| `ok` | 誤りも注意もない | 0 |
+| `warning` | 注意だけがある | 0。`--strict` なら 1 |
+| `error` | 設計にエラーがある | 1 |
+| `invalid` | モデルのファイルを読めない。JSON の誤り、ないカラムへの参照など | 2 |
+
+`invalid` は、`compare` と `alter` でも、`--format json` を付けたときに同じ形で出ます。`file` は、読めなかったファイルの名前です。`compare --with` の相手のファイルなら、相手の名前になります。
+
+```json
+{
+  "outputVersion": 1,
+  "result": "invalid",
+  "file": "shop.kasasagi.json",
+  "issues": [
+    {
+      "severity": "error",
+      "code": "unknownColumn",
+      "at": {
+        "relation": "orders_customer_id_fkey",
+        "table": "orders",
+        "column": "cust_id"
+      },
+      "pointer": "/relations/0/child/columns/0",
+      "message": "…"
+    }
+  ]
+}
+```
+
+`issues` の 1 件ずつの項目は、次のとおりです。項目は増えることがあります。
+
+| 項目 | 内容 |
+|---|---|
+| `severity` | `error` か `warning` |
+| `code` | 誤りの種類。[一覧](issue-codes.md)があります。`code` は増えることがあります |
+| `at` | 場所の名前。`table`、`view`、`column`、`relation`、`unique`、`index`、`domain` のうち、当てはまるもの。スキーマの名前のように、当てはまるものがなければ、項目ごと省きます |
+| `pointer` | ファイルの中の場所。[JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901) の形で、名前の中の `~` は `~0`、`/` は `~1` と書きます。空の文字列は、ファイル全体です。必要な項目がないときは、それを書くところを指します |
+| `line`、`column` | JSON として読めないときだけ付く、壊れている場所。`at` と `pointer` は付きません |
+| `table` | 設計の誤りと注意で、テーブルかビューの名前 |
+| `message` | 人が読む文。言語と版によって変わります |
+
+- 名前は、直す前のファイルでは重複していることがあります。場所を 1 つに決めるには、`at` ではなく `pointer` を使ってください。
+- `line` と `column` は 1 から数えます。`column` は、行の初めからの文字の数です。1 文字は Unicode の符号位置 1 つで、タブ、日本語、1 つの符号位置でできた絵文字は、どれも 1 文字です。改行は LF、CRLF、CR のどれでもよく、ファイルの先頭の BOM は数えません。
+- JSON として読めないファイルと、kasasagi のモデルではない JSON では、ファイルの中身を出しません。別のファイルを間違えて渡しても、中身が CI の記録に残らないようにするためです。
+- `compare --with` の相手を、JSON として読めない、またはモデルではないと知らせるのは、名前が `.kasasagi.json` で終わるファイルだけです。
+- ほかの理由で 2 になったとき(指定の誤り、ファイルがない、DB に接続できないなど)は、標準出力には何も出しません。理由は標準エラーに出ます。
 
 ## DDL を出す
 
@@ -171,7 +223,7 @@ JSON の主な項目は次のとおりです。項目は増えることがあり
 
 | 項目 | 内容 |
 |---|---|
-| `result` | `same`、`different`、`review`。終了コードの 0、1、3 に当たります |
+| `result` | `same`、`different`、`review`。終了コードの 0、1、3 に当たります。モデルを読めないときは `invalid` で、[形が違います](#誤りと注意の-json) |
 | `differences` | 違い。`op` は `add`(相手だけにある)、`remove`(モデルだけにある)、`change`、`rename`。`certainty` は `sure`(違い)、`review`(要確認)、`unreadable`(比べられない)。`mine` はモデル、`theirs` は相手の値 |
 | `renameCandidates` | 改名かもしれない組 |
 | `notCompared` | 図にできない定義 |
@@ -321,7 +373,7 @@ ALTER TABLE public.customers ADD CONSTRAINT customers_code_key UNIQUE (code);
 
 | 項目 | 内容 |
 |---|---|
-| `result` | `same` は違いなし、`complete` はすべてを SQL にした、`partial` は含めていない違いが残る |
+| `result` | `same` は違いなし、`complete` はすべてを SQL にした、`partial` は含めていない違いが残る。モデルを読めないときは `invalid` で、[形が違います](#誤りと注意の-json) |
 | `sql` | `--output` で書くものと同じ SQL |
 | `included` | SQL にした変更。`risk` は `safe`、`mayFail`(失敗しうる)、`loses`(失う)。安全でないものには、`reason`(理由)、`checks`(確かめる SELECT 文)、`notes`(SQL の `注意:` と同じ、件数では言えないことと、流した後にすること)が付く |
 | `omitted` | SQL に含めていない変更。`risk` は上の 2 つと `cannot`、`rename`、`unsure`、`outside`。`include` は、含めるために `--include` で指定する id のすべて。含められないものは空 |

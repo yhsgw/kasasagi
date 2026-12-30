@@ -190,6 +190,8 @@ npx --yes kasasagi@0.2.3 compare db/myapp.kasasagi.json --db || status=$?
 [ "$status" = 3 ] || exit "$status"
 ```
 
+If another program reads the output of `--format json`, check the exit code first there too. If a model file can't be read, the exit code is 2, but the reason is still written to standard output as JSON, with `invalid` as the `result`. With a 2 for any other reason, such as a database that can't be reached, nothing is written. For the format and how to find the place of an error, see [Commands](commands.md#json-for-errors-and-warnings).
+
 ### Language of the messages
 
 The example sets English with the `KASASAGI_LANG` environment variable. To get Japanese, set it to `ja`. Without it, you get English in CI, because usually no language is set there. With `LC_ALL=C`, you also get English, whatever `LANG` is.

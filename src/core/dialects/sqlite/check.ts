@@ -1,6 +1,6 @@
 // 設計の誤りを、DDL を流す前に見つける。
 import { type Message, message } from "../../../i18n/message.ts";
-import { type Add, adder, type FoundIssue, within } from "../../issue.ts";
+import { type Add, adder, type FoundIssue, placing, within } from "../../issue.ts";
 import {
   type Column,
   compare,
@@ -10,7 +10,8 @@ import {
   resolveType,
   type Table,
 } from "../../model.ts";
-import { hasRequired, isReferable, relationTables } from "../keys.ts";
+import type { Path } from "../../place.ts";
+import { actionField, hasRequired, isReferable, relationTables } from "../keys.ts";
 import { checkViews } from "../view-check.ts";
 import { affinity, canonicalType, typeError, typeSurprise } from "./types.ts";
 
@@ -26,22 +27,25 @@ export function checkDesign(model: Model): FoundIssue[] {
   // テーブルとインデックスの名前は、DB の中で重複できない。大文字と小文字は区別されない
   const names = new Set<string>();
   const adderOf = (t: Table) => adder(issues, { table: t.name }, t.name);
-  const claim = (name: string, kind: Message, add: Add) => {
-    if (/^sqlite_/i.test(name)) add("error", message("check.sqliteReserved", { kind, name }));
-    if (names.has(key(name))) add("error", message("check.sqliteDuplicate", { kind, name }));
+  const claim = (name: string, kind: Message, add: Add, ...spot: Path) => {
+    const put = placing(add);
+    if (/^sqlite_/i.test(name)) put("error", message("check.sqliteReserved", { kind, name }), ...spot);
+    if (names.has(key(name))) put("error", message("check.sqliteDuplicate", { kind, name }), ...spot);
     names.add(key(name));
   };
-  for (const t of tables) claim(t.name, message("term.table"), adderOf(t));
+  for (const t of tables) claim(t.name, message("term.table"), adderOf(t), "name");
   for (const t of tables) {
     const add = adderOf(t);
     checkTable(model, t, add);
-    for (const i of t.indexes ?? []) claim(i.name, message("term.index"), add);
+    t.indexes?.forEach((index, i) => {
+      claim(index.name, message("term.index"), add, "indexes", i, "name");
+    });
   }
   for (const r of model.relations) {
     checkRelation(model, r, adder(issues, { relation: relationKey(r) }, r.name));
   }
   checkViews(model, issues, ({ view, add }) => {
-    claim(view.name, message("term.view"), add);
+    claim(view.name, message("term.view"), add, "name");
     if (view.columns.length > MAX_COLUMNS)
       add("error", message("check.tooManyColumns", { max: MAX_COLUMNS }));
   });
@@ -56,8 +60,9 @@ function checkTable(model: Model, t: Table, add: Add): void {
     add("warning", message("check.tooManyColumnsD1", { max: MAX_COLUMNS_D1 }));
   }
   const columns = new Set<string>();
-  for (const c of t.columns) {
-    if (columns.has(key(c.name))) add("error", message("check.columnCase", { column: c.name }));
+  for (const [i, c] of t.columns.entries()) {
+    if (columns.has(key(c.name)))
+      placing(add)("error", message("check.columnCase", { column: c.name }), "columns", i, "name");
     columns.add(key(c.name));
     checkColumn(model, t, c, within(add, c.name));
   }
@@ -88,7 +93,7 @@ function checkRelation(model: Model, r: Relation, add: Add): void {
     if (!from || !to) return;
     const [a, b] = [resolveType(model, from), resolveType(model, to)];
     if (affinity(a) !== affinity(b)) {
-      add(
+      placing(add)(
         "warning",
         message("check.typesDiffer", {
           parent: `${parent.name}.${name}`,
@@ -96,10 +101,11 @@ function checkRelation(model: Model, r: Relation, add: Add): void {
           child: `${child.name}.${to.name}`,
           childType: b,
         }),
+        ...["child", "columns", i],
       );
     }
   });
   if ([r.onDelete, r.onUpdate].includes("setNull") && hasRequired(child, r)) {
-    add("warning", message("check.setNullRequiredSqlite"));
+    placing(add)("warning", message("check.setNullRequiredSqlite"), actionField(r, "setNull"));
   }
 }

@@ -80,10 +80,11 @@ function checkNames(
 function checkOutputs(model: Model, view: View, { outputs }: Query, add: AddWithId): void {
   const { views } = dialectOf(model);
   const seen = new Set<string>();
-  for (const c of view.columns) {
+  for (const [i, c] of view.columns.entries()) {
     const key = views.names === "fold" ? c.name : c.name.toLowerCase();
+    const spot = ["columns", i, "name"];
     if (seen.has(key))
-      add("error", message("check.columnCase", { column: c.name }), ["duplicateColumn", c.name]);
+      add("error", message("check.columnCase", { column: c.name }), ["duplicateColumn", c.name], [], spot);
     seen.add(key);
   }
   if (!outputs) return;
@@ -128,11 +129,8 @@ function checkOutputNames(view: View, outputs: readonly Output[], add: AddWithId
   view.columns.forEach((c, i) => {
     const name = outputs[i]?.name;
     if (name === undefined || name.toLowerCase() === c.name.toLowerCase()) return;
-    add("warning", message("check.otherColumnName", { column: c.name, name }), [
-      "otherColumnName",
-      c.name,
-      name,
-    ]);
+    const text = message("check.otherColumnName", { column: c.name, name });
+    add("warning", text, ["otherColumnName", c.name, name], [], ["columns", i, "name"]);
   });
 }
 

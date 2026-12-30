@@ -190,6 +190,8 @@ npx --yes kasasagi@0.2.3 compare db/myapp.kasasagi.json --db || status=$?
 [ "$status" = 3 ] || exit "$status"
 ```
 
+`--format json` の結果を別のプログラムで読むときも、先に終了コードを見てください。モデルのファイルを読めないときは、終了コードが 2 でも、標準出力に理由の JSON(`result` は `invalid`)が出ます。DB に接続できないなど、ほかの理由の 2 では何も出ません。形と、誤りの場所の読み方は、[コマンドの説明](commands.md#誤りと注意の-json)にあります。
+
 ### 文の言語
 
 例では、環境変数 `KASASAGI_LANG` で日本語を指定しています。指定しないと、CI では言語の設定がないことが多いので、英語になります。`LC_ALL=C` のときも、`LANG` に関係なく英語です。

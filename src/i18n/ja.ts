@@ -1088,6 +1088,7 @@ export const ja = {
   "at.index": "{table} のインデックス {name}",
   "at.relationship": "リレーション {name}",
   "file.notJson": "JSON として読めません: {reason}",
+  "file.notJsonAt": "JSON として読めません({line} 行目の {column} 文字目)",
   "file.notModel": 'kasasagi のファイルではありません("format": "{format}" がありません)',
   "file.badVersion": "formatVersion は 1 以上の整数で書いてください",
   "file.newVersion":
