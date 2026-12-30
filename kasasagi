@@ -230,8 +230,8 @@ mount_folder_of() { # 引数: ファイル 置くフォルダ。そのファイ�
   mount "$(folder_of "$1")" "$2"
 }
 
-run_command() { # 引数: check、ddl、compare、alter、format と、その引数
-  local command=$1 with='' real reviewed='' output='' use_db=0 accept=0 include=0 only_check=0 status=0 options
+run_command() { # 引数: check、ddl、compare、alter、format、show と、その引数
+  local command=$1 with='' real reviewed='' output='' use_db=0 accept=0 include=0 only_check=0 part=0 status=0 options
   shift
   options=()
   while [ $# -gt 0 ]; do
@@ -241,13 +241,14 @@ run_command() { # 引数: check、ddl、compare、alter、format と、その引
       --local-db) local_db=1; shift ;;
       --check) only_check=1; options+=("$1"); shift ;;
       --strict | --no-transaction) options+=("$1"); shift ;;
-      --with | --reviewed | --output | --schema | --rename | --include | --ignore | --accept | --format)
+      --with | --reviewed | --output | --schema | --rename | --include | --ignore | --accept | --format | --table | --around)
         [ $# -ge 2 ] || die no_value "$1"
         case "$1" in
           --with) with=$2 ;;
           --reviewed) reviewed=$2 ;;
           --output) output=$2 ;;
           --accept) accept=1; options+=("$1=$2") ;;
+          --table | --around) part=1; options+=("$1=$2") ;;
           --include) include=1; options+=("$1=$2") ;;
           *) options+=("$1=$2") ;;
         esac
@@ -264,8 +265,9 @@ run_command() { # 引数: check、ddl、compare、alter、format と、その引
   [ "$command" = compare ] || [ "$accept$with$reviewed" = 0 ] || die not_for_command "$command"
   [ "$command" = alter ] || [ "$include" = 0 ] || die not_for_command "$command"
   [ "$command" = format ] || [ "$only_check" = 0 ] || die not_for_command "$command"
-  case "$command" in check | ddl | format) [ "$use_db$local_db" = 00 ] || die not_for_command "$command" ;; esac
-  case "$command" in check | compare | format) [ -z "$output" ] || die no_output "$command" ;; esac
+  [ "$command" = show ] || [ "$part" = 0 ] || die not_for_command "$command"
+  case "$command" in check | ddl | format | show) [ "$use_db$local_db" = 00 ] || die not_for_command "$command" ;; esac
+  case "$command" in check | compare | format | show) [ -z "$output" ] || die no_output "$command" ;; esac
   [ "$local_db" = 0 ] || [ "$use_db" = 1 ] || die local_db_alone
 
   if [ "$command" = format ]; then
@@ -329,7 +331,7 @@ run_command() { # 引数: check、ddl、compare、alter、format と、その引
 refuse_secrets "$@"
 [ "$wrong_language" = 0 ] || die bad_language
 names=()
-case "${1:-}" in check | ddl | compare | alter | format) run_command "$@" ;; esac
+case "${1:-}" in check | ddl | compare | alter | format | show) run_command "$@" ;; esac
 
 while [ $# -gt 0 ]; do
   case "$1" in

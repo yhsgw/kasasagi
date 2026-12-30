@@ -144,10 +144,18 @@ export function writeRelation(r: Relation): string {
   );
 }
 
-export function serializeModel(model: Model): string {
-  const relations = [...model.relations].sort(
+/** ファイルに書く順に並べたもの */
+export const inFileOrder = (model: Model): Pick<Model, "domains" | "tables" | "views" | "relations"> => ({
+  domains: byName(model.domains),
+  tables: byName(model.tables),
+  views: byName(model.views),
+  relations: [...model.relations].sort(
     (a, b) => compare(a.name, b.name) || compare(a.child.table, b.child.table),
-  );
+  ),
+});
+
+export function serializeModel(model: Model): string {
+  const { domains, tables, views, relations } = inFileOrder(model);
   const layout = Object.entries(model.layout)
     .sort(([a], [b]) => compare(a, b))
     .map(([name, p]) => `${JSON.stringify(name)}: ${inline({ x: p.x, y: p.y })}`);
@@ -158,9 +166,9 @@ export function serializeModel(model: Model): string {
       ["name", text(model.name)],
       ["database", text(model.database)],
       ["schema", text(model.schema)],
-      ["domains", list(byName(model.domains).map(writeDomain), "  ")],
-      ["tables", list(byName(model.tables).map(writeTable), "  ") ?? "[]"],
-      ["views", list(byName(model.views).map(writeView), "  ")],
+      ["domains", list(domains.map(writeDomain), "  ")],
+      ["tables", list(tables.map(writeTable), "  ") ?? "[]"],
+      ["views", list(views.map(writeView), "  ")],
       ["relations", list(relations.map(writeRelation), "  ")],
       ["layout", layout.length > 0 ? `{\n    ${layout.join(",\n    ")}\n  }` : undefined],
     ],

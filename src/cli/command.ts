@@ -1,4 +1,4 @@
-// check、ddl、compare、alter、format。結果は標準出力、知らせと失敗の理由は標準エラーに出す。
+// check、ddl、compare、alter、format、show。結果は標準出力、知らせと失敗の理由は標準エラーに出す。
 // 終了コード: 0 は違いなし、1 は確かな違い(check、ddl、alter では設計のエラー、format --check では整っていない)、2 は実行できなかった、
 // 3 は要確認だけ(alter では、SQL に含めていない違いが残る)。
 import { readFile, realpath, stat, writeFile } from "node:fs/promises";
@@ -20,10 +20,11 @@ import {
 import { type Format, formatReport } from "../core/compare/report.ts";
 import { hasCommands, safeJson, safeLine } from "../core/compare/safe-text.ts";
 import { checkDesign, dialectOf, findIssues, generateDdl } from "../core/dialects/index.ts";
-import { ModelFileError, parseModel, readModelText } from "../core/file.ts";
+import { ModelFileError, parseModel, readModelText, serializeModel } from "../core/file.ts";
 import { formatModel } from "../core/format.ts";
 import { reasonOf, reportDesign, reportInvalid } from "../core/issue-report.ts";
 import { itemsOf, type Model } from "../core/model.ts";
+import { excerptOf, findNames, listModel, writeExcerpt, writeListing } from "../core/show.ts";
 import { LANGUAGES, type Language } from "../i18n/languages.ts";
 import { type Message, message, type Text, type Translator, translator } from "../i18n/message.ts";
 import {
@@ -93,6 +94,7 @@ const COMMANDS: Readonly<Record<string, (args: string[], terminal: Terminal) => 
   compare: compareCommand,
   alter,
   format: formatCommand,
+  show,
 };
 export const COMMAND_NAMES: readonly string[] = Object.keys(COMMANDS);
 
@@ -179,11 +181,6 @@ function choice<T extends string>(name: string, value: string, known: readonly T
   return found ?? fail(message("cli.choices", { option: name, values: known }));
 }
 
-async function readText(path: string): Promise<string> {
-  await checkFile(path);
-  return readFile(path, "utf8");
-}
-
 async function checkFile(path: string): Promise<void> {
   const found = await stat(path).catch(() => undefined);
   const file = basename(path);
@@ -193,11 +190,19 @@ async function checkFile(path: string): Promise<void> {
 }
 
 const isModelName = (path: string): boolean => path.endsWith(".kasasagi.json");
-async function readModel(path: string): Promise<{ model: Model; raw: unknown }> {
+/** content は、読んだままの中身 */
+interface ReadModel {
+  model: Model;
+  raw: unknown;
+  content: Buffer;
+}
+async function readModel(path: string): Promise<ReadModel> {
   if (!isModelName(path)) {
     fail(message("cli.modelName"));
   }
-  return readModelText(await readText(path));
+  await checkFile(path);
+  const content = await readFile(path);
+  return { ...readModelText(content.toString("utf8")), content };
 }
 
 /** 読めないモデルだったときの、JSON での知らせ方。JSON を選んでいなければ、何もしない */
@@ -209,7 +214,7 @@ const invalidIn =
   };
 
 /** モデルとして読めなければ、JSON で知らせてから、ほかの失敗と同じように止まる */
-async function readOrReport(path: string, invalid: Invalid): Promise<{ model: Model; raw: unknown }> {
+async function readOrReport(path: string, invalid: Invalid): Promise<ReadModel> {
   try {
     return await readModel(path);
   } catch (e) {
@@ -296,6 +301,48 @@ function formatted(content: Buffer, path: string, invalid: Invalid): ReturnType<
     if (e instanceof ModelFileError) invalid(e, path);
     throw e;
   }
+}
+
+/** モデルの一部だけを読む。--table がなければ一覧 */
+async function show(args: string[], terminal: Terminal): Promise<ExitCode> {
+  const { stdout, t } = terminal;
+  const { values, file } = read(args, {
+    table: { type: "string", multiple: true, default: [] },
+    around: { type: "string" },
+    format: { type: "string", default: "text" },
+  });
+  const format = choice("--format", values.format, ["text", "json"]);
+  const around = values.around ?? "0";
+  if (!/^\d+$/.test(around)) fail(message("cli.aroundNumber"));
+  // どれだけ大きくても、つながるものがなくなれば止まる
+  const steps = Math.min(Number(around), Number.MAX_SAFE_INTEGER);
+  if (values.around !== undefined && values.table.length === 0) fail(message("cli.aroundAlone"));
+  const { model, content } = await readOrReport(file, invalidIn(format, terminal));
+  const name = basename(file);
+  const json = (value: object) => safeJson({ outputVersion: 1, result: "ok", file: name, ...value });
+  if (values.table.length === 0) {
+    const listing = listModel(model);
+    stdout(format === "json" ? json(listing) : writeListing(listing, name, t));
+    return 0;
+  }
+  const { found, missing } = findNames(model, values.table);
+  if (missing.length > 0) {
+    // 名前は、どこまでが名前か分かるように、引用符で囲む
+    const lines = missing.map(({ name, near }) =>
+      near.length === 0
+        ? message("cli.noItem", { name: JSON.stringify(name) })
+        : message("cli.noItemNear", {
+            name: JSON.stringify(name),
+            near: near.map((n) => JSON.stringify(n)),
+          }),
+    );
+    fail(...lines, message("cli.showList"));
+  }
+  // UTF-8 でない文字は、読むときに置き換わる。文字ではなくバイトで比べて、行が違うことを知らせる
+  const formatted = Buffer.from(serializeModel(model)).equals(content);
+  const excerpt = excerptOf(model, formatted, found, steps);
+  stdout(format === "json" ? json(excerpt.value) : writeExcerpt(excerpt, name, `${COMMAND} format`, t));
+  return 0;
 }
 
 async function ddl(args: string[], terminal: Terminal): Promise<ExitCode> {

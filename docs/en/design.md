@@ -19,7 +19,7 @@ The server runs directly in Node.js if you use the npm package, and inside a Doc
 | `src/core/convert` | Converting a model to another database |
 | `src/core/compare` | Comparing two models, finding possible renames, and applying the selected differences |
 | `src/core/alter` | SQL that changes a database to match the model. Decides whether each change is safe, and writes the SQL and the summary |
-| `src/cli` | The `check`, `ddl`, `compare`, `alter`, and `format` commands |
+| `src/cli` | The `check`, `ddl`, `compare`, `alter`, `format`, and `show` commands |
 | `src/server` | The local server, reading and writing files, and connecting to databases |
 | `src/web` | The screen |
 | `src/i18n` | The messages of the screen and the commands, and the code that puts values into them. Japanese is in `ja.ts`, and English is in `en.ts` |

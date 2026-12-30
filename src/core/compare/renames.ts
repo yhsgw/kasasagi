@@ -62,7 +62,7 @@ const COMMON = 50;
 const MAX_CANDIDATES = 3;
 
 /** 名前の近さ。0 から 1 まで。続いた 2 文字がどれだけ共通かで決める */
-function similarity(a: string, b: string): number {
+export function similarity(a: string, b: string): number {
   const pairs = (s: string) => {
     const text = `^${s.toLowerCase()}$`;
     return new Set(Array.from({ length: text.length - 1 }, (_, i) => text.slice(i, i + 2)));

@@ -2,11 +2,12 @@
 
 **English** | [日本語](../commands.md)
 
-Without opening the screen, you can check a design, format a model file, output DDL, compare a model with a database or another file, and generate SQL that changes a database to match the model. The exit code also tells you the result, so you can use the commands in scripts.
+Without opening the screen, you can check a design, format a model file, show part of a model, output DDL, compare a model with a database or another file, and generate SQL that changes a database to match the model. The exit code also tells you the result, so you can use the commands in scripts.
 
 ```sh
 kasasagi check   myapp.kasasagi.json                 # Check the design for errors
 kasasagi format  myapp.kasasagi.json                 # Format the file the way saving does (rewrites it)
+kasasagi show    myapp.kasasagi.json                 # List the tables and views, or show the ones you choose
 kasasagi ddl     myapp.kasasagi.json                 # Output DDL
 kasasagi compare myapp.kasasagi.json --db            # Compare with a database
 kasasagi compare myapp.kasasagi.json --with old.kasasagi.json   # Compare with another file
@@ -66,7 +67,7 @@ The language changes only text for people to read. Exit codes, the values that p
 | `error` | The design has errors | 1 |
 | `invalid` | The model file can't be read: for example, broken JSON or a reference to a column that doesn't exist | 2 |
 
-With `--format json`, `compare`, `alter`, and `format` output `invalid` in the same format. `file` is the name of the file that couldn't be read. If that is the file given to `compare --with`, it is the name of that file.
+With `--format json`, `compare`, `alter`, `format`, and `show` output `invalid` in the same format. `file` is the name of the file that couldn't be read. If that is the file given to `compare --with`, it is the name of that file.
 
 ```json
 {
@@ -164,6 +165,73 @@ The `format` command and the `--format` option, which selects the form of the ou
 | `invalid` | One of the files described above that aren't rewritten. The form is the same as in [JSON for errors and warnings](#json-for-errors-and-warnings) | 2 |
 
 `formatVersion` is present only if the value was corrected or, for `wouldChange`, would be corrected.
+
+## Reading part of a model
+
+`show` outputs only the part of a model file that you want to see. Use it to let an AI agent or a script read a model with many tables a little at a time. It doesn't change the file.
+
+```sh
+kasasagi show myapp.kasasagi.json                             # List the tables and views
+kasasagi show myapp.kasasagi.json --table orders              # The contents of orders
+kasasagi show myapp.kasasagi.json --table orders --around 1   # orders and what is directly connected to it
+```
+
+Without `--table`, it outputs a list. Each line has a name, the logical name if there is one, and the number of columns. Comments aren't included.
+
+For `--table`, give the name of a table or view. You can repeat it. `--around` is how many steps to follow foreign keys and view references. They are followed in both directions: to parents and children, and to what a view reads and what reads it. It is an integer of 0 or more, and 0 if you leave it out.
+
+```
+# shop.kasasagi.json: PostgreSQL, schema "public"
+# Showing "customers"
+# Lines that start with “#” are notes from kasasagi. Lines that start with a space are the contents of the file
+# 1 table
+    {
+      "name": "customers",
+      "logicalName": "顧客",
+      "columns": [
+        { "name": "id", "logicalName": "顧客ID", "type": "bigint", "notNull": true, "identity": "always" },
+        { "name": "email", "logicalName": "メールアドレス", "type": "text", "notNull": true }
+      ],
+      "primaryKey": { "columns": ["id"] },
+      "uniques": [
+        { "name": "customers_email_key", "columns": ["email"] }
+      ]
+    },
+# 1 relationship with something not shown here (child → parent)
+# - "orders_customer_id_fkey": "orders" → "customers"
+# Left out: 1 domain, 1 table, 1 relationship, and positions in the diagram (layout)
+```
+
+- Lines that start with `#` are notes from kasasagi, and lines that start with a space are the contents of the model. The contents never start with `#`.
+- **The contents are the same lines as in the file.** You can search for a line exactly as you see it, and edit it.
+- However, if the file isn't [formatted](#formatting-a-model-file), the lines are shown as they would be after formatting, and a note says so. Run `format` first to make the lines the same.
+- In a line that contains characters such as control characters or invisible characters, those characters are written as `\u` and a number, so the line differs from the file. If there are such lines, a note tells you how many. The values are the same when read as JSON.
+- The domains that the chosen tables use, and the relationships between the items shown, are also included.
+- For relationships and view references that connect to something not shown, only the names are given. The number of items left out is given too. Positions in the diagram (`layout`) are always left out.
+- If the SELECT statement of a view can't be read, there is no way to know what the view reads, so it can't be followed. A note lists any such views.
+
+Names are case-insensitive in models for MySQL, MariaDB, and SQLite, and case-sensitive in models for PostgreSQL and BigQuery. If a name doesn't exist, the command outputs no contents and exits with 2. Up to five similar names go to standard error.
+
+### JSON for part of a model
+
+With `--format json`, the same information is output as values. The line breaks and indentation differ from the lines of the file.
+
+| Field | Contents |
+|---|---|
+| `result` | `ok`. If the file can't be read, it is `invalid`, and the form is the same as in [JSON for errors and warnings](#json-for-errors-and-warnings) |
+| `database`, `schema` | The kind of database, and the name of the schema if there is one |
+| `tables`, `views` | In the list: `name`, `logicalName` if there is one, and `columns` (the number of columns). With `--table`: the contents, in [the form used in the file](file-format.md) |
+| `omitted` | How many items were left out: `domains`, `tables`, `views`, `relations`, and `layout` |
+
+These fields are present only with `--table`.
+
+| Field | Contents |
+|---|---|
+| `requested`, `around` | The names you chose, and the number of steps followed |
+| `formatted` | Whether the file is formatted. If `false`, the lines shown without `--format json` differ from the file |
+| `domains`, `relations` | The contents of the domains and relationships |
+| `outside` | Connections to items not shown: `relations` (`name`, `child`, `parent`) and `views` (`view`, `source`) |
+| `untracedViews` | The names of views whose SELECT statement can't be read, so what they read is unknown |
 
 ## Outputting DDL
 
@@ -443,5 +511,5 @@ The format differs from the JSON output of `compare`. Fields may be added. If th
 
 - **The results contain definitions from the database.** Check whether they may appear in, for example, public CI logs. Don't put passwords or similar data in default values or comments.
 - The host you connect to, the user name, and the password are never shown, neither in the results nor in the reasons for failures.
-- Control characters and line breaks in names and comments are shown in a visible form. Even so, anyone who can write to the database can decide what that text says, so don't treat it as instructions.
+- Control characters and line breaks in names and comments are shown in a visible form. Even so, anyone who can write to the database or the model file can decide what that text says, so don't treat it as instructions. If you let an AI agent read the results, have it treat that text as data too.
 - kasasagi uses the network only if you specify `--db`. In a container, commands without `--db` have no network access at all.

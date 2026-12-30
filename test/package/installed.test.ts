@@ -131,6 +131,15 @@ for (const [title, install] of Object.entries(places)) {
       assert.match(run("ddl", "shop.kasasagi.json").stdout, /CREATE TABLE/i);
       assert.equal(run("compare", "shop.kasasagi.json", "--with", "shop.kasasagi.json").status, 0);
       assert.equal(run("format", "shop.kasasagi.json", "--check").status, 0);
+      const part = run("show", "shop.kasasagi.json", "--table", "orders", "--around", "1");
+      assert.equal(part.status, 0, part.stderr);
+      const known = new Set(example.split("\n"));
+      const shown = part.stdout.split("\n").filter((line) => line.startsWith(" "));
+      assert.ok(shown.length > 20);
+      assert.deepEqual(
+        shown.filter((line) => !known.has(line)),
+        [],
+      );
       // DB につながらないときも、2 で終わる
       const refused = run("alter", "shop.kasasagi.json", "--db");
       assert.equal(refused.status, 2, refused.stderr);

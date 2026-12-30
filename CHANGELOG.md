@@ -13,6 +13,8 @@ What changed for users in each version. From 0.2.0 on, each version is described
 - If a file can't be read as JSON, the commands now show the line and column of the error instead of part of the file's contents. Until now, the message quoted some of the text around the error. For `compare --with`, this applies to files whose names end with `.kasasagi.json`.
 - **Added the `format` command, which rewrites a model file in the same form as saving on the screen.** Format files that you edited by hand or with a tool, and the next save won't add unrelated changes to the diff. With `--check`, it doesn't write, and exits with 1 if the file isn't formatted. It doesn't rewrite files that can't be read, or files that would lose something: those with the same property more than once, or with text that isn't valid UTF-8. See [Formatting a model file](docs/en/commands.md#formatting-a-model-file).
   - **`kasasagi format` no longer opens a folder named `format`.** To open one, write `kasasagi ./format`.
+- **Added the `show` command, which outputs only part of a model.** It lists the tables and views, or shows the contents of the ones you choose with `--table`. With `--around 1`, it also shows what is directly connected by foreign keys and view references. You can use it to let an AI agent read a large model a little at a time. If the file is formatted, the lines are the same as in the file, except for lines with characters such as control characters, so you can search for them as they are and edit them. See [Reading part of a model](docs/en/commands.md#reading-part-of-a-model).
+  - **`kasasagi show` no longer opens a folder named `show`.** To open one, write `kasasagi ./show`.
 
 ### 日本語
 
@@ -21,6 +23,8 @@ What changed for users in each version. From 0.2.0 on, each version is described
 - JSON として読めないファイルの知らせに、ファイルの中身の一部ではなく、誤りのある行と桁を出すようにしました。これまでは、誤りの前後の文字が入っていました。`compare --with` の相手では、名前が `.kasasagi.json` で終わるファイルが対象です。
 - **モデルのファイルを、画面で保存したときと同じ形に書き換える `format` コマンドを加えました。** 手やツールで直したファイルを整えておくと、次に画面で保存したときに、関係のない差分が出ません。`--check` を付けると、書き換えずに調べ、整っていなければ 1 で終わります。読めないファイルと、整えると消える内容のあるファイル(同じ項目が 2 回以上ある、UTF-8 ではない文字がある)は、書き換えません。[モデルのファイルを整える](docs/commands.md#モデルのファイルを整える)を見てください。
   - **`kasasagi format` では、`format` という名前のフォルダを開けなくなりました。** 開くときは、`kasasagi ./format` と書いてください。
+- **モデルの一部だけを出す `show` コマンドを加えました。** テーブルとビューの一覧か、`--table` で選んだものの中身を出します。`--around 1` を付けると、外部キーとビューの参照で直接つながるものも出します。大きなモデルを、AI エージェントに少しずつ読ませるときに使えます。整っているファイルなら、制御文字などを含む行を除いて、ファイルと同じ行が出るので、そのまま探して書き換えられます。[モデルの一部だけを読む](docs/commands.md#モデルの一部だけを読む)を見てください。
+  - **`kasasagi show` では、`show` という名前のフォルダを開けなくなりました。** 開くときは、`kasasagi ./show` と書いてください。
 
 ## 0.2.3(2026-12-30)
 
