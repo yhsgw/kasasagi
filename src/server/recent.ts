@@ -1,11 +1,11 @@
 // 最近使ったファイル。開いたモデルの場所だけを、新しい順に残す。中身、接続先、日時は残さない。
 // 近道のための記録なので、読めなくても書けなくても、起動と編集は止めない。
 import { randomBytes } from "node:crypto";
-import { constants, rmSync } from "node:fs";
+import { constants } from "node:fs";
 import { lstat, mkdir, open, rename, rm } from "node:fs/promises";
 import { dirname, isAbsolute, join } from "node:path";
 import * as z from "zod";
-import { onExit } from "./cleanup.ts";
+import { createForNow } from "./cleanup.ts";
 import { codeOf } from "./store.ts";
 
 const MAX_KEPT = 10;
@@ -88,9 +88,9 @@ export class Recent {
   private async save(recent: string[]): Promise<void> {
     await mkdir(dirname(this.path), { recursive: true, mode: 0o700 });
     const temporary = `${this.path}.${randomBytes(6).toString("hex")}.tmp`;
-    const handle = await open(temporary, "wx", 0o600);
-    const cleaned = onExit(() => rmSync(temporary, { force: true }));
+    const cleaned = createForNow(temporary, 0o600);
     try {
+      const handle = await open(temporary, constants.O_RDWR | constants.O_NOFOLLOW);
       try {
         await handle.writeFile(`${JSON.stringify({ formatVersion: 1, recent }, null, 2)}\n`);
       } finally {

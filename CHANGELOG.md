@@ -17,6 +17,7 @@ What changed for users in each version. From 0.2.0 on, each version is described
   - **`kasasagi show` no longer opens a folder named `show`.** To open one, write `kasasagi ./show`.
 - **Added the `import` command, which creates a new model file from a database or an exported file.** The contents are the same as when you import on the screen. It never overwrites an existing file. If the database has definitions that the diagram can't show, or items that may be hidden because of missing privileges, the file is still created, but the command tells you and exits with 3. See [Creating a model from a database](docs/en/commands.md#creating-a-model-from-a-database).
   - **`kasasagi import` no longer opens a folder named `import`.** To open one, write `kasasagi ./import`.
+- Stopping kasasagi with Ctrl+C at the moment it starts to write a file no longer leaves an unfinished temporary file behind. On rare occasions, this happened while saving on the screen. The original file wasn't damaged. The new `format` and `import` commands write files in the same way.
 
 ### 日本語
 
@@ -29,6 +30,7 @@ What changed for users in each version. From 0.2.0 on, each version is described
   - **`kasasagi show` では、`show` という名前のフォルダを開けなくなりました。** 開くときは、`kasasagi ./show` と書いてください。
 - **DB や、DB から書き出したファイルから、新しいモデルのファイルを作る `import` コマンドを加えました。** 中身は、画面で取り込んだときと同じです。今あるファイルは、上書きしません。図にできない定義や、権限が足りずに見えていないものがあるかもしれないときは、ファイルを作ったうえで知らせ、3 で終わります。[DB からモデルを作る](docs/commands.md#db-からモデルを作る)を見てください。
   - **`kasasagi import` では、`import` という名前のフォルダを開けなくなりました。** 開くときは、`kasasagi ./import` と書いてください。
+- ファイルを書き始める瞬間に Ctrl+C などで kasasagi を止めても、書きかけの一時ファイルが残らないようにしました。これまでは、画面で保存しているときに、まれに残ることがありました。元のファイルは壊れません。新しい `format` と `import` も、同じ書き方をします。
 
 ## 0.2.3(2026-12-30)
 
