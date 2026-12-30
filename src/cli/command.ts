@@ -1,8 +1,8 @@
-// check、ddl、compare、alter、format、show。結果は標準出力、知らせと失敗の理由は標準エラーに出す。
+// check、ddl、compare、alter、format、show、import。結果は標準出力、知らせと失敗の理由は標準エラーに出す。
 // 終了コード: 0 は違いなし、1 は確かな違い(check、ddl、alter では設計のエラー、format --check では整っていない)、2 は実行できなかった、
-// 3 は要確認だけ(alter では、SQL に含めていない違いが残る)。
-import { readFile, realpath, stat, writeFile } from "node:fs/promises";
-import { basename } from "node:path";
+// 3 は要確認だけ(alter では、SQL に含めていない違いが残る。import では、作ったが、図にできないものがある)。
+import { access, constants, lstat, readFile, realpath, stat, writeFile } from "node:fs/promises";
+import { basename, dirname } from "node:path";
 import { type ParseArgsOptionsConfig, parseArgs } from "node:util";
 import { includeOption, normalId } from "../core/alter/options.ts";
 import { type Alteration, planAlter } from "../core/alter/plan.ts";
@@ -22,8 +22,9 @@ import { hasCommands, safeJson, safeLine } from "../core/compare/safe-text.ts";
 import { checkDesign, dialectOf, findIssues, generateDdl } from "../core/dialects/index.ts";
 import { ModelFileError, parseModel, readModelText, serializeModel } from "../core/file.ts";
 import { formatModel } from "../core/format.ts";
+import { missingLines, reportImport, writeImport } from "../core/import-report.ts";
 import { reasonOf, reportDesign, reportInvalid } from "../core/issue-report.ts";
-import { itemsOf, type Model } from "../core/model.ts";
+import { DATABASES, type Database, emptyModel, itemsOf, type Model } from "../core/model.ts";
 import { excerptOf, findNames, listModel, writeExcerpt, writeListing } from "../core/show.ts";
 import { LANGUAGES, type Language } from "../i18n/languages.ts";
 import { type Message, message, type Text, type Translator, translator } from "../i18n/message.ts";
@@ -36,8 +37,9 @@ import {
   wrongOption,
 } from "../server/arguments.ts";
 import { hideConnection, ImportError } from "../server/import/connection.ts";
-import { importForAlter, importModel } from "../server/import/index.ts";
+import { importFiles, importForAlter, importModel } from "../server/import/index.ts";
 import { readOther } from "../server/import/other.ts";
+import { SUFFIX } from "../server/new-name.ts";
 import { COMMAND, documentUrl } from "../server/program.ts";
 import {
   fingerprint,
@@ -95,6 +97,7 @@ const COMMANDS: Readonly<Record<string, (args: string[], terminal: Terminal) => 
   alter,
   format: formatCommand,
   show,
+  import: importCommand,
 };
 export const COMMAND_NAMES: readonly string[] = Object.keys(COMMANDS);
 
@@ -103,7 +106,7 @@ export async function run(args: string[], output: Output, given?: Language): Pro
   const chosen = takeLanguage(args, given);
   const t = translator(chosen.language);
   const terminal: Terminal = { ...output, t };
-  const usage = t("cli.usage", { command: COMMAND, languages: LANGUAGES });
+  const usage = t("cli.usage", { command: COMMAND, languages: LANGUAGES, databases: DATABASES });
   try {
     if (hasSecret(args)) fail(SECRET_REFUSED);
     if (chosen.wrong) fail(WRONG_LANGUAGE);
@@ -189,7 +192,7 @@ async function checkFile(path: string): Promise<void> {
   if ((found?.size ?? 0) > MAX_FILE) fail(message("cli.tooLarge", { limit: MAX_FILE / 1024 / 1024, file }));
 }
 
-const isModelName = (path: string): boolean => path.endsWith(".kasasagi.json");
+const isModelName = (path: string): boolean => path.endsWith(SUFFIX);
 /** content は、読んだままの中身 */
 interface ReadModel {
   model: Model;
@@ -544,10 +547,19 @@ async function readReviewed(
 
 async function fromDatabase(mine: Model, given: string | undefined): Promise<Other> {
   const { database } = mine;
-  const usesSchema = database === "postgresql";
   if (database === "sqlite" || database === "bigquery") {
     fail(message("cli.useWith", { database: dialectOf(mine).label }));
   }
+  return readable(await readDatabase(mine, given));
+}
+
+/** 環境変数で指定された DB の定義を読む。compare と import で、接続の仕方を同じにする */
+async function readDatabase(
+  mine: Pick<Model, "database" | "name" | "schema">,
+  given: string | undefined,
+): Promise<Other> {
+  const { database } = mine;
+  const usesSchema = database === "postgresql";
   if (given !== undefined && !usesSchema) {
     fail(message("cli.schemaDatabase"));
   }
@@ -555,7 +567,7 @@ async function fromDatabase(mine: Model, given: string | undefined): Promise<Oth
   // 認証局の証明書を指定しているなら、必ず確かめる。PostgreSQL は、つなぐときに環境変数で決める
   const tls = !usesSchema && process.env.MYSQL_SSL_CA ? "verify" : "";
   const found = await importModel({ database, name: mine.name, schema, connection: { tls } });
-  return readable({ ...found, theirs: { kind: "database", database, ...(usesSchema ? { schema } : {}) } });
+  return { ...found, theirs: { kind: "database", database, ...(usesSchema ? { schema } : {}) } };
 }
 
 /** 見えるテーブルがなければ、比べずに止まる */
@@ -594,6 +606,101 @@ function whyUnreadable(e: unknown, content: Buffer, path: string, invalid: Inval
 }
 const isKey = (e: unknown, key: Message["key"]): boolean =>
   e instanceof ImportError && typeof e.text === "object" && "key" in e.text && e.text.key === key;
+
+/** DB や、DB から書き出したファイルから、新しいモデルを作る。今あるファイルは、どんなときも書き換えない */
+async function importCommand(args: string[], terminal: Terminal): Promise<ExitCode> {
+  const { stdout, t } = terminal;
+  const { values, file } = read(args, {
+    database: { type: "string" },
+    db: { type: "boolean", default: false },
+    "local-db": { type: "boolean", default: false },
+    from: { type: "string", multiple: true, default: [] },
+    schema: { type: "string" },
+    format: { type: "string", default: "text" },
+  });
+  ignoreLocalDb(values, terminal);
+  const format = choice("--format", values.format, ["text", "json"]);
+  if (values.database === undefined) fail(message("cli.importDatabase", { values: DATABASES }));
+  const database = choice("--database", values.database, DATABASES);
+  const [from, ...more] = values.from;
+  if (values.db === (from !== undefined)) fail(message("cli.importSource"));
+  // 読まないファイルを、黙って落とさない
+  if (more.length > 0) fail(message("cli.manyFrom"));
+  if (values.schema !== undefined && !values.db) fail(message("cli.schemaAlone"));
+  const { label, importing } = dialectOf({ database });
+  if (values.db && !importing.connection) fail(message("cli.useFrom", { database: label }));
+  if (from !== undefined && !importing.file) fail(message("cli.useDb", { database: label }));
+
+  if (!isModelName(file)) fail(message("cli.modelName"));
+  const fileName = basename(file);
+  const name = fileName.slice(0, -SUFFIX.length) || "model";
+  // 使えない名前なら、読む前に止まる
+  parseModel(serializeModel(emptyModel(name, database)));
+  await checkNew(file);
+
+  const found =
+    from === undefined
+      ? await readDatabase({ database, name }, values.schema)
+      : await readExported(database, name, from);
+  // 画面では、空の図を見た人が、保存するかを決める。ここでは、空のファイルを残さずに止まる
+  if (refusal(found) !== undefined) notCreated(file, message("cli.importNothing"), missingLines(found, t));
+  const text = serializeModel(found.model);
+  // 読めないファイルは作らない
+  parseModel(text);
+  // 知らせを作るところで失敗しても、ファイルだけが残らないように、先に作っておく
+  const report = reportImport(found, fileName, t);
+  const said = format === "json" ? safeJson(report) : writeImport(found, fileName, t);
+  await writeNew(file, text);
+  stdout(said);
+  return report.result === "review" ? 3 : 0;
+}
+
+/** DB のファイルか、DB から書き出した定義を読む */
+async function readExported(database: Database, name: string, path: string): Promise<Other> {
+  if (isModelName(path)) fail(message("cli.fromModel"));
+  await checkFile(path);
+  const file = basename(path);
+  const found = await importFiles(database, name, [new File([await readFile(path)], file)]);
+  return { ...found, theirs: { kind: "file", database, file } };
+}
+
+/** 同じ名前のものがあるか。先のないリンクも、あるとみなす */
+const isTaken = (path: string): Promise<boolean> =>
+  lstat(path).then(
+    () => true,
+    (e) => {
+      if (codeOf(e) === "ENOENT" || codeOf(e) === "ENOTDIR") return false;
+      throw e;
+    },
+  );
+
+const notCreated = (path: string, reason: Text, more: readonly Line[] = []): never =>
+  fail(message("cli.importFailed", { file: basename(path), reason }), ...more);
+/** ファイルを扱えなかったことを、理由にして止まる */
+function whyNotCreated(path: string, e: unknown): never {
+  const code = codeOf(e);
+  if (code === undefined) throw e;
+  return notCreated(path, fileProblem(e) ?? unexpectedIn(code));
+}
+
+/** 新しいファイルを作れる場所か。読むのに時間がかかるので、DB につなぐ前に確かめる */
+async function checkNew(path: string): Promise<void> {
+  const taken = await isTaken(path).catch((e) => whyNotCreated(path, e));
+  if (taken) notCreated(path, message("cli.importTaken"));
+  const folder = await stat(dirname(path)).catch(() => undefined);
+  if (!folder?.isDirectory()) notCreated(path, message("cli.importNoFolder"));
+  await access(dirname(path), constants.W_OK | constants.X_OK).catch((e) => whyNotCreated(path, e));
+}
+
+/** 書く直前にも確かめる。そのあとに同じ名前のものができても、置くところで断る */
+async function writeNew(path: string, text: string): Promise<void> {
+  await checkNew(path);
+  await new ModelStore(path).write(text, null).catch(async (e) => {
+    if (e instanceof ConflictError || (await isTaken(path).catch(() => false)))
+      notCreated(path, message("cli.importTaken"));
+    whyNotCreated(path, e);
+  });
+}
 
 /** 点で区切った名前を読む。点や = を含む名前は、id と同じく "…" で囲む */
 function readPath(text: string): string[] | undefined {

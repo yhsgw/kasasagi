@@ -2,19 +2,20 @@
 
 [English](en/commands.md) | **日本語**
 
-画面を開かずに、設計の検査、モデルのファイルの整形、モデルの一部だけの表示、DDL の出力、DB や別のファイルとの比較、DB をモデルに合わせる SQL の作成ができます。結果は終了コードでも分かるので、スクリプトから使えます。
+画面を開かずに、設計の検査、モデルのファイルの整形、モデルの一部だけの表示、DB からのモデルの作成、DDL の出力、DB や別のファイルとの比較、DB をモデルに合わせる SQL の作成ができます。結果は終了コードでも分かるので、スクリプトから使えます。
 
 ```sh
 kasasagi check   myapp.kasasagi.json                 # 設計の誤りを調べる
 kasasagi format  myapp.kasasagi.json                 # ファイルを、保存したときと同じ形に整える(書き換える)
 kasasagi show    myapp.kasasagi.json                 # 一覧か、選んだテーブルとビューの中身を出す
+kasasagi import  myapp.kasasagi.json --database postgresql --db   # DB から、新しいモデルのファイルを作る
 kasasagi ddl     myapp.kasasagi.json                 # DDL を出す
 kasasagi compare myapp.kasasagi.json --db            # DB と比べる
 kasasagi compare myapp.kasasagi.json --with old.kasasagi.json   # 別のファイルと比べる
 kasasagi alter   myapp.kasasagi.json --db            # DB をモデルに合わせる SQL を作る
 ```
 
-モデルのファイルを書き換えるのは `format` だけです。`format` も、`--check` を付ければ書き換えません。DB からは、読み取り専用で定義だけを読みます。**どのコマンドも、DB には何も書きません。** 結果は標準出力に、知らせと失敗の理由は標準エラーに出します。
+モデルのファイルを書き換えるのは `format` だけ、作るのは `import` だけです。`format` も、`--check` を付ければ書き換えません。`import` は、今あるファイルを上書きしません。DB からは、読み取り専用で定義だけを読みます。**どのコマンドも、DB には何も書きません。** 結果は標準出力に、知らせと失敗の理由は標準エラーに出します。
 
 このページのコマンドは、`npm install -g kasasagi` で[入れた](usage.md#入れる更新する削除する)ときの書き方です。入れずに使うときは `kasasagi` を `npx kasasagi` に、[コンテナで動かす](container.md)ときは `./kasasagi` に読み替えてください。スクリプトの中では、`npx --yes kasasagi@0.2.3` のように版を決めて使うと、入れてよいかを聞かれず、結果も変わりません。
 
@@ -27,7 +28,7 @@ kasasagi alter   myapp.kasasagi.json --db            # DB をモデルに合わ�
 | 2 | 実行できなかった。指定の誤り、ファイルを開けない、DB に接続できない、対応していない Node.js など |
 | 3 | 確かな違いはないが、人が確かめるものがある |
 
-`alter` の 0 と 3 は、少し意味が違います。[alter の終了コード](#alter-の終了コード)を見てください。
+`alter` と `import` の 0 と 3 は、少し意味が違います。[alter の終了コード](#alter-の終了コード)と[作った結果](#作った結果)を見てください。
 
 CI で使うときの手順と設定の例は、[CI の手引き](ci.md)にあります。
 
@@ -232,6 +233,80 @@ kasasagi show myapp.kasasagi.json --table orders --around 1   # orders と、直
 | `domains`、`relations` | 型ドメインとリレーションの中身 |
 | `outside` | 出していないものとのつながり。`relations`(`name`、`child`、`parent`)と `views`(`view`、`source`) |
 | `untracedViews` | SELECT 文を読み取れず、何を読むか分からないビューの名前 |
+
+## DB からモデルを作る
+
+`import` は、DB の定義を読んで、新しいモデルのファイルを作ります。中身は、画面の「[DB からの取り込み](usage.md#db-からの取り込み)」と同じです。
+
+```sh
+kasasagi import myapp.kasasagi.json --database postgresql --db --schema public   # DB に接続する
+kasasagi import myapp.kasasagi.json --database sqlite --from app.db              # ファイルから読む
+```
+
+`--database` には、`postgresql`、`mysql`、`mariadb`、`sqlite`、`bigquery` のどれかを指定します。`--db` か `--from` のどちらか 1 つも必要です。
+
+- `--db` は、PostgreSQL、MySQL、MariaDB で使えます。接続先、パスワード、暗号化と証明書の指定は、[`compare --db`](#db-と比べる) と同じです。`--schema` は PostgreSQL だけの指定で、省くと `public` です。**`compare --db` と同じく、指定しないと、PostgreSQL との通信は暗号化せず、MySQL と MariaDB では証明書を確かめません。**
+- `--from` は、SQLite の DB のファイルか `.sql`、MySQL、MariaDB、BigQuery から書き出したファイルを 1 つ読みます。作り方は、DB ごとの説明([SQLite](databases/sqlite.md#ファイルから取り込む)、[MySQL](databases/mysql.md#ファイルから取り込む)、[MariaDB](databases/mariadb.md#ファイルから取り込む)、[BigQuery](databases/bigquery.md#定義を取り込む))にあります。BigQuery の複数のテーブルは、1 つのファイルに続けて書き出してください。
+- SQLite の DB のファイルの隣に、名前が `-wal` で終わるファイルがあるときは、まだ反映されていない変更を読めません。`.schema` で書き出した `.sql` を使ってください。
+
+**今あるファイルは、上書きしません。** 同じ名前のファイル、フォルダ、リンクがあれば、DB に接続する前に 2 で終わります。読んでいる間にできたものも、上書きしません。途中で失敗しても、Ctrl+C で止めても、書きかけのファイルは残しません。作り直すと、図の配置、論理名、型ドメインが消えるため、上書きする指定はありません。DB の変更を今のモデルに入れるには、`compare` で違いを確かめ、画面で[選んで取り入れて](usage.md#選んで取り入れる)ください。
+
+図の位置(`layout`)は書きません。画面で開くと自動で並び、保存するとファイルに書かれます。
+
+### 作った結果
+
+| 終了コード | 意味 |
+|---|---|
+| 0 | 作った。図にできない定義は見つからなかった |
+| 2 | 作らなかった。同じ名前のファイルがある、DB に接続できない、見えるテーブルとビューが 1 つもない、など |
+| 3 | 作ったが、人が確かめるものがある。図にできない定義があるか、権限が足りずに見えていないものがあるかもしれない |
+
+3 のときは、`compare` と同じ形で、図にできない定義の一覧を出します。モデルのファイルには入りません。
+
+```
+app.sql(SQLite の定義)から myapp.kasasagi.json を作りました: テーブル 2 件、リレーション 1 件
+
+取り込めなかったもの(1 件)
+  - CHECK 制約 orders.total: CHECK (total >= 0)  id=note:check:orders.total
+```
+
+`--format json` を付けると、同じ内容を JSON で出します。2 のときは、標準出力には何も出しません。
+
+```json
+{
+  "outputVersion": 1,
+  "result": "review",
+  "file": "myapp.kasasagi.json",
+  "source": {
+    "kind": "file",
+    "database": "sqlite",
+    "file": "app.sql"
+  },
+  "imported": {
+    "domains": 0,
+    "tables": 2,
+    "views": 0,
+    "relations": 1
+  },
+  "notImported": [
+    {
+      "id": "note:check:orders.total",
+      "kind": "check",
+      "name": "orders.total",
+      "detail": "CHECK (total >= 0)"
+    }
+  ],
+  "information": []
+}
+```
+
+| 項目 | 内容 |
+|---|---|
+| `result` | `created` なら 0、`review` なら 3 |
+| `source` | 読んだもの。`kind` は `database` か `file`。ファイルは名前だけで、場所は出しません。見えていないものがあるかもしれないときは、`partial` が `true` になります |
+| `imported` | モデルに入れた数 |
+| `notImported` | 図にできない定義。項目は、`compare` の `notCompared` と同じです |
+| `information` | 対応を確かめていない版の DB だったことなど、確かめなくてよい知らせ |
 
 ## DDL を出す
 
@@ -512,4 +587,5 @@ ALTER TABLE public.customers ADD CONSTRAINT customers_code_key UNIQUE (code);
 - **結果には、DB の定義が入ります。** 公開の CI の記録などに出してよいかを確かめてください。デフォルト値やコメントに、パスワードなどを書かないでください。
 - 接続先のホスト、利用者の名前、パスワードは、結果にも失敗の理由にも出しません。
 - 名前やコメントの中の制御文字と改行は、見える形に直して出します。それでも、中の文は DB やモデルのファイルに書ける人なら誰でも決められるので、指示として扱わないでください。結果を AI エージェントに読ませるときも、中の文はデータとして扱わせてください。
+- AI エージェントに DB の接続情報を渡したくないときは、`import` と `compare --db` を人が動かし、できたファイルや結果だけを渡してください。
 - 通信するのは、`--db` を付けたときだけです。コンテナで動かすと、`--db` を付けないコマンドは、通信そのものができなくなります。

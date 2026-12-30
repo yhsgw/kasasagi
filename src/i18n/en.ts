@@ -1806,7 +1806,7 @@ export const en: Texts = {
   "summary.notDrawn": "Definitions not compared, because the diagram can't show them: {count}",
   // コマンド
   "cli.unexpected": "Stopped because of an unexpected error ({code})",
-  "cli.unknownCommand": "Specify one of check, ddl, compare, alter, format, or show",
+  "cli.unknownCommand": "Specify one of check, ddl, compare, alter, format, show, or import",
   "cli.localDbAlone": "Use --local-db together with --db",
   "cli.noFile": "Specify a model file",
   "cli.manyFiles": "Specify only one model file",
@@ -1826,6 +1826,22 @@ export const en: Texts = {
   "cli.noItem": "There is no table or view named {name}",
   "cli.noItemNear": "There is no table or view named {name}. Similar names: {near}",
   "cli.showList": "To see the list, run the command without --table",
+  "cli.importDatabase": "Specify the kind of database with --database ({values})",
+  "cli.importSource": "Specify either --db or --from",
+  "cli.manyFrom": "You can specify only one file with --from",
+  "cli.useFrom":
+    "kasasagi can't connect to {database}. Specify a database file, or a file exported from the database, with --from",
+  "cli.useDb": "A model for {database} can't be created from a file. Connect to the database with --db",
+  "cli.fromModel":
+    "--from doesn't accept a kasasagi model. Specify a database file, or a file exported from the database",
+  "cli.importFailed": "{file} wasn't created: {reason}",
+  "cli.importTaken":
+    "A file, folder, or link with the same name already exists. import never overwrites anything. To bring changes in the database into an existing model, check the differences with compare, and then choose what to apply on the screen",
+  "cli.importNothing":
+    "No tables or views are visible. Check the connection or the file you specified, and the privileges of the database user (MySQL and MariaDB don't apply privileges from roles that aren't active)",
+  "cli.importNoFolder": "The folder to put it in doesn't exist",
+  "cli.imported": "Created {file} from {source}: {counts}",
+  "cli.importHidden": "Some tables or views may be missing from the model because they aren't visible.",
   "show.file": "{file}: {database}",
   "show.fileSchema": "{file}: {database}, schema {schema}",
   "show.listedTables": {
@@ -1945,6 +1961,10 @@ export const en: Texts = {
   {command} show    <model> [--table <name>] [--around <steps>] [--format text|json]
     show lists the tables and views. With --table (repeatable), it shows their contents as written in the file
     --around also shows what is connected by foreign keys and view references, up to that many steps (default: 0)
+  {command} import  <new model> --database <kind> --db [--schema <name>] [--format text|json]
+  {command} import  <new model> --database <kind> --from <database file, or a file exported from the database>
+    import creates a new model file from the definitions in a database. If a file with the same name exists, nothing is written
+    Kinds: {databases}. Set the connection in environment variables. --schema is for PostgreSQL only (default: public)
   {command} ddl     <model> [--output <file>]
   {command} compare <model> --db [--schema <name>]
   {command} compare <model> --with <another .kasasagi.json, or a file exported from the database>
@@ -1963,6 +1983,7 @@ export const en: Texts = {
       --lang <language>           Language of the messages ({languages}). Without it, KASASAGI_LANG, LC_ALL, LC_MESSAGES, and LANG decide
 
 Exit codes: 0 no differences, 1 differences found (for check, ddl, and alter: design errors; for format --check: not formatted), 2 could not run, 3 only items that need review
+For import, 0 means everything is in the model, and 3 means the file was created, but some definitions can't be shown in the diagram or aren't visible
 For alter, 0 means the SQL covers every difference, and 3 means some differences are not included in the SQL`,
   "start.usage": `Usage: {command} [<file.kasasagi.json or folder> …] [options]
 
@@ -1980,6 +2001,7 @@ Commands that don't open the screen:
   {command} check <file>      Check the design for errors
   {command} format <file>     Format the file the way saving on the screen does (rewrites it)
   {command} show <file>       List the tables and views, or show the contents of the ones you choose
+  {command} import <file> …   Create a new model file from a database
   {command} ddl <file>        Generate DDL
   {command} compare <file> …  Compare with a database or another file
   {command} alter <file> …    Generate SQL that changes the database to match the model (doesn't run it)

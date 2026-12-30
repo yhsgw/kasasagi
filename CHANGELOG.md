@@ -15,6 +15,8 @@ What changed for users in each version. From 0.2.0 on, each version is described
   - **`kasasagi format` no longer opens a folder named `format`.** To open one, write `kasasagi ./format`.
 - **Added the `show` command, which outputs only part of a model.** It lists the tables and views, or shows the contents of the ones you choose with `--table`. With `--around 1`, it also shows what is directly connected by foreign keys and view references. You can use it to let an AI agent read a large model a little at a time. If the file is formatted, the lines are the same as in the file, except for lines with characters such as control characters, so you can search for them as they are and edit them. See [Reading part of a model](docs/en/commands.md#reading-part-of-a-model).
   - **`kasasagi show` no longer opens a folder named `show`.** To open one, write `kasasagi ./show`.
+- **Added the `import` command, which creates a new model file from a database or an exported file.** The contents are the same as when you import on the screen. It never overwrites an existing file. If the database has definitions that the diagram can't show, or items that may be hidden because of missing privileges, the file is still created, but the command tells you and exits with 3. See [Creating a model from a database](docs/en/commands.md#creating-a-model-from-a-database).
+  - **`kasasagi import` no longer opens a folder named `import`.** To open one, write `kasasagi ./import`.
 
 ### 日本語
 
@@ -25,6 +27,8 @@ What changed for users in each version. From 0.2.0 on, each version is described
   - **`kasasagi format` では、`format` という名前のフォルダを開けなくなりました。** 開くときは、`kasasagi ./format` と書いてください。
 - **モデルの一部だけを出す `show` コマンドを加えました。** テーブルとビューの一覧か、`--table` で選んだものの中身を出します。`--around 1` を付けると、外部キーとビューの参照で直接つながるものも出します。大きなモデルを、AI エージェントに少しずつ読ませるときに使えます。整っているファイルなら、制御文字などを含む行を除いて、ファイルと同じ行が出るので、そのまま探して書き換えられます。[モデルの一部だけを読む](docs/commands.md#モデルの一部だけを読む)を見てください。
   - **`kasasagi show` では、`show` という名前のフォルダを開けなくなりました。** 開くときは、`kasasagi ./show` と書いてください。
+- **DB や、DB から書き出したファイルから、新しいモデルのファイルを作る `import` コマンドを加えました。** 中身は、画面で取り込んだときと同じです。今あるファイルは、上書きしません。図にできない定義や、権限が足りずに見えていないものがあるかもしれないときは、ファイルを作ったうえで知らせ、3 で終わります。[DB からモデルを作る](docs/commands.md#db-からモデルを作る)を見てください。
+  - **`kasasagi import` では、`import` という名前のフォルダを開けなくなりました。** 開くときは、`kasasagi ./import` と書いてください。
 
 ## 0.2.3(2026-12-30)
 

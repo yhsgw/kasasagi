@@ -131,7 +131,7 @@ for kind in mysql mariadb; do
 done
 echo "OK: DB の種類ごとの環境変数"
 
-# ここから、check、ddl、compare、alter、format、show のコマンド
+# ここから、check、ddl、compare、alter、format、show、import のコマンド
 expect_code() { # 引数: 終了コード 引数…。出力は $work/out と $work/err に残す
   local expected=$1 actual=0
   shift
@@ -214,6 +214,21 @@ for given in "a.kasasagi.json $work a.kasasagi.json" "link.kasasagi.json $work/r
 done
 out=$(passed format "$work/link.kasasagi.json" --check)
 case "$out" in *'target=/model/link.kasasagi.json",readonly'*) ;; *) fail "format --check のモデルが、読み取り専用でない" ;; esac
+# 作る import は、置くフォルダだけを書けるようにする。読むファイルは、読み取り専用で渡す
+folder=$(cd -P "$work/real" && pwd)
+out=$(passed import "$work/real/new.kasasagi.json" --database sqlite --from "$work/schema.sql")
+case "$out" in *"--network none"*) ;; *) fail "import --from が、ネットワークにつながる" ;; esac
+case "${out/--env KASASAGI_LANG=ja /}" in *--env* | *pgpass* | *himitsu* | *--publish*) fail "import --from に、余計なものを渡している" ;; esac
+case "$out" in *"\"source=$folder\",\"target=/model\" "*) ;; *) fail "import に渡す場所が違う" ;; esac
+case "$out" in *'target=/from/schema.sql",readonly'*) ;; *) fail "import で読むファイルが、読み取り専用でない" ;; esac
+[ "$(echo "$out" | grep -o 'type=bind' | wc -l)" -eq 2 ] || fail "import に、余計な場所を渡している"
+case "$out" in *"import /model/new.kasasagi.json --database=sqlite --from=/from/schema.sql"*) ;; *) fail "import の指定を渡していない" ;; esac
+out=$(passed import "$work/real/new.kasasagi.json" --database postgresql --db --schema x)
+case "$out" in *"--env PGHOST --env PGPASSWORD"*) ;; *) fail "import に、PostgreSQL の環境変数を渡していない" ;; esac
+case "$out" in *MYSQL_* | *himitsu* | *--publish* | *"--network none"*) fail "import --db の起動のしかたが違う" ;; esac
+out=$(passed import "$work/real/new.kasasagi.json" --database mariadb --db)
+case "$out" in *"--env MYSQL_HOST --env MYSQL_PWD"*) ;; *) fail "import に、MariaDB の環境変数を渡していない" ;; esac
+case "$out" in *PGHOST* | *himitsu*) fail "MariaDB の import に、余計なものを渡している" ;; esac
 # 空白、引用符、$ を含む名前も、1 つの引数のまま渡る
 printf '#!/bin/sh\n[ "$1" = run ] && printf "%%s\\n" "$@"\nexit 0\n' >"$work/bin/docker"
 out=$(passed alter "$work/a.kasasagi.json" --db --format json \
@@ -231,6 +246,9 @@ for command in "alter $work/a.kasasagi.json --db --accept x" "alter $work/a.kasa
   "compare $work/a.kasasagi.json --db --include x" "ddl $work/a.kasasagi.json --include x" \
   "format $work/a.kasasagi.json --db" "format $work/a.kasasagi.json --local-db" "format $work/a.kasasagi.json --output $work/x" \
   "show $work/a.kasasagi.json --db" "show $work/a.kasasagi.json --local-db" "show $work/a.kasasagi.json --output $work/x" "show $work/a.kasasagi.json --check" \
+  "import $work/new.kasasagi.json --database sqlite --from $work/none.sql" "import $work/none/new.kasasagi.json --database postgresql --db" \
+  "import $work/new.kasasagi.json --database bigquery --from $work/schema.sql --from $work/schema.sql" "import $work/new.kasasagi.json --database sqlite --output $work/x" \
+  "import $work/new.json --database postgresql --db" "import /new.kasasagi.json --database postgresql --db" "check $work/a.kasasagi.json --from $work/schema.sql" "compare $work/a.kasasagi.json --db --database mysql" \
   "check $work/a.kasasagi.json --table x" "compare $work/a.kasasagi.json --db --around 1" \
   "check $work/a.kasasagi.json --check" "format $work/other.kasasagi.json" "format $work/none.kasasagi.json" \
   "check $work/a.kasasagi.json --db" "ddl $work/a.kasasagi.json --db" "compare $work/a.kasasagi.json --db --output $work/x"; do
@@ -299,6 +317,23 @@ printf '{\n  "format": "kasasagi",\n  "formatVersion": 2,\n  "name": "x",\n  "da
 printf 'CREATE TABLE a (id INTEGER CHECK (id > 0));' >"$work/schema.sql"
 expect_code 3 compare "$work/lite.kasasagi.json" --with "$work/schema.sql"
 expect_code 2 compare "$work/lite.kasasagi.json" --with "$work/ない.sql"
+
+# 新しいモデルを作る。持ち主は実行した人で、ほかには何も残さない
+mkdir "$work/新しい, 1"
+expect_code 3 import "$work/新しい, 1/new.kasasagi.json" --database sqlite --from "$work/schema.sql"
+grep -q 'CHECK 制約' "$work/out" || fail "図にできないものを知らせない"
+[ "$(ls -A "$work/新しい, 1")" = new.kasasagi.json ] || fail "作ったあとに、余計なファイルが残っている"
+[ -O "$work/新しい, 1/new.kasasagi.json" ] || fail "作ったファイルの所有者が実行した人でない"
+expect_code 0 format "$work/新しい, 1/new.kasasagi.json" --check
+cp "$work/新しい, 1/new.kasasagi.json" "$work/before"
+expect_code 2 import "$work/新しい, 1/new.kasasagi.json" --database sqlite --from "$work/schema.sql"
+cmp -s "$work/before" "$work/新しい, 1/new.kasasagi.json" || fail "今あるファイルを書き換えている"
+ln -s none "$work/新しい, 1/link.kasasagi.json"
+expect_code 2 import "$work/新しい, 1/link.kasasagi.json" --database sqlite --from "$work/schema.sql"
+[ -L "$work/新しい, 1/link.kasasagi.json" ] && [ ! -e "$work/新しい, 1/none" ] || fail "先のないリンクに書いている"
+PGHOST=127.0.0.1 PGPORT=9 PGUSER=dare PGPASSWORD=himitsu expect_code 2 import "$work/新しい, 1/db.kasasagi.json" --database postgresql --db
+[ ! -s "$work/out" ] && [ ! -e "$work/新しい, 1/db.kasasagi.json" ] || fail "失敗したのに、何かが出るか、ファイルができている"
+grep -Eq 'himitsu|dare|127\.0\.0\.1' "$work/err" && fail "失敗の理由に、接続先か認証情報が出る"
 
 # つながらない DB。接続先と認証情報を、出力に出さない
 PGHOST=127.0.0.1 PGPORT=9 PGUSER=dare PGPASSWORD=himitsu expect_code 2 compare "$model" --db

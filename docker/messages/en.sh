@@ -14,6 +14,7 @@ text_no_folder_or_file='Folder not found: {1} (for a model file, the name must e
 text_no_value='{1} needs a value'
 text_unknown_option='Unknown option: {1}'
 text_one_model='Specify only one model file'
+text_one_from='You can specify only one file with --from'
 text_model_name='The name of a model file must end with .kasasagi.json'
 text_model_name_of='The name of a model file must end with .kasasagi.json: {1}'
 text_not_for_command='Some of the options cannot be used with {1}'
@@ -51,6 +52,7 @@ Commands that do not open the screen:
   ./kasasagi check <file>      Check the design for errors
   ./kasasagi format <file>     Format the file the way saving on the screen does (rewrites it)
   ./kasasagi show <file>       List the tables and views, or show the contents of the ones you choose
+  ./kasasagi import <file> …   Create a new model file from a database
   ./kasasagi ddl <file>        Generate DDL
   ./kasasagi compare <file> …  Compare with a database or another file
   ./kasasagi alter <file> …    Generate SQL that changes the database to match the model (does not run it)
@@ -60,6 +62,8 @@ text_command_usage='Usage:
   ./kasasagi check   <model> [--strict] [--format text|json]
   ./kasasagi format  <model> [--check] [--format text|json]
   ./kasasagi show    <model> [--table <name>] [--around <steps>] [--format text|json]
+  ./kasasagi import  <new model> --database <kind> --db [--schema <name>] [--local-db] [--format text|json]
+  ./kasasagi import  <new model> --database <kind> --from <database file, or a file exported from the database>
   ./kasasagi ddl     <model> [--output <file>]
   ./kasasagi compare <model> --db [--schema <name>] [--local-db]
   ./kasasagi compare <model> --with <another .kasasagi.json, or a file exported from the database>
@@ -74,6 +78,11 @@ show
   Lists the tables and views. The file is not changed
   --table <name>              Show the contents as written in the file (repeatable)
   --around <steps>            Also show what is connected by foreign keys and view references, up to that many steps (default: 0)
+import
+  Creates a new model file from the definitions in a database. If a file with the same name exists, nothing is written. Nothing is written to the database
+  --database <kind>           postgresql, mysql, mariadb, sqlite, or bigquery
+  --db, --schema, --local-db  Same as compare. The default for --schema is public
+  --from <file>               Read from a file instead of connecting to a database (sqlite, mysql, mariadb, bigquery)
 compare
   --db                        Compare with the database set in environment variables (such as PGHOST or MYSQL_HOST). Nothing is written to the database
   --schema <name>             Schema to compare (PostgreSQL only. Default: the schema in the model)
@@ -96,4 +105,5 @@ Every command
 
 Exit codes
   0 no differences   1 differences found (for check, ddl, and alter: design errors; for format --check: not formatted)   2 could not run   3 only items that need review
+  For import, 0 means everything is in the model, and 3 means the file was created, but some definitions cannot be shown in the diagram or are not visible
   For alter, 0 means the SQL covers every difference, and 3 means some differences are not included in the SQL'

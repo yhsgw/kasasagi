@@ -19,7 +19,7 @@ The server runs directly in Node.js if you use the npm package, and inside a Doc
 | `src/core/convert` | Converting a model to another database |
 | `src/core/compare` | Comparing two models, finding possible renames, and applying the selected differences |
 | `src/core/alter` | SQL that changes a database to match the model. Decides whether each change is safe, and writes the SQL and the summary |
-| `src/cli` | The `check`, `ddl`, `compare`, `alter`, `format`, and `show` commands |
+| `src/cli` | The `check`, `ddl`, `compare`, `alter`, `format`, `show`, and `import` commands |
 | `src/server` | The local server, reading and writing files, and connecting to databases |
 | `src/web` | The screen |
 | `src/i18n` | The messages of the screen and the commands, and the code that puts values into them. Japanese is in `ja.ts`, and English is in `en.ts` |
@@ -105,15 +105,16 @@ If you want to keep kasasagi isolated, for example when you handle files you don
 
 ### Commands
 
-- The commands use the network only if you add `--db` to `compare` or `alter`. In the container, they run in an image without the screen, and the network is unavailable unless you add `--db`.
-- The model and the file to compare with are shared with the container as read-only. A folder is made writable only when the SQL for `--output` or the record for `--accept` is written, or when `format` rewrites a model. With `format --check`, it isn't made writable.
+- The commands use the network only if you add `--db` to `compare`, `alter`, or `import`. In the container, they run in an image without the screen, and the network is unavailable unless you add `--db`.
+- The model, the file to compare with, and the file that `import` reads are shared with the container as read-only. A folder is made writable only when the SQL for `--output` or the record for `--accept` is written, when `format` rewrites a model, or when `import` creates one. With `format --check`, it isn't made writable.
 - Passwords and connection strings such as `postgres://…` aren't accepted as arguments. The message that refuses them doesn't show the value either.
 - The host, user name, and password of the connection are never written in results, in the reasons for failures, or in the reviewed file.
 - In text that comes from databases and files, control characters and line breaks are changed to a visible form before output, so that they can't act as commands to a terminal or CI.
 
 ### Files
 
-- Only saving on the screen and the `format` command rewrite model files. Both write with the same code and follow the rules below.
+- Only saving on the screen and the `format` command rewrite model files. Among the commands, only `import` creates them. All of these write with the same code and follow the rules below.
+- If there is a file, folder, or link with the same name, `import` writes nothing. It checks before connecting to the database and again just before writing, and it doesn't overwrite anything created after that either.
 - `format` doesn't rewrite a file if formatting would lose something in it: a property written more than once, or text that isn't valid UTF-8.
 - A file is replaced only after everything has been written to a temporary file, so the original isn't damaged if saving is interrupted.
 - If the file was changed elsewhere after you opened it, you are told before it is overwritten. The screen shows such changes automatically only when you have no unsaved edits, or when all you did was move tables in the diagram. Those changes stay labeled until you have reviewed them. The earlier contents they are compared with are kept only in the memory of the screen, and are never written to a file.

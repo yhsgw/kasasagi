@@ -202,7 +202,22 @@ for (const [title, install] of Object.entries(places)) {
       assert.deepEqual(added(before), []);
     });
 
-    test("モデルを整える format のほかに、コマンドが書くのは、--output のファイルと、確認済みの記録だけ", () => {
+    test("import は、新しいモデルを作り、ほかのファイルを残さない。今あるものは上書きしない", () => {
+      const before = everything();
+      const args = ["import", "made.kasasagi.json", "--database", "sqlite", "--from", "x.db"];
+      const made = run(...args);
+      assert.equal(made.status, 0, made.stderr);
+      assert.deepEqual(added(before), ["made.kasasagi.json"]);
+      const text = readFileSync(join(work, "made.kasasagi.json"), "utf8");
+      assert.equal(run("format", "made.kasasagi.json", "--check").status, 0);
+      assert.equal(run("compare", "made.kasasagi.json", "--with", "x.db").status, 0);
+      const again = run(...args);
+      assert.deepEqual([again.status, again.stdout], [2, ""]);
+      assert.equal(readFileSync(join(work, "made.kasasagi.json"), "utf8"), text);
+      rmSync(join(work, "made.kasasagi.json"));
+    });
+
+    test("モデルを整える format と、作る import のほかに、コマンドが書くのは、--output のファイルと、確認済みの記録だけ", () => {
       const before = everything();
       assert.equal(run("ddl", "shop.kasasagi.json", "--output", "out.sql").status, 0);
       const { stdout } = run("compare", "lite.kasasagi.json", "--with", "x.sql", "--format", "json");
