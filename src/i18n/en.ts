@@ -1200,9 +1200,9 @@ export const en: Texts = {
   "file.notJson": "Can't be read as JSON: {reason}",
   "file.notJsonAt": "Can't be read as JSON (line {line}, column {column})",
   "file.notUtf8":
-    "The file contains text that isn't valid UTF-8 (line {line}, column {column}). Formatting would damage that text beyond recovery, so the file wasn't changed. Open the file in its original encoding, and then save it as UTF-8",
+    "Can't be read because it contains text that isn't valid UTF-8 (line {line}, column {column}). Open the file in its original encoding, and then save it as UTF-8",
   "file.repeated":
-    "The same property is written more than once. Formatting would lose one of the values, so the file wasn't changed",
+    "Can't be read because the same property is written more than once, and there is no way to tell which one to use",
   "file.duplicateProperty":
     "The property is written again at line {line}, column {column}. Delete one of them",
   "file.notModel": 'Not a kasasagi file ("format": "{format}" is missing)',

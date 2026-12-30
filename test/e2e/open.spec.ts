@@ -444,6 +444,31 @@ test("開いているファイルがなくなったら、保存を止める。�
   await expect(page.getByRole("alert")).toContainText("ファイルがなくなっています: shop.kasasagi.json");
 });
 
+test("読むと内容が消えるモデルは、場所を示して断り、ファイルを変えない。直せば開ける", async ({
+  page,
+  workspace,
+}) => {
+  const at = await home(workspace);
+  const path = at("a/billing.kasasagi.json");
+  const name = '"name": "orders"';
+  await writeFile(path, exampleText.replace(name, `${name}, ${name}`));
+  await begin(page, workspace, at, "a");
+  await page.getByRole("link", { name: "billing.kasasagi.json" }).click();
+  const alert = page.getByRole("alert");
+  await expect(alert).toContainText("同じ項目が 2 回以上書かれているところがあります");
+  await expect(alert.getByRole("listitem")).toHaveText(
+    /^tables\[1\]\(orders\)\.name: \d+ 行目の \d+ 文字目に、同じ項目がもう一度書かれています/,
+  );
+  const lossy = Buffer.from(exampleText.replace('"注文"', '"\u0001"')).map((b) => (b === 1 ? 0xff : b));
+  await writeFile(path, lossy);
+  await page.getByRole("button", { name: "もう一度開く" }).click();
+  await expect(alert).toContainText("UTF-8 ではない文字があるので、読めません");
+  expect((await readFile(path)).equals(lossy)).toBe(true);
+  await writeFile(path, exampleText);
+  await page.getByRole("button", { name: "もう一度開く" }).click();
+  await expect(orders(page)).toBeVisible();
+});
+
 test("壊れたモデルが混ざっていても、ほかは開ける", async ({ page, workspace }) => {
   const at = await home(workspace);
   await writeFile(at("a/billing.kasasagi.json"), "{");

@@ -4,7 +4,13 @@ import { LANGUAGES } from "../i18n/languages.ts";
 import { type Message, message, type Text, TextError } from "../i18n/message.ts";
 import { type FoundFileIssue, integrityIssues } from "./integrity.ts";
 import { issueCode } from "./issue-codes.ts";
-import { jsonErrorPosition, type TextPosition } from "./json-position.ts";
+import {
+  jsonErrorPosition,
+  type RepeatedProperty,
+  repeatedProperties,
+  type TextPosition,
+  unreadablePosition,
+} from "./json-position.ts";
 import { DATABASES, FORMAT, FORMAT_VERSION, formatVersionOf, isDatabase, type Model } from "./model.ts";
 import { existing } from "./place.ts";
 import { modelSchema, ZOD_TEXTS } from "./schema.ts";
@@ -30,16 +36,61 @@ export class ModelFileError extends TextError {
 }
 
 type Raw = Record<string, unknown>;
-export const parseModel = (text: string): Model => readModelText(text).model;
+export interface ReadModel {
+  model: Model;
+  /** 省かれた項目を補う前の、書かれているとおりの内容 */
+  raw: Raw;
+  /** 書かれているとおりの文字。BOM も残す */
+  text: string;
+}
+interface ReadOptions {
+  /** 知っている版が DB の種類とビューの有無に合わないだけのとき、合う版として読む */
+  fixVersion?: boolean;
+}
 
-/** raw は、省かれた項目を補う前の、書かれているとおりの内容 */
-export function readModelText(given: string): { model: Model; raw: unknown } {
-  const { raw } = readRaw(given);
-  return { model: modelIn(raw), raw };
+/**
+ * モデルのファイルを読む。画面でもコマンドでも、必ずここを通す。
+ * 文字に直すと元のバイトが失われ、JSON として読むと重複した項目の片方が失われる。
+ * 黙って失わないよう、どちらも読めないファイルとして断る
+ */
+export function readModelFile(content: Uint8Array, options?: ReadOptions): ReadModel {
+  const text = new TextDecoder("utf-8", { ignoreBOM: true }).decode(content);
+  const position = unreadablePosition(content, text);
+  if (position) {
+    throw new ModelFileError(message("file.notUtf8", { ...position }), { position, raw: rawIfModel(text) });
+  }
+  return { ...readText(text, options), text };
+}
+
+/** 自分で作った文字を読む。ファイルを読むときは、readModelFile を使う */
+export const parseModel = (text: string): Model => readText(text).model;
+
+function readText(given: string, options?: ReadOptions): { model: Model; raw: Raw } {
+  const { text, raw } = readRaw(given);
+  const issues = repeatedProperties(text).map((r) => repeatedIssue(r, raw));
+  if (issues.length > 0) throw new ModelFileError(message("file.repeated"), { issues, raw });
+  return { model: modelIn(raw, options), raw };
+}
+
+/** 外側も重複していると、JSON Pointer と名前では、どちらの中のことか決まらないので、行と桁だけで示す */
+const repeatedIssue = ({ path, position, unclear }: RepeatedProperty, raw: unknown): FoundFileIssue => ({
+  path: describePath(unclear ? undefined : raw, path),
+  message: message("file.duplicateProperty", { ...position }),
+  code: "duplicateProperty",
+  position,
+  ...(unclear ? {} : { place: path }),
+});
+
+function rawIfModel(text: string): Raw | undefined {
+  try {
+    return readRaw(text).raw;
+  } catch {
+    return undefined;
+  }
 }
 
 /** モデルのファイルだと分かるところまで読む。text は、BOM を除いたもの */
-export function readRaw(given: string): { text: string; raw: Raw } {
+function readRaw(given: string): { text: string; raw: Raw } {
   const text = given.charCodeAt(0) === 0xfeff ? given.slice(1) : given;
   let raw: unknown;
   try {
@@ -54,8 +105,7 @@ export function readRaw(given: string): { text: string; raw: Raw } {
   return { text, raw: raw as Raw };
 }
 
-/** fixVersion なら、知っている版が DB の種類とビューの有無に合わないだけのとき、合う版として読む */
-export function modelIn(raw: Raw, { fixVersion = false } = {}): Model {
+function modelIn(raw: Raw, { fixVersion = false }: ReadOptions = {}): Model {
   const version = raw.formatVersion;
   if (typeof version !== "number" || !Number.isInteger(version) || version < 1) {
     throw new ModelFileError(message("file.badVersion"), { raw });
@@ -123,7 +173,7 @@ function shapePlace(raw: unknown, issue: z.core.$ZodIssue): Pick<FoundFileIssue,
   return { code: existing(raw, place).length < place.length ? "missingProperty" : "invalidValue", place };
 }
 
-export function describePath(raw: unknown, path: readonly PropertyKey[]): Text {
+function describePath(raw: unknown, path: readonly PropertyKey[]): Text {
   let out = "";
   let at: unknown = raw;
   for (const key of path) {

@@ -1090,9 +1090,9 @@ export const ja = {
   "file.notJson": "JSON として読めません: {reason}",
   "file.notJsonAt": "JSON として読めません({line} 行目の {column} 文字目)",
   "file.notUtf8":
-    "UTF-8 ではない文字があります({line} 行目の {column} 文字目)。整えると元の文字に戻せなくなるので、書き換えませんでした。元の文字コードで開いてから、UTF-8 で保存し直してください",
+    "UTF-8 ではない文字があるので、読めません({line} 行目の {column} 文字目)。元の文字コードで開いてから、UTF-8 で保存し直してください",
   "file.repeated":
-    "同じ項目が 2 回以上書かれているところがあります。整えると片方の内容が消えるので、書き換えませんでした",
+    "同じ項目が 2 回以上書かれているところがあります。どちらを使うか決められないので、読めません",
   "file.duplicateProperty":
     "{line} 行目の {column} 文字目に、同じ項目がもう一度書かれています。どちらかを消してください",
   "file.notModel": 'kasasagi のファイルではありません("format": "{format}" がありません)',

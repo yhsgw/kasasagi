@@ -197,8 +197,8 @@ export function useDocument(id: string) {
     dispatchRaw(action);
   }, []);
 
-  const open = useCallback(async () => {
-    setConflict(false);
+  /** 開くか、開き直す。保存していない編集があるときは、読めるまで捨てずに false を返す */
+  const open = useCallback(async (): Promise<boolean> => {
     setNotice(undefined);
     try {
       const file = await openModel({ id, place: recallPlace(id) }, false);
@@ -209,11 +209,19 @@ export function useDocument(id: string) {
       rememberPlace(file);
       const doc = docOf(file);
       setOpenError(undefined);
+      setConflict(false);
       dispatch({ type: "open", doc });
     } catch (e) {
+      const now = latest.current;
+      if (now && now.history.present !== now.saved) {
+        setNotice({ text: sentences(message("open.failed"), explain(e)), error: true });
+        return false;
+      }
+      setConflict(false);
       dispatch({ type: "open", doc: undefined });
       setOpenError(e as ApiError);
     }
+    return true;
   }, [dispatch, id]);
 
   useEffect(() => {

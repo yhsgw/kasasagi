@@ -14,14 +14,14 @@ These are the values of `code` in the JSON output of `check --format json` and o
 | `code` | Meaning |
 |---|---|
 | `notJson` | The file can't be read as JSON. `line` and `column` show where |
-| `notUtf8` | The file contains text that isn't valid UTF-8. Only `format` reports this. `line` and `column` show where |
+| `notUtf8` | The file contains text that isn't valid UTF-8. `line` and `column` show where. Open the file in its original encoding, and then save it as UTF-8 |
 | `notModel` | The file is JSON, but not a kasasagi model (`"format": "kasasagi"` is missing) |
 | `newerFormatVersion` | The file uses a newer format than this version of kasasagi supports. Update kasasagi |
 | `invalidFormatVersion` | `formatVersion` isn't an integer, or doesn't fit the database and whether the model has views |
 | `unknownDatabase` | The value of `database` isn't supported |
 | `missingProperty` | A required property is missing. `pointer` shows the object it belongs in |
 | `unknownProperty` | There is a property that kasasagi doesn't know: a typo, or an option that this database doesn't have |
-| `duplicateProperty` | The same property is written more than once in one `{ }`. Only `format` reports this. `line` and `column` show the second one, and any after it |
+| `duplicateProperty` | The same property is written more than once in one `{ }`. `line` and `column` show the second one, and any after it. Decide which one to keep, and delete the other |
 | `invalidValue` | The value has the wrong type or isn't one of the allowed values |
 
 ## References and combinations

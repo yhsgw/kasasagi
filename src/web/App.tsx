@@ -908,7 +908,7 @@ export function App({ id }: { id: string }) {
         <ConflictDialog
           doc={doc}
           saving={saving}
-          onReopen={() => void document.open()}
+          onReopen={document.open}
           onOverwrite={(seen) => save({ seen })}
           onSaveAs={() => {
             document.keepEditing();

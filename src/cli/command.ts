@@ -20,7 +20,7 @@ import {
 import { type Format, formatReport } from "../core/compare/report.ts";
 import { hasCommands, safeJson, safeLine } from "../core/compare/safe-text.ts";
 import { checkDesign, dialectOf, findIssues, generateDdl } from "../core/dialects/index.ts";
-import { ModelFileError, parseModel, readModelText, serializeModel } from "../core/file.ts";
+import { ModelFileError, parseModel, type ReadModel, readModelFile, serializeModel } from "../core/file.ts";
 import { formatModel } from "../core/format.ts";
 import { missingLines, reportImport, writeImport } from "../core/import-report.ts";
 import { reasonOf, reportDesign, reportInvalid } from "../core/issue-report.ts";
@@ -193,19 +193,12 @@ async function checkFile(path: string): Promise<void> {
 }
 
 const isModelName = (path: string): boolean => path.endsWith(SUFFIX);
-/** content は、読んだままの中身 */
-interface ReadModel {
-  model: Model;
-  raw: unknown;
-  content: Buffer;
-}
 async function readModel(path: string): Promise<ReadModel> {
   if (!isModelName(path)) {
     fail(message("cli.modelName"));
   }
   await checkFile(path);
-  const content = await readFile(path);
-  return { ...readModelText(content.toString("utf8")), content };
+  return readModelFile(await readFile(path));
 }
 
 /** 読めないモデルだったときの、JSON での知らせ方。JSON を選んでいなければ、何もしない */
@@ -320,7 +313,7 @@ async function show(args: string[], terminal: Terminal): Promise<ExitCode> {
   // どれだけ大きくても、つながるものがなくなれば止まる
   const steps = Math.min(Number(around), Number.MAX_SAFE_INTEGER);
   if (values.around !== undefined && values.table.length === 0) fail(message("cli.aroundAlone"));
-  const { model, content } = await readOrReport(file, invalidIn(format, terminal));
+  const { model, text } = await readOrReport(file, invalidIn(format, terminal));
   const name = basename(file);
   const json = (value: object) => safeJson({ outputVersion: 1, result: "ok", file: name, ...value });
   if (values.table.length === 0) {
@@ -341,9 +334,7 @@ async function show(args: string[], terminal: Terminal): Promise<ExitCode> {
     );
     fail(...lines, message("cli.showList"));
   }
-  // UTF-8 でない文字は、読むときに置き換わる。文字ではなくバイトで比べて、行が違うことを知らせる
-  const formatted = Buffer.from(serializeModel(model)).equals(content);
-  const excerpt = excerptOf(model, formatted, found, steps);
+  const excerpt = excerptOf(model, serializeModel(model) === text, found, steps);
   stdout(format === "json" ? json(excerpt.value) : writeExcerpt(excerpt, name, `${COMMAND} format`, t));
   return 0;
 }
@@ -594,7 +585,9 @@ function whyUnreadable(e: unknown, content: Buffer, path: string, invalid: Inval
   const quotes = e instanceof ModelFileError ? named : isKey(e, "source.sqliteBadSql");
   if (!named && !quotes && !(e instanceof ModelFileError)) return e;
   try {
-    parseModel(content.toString("utf8"));
+    // モデルではないと分かっているファイルでは、別の JSON かだけを見る。文字コードは問わない
+    if (named || e instanceof ModelFileError) readModelFile(content);
+    else parseModel(content.toString("utf8"));
   } catch (found) {
     if (!(found instanceof ModelFileError)) return e;
     const isModel = found.raw !== undefined;

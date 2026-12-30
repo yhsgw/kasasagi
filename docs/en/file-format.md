@@ -157,6 +157,15 @@ For example, if you add a column for notes to `orders` and save, the diff looks 
 +        { "name": "note", "logicalName": "Notes", "type": "text" }
 ```
 
+## Files that can't be read
+
+In the following two cases, the file may still be valid as JSON, but reading it as it is would silently lose part of its contents. Both the screen and the commands therefore refuse it as a file that can't be read. The screen doesn't open it, the commands exit with 2, and the file isn't changed.
+
+- **The same property is written more than once in one `{ }`.** There is no way to tell which one to use. This applies even if the values are the same. Decide which one to keep, and delete the other. The same property in separate `{ }`, such as the `name` of each table, isn't a duplicate.
+- **The file contains text that isn't valid UTF-8.** Reading it as it is would damage that text beyond recovery. Open the file in its original encoding, and then save it as UTF-8. A BOM at the start of the file is fine.
+
+In both cases, you are told the line and column. For other reasons, see [Issue codes](issue-codes.md#files-that-cant-be-read).
+
 ## Versions and compatibility
 
 `formatVersion` is the version needed to read the file.

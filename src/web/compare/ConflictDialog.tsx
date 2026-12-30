@@ -14,7 +14,8 @@ const NOTHING_IGNORED: readonly Ignored[] = [];
 export function ConflictDialog(props: {
   doc: Doc;
   saving: boolean;
-  onReopen(): void;
+  /** 読めなければ、こちらの編集を残して false を返す */
+  onReopen(): Promise<boolean>;
   /** seen は、一覧に出したファイルの版。読めなかったときは undefined */
   onOverwrite(seen: string | null | undefined): Promise<Saved>;
   /** どちらも失わずに、こちらの内容を別のファイルに残す */
@@ -80,7 +81,7 @@ export function ConflictDialog(props: {
         problems.length === 0 && <p className="hint">{t("compare.running")}</p>
       )}
       <div className="actions">
-        <button type="button" onClick={props.onReopen}>
+        <button type="button" onClick={() => void props.onReopen().then((done) => done || load())}>
           {t("conflict.reopen")}
         </button>
         <button type="button" disabled={props.saving} onClick={props.onSaveAs}>

@@ -1,5 +1,5 @@
 // 開いているファイルが、ほかで変わったとき。人の入力と、保存していない編集を失わないことを中心に確かめる。
-import { rename, rm, writeFile } from "node:fs/promises";
+import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import type { Locator, Page } from "@playwright/test";
 import { deleteItem, renameTable } from "../../src/core/edit.ts";
 import { parseModel, serializeModel } from "../../src/core/file.ts";
@@ -39,7 +39,7 @@ async function asked(page: Page, times: number): Promise<void> {
   for (let i = 0; i < times; i++) await page.waitForResponse(/\/revision$/, PATIENT);
 }
 /** 外から書き、画面がそれを読むまで待つ。読んだあとも、反映できるだけの間を空ける */
-async function writeOutside(workspace: Workspace, page: Page, content: string): Promise<void> {
+async function writeOutside(workspace: Workspace, page: Page, content: string | Uint8Array): Promise<void> {
   const read = page.waitForResponse(
     (r) => r.url().endsWith("/model") && r.request().method() === "GET",
     PATIENT,
@@ -852,6 +852,89 @@ test.describe("反映できないファイル", () => {
     await expect(workspace.table("orders")).toContainText("受注");
     await expect(bar(page)).not.toContainText("図は前のままです");
   });
+
+  /** 読むと、内容の一部が黙って消えるもの */
+  const LOSSY = [
+    {
+      title: "同じ項目の重複",
+      content: Buffer.from(CHANGED.replace('"name": "orders"', '"name": "orders", "name": "orders"')),
+      reason: /同じ項目が 2 回以上.*tables\[1\]\(orders\)\.name: \d+ 行目の \d+ 文字目に/,
+    },
+    {
+      title: "UTF-8 ではない文字",
+      content: Buffer.from(CHANGED.replace('"受注"', '"\u0001"')).map((b) => (b === 1 ? 0xff : b)),
+      reason: /UTF-8 ではない文字があるので、読めません\(\d+ 行目の \d+ 文字目\)/,
+    },
+  ];
+  for (const { title, content, reason } of LOSSY) {
+    const expectKept = async (workspace: Workspace) =>
+      expect((await readFile(workspace.path)).equals(content)).toBe(true);
+
+    test(`${title}: 反映も上書きもせず、直れば反映する`, async ({ workspace, page }) => {
+      await openOrders(workspace, page);
+      await writeOutside(workspace, page, content);
+      await expect(bar(page)).toContainText("図は前のままです");
+      await expect(bar(page)).toContainText(reason);
+      await expect(workspace.table("orders")).toContainText("注文");
+      await expect(status(page)).toHaveText("保存済み");
+
+      await page.keyboard.press("ControlOrMeta+s");
+      await expect(conflict(page).getByRole("alert")).toContainText(reason);
+      await button(page, "こちらの内容で上書きする").click();
+      await expect(page.getByText(/^保存できませんでした: /)).toBeVisible();
+      await expectKept(workspace);
+      await page.keyboard.press("Escape");
+
+      await writeFile(workspace.path, CHANGED);
+      await expect(workspace.table("orders")).toContainText("受注", PATIENT);
+      await expect(bar(page)).not.toContainText("図は前のままです");
+    });
+
+    test(`${title}: 保存していない編集は、保存、読み込み直し、上書きのどれでも残る`, async ({
+      workspace,
+      page,
+    }) => {
+      await openOrders(workspace, page);
+      await field(page, "テーブルの論理名").fill("こちらの編集");
+      await page.keyboard.press("Enter");
+      await writeOutside(workspace, page, content);
+      await expect(bar(page)).toContainText(reason);
+      const expectEdits = async () => {
+        await expect(workspace.table("orders")).toContainText("こちらの編集");
+        await expect(status(page)).toHaveText("未保存の変更あり");
+        await expectKept(workspace);
+      };
+      await expectEdits();
+
+      await page.keyboard.press("ControlOrMeta+s");
+      await expect(conflict(page).getByRole("alert")).toContainText(reason);
+      await button(page, "こちらの編集を捨てて、読み込み直す").click();
+      await expect(page.getByText(/^ファイルを開けませんでした。/)).toContainText(
+        "編集は、このタブに残っています",
+      );
+      await expectEdits();
+      await button(page, "こちらの内容で上書きする").click();
+      await expect(page.getByText(/^保存できませんでした: /)).toContainText("編集は、このタブに残っています");
+      await expectEdits();
+
+      // 違いを見ている間に読めなくなっても、同じに残る
+      await page.keyboard.press("Escape");
+      await button(page.getByText(/^保存できませんでした: /), "閉じる").click();
+      await writeFile(workspace.path, CHANGED);
+      await expect(bar(page)).toContainText("保存していない編集があるので", PATIENT);
+      await button(bar(page), "違いを見る…").click();
+      await expect(conflict(page).getByRole("option")).toHaveCount(2);
+      await writeFile(workspace.path, content);
+      await button(page, "こちらの編集を捨てて、読み込み直す").click();
+      await expect(conflict(page).getByRole("alert")).toContainText(reason);
+      await expectEdits();
+
+      await writeFile(workspace.path, CHANGED);
+      await button(page, "こちらの編集を捨てて、読み込み直す").click();
+      await expect(workspace.table("orders")).toContainText("受注");
+      await expect(status(page)).toHaveText("保存済み");
+    });
+  }
 
   test("ファイルがなくなったら、図を残して知らせる。すぐに作り直したときは知らせない", async ({
     workspace,

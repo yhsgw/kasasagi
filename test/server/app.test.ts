@@ -201,11 +201,9 @@ describe("ほかで変わったかをたずねる", () => {
     expect(Object.keys(body)).toEqual(["revision"]);
   });
 
-  const [before, after] = example.split("注文日時").map((part) => Buffer.from(part)) as [Buffer, Buffer];
-  const broken = Buffer.concat([before, Buffer.from([0xff]), after]);
-  test.each<[string, Buffer]>([
-    ["先頭に BOM のある", Buffer.from(`\ufeff${example}`)],
-    ["UTF-8 として正しくないバイトを含む", broken],
+  test.each([
+    ["先頭に BOM のある", `\ufeff${example}`],
+    ["U+FFFD を含む", example.replace("注文日時", "\ufffd")],
   ])("%s ファイルでも、読み込みで返す版と同じ", async (_title, content) => {
     await writeFile(path, content);
     expect((await ask()).body).toEqual({ revision: (await load()).revision });
