@@ -12,7 +12,8 @@ test("package.json の版のタグを指す", () => {
   );
 });
 
-test("案内する文書があり、URL の形は 1 か所だけで作る", () => {
+// すべてのソースを構文まで読むので、混んだ PC では 5 秒を超えることがある
+test("案内する文書があり、URL の形は 1 か所だけで作る", { timeout: 30_000 }, () => {
   const named = sourceLiterals().filter(({ text }) => /\bdocs\/\S+\.md/.test(text));
   expect(named.length).toBeGreaterThan(0);
   for (const { text } of named) expect(existsSync(text), text).toBe(true);
