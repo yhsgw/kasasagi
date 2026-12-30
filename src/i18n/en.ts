@@ -1198,6 +1198,7 @@ export const en: Texts = {
   "at.index": "Index {name} on {table}",
   "at.relationship": "Relationship {name}",
   "file.notJson": "Can't be read as JSON: {reason}",
+  "file.notJsonAt": "Can't be read as JSON (line {line}, column {column})",
   "file.notModel": 'Not a kasasagi file ("format": "{format}" is missing)',
   "file.badVersion": "formatVersion must be an integer of 1 or more",
   "file.newVersion":

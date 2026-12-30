@@ -1,6 +1,6 @@
 // BigQuery のビューの決まりのうち、公式の文書で確かで、SELECT 文の字句だけで分かるもの。
 import { message, type Text } from "../../../i18n/message.ts";
-import { within } from "../../issue.ts";
+import { placing, within } from "../../issue.ts";
 import type { Model, View } from "../../model.ts";
 import type { Query } from "../../sql/query.ts";
 import { sourcesOf } from "../../views.ts";
@@ -76,10 +76,10 @@ function checkStorage(model: Model, view: View, add: ViewContext["add"]): void {
   if ((view.clusterBy?.length ?? 0) > MAX_CLUSTER) {
     add("error", message("check.clusterColumns", { max: MAX_CLUSTER }));
   }
-  for (const c of view.clusterBy ?? []) {
+  for (const [i, c] of (view.clusterBy ?? []).entries()) {
     const base = typeOf(c);
     if (base !== undefined && !canCluster(base))
-      within(add, c)("error", message("check.clusterType", { type: base }));
+      placing(within(add, c))("error", message("check.clusterType", { type: base }), "clusterBy", i);
   }
 }
 

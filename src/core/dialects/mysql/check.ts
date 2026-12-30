@@ -1,6 +1,6 @@
 // 設計の誤りを、DDL を流す前に見つける。
 import { type Message, message } from "../../../i18n/message.ts";
-import { type Add, adder, type FoundIssue, within } from "../../issue.ts";
+import { type Add, adder, type FoundIssue, placing, within } from "../../issue.ts";
 import {
   type Column,
   compare,
@@ -10,8 +10,9 @@ import {
   resolveType,
   type Table,
 } from "../../model.ts";
+import type { Path } from "../../place.ts";
 import { commentText } from "../comment.ts";
-import { hasRequired, isReferable, relationTables, uniqueKeys } from "../keys.ts";
+import { actionField, hasRequired, isReferable, relationTables, uniqueKeys } from "../keys.ts";
 import { checkUpdatable, checkViews } from "../view-check.ts";
 import { nowPrecision, parseDefault, relationsInOrder } from "./ddl.ts";
 import type { Product } from "./product.ts";
@@ -50,7 +51,7 @@ const sameName = (name: string): string => name.toLowerCase();
 
 export function checkDesign(model: Model, product: Product): FoundIssue[] {
   const issues: FoundIssue[] = [];
-  if (model.schema !== undefined) checkName(model.schema, adder(issues, {}));
+  if (model.schema !== undefined) checkName(model.schema, adder(issues, {}), "schema");
   const tables = [...model.tables].sort((a, b) => compare(a.name, b.name));
   const seen = new Map<string, string>();
   for (const t of tables) {
@@ -70,7 +71,7 @@ export function checkDesign(model: Model, product: Product): FoundIssue[] {
       add("error", message("check.sameRelationInTable"));
     } else if (users.length > 0) add(product.duplicateRelation.severity, product.duplicateRelation.text);
     names.set(sameName(r.name), [...users, r.child.table]);
-    checkName(r.name, add);
+    checkName(r.name, add, "name");
     checkRelation(model, r, product, add);
   }
   checkViews(model, issues, (context) => {
@@ -81,20 +82,23 @@ export function checkDesign(model: Model, product: Product): FoundIssue[] {
       add("warning", message("check.itemCase", { name: other }));
     }
     seen.set(sameName(view.name), view.name);
-    for (const name of [view.name, ...view.columns.map((c) => c.name)]) checkName(name, add);
+    checkName(view.name, add, "name");
+    for (const [i, c] of view.columns.entries()) checkName(c.name, add, "columns", i, "name");
     checkUpdatable(context);
   });
   return issues.sort((a, b) => compare(a.severity, b.severity));
 }
 
-function checkName(name: string, add: Add): void {
+function checkName(name: string, add: Add, ...spot: Path): void {
+  const put = placing(add);
   const length = [...name].length;
-  if (length > MAX_IDENTIFIER) add("error", message("check.longName", { name, max: MAX_IDENTIFIER }));
-  if (/[\u{10000}-\u{10ffff}]/u.test(name)) add("error", message("check.badCharacter", { name }));
+  if (length > MAX_IDENTIFIER)
+    put("error", message("check.longName", { name, max: MAX_IDENTIFIER }), ...spot);
+  if (/[\u{10000}-\u{10ffff}]/u.test(name)) put("error", message("check.badCharacter", { name }), ...spot);
 }
 
 function checkTable(model: Model, t: Table, product: Product, add: Add): void {
-  checkName(t.name, add);
+  checkName(t.name, add, "name");
   if ([...t.name].length <= MAX_IDENTIFIER && fileNameLength(t.name) > MAX_FILE_NAME) {
     add("error", message("check.longTableName"));
   }
@@ -106,10 +110,12 @@ function checkTable(model: Model, t: Table, product: Product, add: Add): void {
   }
 
   const columns = new Set<string>();
-  for (const c of t.columns) {
-    if (columns.has(sameName(c.name))) add("error", message("check.columnCase", { column: c.name }));
+  for (const [i, c] of t.columns.entries()) {
+    const spot = ["columns", i, "name"];
+    if (columns.has(sameName(c.name)))
+      placing(add)("error", message("check.columnCase", { column: c.name }), ...spot);
     columns.add(sameName(c.name));
-    checkName(c.name, add);
+    checkName(c.name, add, ...spot);
     checkColumn(resolveType(model, c), c, product, within(add, c.name));
   }
   const row = t.columns.reduce((sum, c) => sum + byteSize(resolveType(model, c)), 0);
@@ -142,29 +148,42 @@ function checkColumn(type: string, c: Column, product: Product, add: Add): void 
 }
 
 function checkKeys(model: Model, t: Table, product: Product, add: Add): void {
+  const put = placing(add);
   const keys: Key[] = [
     ...(t.primaryKey
-      ? [{ kind: "primary" as const, name: message("check.key.primary"), columns: t.primaryKey.columns }]
+      ? [
+          {
+            kind: "primary" as const,
+            name: message("check.key.primary"),
+            columns: t.primaryKey.columns,
+            spot: ["primaryKey"],
+          },
+        ]
       : []),
-    ...(t.uniques ?? []).map((u) => ({
+    ...(t.uniques ?? []).map((u, at) => ({
       kind: "unique" as const,
       name: message("check.key.unique", { name: u.name }),
       id: u.name,
       columns: u.columns,
+      spot: ["uniques", at],
     })),
-    ...(t.indexes ?? []).map((i) => ({
+    ...(t.indexes ?? []).map((i, at) => ({
       kind: i.unique ? ("unique" as const) : ("index" as const),
       name: message("check.key.index", { name: i.name }),
       id: i.name,
       columns: i.columns.map((c) => c.name),
+      spot: ["indexes", at],
     })),
   ];
   const names = new Set<string>();
   for (const key of keys) {
     if (key.id !== undefined) {
-      checkName(key.id, add);
-      if (sameName(key.id) === "primary") add("error", message("check.keyNamedPrimary", { key: key.name }));
-      if (names.has(sameName(key.id))) add("error", message("check.duplicateKeyName", { name: key.id }));
+      const spot = [...key.spot, "name"];
+      checkName(key.id, add, ...spot);
+      if (sameName(key.id) === "primary")
+        put("error", message("check.keyNamedPrimary", { key: key.name }), ...spot);
+      if (names.has(sameName(key.id)))
+        put("error", message("check.duplicateKeyName", { name: key.id }), ...spot);
       names.add(sameName(key.id));
     }
     const types = key.columns.map((n) => {
@@ -174,23 +193,29 @@ function checkKeys(model: Model, t: Table, product: Product, add: Add): void {
     const large = types.findIndex(isLarge);
     if (product.allowsLongKeys && key.kind !== "primary") checkLongKey(key, types, add);
     else if (large >= 0 && !(product.allowsLongKeys && parseType(types[large] ?? "").base === "vector"))
-      add(
+      put(
         "error",
         message("check.keyColumnType", {
           key: key.name,
           type: types[large] ?? "",
           column: key.columns[large] ?? "",
         }),
+        ...[...key.spot, "columns", large],
       );
     else if (types.reduce((sum, type) => sum + keySize(type), 0) > MAX_KEY) {
-      add("error", message("check.longKey", { key: key.name, max: MAX_KEY }));
+      put("error", message("check.longKey", { key: key.name, max: MAX_KEY }), ...key.spot, "columns");
     }
     if (key.columns.length > product.maxKeyColumns)
-      add("error", message("check.keyColumns", { key: key.name, max: product.maxKeyColumns }));
+      put(
+        "error",
+        message("check.keyColumns", { key: key.name, max: product.maxKeyColumns }),
+        ...[...key.spot, "columns"],
+      );
   }
 
   const numbered = t.columns.filter((c) => c.identity !== undefined || isSerial(resolveType(model, c)));
-  if (numbered.length > 1) add("error", message("check.identityOnce"));
+  const [, second] = numbered;
+  if (second) put("error", message("check.identityOnce"), "columns", t.columns.indexOf(second));
   for (const c of numbered) {
     if (!isSerial(resolveType(model, c)) && !keys.some((key) => key.columns[0] === c.name)) {
       within(add, c.name)("error", message("check.identityNeedsKey"));
@@ -205,6 +230,8 @@ interface Key {
   /** 制約とインデックスの名前。主キーにはない */
   id?: string;
   columns: string[];
+  /** テーブルから見た場所 */
+  spot: Path;
 }
 
 /**
@@ -214,13 +241,15 @@ interface Key {
  */
 function checkLongKey(key: Key, types: string[], add: Add): void {
   if (key.kind === "unique") return;
+  const put = placing(add);
   if (types.reduce((sum, type) => sum + Math.min(partSize(type), MAX_KEY), 0) > MAX_KEY) {
-    add("error", message("check.longKey", { key: key.name, max: MAX_KEY }));
+    put("error", message("check.longKey", { key: key.name, max: MAX_KEY }), ...key.spot, "columns");
     return;
   }
   types.forEach((type, i) => {
     if (isShortened(type)) {
-      add("warning", message("check.prefixIndex", { key: key.name, type, column: key.columns[i] ?? "" }));
+      const text = message("check.prefixIndex", { key: key.name, type, column: key.columns[i] ?? "" });
+      put("warning", text, ...key.spot, "columns", i);
     }
   });
 }
@@ -332,6 +361,7 @@ function wrongOrder(parent: Table, r: Relation, product: Product): Message {
 function checkRelation(model: Model, r: Relation, product: Product, add: Add): void {
   const { parent, child } = relationTables(model, r);
   if (!parent || !child) return;
+  const put = placing(add);
   const pointsHere = product.refusesSelfReference && pointsToItself(parent, child, r);
   if (!isReferable(parent, r.parent.columns)) {
     add("error", message("check.notKey", { table: parent.name, columns: r.parent.columns.join(", ") }));
@@ -350,12 +380,14 @@ function checkRelation(model: Model, r: Relation, product: Product, add: Add): v
   }
   if (product.allowsLongKeys) {
     // 値の要約で作ったユニーク制約は参照できず、子の側にも、先頭だけの索引は使えない
-    for (const [t, names] of [
-      [parent, r.parent.columns],
-      [child, r.child.columns],
+    for (const [side, t] of [
+      ["parent", parent],
+      ["child", child],
     ] as const) {
+      const names = r[side].columns;
       if (isTooLong(model, t, names)) {
-        add("error", message("check.longForeignKey", { table: t.name, columns: names.join(", ") }));
+        const text = message("check.longForeignKey", { table: t.name, columns: names.join(", ") });
+        put("error", text, side, "columns");
       }
     }
   }
@@ -372,16 +404,17 @@ function checkRelation(model: Model, r: Relation, product: Product, add: Add): v
     const result = comparable(a, b);
     if (result === "differs") {
       const same = parseType(a).base === parseType(b).base;
-      add("warning", message(same ? "check.sizeDiffers" : "check.typeDiffers", both));
+      put("warning", message(same ? "check.sizeDiffers" : "check.typeDiffers", both), "child", "columns", i);
     }
     if (result !== "impossible") return;
-    add("error", message("check.typesDoNotFitMysql", both));
+    put("error", message("check.typesDoNotFitMysql", both), "child", "columns", i);
   });
 
   const actions = [r.onDelete, r.onUpdate];
   if (actions.includes("setNull") && hasRequired(child, r))
-    add("error", message("check.setNullRequiredMysql"));
+    put("error", message("check.setNullRequiredMysql"), actionField(r, "setNull"));
   if (actions.includes("setDefault")) {
-    add("warning", message("check.setDefaultIgnored", { product: product.label }));
+    const text = message("check.setDefaultIgnored", { product: product.label });
+    put("warning", text, actionField(r, "setDefault"));
   }
 }

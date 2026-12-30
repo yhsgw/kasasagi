@@ -152,6 +152,7 @@ Documents marked “(Japanese)” are available only in Japanese.
 - [Usage guide](docs/en/usage.md): opening several models, creating models, saving under another name, editing, keyboard shortcuts, DDL, exporting diagrams, importing from a database, comparing, startup options, updating and uninstalling
 - [Running in a container](docs/en/container.md): getting started with Docker isolation, and what works differently
 - [Commands](docs/en/commands.md): checking a design, outputting DDL, comparing with a database or another file, and generating SQL that changes a database to match the model
+- [Issue codes](docs/en/issue-codes.md): the values of `code` in the JSON output of `check` and other commands
 - [Making changes safely, without downtime](docs/en/safe-changes.md): the steps and pitfalls of changing tables in a running PostgreSQL database
 - [CI guide](docs/en/ci.md): catching differences between the model and your migration SQL on every pull request
 - Notes for each database: [PostgreSQL](docs/en/databases/postgresql.md), [MySQL](docs/en/databases/mysql.md), [MariaDB](docs/en/databases/mariadb.md), [SQLite and Cloudflare D1](docs/en/databases/sqlite.md), [BigQuery](docs/en/databases/bigquery.md)

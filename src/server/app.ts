@@ -98,7 +98,10 @@ export function createApp(options: AppOptions): Hono {
 
   app.onError((error, c) => {
     if (error instanceof ConflictError) return fail(c, 409, error.text);
-    if (error instanceof ModelFileError) return fail(c, 422, error.text, { issues: error.issues });
+    if (error instanceof ModelFileError)
+      return fail(c, 422, error.text, {
+        issues: error.issues.map(({ path, message }) => ({ path, message })),
+      });
     if (error instanceof PlaceError) return fail(c, 422, error.text, { code: "place" });
     if (error instanceof NameError) return fail(c, 422, error.text, { code: "name" });
     if (error instanceof ImportError) return fail(c, 502, error.text);

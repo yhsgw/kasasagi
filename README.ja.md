@@ -150,6 +150,7 @@ Windows では、npm のパッケージも確認できていません。コン�
 - [使い方](docs/usage.md): 複数のモデルを開く、新しく作る、別名で保存、編集、キーの一覧、DDL、図の書き出し、DB からの取り込み、比較、起動オプション、更新と削除
 - [コンテナで動かす](docs/container.md): Docker で切り離して動かすときの始め方と、使い方の違い
 - [コマンド](docs/commands.md): 設計の検査、DDL の出力、DB や別のファイルとの比較、DB をモデルに合わせる SQL
+- [誤りの符号](docs/issue-codes.md): `check` などの JSON に出る `code` の一覧
 - [止めずに、安全に変える手順](docs/safe-changes.md): 動いている PostgreSQL の表を変えるときの流れと、落とし穴
 - [CI の手引き](docs/ci.md): プルリクエストのたびに、モデルと移行の SQL のずれを見つける
 - DB ごとの説明: [PostgreSQL](docs/databases/postgresql.md)、[MySQL](docs/databases/mysql.md)、[MariaDB](docs/databases/mariadb.md)、[SQLite と Cloudflare D1](docs/databases/sqlite.md)、[BigQuery](docs/databases/bigquery.md)

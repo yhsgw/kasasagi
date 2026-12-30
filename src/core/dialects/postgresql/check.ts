@@ -11,7 +11,9 @@ import {
   resolveType,
   type Table,
 } from "../../model.ts";
+import type { Path } from "../../place.ts";
 import { orderViews, viewSources } from "../../views.ts";
+import { actionField } from "../keys.ts";
 import { checkUpdatable, checkViews, type ViewContext } from "../view-check.ts";
 import {
   canonicalType,
@@ -69,8 +71,10 @@ function emptyViews(model: Model): ReadonlyMap<string, string> {
 }
 
 function checkView({ view, query, find, add }: ViewContext, empty: ReadonlyMap<string, string>): void {
-  const names = [view.name, ...view.columns.map((c) => c.name), ...(view.indexes ?? []).map((i) => i.name)];
-  checkLength(names, add);
+  checkLength(
+    [[view.name, "name"], ...namesIn("columns", view.columns), ...namesIn("indexes", view.indexes)],
+    add,
+  );
   checkUpdatable({ view, query, find, add });
   const from = empty.get(view.name);
   if (view.materialized && !view.noData && from !== undefined) {
@@ -82,7 +86,7 @@ function checkView({ view, query, find, add }: ViewContext, empty: ReadonlyMap<s
 function checkObjectNames(model: Model, tables: Table[], issues: FoundIssue[]): void {
   type Owner = { kind: keyof typeof OWNERS; table: string };
   const owners = new Map<string, Owner>();
-  const claim = (name: string, kind: Owner["kind"], table: string) => {
+  const claim = (name: string, kind: Owner["kind"], table: string, ...spot: Path) => {
     const other = owners.get(name);
     if (other === undefined) {
       owners.set(name, { kind, table });
@@ -90,20 +94,26 @@ function checkObjectNames(model: Model, tables: Table[], issues: FoundIssue[]): 
     }
     const add: AddWithId = adder(issues, { table });
     const [a, b] = [OWNERS[kind](table), OWNERS[other.kind](other.table)];
-    add("error", message("check.duplicateName", { first: a, second: b, name }), [
-      "duplicateName",
-      ...[name, kind, table, other.kind, other.table],
-    ]);
+    const id = ["duplicateName", name, kind, table, other.kind, other.table] as const;
+    add("error", message("check.duplicateName", { first: a, second: b, name }), id, [], spot);
   };
-  for (const t of tables) claim(t.name, "table", t.name);
+  for (const t of tables) claim(t.name, "table", t.name, "name");
   for (const t of tables) {
-    if (t.primaryKey) claim(t.primaryKey.name ?? defaultPrimaryKeyName(t.name), "primaryKey", t.name);
-    for (const u of t.uniques ?? []) claim(u.name, "unique", t.name);
-    for (const i of t.indexes ?? []) claim(i.name, "index", t.name);
+    if (t.primaryKey)
+      claim(t.primaryKey.name ?? defaultPrimaryKeyName(t.name), "primaryKey", t.name, "primaryKey", "name");
+    for (const [name, ...spot] of namesIn("uniques", t.uniques)) claim(name, "unique", t.name, ...spot);
+    for (const [name, ...spot] of namesIn("indexes", t.indexes)) claim(name, "index", t.name, ...spot);
   }
-  for (const v of model.views) claim(v.name, "view", v.name);
-  for (const v of model.views) for (const i of v.indexes ?? []) claim(i.name, "index", v.name);
+  for (const v of model.views) claim(v.name, "view", v.name, "name");
+  for (const v of model.views) {
+    for (const [name, ...spot] of namesIn("indexes", v.indexes)) claim(name, "index", v.name, ...spot);
+  }
 }
+/** 名前と、その場所 */
+type Named = readonly [name: string, ...spot: Path];
+const namesIn = (field: string, items: readonly { name: string }[] = []): Named[] =>
+  items.map((item, i) => [item.name, field, i, "name"]);
+
 /** 名前の持ち主の、文の中での書き方 */
 const OWNERS = {
   table: (name: string) => message("owner.table", { name }),
@@ -117,19 +127,20 @@ function checkTable(model: Model, t: Table, issues: FoundIssue[]): void {
   const found = adder(issues, { table: t.name }, t.name);
   const add: AddWithId = found;
 
-  const names = [t.name, ...t.columns.map((c) => c.name)];
-  names.push(...(t.uniques ?? []).map((u) => u.name), ...(t.indexes ?? []).map((i) => i.name));
-  if (t.primaryKey?.name) names.push(t.primaryKey.name);
+  const names: Named[] = [[t.name, "name"], ...namesIn("columns", t.columns)];
+  names.push(...namesIn("uniques", t.uniques), ...namesIn("indexes", t.indexes));
+  if (t.primaryKey?.name) names.push([t.primaryKey.name, "primaryKey", "name"]);
   checkLength(names, add);
   if (t.columns.length === 0) add("warning", message("check.noColumns"), ["noColumns"]);
   else if (!t.primaryKey) add("warning", message("check.noPrimaryKey"), ["noPrimaryKey"]);
   for (const c of t.columns) checkColumn(resolveType(model, c), c, within(found, c.name));
 }
 
-function checkLength(names: readonly string[], add: AddWithId): void {
-  for (const n of names) {
-    if (byteLength(n) > MAX_IDENTIFIER)
-      add("warning", message("check.truncatedName", { name: n, max: MAX_IDENTIFIER }), ["longName", n]);
+function checkLength(names: readonly Named[], add: AddWithId): void {
+  for (const [name, ...spot] of names) {
+    if (byteLength(name) <= MAX_IDENTIFIER) continue;
+    const text = message("check.truncatedName", { name, max: MAX_IDENTIFIER });
+    add("warning", text, ["longName", name], [], spot);
   }
 }
 
@@ -192,15 +203,17 @@ function checkRelation(model: Model, r: Relation, issues: FoundIssue[]): void {
     const [a, b] = [referenceType(resolveType(model, from)), referenceType(resolveType(model, to))];
     const result = comparable(a, b);
     const pair = [parent.name, name, a, child.name, to.name, b];
+    const spot = ["child", "columns", i];
     const both = {
       ...{ parent: `${parent.name}.${name}`, parentType: a },
       ...{ child: `${child.name}.${to.name}`, childType: b },
     };
     if (isWiderNumber(a, b)) {
-      add("error", message("check.widerChild", both), ["widerChild", ...pair]);
+      add("error", message("check.widerChild", both), ["widerChild", ...pair], [], spot);
     } else if (result === "impossible")
-      add("error", message("check.typesDoNotFit", both), ["typesDoNotFit", ...pair]);
-    if (result === "different") add("warning", message("check.typesDiffer", both), ["typesDiffer", ...pair]);
+      add("error", message("check.typesDoNotFit", both), ["typesDoNotFit", ...pair], [], spot);
+    if (result === "different")
+      add("warning", message("check.typesDiffer", both), ["typesDiffer", ...pair], [], spot);
   });
 
   const actions = [r.onDelete, r.onUpdate];
@@ -208,11 +221,17 @@ function checkRelation(model: Model, r: Relation, issues: FoundIssue[]): void {
     (n) => child.primaryKey?.columns.includes(n) || child.columns.find((c) => c.name === n)?.notNull,
   );
   if (actions.includes("setNull") && required)
-    add("warning", message("check.setNullRequired"), ["setNullRequired"]);
+    add("warning", message("check.setNullRequired"), ["setNullRequired"], [], [actionField(r, "setNull")]);
   const noDefault = r.child.columns.some(
     (n) => child.columns.find((c) => c.name === n)?.default === undefined,
   );
   if (actions.includes("setDefault") && noDefault && parentCardinality(model, r) === "1") {
-    add("warning", message("check.setDefaultMissing"), ["setDefaultMissing"]);
+    add(
+      "warning",
+      message("check.setDefaultMissing"),
+      ["setDefaultMissing"],
+      [],
+      [actionField(r, "setDefault")],
+    );
   }
 }

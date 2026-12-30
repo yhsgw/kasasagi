@@ -141,6 +141,13 @@ describe("読み込みと保存", () => {
     expect(JSON.stringify(await res.json())).toContain("tables[0](customers).columns[0](id).type");
   });
 
+  test("エラーには、画面に出す場所と文だけを入れる", async () => {
+    await writeFile(path, example.replace('"type": "bigint"', '"type": "bigint;"'));
+    const { issues } = await (await call("GET")).json();
+    expect(issues.length).toBeGreaterThan(0);
+    for (const issue of issues) expect(Object.keys(issue)).toEqual(["path", "message"]);
+  });
+
   test("正しくないモデルや、未知の項目は保存しない", async () => {
     const { model, revision } = await load();
     const bad = await call("PUT", {}, { model: { ...model, password: "secret" }, baseRevision: revision });

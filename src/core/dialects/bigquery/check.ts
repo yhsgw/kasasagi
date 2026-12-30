@@ -1,6 +1,6 @@
 // 設計の誤りを、DDL を流す前に見つける。上限と決まりは、公式の文書による。
 import { type Message, message } from "../../../i18n/message.ts";
-import { type Add, adder, type FoundIssue, within } from "../../issue.ts";
+import { type Add, adder, type FoundIssue, placing, within } from "../../issue.ts";
 import {
   type Column,
   compare,
@@ -66,9 +66,9 @@ function checkTable(model: Model, t: Table, add: Add): void {
   if (t.columns.length === 0) add("error", message("check.noColumns"));
   if (t.columns.length > MAX_COLUMNS) add("error", message("check.tooManyColumns", { max: MAX_COLUMNS }));
   const names = new Set<string>();
-  for (const c of t.columns) {
+  for (const [i, c] of t.columns.entries()) {
     if (names.has(key(c.name))) {
-      add("error", message("check.columnCase", { column: c.name }));
+      placing(add)("error", message("check.columnCase", { column: c.name }), "columns", i, "name");
     }
     names.add(key(c.name));
     checkColumn(model, t, c, within(add, c.name));
@@ -119,12 +119,14 @@ function checkColumn(model: Model, t: Table, c: Column, add: Add): void {
 function checkPrimaryKey(model: Model, t: Table, add: Add): void {
   if (!t.primaryKey) return;
   const { columns, name } = t.primaryKey;
-  if (columns.length > MAX_KEY) add("error", message("check.keyTooMany", { max: MAX_KEY }));
-  if (name !== undefined) add("warning", message("check.keyNameDropped", { name }));
-  for (const c of columns) {
+  if (columns.length > MAX_KEY)
+    placing(add)("error", message("check.keyTooMany", { max: MAX_KEY }), "primaryKey", "columns");
+  if (name !== undefined)
+    placing(add)("warning", message("check.keyNameDropped", { name }), "primaryKey", "name");
+  for (const [i, c] of columns.entries()) {
     const base = typeOf(model, t, c);
     if (base !== undefined && !canBeKey(base))
-      within(add, c)("error", message("check.keyType", { type: base }));
+      placing(within(add, c))("error", message("check.keyType", { type: base }), "primaryKey", "columns", i);
   }
 }
 
@@ -143,16 +145,17 @@ function checkStorage(model: Model, t: Table, add: Add): void {
   if ((t.clusterBy?.length ?? 0) > MAX_CLUSTER) {
     add("error", message("check.clusterColumns", { max: MAX_CLUSTER }));
   }
-  for (const c of t.clusterBy ?? []) {
+  for (const [i, c] of (t.clusterBy ?? []).entries()) {
     const base = typeOf(model, t, c);
     if (base !== undefined && !canCluster(base))
-      within(add, c)("error", message("check.clusterType", { type: base }));
+      placing(within(add, c))("error", message("check.clusterType", { type: base }), "clusterBy", i);
   }
 }
 
 function checkRelation(model: Model, r: Relation, add: Add): void {
   const { parent, child } = relationTables(model, r);
   if (!parent || !child) return;
+  const put = placing(add);
   if (parent === child) add("error", message("check.sameTable"));
   const wanted = [...r.parent.columns].sort().join("\n");
   if ([...(parent.primaryKey?.columns ?? [])].sort().join("\n") !== wanted) {
@@ -165,9 +168,13 @@ function checkRelation(model: Model, r: Relation, add: Add): void {
     const to = r.child.columns[i] ?? "";
     const [a, b] = [typeOf(model, parent, name), typeOf(model, child, to)];
     if (b !== undefined && !canBeKey(b))
-      add("error", message("check.foreignKeyType", { column: `${child.name}.${to}`, type: b }));
+      put(
+        "error",
+        message("check.foreignKeyType", { column: `${child.name}.${to}`, type: b }),
+        ...["child", "columns", i],
+      );
     else if (a !== undefined && b !== undefined && a !== b) {
-      add(
+      put(
         "error",
         message("check.typesDiffer", {
           parent: `${parent.name}.${name}`,
@@ -175,10 +182,12 @@ function checkRelation(model: Model, r: Relation, add: Add): void {
           child: `${child.name}.${to}`,
           childType: b,
         }),
+        ...["child", "columns", i],
       );
     }
   });
-  if ([r.onDelete, r.onUpdate].some((a) => a !== undefined && a !== "noAction")) {
-    add("warning", message("check.noActions"));
+  const ignored = (["onDelete", "onUpdate"] as const).find((f) => r[f] !== undefined && r[f] !== "noAction");
+  if (ignored) {
+    put("warning", message("check.noActions"), ignored);
   }
 }

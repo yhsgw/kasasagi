@@ -31,7 +31,7 @@ For the steps and example configuration for CI, see the [CI guide](ci.md).
 
 ### Messages change between versions
 
-The wording of the messages on the screen and in the commands may change from version to version. In the JSON output too, text such as `message`, `action`, `reason`, and `detail` is meant for people to read. In programs, use the exit code, `result`, `risk`, `code`, and `id`.
+The wording of the messages on the screen and in the commands may change from version to version. In the JSON output too, text such as `message`, `action`, `reason`, and `detail` is meant for people to read. In programs, use the exit code, `result`, `risk`, `severity`, `code`, `pointer`, and `id`.
 
 ### Language of the messages
 
@@ -53,6 +53,58 @@ The language changes only text for people to read. Exit codes, the values that p
 ## Checking a design
 
 `check` reports designs that will fail when run as errors, and things you should look at as warnings. The checks are the same as on the screen. If there are only warnings, it exits with 0. With `--strict`, it exits with 1 even if there are only warnings. Use `--format json` to get JSON.
+
+### JSON for errors and warnings
+
+`result` depends on whether the model could be read and what was found. **To see whether the command succeeded, check the exit code, not whether standard output is empty.**
+
+| `result` | Meaning | Exit code |
+|---|---|---|
+| `ok` | No errors or warnings | 0 |
+| `warning` | Only warnings | 0, or 1 with `--strict` |
+| `error` | The design has errors | 1 |
+| `invalid` | The model file can't be read: for example, broken JSON or a reference to a column that doesn't exist | 2 |
+
+With `--format json`, `compare` and `alter` output `invalid` in the same format. `file` is the name of the file that couldn't be read. If that is the file given to `compare --with`, it is the name of that file.
+
+```json
+{
+  "outputVersion": 1,
+  "result": "invalid",
+  "file": "shop.kasasagi.json",
+  "issues": [
+    {
+      "severity": "error",
+      "code": "unknownColumn",
+      "at": {
+        "relation": "orders_customer_id_fkey",
+        "table": "orders",
+        "column": "cust_id"
+      },
+      "pointer": "/relations/0/child/columns/0",
+      "message": "…"
+    }
+  ]
+}
+```
+
+Each item in `issues` has these fields. More fields may be added.
+
+| Field | Contents |
+|---|---|
+| `severity` | `error` or `warning` |
+| `code` | The kind of issue. See the [list of codes](issue-codes.md). More codes may be added |
+| `at` | The names of the place, whichever apply: `table`, `view`, `column`, `relation`, `unique`, `index`, and `domain`. If none apply, as with the schema name, `at` is left out |
+| `pointer` | The place in the file, as a [JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901). In names, `~` is written as `~0` and `/` as `~1`. An empty string means the whole file. If a required property is missing, it points to the object the property belongs in |
+| `line`, `column` | Where the JSON is broken. Only present if the file can't be read as JSON, and then there is no `at` or `pointer` |
+| `table` | For design errors and warnings, the name of the table or view |
+| `message` | Text for people to read. It depends on the language and the version |
+
+- Names can be duplicated in a file that hasn't been fixed yet. To find the exact place, use `pointer` rather than `at`.
+- `line` and `column` start at 1. `column` counts the characters from the start of the line. One character is one Unicode code point, so a tab, a Japanese character, and an emoji made of a single code point each count as 1. Lines can end with LF, CRLF, or CR, and a BOM at the start of the file isn't counted.
+- If a file can't be read as JSON, or is JSON but not a kasasagi model, its contents aren't shown. This way, passing the wrong file by mistake doesn't leave its contents in a CI log.
+- The file given to `compare --with` is reported as broken JSON, or as not a model, only if its name ends with `.kasasagi.json`.
+- If the exit code is 2 for any other reason, such as invalid options, a missing file, or a database that can't be reached, nothing is written to standard output. The reason goes to standard error.
 
 ## Outputting DDL
 
@@ -171,7 +223,7 @@ These are the main fields in the JSON. More fields may be added. If the meaning 
 
 | Field | Contents |
 |---|---|
-| `result` | `same`, `different`, or `review`, corresponding to exit codes 0, 1, and 3 |
+| `result` | `same`, `different`, or `review`, corresponding to exit codes 0, 1, and 3. If a model can't be read, it is `invalid`, and [the format is different](#json-for-errors-and-warnings) |
 | `differences` | The differences. `op` is `add` (only on the other side), `remove` (only in the model), `change`, or `rename`. `certainty` is `sure` (a difference), `review` (needs review), or `unreadable` (can't be compared). `mine` is the value in the model, and `theirs` is the value on the other side |
 | `renameCandidates` | Possible renames |
 | `notCompared` | Definitions the diagram can't show |
@@ -321,7 +373,7 @@ The format differs from the JSON output of `compare`. Fields may be added. If th
 
 | Field | Contents |
 |---|---|
-| `result` | `same` means no differences, `complete` means that the SQL covers all of them, and `partial` means that some differences aren't included |
+| `result` | `same` means no differences, `complete` means that the SQL covers all of them, and `partial` means that some differences aren't included. If the model can't be read, it is `invalid`, and [the format is different](#json-for-errors-and-warnings) |
 | `sql` | The same SQL that is written with `--output` |
 | `included` | Changes included in the SQL. `risk` is `safe`, `mayFail`, or `loses` (loses something). Changes that aren't safe also have `reason`, `checks` (the SELECT statements to check), and `notes` (the same as `Warning:` in the SQL: things the counts can't tell you, and things to do after you run it) |
 | `omitted` | Changes that aren't included in the SQL. `risk` is one of the two risky values above, or `cannot`, `rename`, `unsure`, or `outside`. `include` lists every id you need to specify with `--include` to include the change. It is empty if the change can't be included |

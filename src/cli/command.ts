@@ -19,8 +19,9 @@ import {
 } from "../core/compare/evaluate.ts";
 import { type Format, formatReport } from "../core/compare/report.ts";
 import { hasCommands, safeJson, safeLine } from "../core/compare/safe-text.ts";
-import { checkDesign, dialectOf, generateDdl } from "../core/dialects/index.ts";
-import { ModelFileError, parseModel } from "../core/file.ts";
+import { checkDesign, dialectOf, findIssues, generateDdl } from "../core/dialects/index.ts";
+import { ModelFileError, parseModel, readModelText } from "../core/file.ts";
+import { reasonOf, reportDesign, reportInvalid } from "../core/issue-report.ts";
 import { itemsOf, type Model } from "../core/model.ts";
 import { LANGUAGES, type Language } from "../i18n/languages.ts";
 import { type Message, message, type Text, type Translator, translator } from "../i18n/message.ts";
@@ -140,7 +141,7 @@ function explain(e: unknown): readonly Line[] {
     }));
     const more = e.issues.length - issues.length;
     return [
-      e.text,
+      reasonOf(e),
       ...issues,
       ...(more > 0 ? [{ indent: "  ", text: message("common.more", { count: more }) }] : []),
     ];
@@ -195,37 +196,47 @@ async function checkFile(path: string): Promise<void> {
   if ((found?.size ?? 0) > MAX_FILE) fail(message("cli.tooLarge", { limit: MAX_FILE / 1024 / 1024, file }));
 }
 
-async function readModel(path: string): Promise<Model> {
-  if (!path.endsWith(".kasasagi.json")) {
+const isModelName = (path: string): boolean => path.endsWith(".kasasagi.json");
+async function readModel(path: string): Promise<{ model: Model; raw: unknown }> {
+  if (!isModelName(path)) {
     fail(message("cli.modelName"));
   }
-  return parseModel(await readText(path));
+  return readModelText(await readText(path));
 }
 
-async function check(args: string[], { stdout, t }: Terminal): Promise<ExitCode> {
+/** 読めないモデルだったときの、JSON での知らせ方。JSON を選んでいなければ、何もしない */
+type Invalid = (error: ModelFileError, path: string) => void;
+const invalidIn =
+  (format: string, { stdout, t }: Terminal): Invalid =>
+  (error, path) => {
+    if (format === "json") stdout(safeJson(reportInvalid(error, basename(path), t.language)));
+  };
+
+/** モデルとして読めなければ、JSON で知らせてから、ほかの失敗と同じように止まる */
+async function readOrReport(path: string, invalid: Invalid): Promise<{ model: Model; raw: unknown }> {
+  try {
+    return await readModel(path);
+  } catch (e) {
+    if (e instanceof ModelFileError) invalid(e, path);
+    throw e;
+  }
+}
+
+async function check(args: string[], terminal: Terminal): Promise<ExitCode> {
+  const { stdout, t } = terminal;
   const { values, file } = read(args, {
     strict: { type: "boolean", default: false },
     format: { type: "string", default: "text" },
   });
   const format = choice("--format", values.format, ["text", "json"]);
-  const issues = checkDesign(await readModel(file), t.language);
+  const { model, raw } = await readOrReport(file, invalidIn(format, terminal));
+  const issues = reportDesign(model, raw, findIssues(model), t.language);
   const of = (severity: "error" | "warning") =>
     issues.filter((i) => i.severity === severity).map((i) => i.message);
   const [errors, warnings] = [of("error"), of("warning")];
   const result = errors.length > 0 ? "error" : warnings.length > 0 ? "warning" : "ok";
   if (format === "json") {
-    stdout(
-      safeJson({
-        outputVersion: 1,
-        result,
-        file: basename(file),
-        issues: issues.map(({ severity, table, message }) => ({
-          severity,
-          ...(table ? { table } : {}),
-          message,
-        })),
-      }),
-    );
+    stdout(safeJson({ outputVersion: 1, result, file: basename(file), issues }));
   } else {
     const name = basename(file);
     print(stdout, [
@@ -241,7 +252,7 @@ async function check(args: string[], { stdout, t }: Terminal): Promise<ExitCode>
 
 async function ddl(args: string[], terminal: Terminal): Promise<ExitCode> {
   const { values, file } = read(args, { output: { type: "string" } });
-  const model = await readModel(file);
+  const { model } = await readModel(file);
   if (hasErrors(model, "DDL", terminal)) return 1;
   await writeSql(generateDdl(model), values.output, terminal);
   if (values.output !== undefined)
@@ -291,7 +302,7 @@ async function alter(args: string[], terminal: Terminal): Promise<ExitCode> {
   });
   ignoreLocalDb(values, terminal);
   const format = choice("--format", values.format, ["text", "json"]);
-  const mine = await readModel(file);
+  const { model: mine } = await readOrReport(file, invalidIn(format, terminal));
   if (mine.database !== "postgresql") {
     fail(message("cli.alterDatabase", { database: dialectOf(mine).label }));
   }
@@ -364,7 +375,8 @@ async function compareCommand(args: string[], terminal: Terminal): Promise<ExitC
   if (values.db === (values.with !== undefined)) fail(message("cli.oneSource"));
   if (values.schema !== undefined && !values.db) fail(message("cli.schemaAlone"));
 
-  const mine = await readModel(file);
+  const invalid = invalidIn(format, terminal);
+  const { model: mine } = await readOrReport(file, invalid);
   // 同じモデルなら、どのリンクから開いても同じ記録を使う
   const reviewedPath = values.reviewed ?? reviewedPathOf(await followLinks(file));
   const store = new ModelStore(reviewedPath);
@@ -372,9 +384,9 @@ async function compareCommand(args: string[], terminal: Terminal): Promise<ExitC
   const recorded = await readReviewed(store, values.reviewed !== undefined && values.accept.length === 0);
 
   const other =
-    values.with === undefined ? await fromDatabase(mine, values.schema) : await fromFile(mine, values.with);
-  const refused = refusal(other);
-  if (refused !== undefined) fail(refused);
+    values.with === undefined
+      ? await fromDatabase(mine, values.schema)
+      : await fromFile(mine, values.with, invalid);
   const renames = readRenames(values.rename, mine, other.model);
   const found = compareWith(mine, other, renames);
   const items = itemsIn(found);
@@ -448,15 +460,45 @@ async function fromDatabase(mine: Model, given: string | undefined): Promise<Oth
   // 認証局の証明書を指定しているなら、必ず確かめる。PostgreSQL は、つなぐときに環境変数で決める
   const tls = !usesSchema && process.env.MYSQL_SSL_CA ? "verify" : "";
   const found = await importModel({ database, name: mine.name, schema, connection: { tls } });
-  return { ...found, theirs: { kind: "database", database, ...(usesSchema ? { schema } : {}) } };
+  return readable({ ...found, theirs: { kind: "database", database, ...(usesSchema ? { schema } : {}) } });
 }
 
-async function fromFile(mine: Model, path: string): Promise<Other> {
+/** 見えるテーブルがなければ、比べずに止まる */
+function readable(other: Other): Other {
+  const refused = refusal(other);
+  return refused === undefined ? other : fail(refused);
+}
+
+async function fromFile(mine: Model, path: string, invalid: Invalid): Promise<Other> {
   await checkFile(path);
   const { database, name } = mine;
-  const files = [new File([await readFile(path)], basename(path))];
-  return readOther(database, name, files);
+  const content = await readFile(path);
+  try {
+    return readable(await readOther(database, name, [new File([content], basename(path))]));
+  } catch (e) {
+    throw whyUnreadable(e, content, path, invalid);
+  }
 }
+
+/** 相手のファイルを読めなかった理由。書き出した定義として読もうとしたものが、壊れたモデルか別の JSON なら、そう知らせる */
+function whyUnreadable(e: unknown, content: Buffer, path: string, invalid: Invalid): unknown {
+  const named = isModelName(path);
+  // これらの文には、ファイルの中身が入る
+  const quotes = e instanceof ModelFileError ? named : isKey(e, "source.sqliteBadSql");
+  if (!named && !quotes && !(e instanceof ModelFileError)) return e;
+  try {
+    parseModel(content.toString("utf8"));
+  } catch (found) {
+    if (!(found instanceof ModelFileError)) return e;
+    const isModel = found.raw !== undefined;
+    const isJson = found.position === undefined;
+    if (isModel || named) invalid(found, path);
+    return isModel || (isJson ? quotes : named) ? found : e;
+  }
+  return e;
+}
+const isKey = (e: unknown, key: Message["key"]): boolean =>
+  e instanceof ImportError && typeof e.text === "object" && "key" in e.text && e.text.key === key;
 
 /** 点で区切った名前を読む。点や = を含む名前は、id と同じく "…" で囲む */
 function readPath(text: string): string[] | undefined {
