@@ -8,7 +8,7 @@ import { parseModel, serializeModel } from "../../src/core/file.ts";
 import { autoLayout } from "../../src/core/layout.ts";
 import { emptyModel, type Model } from "../../src/core/model.ts";
 import { generateModel } from "../generate.ts";
-import { exampleText, expect, test, type Workspace } from "./fixture.ts";
+import { exampleText, expect, interceptLater, test, type Workspace } from "./fixture.ts";
 
 const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name, exact: true });
 const panel = (page: Page) => page.getByRole("complementary", { name: "比べた結果" });
@@ -493,24 +493,21 @@ test("ほかで保存されたときは、違いを見てから選べる。見�
 });
 
 test("上書きできなかっただけのときは、ほかで変更されたとは言わない", async ({ workspace, page }) => {
+  const saving = await interceptLater(page, "PUT", /\/api\/models\/[^/]+\/model$/);
   await workspace.open(exampleText);
   await rename(page, workspace, "orders", "purchases");
   await writeFile(workspace.path, exampleText.replace("注文日時", "受注日時"));
   await page.keyboard.press("Control+s");
   const dialog = page.getByRole("dialog", { name: "ファイルが他で変更されています" });
   await expect(dialog.getByRole("option")).toHaveCount(2);
-  await page.route("**/api/models/*/model", (route) =>
-    route.request().method() === "PUT"
-      ? route.fulfill({ status: 400, json: { error: "書けない場所です" } })
-      : route.fallback(),
-  );
+  saving.start((route) => route.fulfill({ status: 400, json: { error: "書けない場所です" } }));
   await dialog.getByRole("button", { name: "上書きする" }).click();
+  await saving.caught();
   await expect(page.getByText(/保存できませんでした/)).toBeAttached();
   await expect(dialog).not.toContainText("もう一度確かめてください");
 });
 
 test("読んでいる途中で閉じたら、読み終えても開かない", async ({ workspace, page }) => {
-  await workspace.open(exampleText);
   let answer = () => {};
   const hold = () =>
     new Promise<void>((resolve) => {
@@ -521,6 +518,8 @@ test("読んでいる途中で閉じたら、読み終えても開かない", as
     await waiting;
     await route.fulfill({ json: { model: parseModel(exampleText), skipped: [] } });
   });
+  // 仕掛けがすぐに効くよう、開く前に仕掛ける
+  await workspace.open(exampleText);
   const choose = async () => {
     await button(page, "比べる").click();
     await page.getByRole("radio", { name: /^DB/ }).check();
