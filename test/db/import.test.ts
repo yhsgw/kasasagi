@@ -4,18 +4,21 @@ import { randomBytes } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { readFileSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type pg from "pg";
 import { describe, expect, test } from "vitest";
 import { modelFromCatalog } from "../../src/core/dialects/postgresql/catalog.ts";
 import { generateDdl } from "../../src/core/dialects/postgresql/ddl.ts";
 import { parseModel, serializeModel } from "../../src/core/file.ts";
 import type { Model } from "../../src/core/model.ts";
-import { readCatalog } from "../../src/server/import/postgresql.ts";
+import { readCatalog, readForAlter } from "../../src/server/import/postgresql.ts";
 import { differencesFrom, expectSampleComparison, sampleTables } from "../compare-samples.ts";
 import { generateModel } from "../generate.ts";
 import { written } from "../notes.ts";
 import { builtinNamesModel, cyclicModel, trickyModel } from "../samples.ts";
+import { makeCertificates } from "./certificates.ts";
 import { enableTls, HOSTS, withDatabase } from "./server.ts";
 import { UNSUPPORTED } from "./unsupported.ts";
 
@@ -223,7 +226,7 @@ describe("専用の認証局を使う DB(CA 証明書の指定)", () => {
   });
 });
 
-describe("PGSSLROOTCERT=system だけを指定したとき(PGSSLMODE なし)", () => {
+describe("環境変数で決まる、通信の暗号化", () => {
   const model = async (dir: string, host: string, database: string) => {
     const path = join(dir, "x.kasasagi.json");
     await writeFile(path, serializeModel((await importFrom(host, database, "public")).model));
@@ -231,34 +234,41 @@ describe("PGSSLROOTCERT=system だけを指定したとき(PGSSLMODE なし)", (
   };
   /** NODE_EXTRA_CA_CERTS は起動のときにだけ読まれるので、別のプロセスで動かす */
   const command = (name: string, path: string, env: Record<string, string>) => {
-    const { status, stderr } = spawnSync(
+    const { status, stdout, stderr } = spawnSync(
       process.execPath,
       ["src/cli/main.ts", name, path, "--db", "--lang", "ja"],
       { env: { PATH: process.env.PATH, PGUSER: "postgres", ...env }, encoding: "utf8" },
     );
-    return { status, stderr };
+    return { status, stdout, stderr };
   };
-  const refused = (reason: string) => ({ status: 2, stderr: expect.stringContaining(reason) });
+  const refused = (reason: string) => ({
+    status: 2,
+    stdout: "",
+    stderr: expect.stringContaining(reason),
+  });
   // 0 は、つながって比べ、違いがなかった結果。alter は、このときも要約を標準エラーに出す
   const connected = { status: 0 };
+  /** 接続のたびに、暗号化されているかを DB の側で記録する。返す関数は、前に読んだあとの記録を返す */
+  const recordConnections = async (db: pg.Client) => {
+    await db.query(`
+      create schema log;
+      create table log.connections (encrypted boolean);
+      create function log.record() returns event_trigger language plpgsql as $$ begin
+        insert into log.connections select ssl from pg_stat_ssl where pid = pg_backend_pid();
+      end $$;
+      create event trigger record on login execute function log.record()`);
+    return async () =>
+      (await db.query("with old as (delete from log.connections returning encrypted) select * from old"))
+        .rows;
+  };
+  const encrypted = [{ encrypted: true }];
+  const plain = [{ encrypted: false }];
 
-  test("暗号化し、証明書とホスト名を確かめる。ほかの指定の動きは変わらない", async () => {
+  test("PGSSLROOTCERT=system だけなら、Node.js が信頼する認証局で、証明書とホスト名を確かめる", async () => {
     const host = HOSTS[1] as string;
     await withDatabase(host, async (db, database) => {
       await db.query("create table a (id integer primary key)");
-      // 接続のたびに、暗号化されているかを DB の側で記録する
-      await db.query(`
-        create schema log;
-        create table log.connections (encrypted boolean);
-        create function log.record() returns event_trigger language plpgsql as $$ begin
-          insert into log.connections select ssl from pg_stat_ssl where pid = pg_backend_pid();
-        end $$;
-        create event trigger record on login execute function log.record()`);
-      const connections = async () =>
-        (await db.query("with old as (delete from log.connections returning encrypted) select * from old"))
-          .rows;
-      const encrypted = [{ encrypted: true }];
-      const plain = [{ encrypted: false }];
+      const connections = await recordConnections(db);
       const certificates = await enableTls(db, host);
       const dir = await mkdtemp(join(tmpdir(), "ca-"));
       try {
@@ -283,11 +293,12 @@ describe("PGSSLROOTCERT=system だけを指定したとき(PGSSLMODE なし)", (
         );
         expect(await connections()).toEqual([]);
 
-        // system の指定がないときと、PGSSLMODE を指定したときは、その指定のまま
+        // どちらも指定がないときは暗号化せず、PGSSLMODE を指定したときは、その指定のまま
         for (const [env, expected] of [
           [base, plain],
           [{ ...base, PGSSLMODE: "" }, plain],
-          [{ ...base, PGSSLROOTCERT: ca }, plain],
+          [{ ...base, PGSSLROOTCERT: ca, PGSSLMODE: "disable" }, plain],
+          [{ ...base, PGSSLROOTCERT: ca, PGSSLMODE: "no-verify" }, encrypted],
           [{ ...system, PGSSLMODE: "disable" }, plain],
           [{ ...system, PGSSLMODE: "no-verify" }, encrypted],
         ] as const) {
@@ -298,6 +309,160 @@ describe("PGSSLROOTCERT=system だけを指定したとき(PGSSLMODE なし)", (
         await rm(dir, { recursive: true });
         await db.query("alter system reset all");
         await db.query("select pg_reload_conf()");
+      }
+    });
+  });
+
+  test("PGSSLROOTCERT に CA 証明書のファイルだけなら、その認証局で、証明書とホスト名を確かめる", async () => {
+    const host = HOSTS[1] as string;
+    await withDatabase(host, async (db, database) => {
+      await db.query("create table a (id integer primary key)");
+      const connections = await recordConnections(db);
+      const certificates = await enableTls(db, host);
+      const dir = await mkdtemp(join(tmpdir(), "ca-"));
+      const write = async (name: string, text: string) => {
+        await writeFile(join(dir, name), text);
+        return join(dir, name);
+      };
+      try {
+        const path = await model(dir, host, database);
+        const ca = await write("ca.pem", certificates.ca);
+        const { address } = await lookup(host);
+        await connections();
+        const base = { PGHOST: host, PGDATABASE: database };
+        const cases: [Record<string, string>, string][] = [
+          [{ PGSSLROOTCERT: await write("other.pem", certificates.other) }, "証明書を確かめられませんでした"],
+          [{ PGSSLROOTCERT: ca, PGHOST: address }, "証明書の名前が、接続先のホスト名と一致しません"],
+          [{ PGSSLROOTCERT: await write("bad.pem", "証明書ではない") }, "CA 証明書のファイルを読めません"],
+          [{ PGSSLROOTCERT: join(dir, "none.pem") }, "CA 証明書のファイルを読めません"],
+          // 始まりの行だけがあり、中身が壊れている
+          [
+            { PGSSLROOTCERT: await write("broken.pem", certificates.ca.replace(/\n[^-]+\n/, "\nAAAA\n")) },
+            "証明書を確かめられませんでした",
+          ],
+        ];
+        for (const name of ["compare", "alter"]) {
+          for (const env of [{}, { PGSSLMODE: "" }] as Record<string, string>[]) {
+            expect(command(name, path, { ...base, PGSSLROOTCERT: ca, ...env })).toMatchObject(connected);
+            expect(await connections()).toEqual(encrypted);
+          }
+          for (const [env, reason] of cases) {
+            expect(command(name, path, { ...base, ...env })).toEqual(refused(reason));
+            expect(await connections()).toEqual([]);
+          }
+        }
+      } finally {
+        await rm(dir, { recursive: true });
+        await db.query("alter system reset all");
+        await db.query("select pg_reload_conf()");
+      }
+    });
+  });
+
+  test("PGSSLMODE が知らない値なら、接続せずに止まる。画面でほかの設定を選んだときは見ない", async () => {
+    const host = HOSTS[1] as string;
+    await withDatabase(host, async (db, database) => {
+      await db.query("create table a (id integer primary key)");
+      const connections = await recordConnections(db);
+      const certificates = await enableTls(db, host);
+      const dir = await mkdtemp(join(tmpdir(), "ca-"));
+      const env = { ...process.env };
+      try {
+        const path = await model(dir, host, database);
+        const ca = join(dir, "ca.pem");
+        await writeFile(ca, certificates.ca);
+        await connections();
+        const base = { PGHOST: host, PGDATABASE: database };
+        const reason = "環境変数 PGSSLMODE の値が正しくありません";
+        for (const name of ["compare", "alter"]) {
+          for (const PGSSLMODE of [
+            "VERIFY-FULL",
+            "Disable",
+            "verify_full",
+            " verify-full",
+            "require ",
+            " ",
+          ]) {
+            expect(command(name, path, { ...base, PGSSLMODE })).toEqual(refused(reason));
+          }
+          // 値は出さない。証明書の指定があっても同じ
+          const wrong = command(name, path, { ...base, PGSSLMODE: "himitsu", PGSSLROOTCERT: ca });
+          expect(wrong).toEqual(refused(reason));
+          expect(JSON.stringify(wrong)).not.toContain("himitsu");
+        }
+        expect(await connections()).toEqual([]);
+
+        Object.assign(process.env, { PGSSLMODE: "himitsu", PGSSLROOTCERT: ca });
+        const read = (tls: "" | "off" | "encrypt" | "verify") =>
+          readCatalog({ host, database, user: "postgres", tls }, "public");
+        for (const [tls, expected] of [
+          ["off", plain],
+          ["encrypt", encrypted],
+          ["verify", encrypted],
+        ] as const) {
+          await read(tls);
+          expect(await connections()).toEqual(expected);
+        }
+        await expect(read("")).rejects.toThrow(reason);
+        expect(await connections()).toEqual([]);
+      } finally {
+        process.env = env;
+        await rm(dir, { recursive: true });
+        await db.query("alter system reset all");
+        await db.query("select pg_reload_conf()");
+      }
+    });
+  });
+
+  test("Unix ソケットの DB には、PGSSLMODE を省いていれば、暗号化を求めずにつなぐ", async () => {
+    const host = HOSTS[1] as string;
+    await withDatabase(host, async (db, database) => {
+      const connections = await recordConnections(db);
+      const dir = await mkdtemp(join(tmpdir(), "socket-"));
+      const env = { ...process.env };
+      // DB は別のコンテナにあるので、ここで開いた本物のソケットから中継する
+      const relay = createServer((from) => {
+        const to = connect(5432, host);
+        for (const socket of [from, to]) {
+          socket.on("error", () => undefined);
+          socket.on("close", () => {
+            from.destroy();
+            to.destroy();
+          });
+        }
+        from.pipe(to).pipe(from);
+      });
+      try {
+        await new Promise<void>((done) => relay.listen(join(dir, ".s.PGSQL.5432"), done));
+        const login = { database, user: "postgres" };
+        await writeFile(join(dir, "bad.pem"), "証明書ではない");
+        for (const PGSSLROOTCERT of ["system", join(dir, "bad.pem"), join(dir, "none.pem")]) {
+          for (const PGSSLMODE of [undefined, ""]) {
+            process.env = { ...env, PGSSLROOTCERT, ...(PGSSLMODE === undefined ? {} : { PGSSLMODE }) };
+            // 入力でも、環境変数でも
+            await readCatalog({ ...login, host: dir }, "public");
+            expect(await connections()).toEqual(plain);
+            process.env.PGHOST = dir;
+            await readForAlter({ ...login, tls: "" }, "public");
+            expect(await connections()).toEqual(plain);
+            // 入力したホストが先
+            await expect(readCatalog({ ...login, host }, "public")).rejects.toThrow();
+            expect(await connections()).toEqual([]);
+          }
+        }
+        // はっきり指定したときは、その指定のまま
+        process.env = { ...env, PGSSLROOTCERT: "system", PGSSLMODE: "verify-full" };
+        await expect(readCatalog({ ...login, host: dir }, "public")).rejects.toThrow(
+          "暗号化(TLS)に対応していません",
+        );
+        await expect(readCatalog({ ...login, host: dir, tls: "verify" }, "public")).rejects.toThrow(
+          "暗号化(TLS)に対応していません",
+        );
+        expect(await connections()).toEqual([]);
+      } finally {
+        process.env = env;
+        await new Promise((done) => relay.close(done));
+        await rm(dir, { recursive: true });
       }
     });
   });
@@ -314,7 +479,7 @@ describe("PGSSLROOTCERT=system だけを指定したとき(PGSSLMODE なし)", (
         await read("off");
         await read("encrypt");
         await expect(read("verify")).rejects.toThrow("証明書を確かめられません");
-        // 「環境変数 PGSSLMODE に従う」
+        // 「環境変数に従う」
         await expect(read("")).rejects.toThrow(/証明書を確かめられません.*PGSSLROOTCERT/);
       } finally {
         process.env = env;
@@ -332,11 +497,18 @@ describe("PGSSLROOTCERT=system だけを指定したとき(PGSSLMODE なし)", (
       try {
         const path = await model(dir, host, database);
         const base = { PGHOST: host, PGDATABASE: database };
+        const ca = join(dir, "ca.pem");
+        await writeFile(ca, (await makeCertificates(host)).ca);
         for (const name of ["compare", "alter"]) {
           expect(command(name, path, base)).toMatchObject(connected);
-          expect(command(name, path, { ...base, PGSSLROOTCERT: "system" })).toEqual(
-            refused("サーバーが暗号化(TLS)に対応していません"),
-          );
+          for (const PGSSLROOTCERT of ["system", ca]) {
+            expect(command(name, path, { ...base, PGSSLROOTCERT })).toEqual(
+              refused("サーバーが暗号化(TLS)に対応していません"),
+            );
+            expect(command(name, path, { ...base, PGSSLROOTCERT, PGSSLMODE: "disable" })).toMatchObject(
+              connected,
+            );
+          }
         }
       } finally {
         await rm(dir, { recursive: true });

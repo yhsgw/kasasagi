@@ -1127,7 +1127,7 @@ export const ja = {
   "connection.environment": "kasasagi を起動したときの環境変数の値",
   "connection.environmentPgpass": "kasasagi を起動したときの環境変数か ~/.pgpass の値",
   "connection.dataset": "データセット",
-  "tls.pgsslmode": "環境変数 PGSSLMODE に従う(なければ暗号化しない)",
+  "tls.pgsslmode": "環境変数に従う(指定がなければ暗号化しない)",
   "tls.verify": "暗号化し、サーバーの証明書も確かめる",
   "tls.encrypt": "暗号化する(証明書は確かめない)",
   "tls.off": "暗号化しない",
@@ -1320,6 +1320,8 @@ export const ja = {
   // 取り込みの失敗。接続先と認証情報は入れない
   "source.failed": "取り込めませんでした: {reason}",
   "source.authority": "CA 証明書のファイルを読めません。環境変数 {variable} の指定を確認してください",
+  "source.badSslMode":
+    "環境変数 PGSSLMODE の値が正しくありません。disable、prefer、require、verify-ca、verify-full のどれかを、小文字で、空白を入れずに指定してください",
   "source.untrusted":
     "サーバーの証明書を確かめられませんでした。DB が専用の認証局を使っているときは、その CA 証明書のファイルを環境変数 {variable} に指定して、kasasagi を起動し直してください",
   "source.hostNotFound": "ホストが見つかりません",

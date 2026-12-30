@@ -26,17 +26,31 @@ import {
 
 const AUTHORITY = "PGSSLROOTCERT";
 
-/** TLS の指定。undefined なら、環境変数 PGSSLMODE に従う(なければ暗号化しない) */
-async function tlsOptions(tls: ConnectionInput["tls"]): Promise<pg.ClientConfig["ssl"]> {
+/** TLS の指定。undefined なら、ライブラリが環境変数 PGSSLMODE に従う(なければ暗号化しない) */
+async function tlsOptions({ tls, host }: ConnectionInput): Promise<pg.ClientConfig["ssl"]> {
   if (tls === "off") return false;
   if (tls === "encrypt") return { rejectUnauthorized: false };
-  // libpq と同じく、system を指定して PGSSLMODE を省いたときは、verify-full とみなす。空文字も、省いたものとして扱う
-  if (!process.env.PGSSLMODE && process.env[AUTHORITY] === "system") return { rejectUnauthorized: true };
-  const byMode = /^(prefer|require|verify-ca|verify-full)$/.test(process.env.PGSSLMODE ?? "");
-  if (tls !== "verify" && !byMode) return undefined;
+  const verify = tls === "verify" || verifiesByDefault(host);
+  if (!verify) {
+    const mode = process.env.PGSSLMODE || "disable";
+    // ライブラリは、知らない値を、暗号化しない指定として扱う。打ち間違いで平文にならないよう、ここで止める
+    if (!/^(disable|allow|no-verify|prefer|require|verify-ca|verify-full)$/.test(mode)) {
+      throw new ImportError(message("source.badSslMode"));
+    }
+    if (/^(disable|allow|no-verify)$/.test(mode)) return undefined;
+  }
   const ca = await readAuthority(AUTHORITY);
   if (ca !== undefined) return { rejectUnauthorized: true, ca };
-  return tls === "verify" ? { rejectUnauthorized: true } : undefined;
+  return verify ? { rejectUnauthorized: true } : undefined;
+}
+
+/**
+ * PGSSLMODE を省いていても(空文字も同じ)、PGSSLROOTCERT があれば、verify-full とみなす。
+ * Unix ソケットは、libpq と同じく対象にしない。ほかの DB のための指定があっても、手元の DB につながるようにする。
+ */
+function verifiesByDefault(host: string | undefined): boolean {
+  if (process.env.PGSSLMODE || !process.env[AUTHORITY]) return false;
+  return !(host || process.env.PGHOST)?.startsWith("/");
 }
 
 export const readCatalog = (input: ConnectionInput, schema: string): Promise<Catalog> =>
@@ -56,7 +70,7 @@ export const readForAlter = (
 async function reading<T>(input: ConnectionInput, run: (client: pg.Client) => Promise<T>): Promise<T> {
   // 環境変数の番号も、ここで確かめる。ライブラリに任せると、数でないときに、つながるのを待ち続ける
   const port = portNumber(input.port || process.env.PGPORT);
-  const ssl = await tlsOptions(input.tls);
+  const ssl = await tlsOptions(input);
   const client = new pg.Client({
     ...(input.host ? { host: input.host } : {}),
     ...(port === undefined ? {} : { port }),

@@ -19,14 +19,14 @@ Fields you leave blank on the import screen use the values of the environment va
 |---|---|
 | `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD` | Connection details, user, and password |
 | `PGPASSFILE` | A file that contains the password. Without it, `~/.pgpass` is used |
-| `PGSSLMODE` | Encryption of the connection. Used if you choose “Use PGSSLMODE (no encryption if it isn't set)” on the screen. If neither specifies encryption, the connection isn't encrypted. The exception is when `PGSSLROOTCERT` is `system`, which works the same as `verify-full` |
+| `PGSSLMODE` | [Encryption of the connection](#setting-encryption-with-environment-variables). On the screen, it's used if you choose “Use environment variables (no encryption if unset)” |
 | `PGSSLROOTCERT` | The certificate authority used to verify the server certificate: the CA certificate file for a private authority, or `system` for a public one |
 
 ## Verifying the server certificate
 
 For a database over a network, choose “Encrypt and verify the server certificate” when you connect. This checks that the server is the one you mean to connect to.
 
-Databases in the cloud or inside a company may use a certificate from a private certificate authority. In that case, specify the CA certificate of that authority (in PEM format) in an environment variable when you start kasasagi.
+Databases in the cloud or inside a company may use a certificate from a private certificate authority. In that case, specify the CA certificate of that authority (in PEM format) in an environment variable when you start kasasagi. Unless `PGSSLMODE` is set, the certificate is then verified even if you leave the setting at “Use environment variables (no encryption if unset)”.
 
 ```sh
 PGSSLROOTCERT=~/certs/ca.pem kasasagi ~/myapp.kasasagi.json
@@ -34,15 +34,21 @@ PGSSLROOTCERT=~/certs/ca.pem kasasagi ~/myapp.kasasagi.json
 
 If the database uses a certificate from a public certificate authority, you don't need `PGSSLROOTCERT` when you choose “Encrypt and verify the server certificate”. When it isn't set, or is set to `system`, the certificate is checked against the authorities that Node.js trusts, which is normally the list that comes with Node.js. Authorities you've added to your operating system aren't used. That means `system` doesn't work for something like a company-internal authority, so specify the CA certificate file instead.
 
-### If you don't set PGSSLMODE
+### Setting encryption with environment variables
 
-Environment variables decide how to connect when you choose “Use PGSSLMODE (no encryption if it isn't set)” on the screen, and when you use [`compare --db`](../commands.md#comparing-with-a-database) or [`alter --db`](../commands.md#generating-sql-that-changes-a-database). If you don't set `PGSSLMODE`, what happens depends on `PGSSLROOTCERT`:
+`PGSSLMODE` applies when you choose “Use environment variables (no encryption if unset)” on the screen, and when you use [`compare --db`](../commands.md#comparing-with-a-database) or [`alter --db`](../commands.md#generating-sql-that-changes-a-database).
 
-- `system`: The same as `PGSSLMODE=verify-full`. The connection is encrypted, and the certificate and host name are verified. kasasagi doesn't connect to a server that can't be verified or that doesn't support encryption.
-- A CA certificate file: **The connection isn't encrypted, and the certificate isn't verified.** Set `PGSSLMODE=verify-full` as well.
-- Not set: The connection isn't encrypted.
+| `PGSSLMODE` | What happens |
+|---|---|
+| `verify-full`, `verify-ca`, `require`, `prefer` | The connection is encrypted, and the certificate and host name are verified. All four work the same way |
+| `no-verify` | The connection is encrypted, but the certificate isn't verified |
+| `disable`, `allow` | The connection isn't encrypted |
+| Not set | The same as `verify-full` if `PGSSLROOTCERT` is set to a CA certificate file or `system`. Otherwise, the connection isn't encrypted |
 
-If you do set `PGSSLMODE`, it takes priority even when `PGSSLROOTCERT` is `system`. For example, with `disable` the connection isn't encrypted.
+- When the certificate and host name are verified, kasasagi doesn't connect to a server that can't be verified or that doesn't support encryption.
+- If you keep `PGSSLROOTCERT` set and want to connect without encryption, for example to a database on the same computer or through the Cloud SQL Auth Proxy, set `PGSSLMODE=disable` as well. On the screen, you can also choose “Don't encrypt”.
+- For a database on a Unix socket (a host that starts with `/`), the connection isn't encrypted unless you set `PGSSLMODE`, even if `PGSSLROOTCERT` is set.
+- With any other value, kasasagi stops without connecting. Values are case-sensitive.
 
 ## Aurora PostgreSQL
 
@@ -66,7 +72,7 @@ We recommend using the [Cloud SQL Auth Proxy](https://docs.cloud.google.com/sql/
 
 To use IAM database authentication, add `--auto-iam-authn` to the Auth Proxy.
 
-To connect without the Auth Proxy, specify the CA certificate of the instance in `PGSSLROOTCERT`. If the name on an instance's certificate doesn't match the host name you connect to, you can't connect with a setting that verifies the certificate.
+To connect without the Auth Proxy, specify the CA certificate of the instance in `PGSSLROOTCERT`. If the name on an instance's certificate doesn't match the host name you connect to, you can't connect with a setting that verifies the certificate. That includes setting only `PGSSLROOTCERT`.
 
 ## Views
 

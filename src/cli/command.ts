@@ -445,7 +445,7 @@ async function fromDatabase(mine: Model, given: string | undefined): Promise<Oth
     fail(message("cli.schemaDatabase"));
   }
   const schema = given ?? mine.schema ?? "public";
-  // 認証局の証明書を指定しているなら、必ず確かめる。PostgreSQL は PGSSLMODE に従う
+  // 認証局の証明書を指定しているなら、必ず確かめる。PostgreSQL は、つなぐときに環境変数で決める
   const tls = !usesSchema && process.env.MYSQL_SSL_CA ? "verify" : "";
   const found = await importModel({ database, name: mine.name, schema, connection: { tls } });
   return { ...found, theirs: { kind: "database", database, ...(usesSchema ? { schema } : {}) } };
