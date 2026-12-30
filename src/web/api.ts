@@ -6,7 +6,7 @@ import type { FileIssue } from "../core/file.ts";
 import type { Database, Model } from "../core/model.ts";
 import { message, type Text, TextError } from "../i18n/message.ts";
 import { receivedText } from "../i18n/received.ts";
-import { askToken, offerToken } from "./tabs.ts";
+import { askToken, markOffer, offerToken } from "./tabs.ts";
 
 export class ApiError extends TextError {
   readonly status: number;
@@ -43,9 +43,13 @@ function store(key: string, value: string): void {
 let token = load(TOKEN) ?? "";
 /** 今のサーバーが受け付けた token か。起動し直すと、次に断られるまでは分からない */
 let accepted = false;
+function accept(value: boolean): void {
+  accepted = value;
+  markOffer();
+}
 function keep(value: string): void {
   token = value;
-  accepted = false;
+  accept(false);
   store(TOKEN, value);
 }
 offerToken(() => (accepted ? token : undefined));
@@ -63,7 +67,7 @@ function borrow(): Promise<boolean> {
       return false;
     }
     keep(given);
-    accepted = true;
+    accept(true);
     return true;
   }).finally(() => {
     asking = undefined;
@@ -137,12 +141,12 @@ async function send<T>(method: string, path: string, body?: unknown, key = token
   };
   if (!res.ok) {
     const code = typeof data.code === "string" ? data.code : undefined;
-    if (code === "token" && key === token) accepted = false;
+    if (code === "token" && key === token) accept(false);
     const text =
       data.error === undefined ? message("api.failed", { status: res.status }) : receivedText(data.error);
     throw new ApiError(res.status, text, receivedIssues(data.issues), code);
   }
-  if (key === token && path !== "api/enter") accepted = true;
+  if (key === token && path !== "api/enter") accept(true);
   return data as T;
 }
 
