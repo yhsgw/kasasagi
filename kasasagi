@@ -230,8 +230,8 @@ mount_folder_of() { # 引数: ファイル 置くフォルダ。そのファイ�
   mount "$(folder_of "$1")" "$2"
 }
 
-run_command() { # 引数: check、ddl、compare、alter と、その引数
-  local command=$1 with='' real reviewed='' output='' use_db=0 accept=0 include=0 status=0 options
+run_command() { # 引数: check、ddl、compare、alter、format と、その引数
+  local command=$1 with='' real reviewed='' output='' use_db=0 accept=0 include=0 only_check=0 status=0 options
   shift
   options=()
   while [ $# -gt 0 ]; do
@@ -239,6 +239,7 @@ run_command() { # 引数: check、ddl、compare、alter と、その引数
       -h | --help) text command_usage; exit 0 ;;
       --db) use_db=1; options+=("$1"); shift ;;
       --local-db) local_db=1; shift ;;
+      --check) only_check=1; options+=("$1"); shift ;;
       --strict | --no-transaction) options+=("$1"); shift ;;
       --with | --reviewed | --output | --schema | --rename | --include | --ignore | --accept | --format)
         [ $# -ge 2 ] || die no_value "$1"
@@ -262,11 +263,25 @@ run_command() { # 引数: check、ddl、compare、alter と、その引数
   case "$file" in *.kasasagi.json) ;; *) die model_name ;; esac
   [ "$command" = compare ] || [ "$accept$with$reviewed" = 0 ] || die not_for_command "$command"
   [ "$command" = alter ] || [ "$include" = 0 ] || die not_for_command "$command"
-  case "$command" in check | ddl) [ "$use_db$local_db" = 00 ] || die not_for_command "$command" ;; esac
-  case "$command" in check | compare) [ -z "$output" ] || die no_output "$command" ;; esac
+  [ "$command" = format ] || [ "$only_check" = 0 ] || die not_for_command "$command"
+  case "$command" in check | ddl | format) [ "$use_db$local_db" = 00 ] || die not_for_command "$command" ;; esac
+  case "$command" in check | compare | format) [ -z "$output" ] || die no_output "$command" ;; esac
   [ "$local_db" = 0 ] || [ "$use_db" = 1 ] || die local_db_alone
 
-  mount_file "$file" /model
+  if [ "$command" = format ]; then
+    # 書き換えるのはリンクの先なので、そちらの名前も確かめる
+    real=$(follow "$file")
+    [ -f "$real" ] || die no_file "$file"
+    case "$real" in *.kasasagi.json) ;; *) die link_target_name "$file" ;; esac
+  fi
+  if [ "$command" = format ] && [ "$only_check" = 0 ]; then
+    # 一時ファイルから置き換えるので、フォルダごと渡す
+    [ "$(folder_of "$real")" != / ] || die no_root
+    mount_folder_of "$real" /model
+    file=$real
+  else
+    mount_file "$file" /model
+  fi
   if [ -n "$with" ]; then
     mount_file "$with" /with
     options+=("--with=/with/$(basename "$with")")
@@ -314,7 +329,7 @@ run_command() { # 引数: check、ddl、compare、alter と、その引数
 refuse_secrets "$@"
 [ "$wrong_language" = 0 ] || die bad_language
 names=()
-case "${1:-}" in check | ddl | compare | alter) run_command "$@" ;; esac
+case "${1:-}" in check | ddl | compare | alter | format) run_command "$@" ;; esac
 
 while [ $# -gt 0 ]; do
   case "$1" in

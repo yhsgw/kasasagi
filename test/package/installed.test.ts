@@ -117,7 +117,7 @@ for (const [title, install] of Object.entries(places)) {
       return { status, stdout, stderr };
     };
 
-    test("--version、--help、4 つのコマンドの入り口", () => {
+    test("--version、--help、コマンドの入り口", () => {
       const { version } = JSON.parse(
         execFileSync("tar", ["-xzOf", tgz, "package/package.json"], { encoding: "utf8" }),
       );
@@ -130,6 +130,7 @@ for (const [title, install] of Object.entries(places)) {
       assert.equal(run("check", "shop.kasasagi.json").status, 0);
       assert.match(run("ddl", "shop.kasasagi.json").stdout, /CREATE TABLE/i);
       assert.equal(run("compare", "shop.kasasagi.json", "--with", "shop.kasasagi.json").status, 0);
+      assert.equal(run("format", "shop.kasasagi.json", "--check").status, 0);
       // DB につながらないときも、2 で終わる
       const refused = run("alter", "shop.kasasagi.json", "--db");
       assert.equal(refused.status, 2, refused.stderr);
@@ -182,7 +183,17 @@ for (const [title, install] of Object.entries(places)) {
       }
     });
 
-    test("コマンドが書くのは、--output のファイルと、確認済みの記録だけ", () => {
+    test("format は、画面の保存と同じ形に整え、ほかのファイルを残さない", () => {
+      const before = everything();
+      const path = join(work, "shop.kasasagi.json");
+      writeFileSync(path, JSON.stringify(JSON.parse(example)));
+      assert.equal(run("format", "shop.kasasagi.json", "--check").status, 1);
+      assert.equal(run("format", "shop.kasasagi.json").status, 0);
+      assert.equal(readFileSync(path, "utf8"), example);
+      assert.deepEqual(added(before), []);
+    });
+
+    test("モデルを整える format のほかに、コマンドが書くのは、--output のファイルと、確認済みの記録だけ", () => {
       const before = everything();
       assert.equal(run("ddl", "shop.kasasagi.json", "--output", "out.sql").status, 0);
       const { stdout } = run("compare", "lite.kasasagi.json", "--with", "x.sql", "--format", "json");

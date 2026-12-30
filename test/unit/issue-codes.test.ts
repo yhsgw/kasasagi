@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { findIssues } from "../../src/core/dialects/index.ts";
 import { ModelFileError, readModelText } from "../../src/core/file.ts";
+import { formatModel } from "../../src/core/format.ts";
 import { ISSUE_CODES, type IssueCode } from "../../src/core/issue-codes.ts";
 import { type ReportedIssue, reportDesign, reportInvalid } from "../../src/core/issue-report.ts";
 import { type Database, emptyModel, FORMAT_VERSION } from "../../src/core/model.ts";
@@ -190,8 +191,28 @@ test.each(EXAMPLES.map((e) => [e[0], e[1], e] as const))(
     if (pointer !== undefined) expect(follow(raw, pointer)).toEqual(value);
   },
 );
+/** format だけが出す符号。詳しい例は test/server/format.test.ts にある */
+const FORMAT_ONLY: [IssueCode, content: Uint8Array][] = [
+  ["notUtf8", new Uint8Array([0x22, 0xff, 0x22])],
+  ["duplicateProperty", new TextEncoder().encode('{ "format": "kasasagi", "a": 1, "a": 1 }')],
+];
+test.each(FORMAT_ONLY)("format だけ: %s", (code, content) => {
+  for (const language of LANGUAGES) {
+    try {
+      formatModel(content);
+    } catch (e) {
+      const { issues } = reportInvalid(e as ModelFileError, "x", language);
+      expect(issues).toMatchObject([{ code, line: 1, column: expect.any(Number) }]);
+      expect(JAPANESE.test(issues[0]?.message ?? "")).toBe(language === "ja");
+      continue;
+    }
+    throw new Error("読めてしまった");
+  }
+});
 test("すべての符号に、例がある", () => {
-  expect([...new Set(EXAMPLES.map(([code]) => code))].sort()).toEqual([...ISSUE_CODES].sort());
+  expect([...new Set([...EXAMPLES, ...FORMAT_ONLY].map(([code]) => code))].sort()).toEqual(
+    [...ISSUE_CODES].sort(),
+  );
 });
 
 const ALL: unknown[] = [
@@ -235,7 +256,7 @@ test("言語で変わるのは、message だけ", () => {
 });
 
 test("名前は、決まった形で、1 文字違いのものがない", () => {
-  for (const code of ISSUE_CODES) expect(code).toMatch(/^[a-z]+([A-Z][a-z]*)*$/);
+  for (const code of ISSUE_CODES) expect(code).toMatch(/^[a-z]+([A-Z][a-z]*\d*)*$/);
   const near = (a: string, b: string) => a !== b && (`${a}s` === b || a.toLowerCase() === b.toLowerCase());
   expect(ISSUE_CODES.flatMap((a) => ISSUE_CODES.filter((b) => near(a, b)).map((b) => [a, b]))).toEqual([]);
 });

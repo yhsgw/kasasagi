@@ -131,7 +131,7 @@ for kind in mysql mariadb; do
 done
 echo "OK: DB の種類ごとの環境変数"
 
-# ここから、check、ddl、compare、alter のコマンド
+# ここから、check、ddl、compare、alter、format のコマンド
 expect_code() { # 引数: 終了コード 引数…。出力は $work/out と $work/err に残す
   local expected=$1 actual=0
   shift
@@ -175,7 +175,7 @@ grep -q himitsu "$work/out" "$work/err" && fail "断る文に値が出る"
 
 # docker に渡す引数。接続しないコマンドは、ネットワークも接続情報も使わない
 cp examples/shop.kasasagi.json "$work/a.kasasagi.json"
-for command in "check $work/a.kasasagi.json" "ddl $work/a.kasasagi.json" "compare $work/a.kasasagi.json --with $work/a.kasasagi.json"; do
+for command in "check $work/a.kasasagi.json" "ddl $work/a.kasasagi.json" "format $work/a.kasasagi.json --check" "format --check $work/a.kasasagi.json" "compare $work/a.kasasagi.json --with $work/a.kasasagi.json"; do
   # shellcheck disable=SC2086
   out=$(passed $command)
   case "$out" in *"--network none"*) ;; *) fail "ネットワークにつながる: $command" ;; esac
@@ -198,6 +198,22 @@ case "$out" in *"--env PGHOST --env PGPASSWORD"*) ;; *) fail "alter に、Postgr
 case "$out" in *himitsu* | *--publish* | *"--network none"*) fail "alter の起動のしかたが違う" ;; esac
 case "$out" in *"alter /model/a.kasasagi.json --db --no-transaction"*) ;; *) fail "alter の指定を渡していない" ;; esac
 [ "$(echo "$out" | grep -o 'type=bind' | wc -l)" -eq "$(echo "$out" | grep -o ',readonly' | wc -l)" ] || fail "alter に、書き込める場所を渡している"
+# 書き換える format だけは、ファイルのあるフォルダを書けるようにする。リンクなら、先のファイルのフォルダだけ
+mkdir "$work/real"
+cp "$work/a.kasasagi.json" "$work/real/b.kasasagi.json"
+ln -s real/b.kasasagi.json "$work/link.kasasagi.json"
+ln -s schema.sql "$work/other.kasasagi.json"
+for given in "a.kasasagi.json $work a.kasasagi.json" "link.kasasagi.json $work/real b.kasasagi.json"; do
+  read -r name folder target <<<"$given"
+  out=$(passed format "$work/$name")
+  case "$out" in *"--network none"*) ;; *) fail "format が、ネットワークにつながる" ;; esac
+  case "${out/--env KASASAGI_LANG=ja /}" in *--env* | *pgpass* | *himitsu* | *--publish*) fail "format に、余計なものを渡している" ;; esac
+  [ "$(echo "$out" | grep -o 'type=bind' | wc -l)" -eq 1 ] || fail "format に、余計な場所を渡している"
+  folder=$(cd -P "$folder" && pwd)
+  case "$out" in *"\"source=$folder\",\"target=/model\" "*"format /model/$target"*) ;; *) fail "format に渡す場所が違う: $name" ;; esac
+done
+out=$(passed format "$work/link.kasasagi.json" --check)
+case "$out" in *'target=/model/link.kasasagi.json",readonly'*) ;; *) fail "format --check のモデルが、読み取り専用でない" ;; esac
 # 空白、引用符、$ を含む名前も、1 つの引数のまま渡る
 printf '#!/bin/sh\n[ "$1" = run ] && printf "%%s\\n" "$@"\nexit 0\n' >"$work/bin/docker"
 out=$(passed alter "$work/a.kasasagi.json" --db --format json \
@@ -209,6 +225,8 @@ printf '#!/bin/sh\n[ "$1" = run ] && echo "$@"\nexit 0\n' >"$work/bin/docker"
 # そのコマンドにない指定は、起動する前に断る
 for command in "alter $work/a.kasasagi.json --db --accept x" "alter $work/a.kasasagi.json --with $work/a.kasasagi.json" \
   "compare $work/a.kasasagi.json --db --include x" "ddl $work/a.kasasagi.json --include x" \
+  "format $work/a.kasasagi.json --db" "format $work/a.kasasagi.json --local-db" "format $work/a.kasasagi.json --output $work/x" \
+  "check $work/a.kasasagi.json --check" "format $work/other.kasasagi.json" "format $work/none.kasasagi.json" \
   "check $work/a.kasasagi.json --db" "ddl $work/a.kasasagi.json --db" "compare $work/a.kasasagi.json --db --output $work/x"; do
   # shellcheck disable=SC2086
   expect_code 2 $command
@@ -236,6 +254,26 @@ expect_code 1 compare "$model" --with "$work/b.kasasagi.json" --accept table:ord
 expect_code 1 compare "$model" --with "$work/b.kasasagi.json"
 grep -q '確認済みの 1 件' "$work/out" || fail "確認済みの記録を読まない"
 cmp -s examples/shop.kasasagi.json "$model" || fail "モデルが書き換わっている"
+
+# 整える。書き換えるのは、そのファイルだけ
+tr -d '\n' <examples/shop.kasasagi.json >"$model"
+chmod 640 "$model"
+cp "$model" "$work/before"
+before=$(ls -A "$work/設計, 1")
+expect_code 1 format "$model" --check
+cmp -s "$work/before" "$model" || fail "--check なのに書き換わっている"
+ln -s "設計, 1/shop.kasasagi.json" "$work/to-model.kasasagi.json"
+expect_code 0 format "$work/to-model.kasasagi.json"
+cmp -s examples/shop.kasasagi.json "$model" || fail "画面の保存と同じ形にならない"
+[ -L "$work/to-model.kasasagi.json" ] || fail "リンクが、普通のファイルになっている"
+[ -O "$model" ] && [ "$(ls -l "$model" | cut -c1-10)" = -rw-r----- ] || fail "整えると、所有者か権限が変わる"
+[ "$(ls -A "$work/設計, 1")" = "$before" ] || fail "整えたあとに、余計なファイルが残っている"
+expect_code 0 format "$model" --check
+sed 's/"tables": \[/"tables": [], "tables": [/' "$work/before" >"$model"
+cp "$model" "$work/before"
+expect_code 2 format "$model"
+cmp -s "$work/before" "$model" || fail "整えられないのに書き換わっている"
+cp examples/shop.kasasagi.json "$model"
 
 # SQLite の取り込みは、権限を絞った別のプロセスで動く。ネットワークのないコンテナの中でも動くこと
 printf '{\n  "format": "kasasagi",\n  "formatVersion": 2,\n  "name": "x",\n  "database": "sqlite",\n  "tables": [{ "name": "a", "columns": [{ "name": "id", "type": "INTEGER" }] }],\n  "relations": []\n}\n' >"$work/lite.kasasagi.json"

@@ -21,7 +21,7 @@ import {
   withoutReviewed,
   withReviewed,
 } from "./reviewed.ts";
-import { ConflictError } from "./store.ts";
+import { ConflictError, fileProblem } from "./store.ts";
 import { same, type Ticket } from "./ticket.ts";
 
 export interface AppOptions {
@@ -64,16 +64,6 @@ const MAX_FILES = 256 * 1024 * 1024;
 /** DB から書き出したファイルを受け取るところ */
 const FILE_PATHS = ["/api/import/files", "/api/compare/files"];
 
-/** ファイルを扱えなかった理由のうち、利用者が直せるもの */
-const REASONS: Record<string, Message> = {
-  EACCES: message("server.noPermission"),
-  EPERM: message("server.noPermission"),
-  EROFS: message("server.readOnlyDisk"),
-  ENOSPC: message("server.diskFull"),
-  EDQUOT: message("server.quota"),
-  ENAMETOOLONG: message("server.longName"),
-};
-
 const CSP = [
   "default-src 'self'",
   "style-src 'self' 'unsafe-inline'",
@@ -105,10 +95,9 @@ export function createApp(options: AppOptions): Hono {
     if (error instanceof PlaceError) return fail(c, 422, error.text, { code: "place" });
     if (error instanceof NameError) return fail(c, 422, error.text, { code: "name" });
     if (error instanceof ImportError) return fail(c, 502, error.text);
-    const code = (error as NodeJS.ErrnoException).code;
-    const reason = code === undefined ? undefined : REASONS[code];
-    if (reason !== undefined)
-      return fail(c, 422, message("server.fileFailed", { reason, code: code as string }));
+    const problem = fileProblem(error);
+    if (problem) return fail(c, 422, problem);
+    const { code } = error as NodeJS.ErrnoException;
     // 詳しい内容は返さず、種類だけを記録する(要求の中身を記録に残さないため)
     const { name } = error;
     log(code ? message("start.loggedCode", { name, code }) : message("start.logged", { name }));

@@ -1,5 +1,5 @@
-// check、ddl、compare、alter。結果は標準出力、知らせと失敗の理由は標準エラーに出す。
-// 終了コード: 0 は違いなし、1 は確かな違い(check、ddl、alter では設計のエラー)、2 は実行できなかった、
+// check、ddl、compare、alter、format。結果は標準出力、知らせと失敗の理由は標準エラーに出す。
+// 終了コード: 0 は違いなし、1 は確かな違い(check、ddl、alter では設計のエラー、format --check では整っていない)、2 は実行できなかった、
 // 3 は要確認だけ(alter では、SQL に含めていない違いが残る)。
 import { readFile, realpath, stat, writeFile } from "node:fs/promises";
 import { basename } from "node:path";
@@ -21,6 +21,7 @@ import { type Format, formatReport } from "../core/compare/report.ts";
 import { hasCommands, safeJson, safeLine } from "../core/compare/safe-text.ts";
 import { checkDesign, dialectOf, findIssues, generateDdl } from "../core/dialects/index.ts";
 import { ModelFileError, parseModel, readModelText } from "../core/file.ts";
+import { formatModel } from "../core/format.ts";
 import { reasonOf, reportDesign, reportInvalid } from "../core/issue-report.ts";
 import { itemsOf, type Model } from "../core/model.ts";
 import { LANGUAGES, type Language } from "../i18n/languages.ts";
@@ -46,7 +47,7 @@ import {
   serializeReviewed,
   withReviewed,
 } from "../server/reviewed.ts";
-import { ConflictError, followLinks, ModelStore } from "../server/store.ts";
+import { ConflictError, codeOf, fileProblem, followLinks, ModelStore } from "../server/store.ts";
 
 export interface Output {
   stdout(text: string): void;
@@ -85,6 +86,16 @@ function misused(reason: Text): never {
 /** 画面で受け取れるファイルと同じ大きさ */
 const MAX_FILE = 256 * 1024 * 1024;
 
+/** 名前は、packaging/bin/kasasagi.js と ./kasasagi にも書く。漏れると、画面の起動として扱われる */
+const COMMANDS: Readonly<Record<string, (args: string[], terminal: Terminal) => Promise<ExitCode>>> = {
+  check,
+  ddl,
+  compare: compareCommand,
+  alter,
+  format: formatCommand,
+};
+export const COMMAND_NAMES: readonly string[] = Object.keys(COMMANDS);
+
 /** given は、--lang がないときの言語。省くと、環境変数で決める */
 export async function run(args: string[], output: Output, given?: Language): Promise<ExitCode> {
   const chosen = takeLanguage(args, given);
@@ -95,28 +106,13 @@ export async function run(args: string[], output: Output, given?: Language): Pro
     if (hasSecret(args)) fail(SECRET_REFUSED);
     if (chosen.wrong) fail(WRONG_LANGUAGE);
     const [command, ...rest] = chosen.rest;
-    if (/^(check|ddl|compare|alter)$/.test(command ?? "") && asksHelp(rest)) {
+    const known = COMMAND_NAMES.includes(command ?? "") ? COMMANDS[command as string] : undefined;
+    if (known ? asksHelp(rest) : ["help", "--help", "-h"].includes(command ?? "")) {
       output.stdout(`${usage}\n`);
       return 0;
     }
-    switch (command) {
-      case "check":
-        return await check(rest, terminal);
-      case "ddl":
-        return await ddl(rest, terminal);
-      case "compare":
-        return await compareCommand(rest, terminal);
-      case "alter":
-        return await alter(rest, terminal);
-      case "help":
-      case "--help":
-      case "-h":
-        output.stdout(`${usage}\n`);
-        return 0;
-      default:
-        // 打ち間違いの中に、パスワードがあるかもしれないので、値は出さない
-        return misused(message("cli.unknownCommand"));
-    }
+    // 打ち間違いの中に、パスワードがあるかもしれないので、値は出さない
+    return known ? await known(rest, terminal) : misused(message("cli.unknownCommand"));
   } catch (e) {
     // 接続先と認証情報は、文にする前の値から除く。決まった文は変えない
     const say = (text: Text) => t.say(hideConnection(text));
@@ -248,6 +244,58 @@ async function check(args: string[], terminal: Terminal): Promise<ExitCode> {
     ]);
   }
   return result === "error" || (values.strict && result === "warning") ? 1 : 0;
+}
+
+/** モデルのファイルを、画面の保存と同じ形に整える。利用者のファイルを書き換える、ただ 1 つのコマンド */
+async function formatCommand(args: string[], terminal: Terminal): Promise<ExitCode> {
+  const { stdout, t } = terminal;
+  const { values, file } = read(args, {
+    check: { type: "boolean", default: false },
+    format: { type: "string", default: "text" },
+  });
+  const format = choice("--format", values.format, ["text", "json"]);
+  if (!isModelName(file)) fail(message("cli.modelName"));
+  await checkFile(file);
+  // 書くのはリンクの先なので、そちらの名前も確かめる
+  const real = await realpath(file);
+  if (!isModelName(real)) fail(message("cli.linkTargetName"));
+  const store = new ModelStore(real);
+  const name = basename(file);
+  const before = (await store.readContent()) ?? fail(message("cli.cannotOpen", { file: name }));
+  const { text, same, version } = formatted(before.content, file, invalidIn(format, terminal));
+  if (!same && !values.check) {
+    await store.write(text, before.revision).catch((e) => {
+      const code = codeOf(e);
+      if (!(e instanceof ConflictError) && code === undefined) throw e;
+      const reason = e instanceof ConflictError ? e.text : (fileProblem(e) ?? unexpectedIn(code as string));
+      fail(message("cli.formatFailed", { file: name, reason }));
+    });
+  }
+  const result = same ? "unchanged" : values.check ? "wouldChange" : "changed";
+  if (format === "json") {
+    stdout(safeJson({ outputVersion: 1, result, file: name, ...(version && { formatVersion: version }) }));
+  } else {
+    print(stdout, [
+      t(
+        ({ unchanged: "cli.unchanged", wouldChange: "cli.wouldChange", changed: "cli.changed" } as const)[
+          result
+        ],
+        { file: name },
+      ),
+      ...(version ? [`  - ${t(values.check ? "cli.versionWrong" : "cli.versionFixed", version)}`] : []),
+    ]);
+  }
+  return result === "wouldChange" ? 1 : 0;
+}
+
+/** 整えられないモデルなら、JSON で知らせてから止まる */
+function formatted(content: Buffer, path: string, invalid: Invalid): ReturnType<typeof formatModel> {
+  try {
+    return formatModel(content);
+  } catch (e) {
+    if (e instanceof ModelFileError) invalid(e, path);
+    throw e;
+  }
 }
 
 async function ddl(args: string[], terminal: Terminal): Promise<ExitCode> {

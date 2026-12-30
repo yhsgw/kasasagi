@@ -4,7 +4,7 @@ import { rmSync, type Stats } from "node:fs";
 import { type FileHandle, link, lstat, open, readFile, realpath, rename, rm, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { ModelFileError } from "../core/file.ts";
-import { message, TextError } from "../i18n/message.ts";
+import { type Message, message, TextError } from "../i18n/message.ts";
 import { onExit } from "./cleanup.ts";
 
 /** ファイルの内容から決まる版。ファイルがまだないときは null */
@@ -15,6 +15,21 @@ export class ConflictError extends TextError {
 }
 
 const revisionOf = (content: string | Buffer): string => createHash("sha256").update(content).digest("hex");
+
+/** ファイルを扱えなかった理由のうち、利用者が直せるもの */
+const REASONS: Record<string, Message> = {
+  EACCES: message("server.noPermission"),
+  EPERM: message("server.noPermission"),
+  EROFS: message("server.readOnlyDisk"),
+  ENOSPC: message("server.diskFull"),
+  EDQUOT: message("server.quota"),
+  ENAMETOOLONG: message("server.longName"),
+};
+export function fileProblem(e: unknown): Message | undefined {
+  const code = codeOf(e);
+  const reason = code === undefined ? undefined : REASONS[code];
+  return reason && message("server.fileFailed", { reason, code: code as string });
+}
 
 export const codeOf = (e: unknown) => (e as NodeJS.ErrnoException).code;
 
@@ -130,6 +145,14 @@ export class ModelStore {
       if (content === undefined) return null;
       if (!this.asked?.content.equals(content)) this.asked = { content, revision: revisionOf(content) };
       return this.asked.revision;
+    });
+  }
+
+  /** 文字にする前の中身と、その版 */
+  readContent(): Promise<{ content: Buffer; revision: string } | null> {
+    return this.hold(async (path) => {
+      const content = await this.load(path);
+      return content === undefined ? null : { content, revision: revisionOf(content) };
     });
   }
 

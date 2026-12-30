@@ -1199,6 +1199,12 @@ export const en: Texts = {
   "at.relationship": "Relationship {name}",
   "file.notJson": "Can't be read as JSON: {reason}",
   "file.notJsonAt": "Can't be read as JSON (line {line}, column {column})",
+  "file.notUtf8":
+    "The file contains text that isn't valid UTF-8 (line {line}, column {column}). Formatting would damage that text beyond recovery, so the file wasn't changed. Open the file in its original encoding, and then save it as UTF-8",
+  "file.repeated":
+    "The same property is written more than once. Formatting would lose one of the values, so the file wasn't changed",
+  "file.duplicateProperty":
+    "The property is written again at line {line}, column {column}. Delete one of them",
   "file.notModel": 'Not a kasasagi file ("format": "{format}" is missing)',
   "file.badVersion": "formatVersion must be an integer of 1 or more",
   "file.newVersion":
@@ -1800,7 +1806,7 @@ export const en: Texts = {
   "summary.notDrawn": "Definitions not compared, because the diagram can't show them: {count}",
   // コマンド
   "cli.unexpected": "Stopped because of an unexpected error ({code})",
-  "cli.unknownCommand": "Specify one of check, ddl, compare, or alter",
+  "cli.unknownCommand": "Specify one of check, ddl, compare, alter, or format",
   "cli.localDbAlone": "Use --local-db together with --db",
   "cli.noFile": "Specify a model file",
   "cli.manyFiles": "Specify only one model file",
@@ -1808,6 +1814,13 @@ export const en: Texts = {
   "cli.cannotOpen": "Can't open the file: {file}",
   "cli.tooLarge": "The file is too large (the limit is {limit} MB): {file}",
   "cli.modelName": "The name of a model file must end with .kasasagi.json",
+  "cli.linkTargetName": "The name of the file the link points to must also end with .kasasagi.json",
+  "cli.unchanged": "{file}: Already formatted",
+  "cli.changed": "{file}: Formatted",
+  "cli.wouldChange": "{file}: Not formatted. To format it, run the command without --check",
+  "cli.versionFixed": "Changed formatVersion from {from} to {to}",
+  "cli.versionWrong": "Formatting also changes formatVersion from {from} to {to}",
+  "cli.formatFailed": "{file} wasn't changed: {reason}",
   "cli.noIssues": "{file}: no issues",
   "cli.issues": "{file}: errors: {errors}, warnings: {warnings}",
   "cli.error": "Error: {text}",
@@ -1882,6 +1895,8 @@ export const en: Texts = {
   // 使い方。何行もある文は、` ` で囲んで、そのまま書く
   "cli.usage": `Usage:
   {command} check   <model> [--strict] [--format text|json]
+  {command} format  <model> [--check] [--format text|json]
+    format rewrites the model file in the same layout as saving on the screen. With --check, it only checks and doesn't write
   {command} ddl     <model> [--output <file>]
   {command} compare <model> --db [--schema <name>]
   {command} compare <model> --with <another .kasasagi.json, or a file exported from the database>
@@ -1899,7 +1914,7 @@ export const en: Texts = {
   Options for every command:
       --lang <language>           Language of the messages ({languages}). Without it, KASASAGI_LANG, LC_ALL, LC_MESSAGES, and LANG decide
 
-Exit codes: 0 no differences, 1 differences found (for check, ddl, and alter: design errors), 2 could not run, 3 only items that need review
+Exit codes: 0 no differences, 1 differences found (for check, ddl, and alter: design errors; for format --check: not formatted), 2 could not run, 3 only items that need review
 For alter, 0 means the SQL covers every difference, and 3 means some differences are not included in the SQL`,
   "start.usage": `Usage: {command} [<file.kasasagi.json or folder> …] [options]
 
@@ -1915,6 +1930,7 @@ For alter, 0 means the SQL covers every difference, and 3 means some differences
 
 Commands that don't open the screen:
   {command} check <file>      Check the design for errors
+  {command} format <file>     Format the file the way saving on the screen does (rewrites it)
   {command} ddl <file>        Generate DDL
   {command} compare <file> …  Compare with a database or another file
   {command} alter <file> …    Generate SQL that changes the database to match the model (doesn't run it)

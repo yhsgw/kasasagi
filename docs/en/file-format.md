@@ -137,11 +137,11 @@ You can leave out all or part of `layout`. When you add tables by hand or with a
 | Some positions are missing | Each table or view goes in a free space near the ones it is connected to, or below the diagram if it isn't connected to any. Those that already have a position don't move |
 | More than 50 positions are missing | The ones without a position are arranged automatically as a group and placed below the diagram |
 
-These positions aren't written to the file until you save on the screen. If more tables without positions are added before you save, the ones you had may appear in a different place the next time you open the file. To keep them where they are, save once.
+These positions aren't written to the file until you save on the screen. The `format` command doesn't add them either. If more tables without positions are added before you save, the ones you had may appear in a different place the next time you open the file. To keep them where they are, save once.
 
 ## Readable diffs
 
-The file is always written in a fixed form, so that changes are easy to follow in git.
+The file is always written in a fixed form, so that changes are easy to follow in git. If you edit a file by hand or with a tool, the [`format` command](commands.md#formatting-a-model-file) puts it in the same form.
 
 - **One line per column.** If you change a column, only that line appears in the diff. If you add a column at the end, the line before it also changes, because a comma is added.
 - **The order is fixed.** Tables, views, domains, relationships, and the layout are sorted by name. Columns stay in the order in which they are defined. The same contents always give the same file.
@@ -163,5 +163,5 @@ For example, if you add a column for notes to `orders` and save, the diff looks 
 
 - Version `1` is for PostgreSQL models, version `2` for models for other databases, and version `3` for models with views.
 - The file is written in the oldest version that can hold its contents. For example, a PostgreSQL file without views can also be opened by a kasasagi that supports only version `1`.
-- If the format changes in the future, files in older versions will be converted to the new format when they are read. The file itself is rewritten only when you save.
+- If the format changes in the future, files in older versions will be converted to the new format when they are read. The file itself is rewritten only when you save on the screen or run the `format` command.
 - If a file is in a version newer than your kasasagi supports, you get an error and the file isn't opened. This keeps its contents from being damaged.

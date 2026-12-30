@@ -14,12 +14,14 @@
 | `code` | 意味 |
 |---|---|
 | `notJson` | JSON として読めない。`line` と `column` が付きます |
+| `notUtf8` | UTF-8 ではない文字がある。`format` だけが出します。`line` と `column` が付きます |
 | `notModel` | JSON だが、kasasagi のモデルではない(`"format": "kasasagi"` がない) |
 | `newerFormatVersion` | 使っている kasasagi より新しい形式で書かれている。kasasagi を新しくしてください |
 | `invalidFormatVersion` | `formatVersion` が整数でないか、DB の種類とビューの有無に合わない |
 | `unknownDatabase` | `database` が、対応していない値になっている |
 | `missingProperty` | 必要な項目がない。`pointer` は、それを書くところを指します |
 | `unknownProperty` | 知らない項目がある。綴りの誤りか、その DB にない指定です |
+| `duplicateProperty` | 1 つの `{ }` の中に、同じ項目が 2 回以上ある。`format` だけが出します。`line` と `column` は、2 つ目以降の場所です |
 | `invalidValue` | 値の型か、書ける範囲が違う |
 
 ## 参照と組み合わせ

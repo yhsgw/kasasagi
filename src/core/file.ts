@@ -17,7 +17,7 @@ export class ModelFileError extends TextError {
   readonly issues: FoundFileIssue[];
   /** 読んだ JSON。モデルのファイルだと分かるときだけ入る */
   readonly raw?: unknown;
-  /** JSON として読めないときの、壊れている場所。text には中身の一部が入るので、コマンドの結果には、こちらで作る文を使う */
+  /** JSON か UTF-8 として読めないときの、その場所。JSON のときは、text に中身の一部が入るので、コマンドの結果には reasonOf の文を使う */
   readonly position?: TextPosition;
   constructor(
     text: Text,
@@ -34,6 +34,12 @@ export const parseModel = (text: string): Model => readModelText(text).model;
 
 /** raw は、省かれた項目を補う前の、書かれているとおりの内容 */
 export function readModelText(given: string): { model: Model; raw: unknown } {
+  const { raw } = readRaw(given);
+  return { model: modelIn(raw), raw };
+}
+
+/** モデルのファイルだと分かるところまで読む。text は、BOM を除いたもの */
+export function readRaw(given: string): { text: string; raw: Raw } {
   const text = given.charCodeAt(0) === 0xfeff ? given.slice(1) : given;
   let raw: unknown;
   try {
@@ -45,7 +51,12 @@ export function readModelText(given: string): { model: Model; raw: unknown } {
   if (typeof raw !== "object" || raw === null || (raw as Raw).format !== FORMAT) {
     throw new ModelFileError(message("file.notModel", { format: FORMAT }));
   }
-  const version = (raw as Raw).formatVersion;
+  return { text, raw: raw as Raw };
+}
+
+/** fixVersion なら、知っている版が DB の種類とビューの有無に合わないだけのとき、合う版として読む */
+export function modelIn(raw: Raw, { fixVersion = false } = {}): Model {
+  const version = raw.formatVersion;
   if (typeof version !== "number" || !Number.isInteger(version) || version < 1) {
     throw new ModelFileError(message("file.badVersion"), { raw });
   }
@@ -53,16 +64,16 @@ export function readModelText(given: string): { model: Model; raw: unknown } {
     const text = message("file.newVersion", { version: String(version), known: FORMAT_VERSION });
     throw new ModelFileError(text, { raw });
   }
-  const { database } = raw as Raw;
-  const { views } = raw as Raw;
+  const { database, views } = raw;
   const hasViews = Array.isArray(views) && views.length > 0;
   if (isDatabase(database) && version !== formatVersionOf(database, hasViews)) {
     const wanted = { database, version: formatVersionOf(database, hasViews) };
+    if (fixVersion) return validateModel({ ...raw, formatVersion: wanted.version });
     throw new ModelFileError(message(hasViews ? "file.wrongVersionViews" : "file.wrongVersion", wanted), {
       raw,
     });
   }
-  return { model: validateModel(raw), raw };
+  return validateModel(raw);
 }
 
 /** 形と参照の両方を検証する。問題があれば ModelFileError を投げる */
@@ -112,7 +123,7 @@ function shapePlace(raw: unknown, issue: z.core.$ZodIssue): Pick<FoundFileIssue,
   return { code: existing(raw, place).length < place.length ? "missingProperty" : "invalidValue", place };
 }
 
-function describePath(raw: unknown, path: readonly PropertyKey[]): Text {
+export function describePath(raw: unknown, path: readonly PropertyKey[]): Text {
   let out = "";
   let at: unknown = raw;
   for (const key of path) {
