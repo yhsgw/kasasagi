@@ -1089,6 +1089,12 @@ export const ja = {
   "at.relationship": "リレーション {name}",
   "file.notJson": "JSON として読めません: {reason}",
   "file.notJsonAt": "JSON として読めません({line} 行目の {column} 文字目)",
+  "file.notUtf8":
+    "UTF-8 ではない文字があります({line} 行目の {column} 文字目)。整えると元の文字に戻せなくなるので、書き換えませんでした。元の文字コードで開いてから、UTF-8 で保存し直してください",
+  "file.repeated":
+    "同じ項目が 2 回以上書かれているところがあります。整えると片方の内容が消えるので、書き換えませんでした",
+  "file.duplicateProperty":
+    "{line} 行目の {column} 文字目に、同じ項目がもう一度書かれています。どちらかを消してください",
   "file.notModel": 'kasasagi のファイルではありません("format": "{format}" がありません)',
   "file.badVersion": "formatVersion は 1 以上の整数で書いてください",
   "file.newVersion":
@@ -1661,7 +1667,7 @@ export const ja = {
   "summary.notDrawn": "図にできないので、比べていない定義 {count} 件",
   // コマンド
   "cli.unexpected": "思わぬ失敗で終わりました({code})",
-  "cli.unknownCommand": "check、ddl、compare、alter のどれかを指定してください",
+  "cli.unknownCommand": "check、ddl、compare、alter、format のどれかを指定してください",
   "cli.localDbAlone": "--local-db は --db と一緒に使ってください",
   "cli.noFile": "モデルのファイルを指定してください",
   "cli.manyFiles": "モデルのファイルは 1 つだけ指定してください",
@@ -1669,6 +1675,13 @@ export const ja = {
   "cli.cannotOpen": "ファイルを開けません: {file}",
   "cli.tooLarge": "ファイルが大きすぎます({limit}MB まで): {file}",
   "cli.modelName": "モデルのファイルの名前は .kasasagi.json で終わるようにしてください",
+  "cli.linkTargetName": "リンクの先のファイルの名前も .kasasagi.json で終わるようにしてください",
+  "cli.unchanged": "{file}: 整っています",
+  "cli.changed": "{file}: 整えました",
+  "cli.wouldChange": "{file}: 整っていません。--check を付けずに動かすと整います",
+  "cli.versionFixed": "formatVersion を {from} から {to} に直しました",
+  "cli.versionWrong": "formatVersion も {from} から {to} に直ります",
+  "cli.formatFailed": "{file} は書き換えていません: {reason}",
   "cli.noIssues": "{file}: 誤りはありません",
   "cli.issues": "{file}: エラー {errors} 件、注意 {warnings} 件",
   "cli.error": "エラー {text}",
@@ -1738,6 +1751,8 @@ export const ja = {
   // 使い方。何行もある文は、` ` で囲んで、そのまま書く
   "cli.usage": `使い方:
   {command} check   <モデル> [--strict] [--format text|json]
+  {command} format  <モデル> [--check] [--format text|json]
+    format は、モデルのファイルを、画面で保存したときと同じ形に書き換える。--check を付けると、書き換えずに調べる
   {command} ddl     <モデル> [--output <ファイル>]
   {command} compare <モデル> --db [--schema <名前>]
   {command} compare <モデル> --with <別の .kasasagi.json か、DB から書き出したファイル>
@@ -1755,7 +1770,7 @@ export const ja = {
   どのコマンドにも付けられる指定:
       --lang <言語>            出す文の言語({languages})。省くと、環境変数の KASASAGI_LANG、LC_ALL、LC_MESSAGES、LANG で決める
 
-終了コード: 0 違いなし、1 違いがある(check、ddl、alter では設計のエラー)、2 実行できなかった、3 要確認だけ
+終了コード: 0 違いなし、1 違いがある(check、ddl、alter では設計のエラー、format --check では整っていない)、2 実行できなかった、3 要確認だけ
 alter では、0 は違いのすべてを SQL にした、3 は SQL に含めていない違いが残る`,
   "start.usage": `使い方: {command} [<ファイル.kasasagi.json か、フォルダ> …] [オプション]
 
@@ -1771,6 +1786,7 @@ alter では、0 は違いのすべてを SQL にした、3 は SQL に含めて
 
 画面を開かずに使うコマンド:
   {command} check <ファイル>      設計の誤りを調べる
+  {command} format <ファイル>     ファイルを、保存したときと同じ形に整える(書き換える)
   {command} ddl <ファイル>        DDL を出す
   {command} compare <ファイル> …  DB や別のファイルと比べる
   {command} alter <ファイル> …    DB をモデルに合わせる SQL を出す(DB には流さない)

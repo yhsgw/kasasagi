@@ -7,12 +7,14 @@ import type { IssueSeverity } from "./issue.ts";
 export const ISSUE_CODES = [
   // ファイル
   "notJson",
+  "notUtf8",
   "notModel",
   "newerFormatVersion",
   "invalidFormatVersion",
   "unknownDatabase",
   "missingProperty",
   "unknownProperty",
+  "duplicateProperty",
   "invalidValue",
   // 参照と組み合わせ
   "unknownTable",
@@ -102,11 +104,13 @@ type IssueKey =
   | "edit.noDomain"
   | `file.duplicate${"Domain" | "Table" | "Column" | "Item" | "Relationship"}`
   | `file.${"columnTwice" | "typeOrDomain" | "columnCounts" | "onlyPlain" | "onlyMaterialized" | "oneLine" | "databases"}`
-  | `file.${"notModel" | "badVersion" | "newVersion" | "wrongVersion" | "wrongVersionViews" | "notJsonAt"}`;
+  | `file.${"notModel" | "badVersion" | "newVersion" | "wrongVersion" | "wrongVersionViews" | "notJsonAt" | "notUtf8" | "duplicateProperty"}`;
 
 /** 文の鍵 → 符号と、ふつう誤りのある項目(テーブル、カラム、ビュー、リレーションから見た名前) */
 const FOUND: Readonly<Record<IssueKey, readonly [code: IssueCode, field?: string]>> = {
   "file.notJsonAt": ["notJson"],
+  "file.notUtf8": ["notUtf8"],
+  "file.duplicateProperty": ["duplicateProperty"],
   "file.notModel": ["notModel"],
   "file.newVersion": ["newerFormatVersion", "formatVersion"],
   "file.badVersion": ["invalidFormatVersion", "formatVersion"],

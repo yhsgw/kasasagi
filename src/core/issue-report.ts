@@ -1,4 +1,4 @@
-// 誤りと注意を、プログラムで読む形にする。check、compare、alter の JSON に出すほか、別の入口からも使える。
+// 誤りと注意を、プログラムで読む形にする。check、compare、alter、format の JSON に出すほか、別の入口からも使える。
 import type { Language } from "../i18n/languages.ts";
 import { type Message, message, type Text, translator } from "../i18n/message.ts";
 import type { ModelFileError } from "./file.ts";
@@ -70,7 +70,9 @@ export function reportDesign(
 
 /** 読めない理由の文。JSON として読めないファイルの中身は、入れない */
 export const reasonOf = ({ text, position }: ModelFileError): Text =>
-  position === undefined ? text : message("file.notJsonAt", { ...position });
+  position && typeof text === "object" && "key" in text && text.key === "file.notJson"
+    ? message("file.notJsonAt", { ...position })
+    : text;
 
 /** 読めないファイルの理由 */
 export function reportInvalid(error: ModelFileError, file: string, language: Language): InvalidFile {
@@ -84,7 +86,7 @@ export function reportInvalid(error: ModelFileError, file: string, language: Lan
     message: say(reason),
   };
   const found = issues.map((i) => ({
-    ...{ severity: "error" as const, code: i.code, ...placeIn(raw, i.place) },
+    ...{ severity: "error" as const, code: i.code, ...(i.place && placeIn(raw, i.place)), ...i.position },
     message: say(message("common.at", { place: i.path, text: i.message })),
   }));
   return { outputVersion: 1, result: "invalid", file, issues: found.length > 0 ? found : [whole] };

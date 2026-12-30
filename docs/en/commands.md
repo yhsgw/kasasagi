@@ -2,17 +2,18 @@
 
 **English** | [日本語](../commands.md)
 
-Without opening the screen, you can check a design, output DDL, compare a model with a database or another file, and generate SQL that changes a database to match the model. The exit code also tells you the result, so you can use the commands in scripts.
+Without opening the screen, you can check a design, format a model file, output DDL, compare a model with a database or another file, and generate SQL that changes a database to match the model. The exit code also tells you the result, so you can use the commands in scripts.
 
 ```sh
 kasasagi check   myapp.kasasagi.json                 # Check the design for errors
+kasasagi format  myapp.kasasagi.json                 # Format the file the way saving does (rewrites it)
 kasasagi ddl     myapp.kasasagi.json                 # Output DDL
 kasasagi compare myapp.kasasagi.json --db            # Compare with a database
 kasasagi compare myapp.kasasagi.json --with old.kasasagi.json   # Compare with another file
 kasasagi alter   myapp.kasasagi.json --db            # Generate SQL that changes the database to match the model
 ```
 
-Model files aren't changed. From a database, only the definitions are read, in read-only mode. **No command writes anything to a database.** Results go to standard output. Notices and the reasons for failures go to standard error.
+Only `format` changes model files, and with `--check` it doesn't change them either. From a database, only the definitions are read, in read-only mode. **No command writes anything to a database.** Results go to standard output. Notices and the reasons for failures go to standard error.
 
 The commands on this page are written for kasasagi [installed](usage.md#installing-updating-and-uninstalling) with `npm install -g kasasagi`. If you use it without installing it, read `kasasagi` as `npx kasasagi`. If you [run it in a container](container.md), read it as `./kasasagi`. In scripts, specify the version, as in `npx --yes kasasagi@0.2.3`. You then aren't asked whether to install the package, and the results don't change.
 
@@ -21,7 +22,7 @@ The commands on this page are written for kasasagi [installed](usage.md#installi
 | Code | Meaning |
 |---|---|
 | 0 | No differences |
-| 1 | Differences found. For `check`, `ddl`, and `alter`, the design has errors |
+| 1 | Differences found. For `check`, `ddl`, and `alter`, the design has errors. For `format --check`, the file isn't formatted |
 | 2 | Couldn't run: for example, invalid options, a file that can't be opened, a database that can't be reached, or an unsupported Node.js version |
 | 3 | No definite differences, but there are items for a person to check |
 
@@ -65,7 +66,7 @@ The language changes only text for people to read. Exit codes, the values that p
 | `error` | The design has errors | 1 |
 | `invalid` | The model file can't be read: for example, broken JSON or a reference to a column that doesn't exist | 2 |
 
-With `--format json`, `compare` and `alter` output `invalid` in the same format. `file` is the name of the file that couldn't be read. If that is the file given to `compare --with`, it is the name of that file.
+With `--format json`, `compare`, `alter`, and `format` output `invalid` in the same format. `file` is the name of the file that couldn't be read. If that is the file given to `compare --with`, it is the name of that file.
 
 ```json
 {
@@ -96,15 +97,73 @@ Each item in `issues` has these fields. More fields may be added.
 | `code` | The kind of issue. See the [list of codes](issue-codes.md). More codes may be added |
 | `at` | The names of the place, whichever apply: `table`, `view`, `column`, `relation`, `unique`, `index`, and `domain`. If none apply, as with the schema name, `at` is left out |
 | `pointer` | The place in the file, as a [JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901). In names, `~` is written as `~0` and `/` as `~1`. An empty string means the whole file. If a required property is missing, it points to the object the property belongs in |
-| `line`, `column` | Where the JSON is broken. Only present if the file can't be read as JSON, and then there is no `at` or `pointer` |
+| `line`, `column` | The line and column in the file. Only present if the file can't be read as JSON (`notJson`), contains text that isn't valid UTF-8 (`notUtf8`), or has the same property more than once (`duplicateProperty`). For the first two, there is no `at` or `pointer` |
 | `table` | For design errors and warnings, the name of the table or view |
 | `message` | Text for people to read. It depends on the language and the version |
 
 - Names can be duplicated in a file that hasn't been fixed yet. To find the exact place, use `pointer` rather than `at`.
 - `line` and `column` start at 1. `column` counts the characters from the start of the line. One character is one Unicode code point, so a tab, a Japanese character, and an emoji made of a single code point each count as 1. Lines can end with LF, CRLF, or CR, and a BOM at the start of the file isn't counted.
-- If a file can't be read as JSON, or is JSON but not a kasasagi model, its contents aren't shown. This way, passing the wrong file by mistake doesn't leave its contents in a CI log.
+- For `duplicateProperty`, `pointer` can't tell the first property from the second. `line` and `column` show where the second one is, and any after it. If a property that contains it is also duplicated, there is no `at` or `pointer`.
+- If a file can't be read as JSON or UTF-8, or is JSON but not a kasasagi model, its contents aren't shown. This way, passing the wrong file by mistake doesn't leave its contents in a CI log.
 - The file given to `compare --with` is reported as broken JSON, or as not a model, only if its name ends with `.kasasagi.json`.
-- If the exit code is 2 for any other reason, such as invalid options, a missing file, or a database that can't be reached, nothing is written to standard output. The reason goes to standard error.
+- If the exit code is 2 for any other reason, such as invalid options, a missing file, a file that can't be written, or a database that can't be reached, nothing is written to standard output. The reason goes to standard error.
+
+## Formatting a model file
+
+`format` rewrites a model file in [the same form as saving on the screen](file-format.md#readable-diffs). If you edit a file by hand or with a tool, format it first. Then the next save on the screen doesn't add unrelated changes to the diff.
+
+```sh
+kasasagi format myapp.kasasagi.json           # Rewrite the file
+kasasagi format myapp.kasasagi.json --check   # Check whether it is formatted, without writing
+```
+
+With `--check`, the command exits with 1 if the file isn't formatted. You can use it in CI to catch files that someone forgot to format.
+
+Only the way the file is written changes: the order, line breaks and spaces, default values that can be left out, and so on. **The only content that changes is `formatVersion`.** If it isn't the value that the database and the presence of views call for, it is corrected, and you are told. A value that isn't an integer, or a version newer than your kasasagi supports, isn't corrected.
+
+- If a file is already formatted, nothing is written, and its modification time stays the same.
+- If something fails partway, the original file is kept. If the file was changed elsewhere after it was read, it isn't rewritten, and the command exits with 2.
+- If you pass a link, the file it points to is rewritten. The name of that file must also end with `.kasasagi.json`.
+- A read-only file is still rewritten if its folder is writable, just as when you save on the screen. Its permissions don't change.
+
+### Files that aren't rewritten
+
+For these files, the command exits with 2 without rewriting them, with or without `--check`.
+
+- **A model that can't be read**: one that `check` reports as `invalid`, unless the only problem is that the value of `formatVersion` doesn't fit.
+- **A file with the same property more than once** (`duplicateProperty`). Formatting would keep only the last one and lose what came before it. This applies even if the values are the same. Decide which one to keep, and delete the other.
+- **A file with text that isn't valid UTF-8** (`notUtf8`). Formatting would damage that text beyond recovery. Open the file in its original encoding, and then save it as UTF-8.
+
+`check` doesn't report the last two.
+
+The command also stops, as for a model that can't be read, if `layout` still has a position for a table that doesn't exist. If the table was renamed and `layout` wasn't updated, its position would be lost. Change it to the new name, or delete it.
+
+On the other hand, if a table has no position in `layout`, `format` doesn't add one. The screen [chooses a position](file-format.md#when-positions-are-missing) when it opens the file, and writes it when you save. So for a file with missing positions, the results of `format` and of saving on the screen differ in `layout`.
+
+### JSON for the result of formatting
+
+The `format` command and the `--format` option, which selects the form of the output, are different things. You can use both, as in `kasasagi format myapp.kasasagi.json --format json`.
+
+```json
+{
+  "outputVersion": 1,
+  "result": "changed",
+  "file": "myapp.kasasagi.json",
+  "formatVersion": {
+    "from": 1,
+    "to": 3
+  }
+}
+```
+
+| `result` | Meaning | Exit code |
+|---|---|---|
+| `unchanged` | The file was already formatted | 0 |
+| `changed` | The file was rewritten | 0 |
+| `wouldChange` | The file isn't formatted. Only with `--check` | 1 |
+| `invalid` | One of the files described above that aren't rewritten. The form is the same as in [JSON for errors and warnings](#json-for-errors-and-warnings) | 2 |
+
+`formatVersion` is present only if the value was corrected or, for `wouldChange`, would be corrected.
 
 ## Outputting DDL
 

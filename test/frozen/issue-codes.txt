@@ -1,10 +1,12 @@
 notJson
+notUtf8
 notModel
 newerFormatVersion
 invalidFormatVersion
 unknownDatabase
 missingProperty
 unknownProperty
+duplicateProperty
 invalidValue
 unknownTable
 unknownColumn

@@ -49,6 +49,7 @@ text_usage='使い方: ./kasasagi [<ファイル.kasasagi.json か、フォル�
 
 画面を開かずに使うコマンド:
   ./kasasagi check <ファイル>      設計の誤りを調べる
+  ./kasasagi format <ファイル>     ファイルを、保存したときと同じ形に整える(書き換える)
   ./kasasagi ddl <ファイル>        DDL を出す
   ./kasasagi compare <ファイル> …  DB や別のファイルと比べる
   ./kasasagi alter <ファイル> …    DB をモデルに合わせる SQL を出す(DB には流さない)
@@ -56,6 +57,7 @@ text_usage='使い方: ./kasasagi [<ファイル.kasasagi.json か、フォル�
 
 text_command_usage='使い方:
   ./kasasagi check   <モデル> [--strict] [--format text|json]
+  ./kasasagi format  <モデル> [--check] [--format text|json]
   ./kasasagi ddl     <モデル> [--output <ファイル>]
   ./kasasagi compare <モデル> --db [--schema <名前>] [--local-db]
   ./kasasagi compare <モデル> --with <別の .kasasagi.json か、DB から書き出したファイル>
@@ -63,6 +65,9 @@ text_command_usage='使い方:
 
 check
   --strict                    注意だけのときも 1 で終わる
+format
+  モデルのファイルを、画面で保存したときと同じ形に書き換える
+  --check                     書き換えずに調べる。整っていなければ 1 で終わる
 compare
   --db                        環境変数(PGHOST、MYSQL_HOST など)で指定した DB と比べる。DB には何も書かない
   --schema <名前>             比べるスキーマ(PostgreSQL だけ。既定はモデルのスキーマ)
@@ -84,5 +89,5 @@ alter(PostgreSQL だけ)
   --lang <言語>               出す文の言語(ja、en)。省くと、環境変数の KASASAGI_LANG、LC_ALL、LC_MESSAGES、LANG で決める
 
 終了コード
-  0 違いなし   1 違いがある(check、ddl、alter では設計のエラー)   2 実行できなかった   3 要確認だけ
+  0 違いなし   1 違いがある(check、ddl、alter では設計のエラー、format --check では整っていない)   2 実行できなかった   3 要確認だけ
   alter では、0 は違いのすべてを SQL にした、3 は SQL に含めていない違いが残る'

@@ -1,7 +1,7 @@
 // JSON として読めない場所の行と桁。JSON.parse と合否が食い違うと、正しいファイルの場所を指したり、場所が出なかったりする。
 import { expect, test } from "vitest";
 import { type ModelFileError, parseModel } from "../../src/core/file.ts";
-import { jsonErrorPosition } from "../../src/core/json-position.ts";
+import { jsonErrorPosition, repeatedProperties } from "../../src/core/json-position.ts";
 
 const at = (text: string) => {
   const { line, column } = jsonErrorPosition(text);
@@ -69,6 +69,77 @@ test("深く入れ子になったものも、大きなものも読める", () =>
   expect(at("[".repeat(1_000_000))).toEqual([1, 1_000_001]);
   const rows = Array.from({ length: 200_000 }, () => '  "a": "bbbbbbbbbbbbbbbbbbbb",').join("\n");
   expect(at(`{\n${rows}\n}`)).toEqual([200_002, 1]);
+});
+
+test("重複した項目を、どの深さでも、書いたとおりに見つける", () => {
+  let seed = 11;
+  const next = (max: number) => {
+    seed = (seed * 48271) % 2147483647;
+    return seed % max;
+  };
+  let total = 0;
+  for (let i = 0; i < 3000; i++) {
+    const expected: string[] = [];
+    let text = "";
+    const space = () => {
+      text += ["", " ", "\n", "\r\n", "\t"][next(5)];
+    };
+    const write = (path: string, depth: number): void => {
+      space();
+      const kind = depth > 3 ? 2 : next(3);
+      if (kind === 2) {
+        text += ["1", "-0.5e3", "null", '"{\\"a\\":1,"', '"\\\\"', '"a:b"', '"あ🐦"'][next(7)];
+      } else if (kind === 1) {
+        text += "[";
+        const count = next(4);
+        for (let n = 0; n < count; n++) {
+          if (n > 0) text += ",";
+          write(`${path}/${n}`, depth + 1);
+        }
+        text += "]";
+      } else {
+        text += "{";
+        const seen = new Set<string>();
+        const count = next(5);
+        for (let n = 0; n < count; n++) {
+          if (n > 0) text += ",";
+          space();
+          const [written, name] = [
+            ["a", "a"],
+            ["\\u0061", "a"],
+            ["b", "b"],
+            ['\\"', '"'],
+            ["__proto__", "__proto__"],
+          ][next(5)] as [string, string];
+          if (seen.has(name)) {
+            const lines = text.split(/\r\n|\n/);
+            expected.push(`${path}/${name} ${lines.length}:${[...(lines.at(-1) ?? "")].length + 1}`);
+          }
+          seen.add(name);
+          text += `"${written}"`;
+          space();
+          text += ":";
+          write(`${path}/${name}`, depth + 1);
+        }
+        text += "}";
+      }
+      space();
+    };
+    write("", 0);
+    JSON.parse(text);
+    const found = repeatedProperties(text).map(
+      ({ path, position: p }) => `${path.map((k) => `/${k}`).join("")} ${p.line}:${p.column}`,
+    );
+    expect(found, text).toEqual(expected);
+    total += expected.length;
+  }
+  expect(total).toBeGreaterThan(500);
+});
+
+test("大きく、重複の多いものも、すぐに調べ終わる", () => {
+  const long = JSON.stringify('x\\"'.repeat(2_000_000));
+  const many = Array.from({ length: 100_000 }, () => '"a": 1').join(", ");
+  expect(repeatedProperties(`{ "b": ${long}, ${many} }`)).toHaveLength(99_999);
 });
 
 test("BOM は数えない", () => {

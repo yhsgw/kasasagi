@@ -49,6 +49,7 @@ text_usage='Usage: ./kasasagi [<file.kasasagi.json or folder> …] [options]
 
 Commands that do not open the screen:
   ./kasasagi check <file>      Check the design for errors
+  ./kasasagi format <file>     Format the file the way saving on the screen does (rewrites it)
   ./kasasagi ddl <file>        Generate DDL
   ./kasasagi compare <file> …  Compare with a database or another file
   ./kasasagi alter <file> …    Generate SQL that changes the database to match the model (does not run it)
@@ -56,6 +57,7 @@ Commands that do not open the screen:
 
 text_command_usage='Usage:
   ./kasasagi check   <model> [--strict] [--format text|json]
+  ./kasasagi format  <model> [--check] [--format text|json]
   ./kasasagi ddl     <model> [--output <file>]
   ./kasasagi compare <model> --db [--schema <name>] [--local-db]
   ./kasasagi compare <model> --with <another .kasasagi.json, or a file exported from the database>
@@ -63,6 +65,9 @@ text_command_usage='Usage:
 
 check
   --strict                    Exit with 1 even if there are only warnings
+format
+  Rewrites the model file in the same layout as saving on the screen
+  --check                     Only check, without writing. Exits with 1 if the file is not formatted
 compare
   --db                        Compare with the database set in environment variables (such as PGHOST or MYSQL_HOST). Nothing is written to the database
   --schema <name>             Schema to compare (PostgreSQL only. Default: the schema in the model)
@@ -84,5 +89,5 @@ Every command
   --lang <language>           Language of the messages (ja, en). Without it, KASASAGI_LANG, LC_ALL, LC_MESSAGES, and LANG decide
 
 Exit codes
-  0 no differences   1 differences found (for check, ddl, and alter: design errors)   2 could not run   3 only items that need review
+  0 no differences   1 differences found (for check, ddl, and alter: design errors; for format --check: not formatted)   2 could not run   3 only items that need review
   For alter, 0 means the SQL covers every difference, and 3 means some differences are not included in the SQL'

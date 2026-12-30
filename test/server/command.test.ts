@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { run } from "../../src/cli/command.ts";
+import { COMMAND_NAMES, run } from "../../src/cli/command.ts";
 import { generateDdl } from "../../src/core/dialects/index.ts";
 import { renameColumn } from "../../src/core/edit.ts";
 import { parseModel, serializeModel } from "../../src/core/file.ts";
@@ -220,6 +220,28 @@ describe("終了コード", () => {
   });
 });
 
+describe("コマンドの名前", () => {
+  const source = (path: string) => readFileSync(join(import.meta.dirname, "../..", path), "utf8");
+  test("3 つの入り口でそろっている。漏れると、画面の起動として扱われる", () => {
+    expect(COMMAND_NAMES).toEqual(["check", "ddl", "compare", "alter", "format"]);
+    const packaged = source("packaging/bin/kasasagi.js").match(/^var isCommand = (\[.*\])\.indexOf/m)?.[1];
+    expect(JSON.parse(packaged ?? "[]")).toEqual(COMMAND_NAMES);
+    const script = source("kasasagi").match(/^case "\$\{1:-\}" in (.*)\) run_command "\$@" ;; esac$/m)?.[1];
+    expect(script?.split(" | ")).toEqual(COMMAND_NAMES);
+  });
+  test("使い方と、同じ名前のフォルダの説明に、すべてある", async () => {
+    const files = ["ja", "en"].flatMap((l) => [`src/i18n/${l}.ts`, `docker/messages/${l}.sh`]);
+    for (const name of COMMAND_NAMES) {
+      const used = new RegExp(`^  (\\{command\\}|\\./kasasagi) ${name} +<`, "gm");
+      for (const file of files)
+        expect(source(file).match(used)?.length, `${file} ${name}`).toBeGreaterThan(1);
+      for (const file of ["docs/usage.md", "docs/en/usage.md"])
+        expect(source(file).match(/^- .*`\.\/check`.*$/m)?.[0], `${file} ${name}`).toContain(`\`${name}\``);
+      expect((await command(name, "--help")).code).toBe(0);
+    }
+  });
+});
+
 describe("コンテナを使わないときの引数", () => {
   test("--local-db は、受け取って何もしない。--db がなければ断る", async () => {
     const lite = save("lite.kasasagi.json", { ...emptyModel("x", "sqlite") });
@@ -257,7 +279,7 @@ describe("コンテナを使わないときの引数", () => {
     // --local-db を付けて起動すると、空の値になる
     const inside = help({ KASASAGI_IN_CONTAINER: "" });
     expect(inside).toMatch(/^ {2}\.\/kasasagi check/m);
-    expect(inside).not.toMatch(/(?<!\.\/)kasasagi (check|ddl|compare|alter) /);
+    expect(inside).not.toMatch(/(?<!\.\/)kasasagi (check|ddl|compare|alter|format) /);
   });
 });
 

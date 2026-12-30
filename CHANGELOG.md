@@ -11,12 +11,16 @@ What changed for users in each version. From 0.2.0 on, each version is described
 - **`check --format json` now tells you where each error or warning is.** Each item has a `code` that a program can use to tell what is wrong, the names of the place (`at`), and its position in the file (`pointer`). The existing fields haven't changed. The codes are the same for every database and language. See [JSON for errors and warnings](docs/en/commands.md#json-for-errors-and-warnings) and [Issue codes](docs/en/issue-codes.md).
 - **If a model file can't be read, `check`, `compare`, and `alter` now write the reasons to standard output as JSON when you use `--format json`**, with `invalid` as the `result`. This includes the file given to `compare --with`. Until now, standard output was empty. The exit code is still 2, and the reason still goes to standard error. **If a script treats any output as success, change it to check the exit code.**
 - If a file can't be read as JSON, the commands now show the line and column of the error instead of part of the file's contents. Until now, the message quoted some of the text around the error. For `compare --with`, this applies to files whose names end with `.kasasagi.json`.
+- **Added the `format` command, which rewrites a model file in the same form as saving on the screen.** Format files that you edited by hand or with a tool, and the next save won't add unrelated changes to the diff. With `--check`, it doesn't write, and exits with 1 if the file isn't formatted. It doesn't rewrite files that can't be read, or files that would lose something: those with the same property more than once, or with text that isn't valid UTF-8. See [Formatting a model file](docs/en/commands.md#formatting-a-model-file).
+  - **`kasasagi format` no longer opens a folder named `format`.** To open one, write `kasasagi ./format`.
 
 ### 日本語
 
 - **`check --format json` で、誤りと注意の場所が分かるようになりました。** 1 件ごとに、何が悪いかをプログラムで見分けるための `code`、場所の名前(`at`)、ファイルの中の位置(`pointer`)が付きます。今までの項目は変わりません。`code` は、どの DB でも、どの言語でも同じです。[誤りと注意の JSON](docs/commands.md#誤りと注意の-json)と[誤りの符号](docs/issue-codes.md)を見てください。
 - **モデルのファイルを読めないとき、`check`、`compare`、`alter` に `--format json` を付けていれば、標準出力にも理由を JSON で出すようにしました。** `result` は `invalid` です。`compare --with` の相手のファイルも同じです。これまでは、標準出力は空でした。終了コードは 2 のまま、標準エラーにも今までどおり理由が出ます。**標準出力が空でなければ成功とみなしているスクリプトは、終了コードを見るように直してください。**
 - JSON として読めないファイルの知らせに、ファイルの中身の一部ではなく、誤りのある行と桁を出すようにしました。これまでは、誤りの前後の文字が入っていました。`compare --with` の相手では、名前が `.kasasagi.json` で終わるファイルが対象です。
+- **モデルのファイルを、画面で保存したときと同じ形に書き換える `format` コマンドを加えました。** 手やツールで直したファイルを整えておくと、次に画面で保存したときに、関係のない差分が出ません。`--check` を付けると、書き換えずに調べ、整っていなければ 1 で終わります。読めないファイルと、整えると消える内容のあるファイル(同じ項目が 2 回以上ある、UTF-8 ではない文字がある)は、書き換えません。[モデルのファイルを整える](docs/commands.md#モデルのファイルを整える)を見てください。
+  - **`kasasagi format` では、`format` という名前のフォルダを開けなくなりました。** 開くときは、`kasasagi ./format` と書いてください。
 
 ## 0.2.3(2026-12-30)
 

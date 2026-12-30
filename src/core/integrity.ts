@@ -1,6 +1,7 @@
 // 名前の重複と、存在しない相手への参照の検査。画面でも使うので、Zod には頼らない。
 import { type Message, message, type Text } from "../i18n/message.ts";
 import { type IssueCode, issueCode } from "./issue-codes.ts";
+import type { TextPosition } from "./json-position.ts";
 import { MATERIALIZED_ONLY, type Model, PLAIN_ONLY, relationKey, type Table, type View } from "./model.ts";
 import type { Path } from "./place.ts";
 
@@ -13,7 +14,9 @@ export interface FileIssue {
 /** 公開する符号と、ファイルの中の場所も持つ誤り。書かれていない項目の場所は、書くはずのところを指す */
 export interface FoundFileIssue extends FileIssue {
   code: IssueCode;
-  place: Path;
+  /** 1 つに決まらなければ省く */
+  place?: Path;
+  position?: TextPosition;
 }
 type AddAt = (path: Text, message: Message, place: Path) => void;
 
