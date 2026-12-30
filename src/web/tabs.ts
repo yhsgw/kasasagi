@@ -3,8 +3,9 @@
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 
 type Message =
-  | { type: "need"; from: string }
-  | { type: "token"; to: string; token: string }
+  /** to があれば、そのタブだけにたずねる */
+  | { type: "need"; from: string; to?: string }
+  | { type: "token"; from: string; to: string; token: string }
   | { type: "who" }
   | { type: "here"; from: string; id: string }
   | { type: "bye"; from: string };
@@ -16,7 +17,9 @@ const send = (message: Message) => channel.postMessage(message);
 
 /** 使えると分かっている token だけを返す。ない間は undefined */
 let offer: () => string | undefined = () => undefined;
-const waiting = new Set<(token: string) => void>();
+const waiting = new Set<(token: string, from: string) => void>();
+/** 上限まで待っても答えなかったタブ。答えが届くまで、次からは長く待たない */
+const silent = new Set<string>();
 
 let mine: string | undefined;
 let others: ReadonlyMap<string, string> = new Map();
@@ -30,12 +33,14 @@ channel.addEventListener("message", ({ data }: MessageEvent<Message>) => {
   switch (data?.type) {
     case "need": {
       // たずねられたときだけ、1 回だけ返す。受け取った側は、ほかへ伝えない
-      const token = offer();
-      if (token !== undefined) send({ type: "token", to: data.from, token });
+      const token = data.to === undefined || data.to === me ? offer() : undefined;
+      if (token !== undefined) send({ type: "token", from: me, to: data.from, token });
       return;
     }
     case "token":
-      if (data.to === me && typeof data.token === "string") for (const got of waiting) got(data.token);
+      if (data.to !== me || typeof data.token !== "string") return;
+      silent.delete(data.from);
+      for (const got of waiting) got(data.token, data.from);
       return;
     case "who":
       if (mine !== undefined) send({ type: "here", from: me, id: mine });
@@ -53,26 +58,91 @@ export function offerToken(find: () => string | undefined): void {
   offer = find;
 }
 
-/** ほかのタブに token をたずねる。届いたものを test で確かめ、使えるものが見つかったら true を返す */
-export function askToken(test: (token: string) => Promise<boolean>, wait = 500): Promise<boolean> {
-  return new Promise((resolve) => {
-    const tried = new Set<string>();
-    let testing: Promise<unknown> = Promise.resolve();
-    const finish = (found: boolean) => {
-      waiting.delete(got);
-      resolve(found);
-    };
-    const got = (token: string) => {
-      if (tried.has(token)) return;
-      tried.add(token);
-      testing = testing.then(async () => {
-        if (waiting.has(got) && (await test(token))) finish(true);
-      });
-    };
-    waiting.add(got);
-    send({ type: "need", from: me });
-    setTimeout(() => void testing.then(() => finish(false)), wait);
+/**
+ * 答えられるタブは、この名前とタブの番号のロックを持つ。画面の処理が止まっている間も、ほかのタブから見える。
+ * token は入れない。タブを閉じると、ブラウザが外す
+ */
+const READY = "kasasagi.ready.";
+let unmark: (() => void) | undefined;
+function mark(ready: boolean): void {
+  if (ready === (unmark !== undefined)) return;
+  unmark?.();
+  unmark = undefined;
+  if (!ready) return;
+  const held = new Promise<void>((done) => {
+    unmark = done;
   });
+  // 使えないブラウザでは、示さない
+  void (async () => navigator.locks.request(READY + me, () => held))().catch(() => undefined);
+}
+/** offer の答えが変わりうるときに呼ぶ */
+export const markOffer = () => mark(offer() !== undefined);
+
+/** 答えられると示している、ほかのタブ。分からなければ空 */
+async function readyTabs(): Promise<string[]> {
+  try {
+    const { held = [] } = await navigator.locks.query();
+    const names = held.map(({ name = "" }) => name).filter((name) => name.startsWith(READY));
+    return names.map((name) => name.slice(READY.length)).filter((id) => id !== me);
+  } catch {
+    return [];
+  }
+}
+
+const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+
+/**
+ * ほかのタブに token をたずねる。届いたものを test で確かめ、使えるものが見つかったら true を返す。
+ * 待つのは soon まで。答えられるのに答えていないタブがあれば、画面の処理が止まっているだけかもしれないので、
+ * longest まで待つ
+ */
+export async function askToken(
+  test: (token: string) => Promise<boolean>,
+  soon = 500,
+  longest = 5000,
+): Promise<boolean> {
+  const tried = new Set<string>();
+  const answered = new Set<string>();
+  let testing: Promise<unknown> = Promise.resolve();
+  let isFound = false;
+  let stop = () => {};
+  const found = new Promise<void>((done) => {
+    stop = done;
+  });
+  const got = (token: string, from: string) => {
+    answered.add(from);
+    if (tried.has(token)) return;
+    tried.add(token);
+    testing = testing.then(async () => {
+      if (!waiting.has(got) || isFound || !(await test(token))) return;
+      isFound = true;
+      stop();
+    });
+  };
+  const asked = new Set(await readyTabs());
+  waiting.add(got);
+  send({ type: "need", from: me });
+  const end = performance.now() + longest;
+  try {
+    for (let wait = soon; ; wait = 100) {
+      await Promise.race([found, pause(wait)]);
+      const left = isFound ? [] : (await readyTabs()).filter((id) => !answered.has(id) && !silent.has(id));
+      await testing;
+      if (isFound) return true;
+      if (left.length === 0) return false;
+      if (performance.now() >= end) {
+        for (const id of left) silent.add(id);
+        return false;
+      }
+      // たずねたときには、まだ答えられなかったタブ
+      for (const to of left.filter((id) => !asked.has(id))) {
+        asked.add(to);
+        send({ type: "need", from: me, to });
+      }
+    }
+  } finally {
+    waiting.delete(got);
+  }
 }
 
 let seen = new Set<string>();
@@ -93,9 +163,14 @@ function announce(id: string): void {
   send({ type: "here", from: me, id });
   refreshTabs();
 }
-window.addEventListener("pagehide", () => send({ type: "bye", from: me }));
+window.addEventListener("pagehide", () => {
+  mark(false);
+  send({ type: "bye", from: me });
+});
 window.addEventListener("pageshow", (e) => {
-  if (e.persisted && mine !== undefined) announce(mine);
+  if (!e.persisted) return;
+  markOffer();
+  if (mine !== undefined) announce(mine);
 });
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") refreshTabs();

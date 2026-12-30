@@ -4,6 +4,16 @@ What changed for users in each version. From 0.2.0 on, each version is described
 
 利用者から見て変わったことを、版ごとに書きます。`0.x` の間は、使い方が変わる変更(引数、終了コード、保存形式、対応する Node.js)で真ん中の数字を、ほかの変更で最後の数字を上げます。
 
+## 0.3.2(unreleased / 未公開)
+
+### English
+
+- After you restart kasasagi and open its new URL, saving in a tab that was already open now works even if the new tab is slow to respond, for example on a busy computer. Until now, the save could fail with a message that kasasagi was restarted. Your edits weren't lost, and saving again worked.
+
+### 日本語
+
+- kasasagi を起動し直して新しい URL を開いたあと、パソコンが混んでいるなどで新しいタブの反応が遅くても、前から開いていたタブで保存できるようにしました。これまでは、「起動し直されています」と出て保存できないことがありました。編集は失われず、もう一度保存すればできました。
+
 ## 0.3.1(2026-12-30)
 
 ### English
