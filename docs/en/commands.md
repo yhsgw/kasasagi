@@ -14,7 +14,7 @@ kasasagi alter   myapp.kasasagi.json --db            # Generate SQL that changes
 
 Model files aren't changed. From a database, only the definitions are read, in read-only mode. **No command writes anything to a database.** Results go to standard output. Notices and the reasons for failures go to standard error.
 
-The commands on this page are written for kasasagi [installed](usage.md#installing-updating-and-uninstalling) with `npm install -g kasasagi`. If you use it without installing it, read `kasasagi` as `npx kasasagi`. If you [run it in a container](container.md), read it as `./kasasagi`. In scripts, specify the version, as in `npx --yes kasasagi@0.2.1`. You then aren't asked whether to install the package, and the results don't change.
+The commands on this page are written for kasasagi [installed](usage.md#installing-updating-and-uninstalling) with `npm install -g kasasagi`. If you use it without installing it, read `kasasagi` as `npx kasasagi`. If you [run it in a container](container.md), read it as `./kasasagi`. In scripts, specify the version, as in `npx --yes kasasagi@0.2.2`. You then aren't asked whether to install the package, and the results don't change.
 
 ## Exit codes
 

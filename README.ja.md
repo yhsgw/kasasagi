@@ -122,7 +122,7 @@ cd kasasagi
 | [SQLite](docs/databases/sqlite.md) | 3.54、3.51(Node.js に含まれるもの) | その他の版、Cloudflare D1 |
 | [BigQuery](docs/databases/bigquery.md)(試験的) | – | 本物の BigQuery |
 
-自動テストは Linux と Chromium で動かしています。macOS では、次の範囲を Chrome で、手作業で確認しました。
+自動テストは、Chromium を使い、Linux と macOS で動かしています。macOS で動かすのは、npm のパッケージ(Node.js 26 系)の一部のテストです。起動、モデルを開く・作る・保存する操作、ほかでの変更の反映、主なショートカットを確かめています。さらに macOS の Chrome で、次の範囲を手作業で確認しました。
 
 - **npm のパッケージ**(Node.js 26 系): 起動と終了、図の編集、保存、別名で保存、最近使ったファイル、SQLite のファイルの取り込み、`check` コマンド
 - **コンテナ**: 起動、図の編集、保存

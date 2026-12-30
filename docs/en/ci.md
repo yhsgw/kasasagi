@@ -64,19 +64,19 @@ jobs:
         with:
           node-version: 26
       - name: Check the design
-        run: npx --yes kasasagi@0.2.1 check db/myapp.kasasagi.json
+        run: npx --yes kasasagi@0.2.2 check db/myapp.kasasagi.json
       - name: Run the migration SQL
         run: |
           for file in db/migrations/*.sql; do
             psql --no-psqlrc --quiet --set ON_ERROR_STOP=1 --file "$file"
           done
       - name: Compare with the model
-        run: npx --yes kasasagi@0.2.1 compare db/myapp.kasasagi.json --db
+        run: npx --yes kasasagi@0.2.2 compare db/myapp.kasasagi.json --db
 ```
 
 - `--yes` skips the question about whether to install the package.
 - If you use a migration tool, replace the contents of “Run the migration SQL” with the command of that tool.
-- If you have more than one model, write `check` and `compare` for each model. You can run `check` for all of them at once, as in `for model in db/*.kasasagi.json; do npx --yes kasasagi@0.2.1 check "$model"; done`. It stops at the first model that has an error.
+- If you have more than one model, write `check` and `compare` for each model. You can run `check` for all of them at once, as in `for model in db/*.kasasagi.json; do npx --yes kasasagi@0.2.2 check "$model"; done`. It stops at the first model that has an error.
 - In CI, where usually no language is set, messages are in English unless you set `KASASAGI_LANG`. See [Language of the messages](#language-of-the-messages).
 - Schemas other than `public` are compared under the schema name in the model. You can change it with `--schema <name>`.
 
@@ -139,7 +139,7 @@ You don't need `services`, or the connection details in `env`. Create a database
             sqlite3 -bail "$RUNNER_TEMP/myapp.db" < "$file"
           done
       - name: Compare with the model
-        run: npx --yes kasasagi@0.2.1 compare db/myapp.kasasagi.json --with "$RUNNER_TEMP/myapp.db"
+        run: npx --yes kasasagi@0.2.2 compare db/myapp.kasasagi.json --with "$RUNNER_TEMP/myapp.db"
 ```
 
 You can't use these steps for BigQuery, because there is no BigQuery database that can run inside CI.
@@ -186,7 +186,7 @@ If you treat 3 as a success, it's easy to miss that items still need review. If 
 
 ```sh
 status=0
-npx --yes kasasagi@0.2.1 compare db/myapp.kasasagi.json --db || status=$?
+npx --yes kasasagi@0.2.2 compare db/myapp.kasasagi.json --db || status=$?
 [ "$status" = 3 ] || exit "$status"
 ```
 
@@ -207,7 +207,7 @@ Databases rewrite the SELECT statements of views and default expressions when th
 3. If they differ only in how they are written, specify the `id=` value shown in the result to mark the item as reviewed.
 
    ```sh
-   npx kasasagi@0.2.1 compare db/myapp.kasasagi.json --db --accept view:monthly_sales:sql
+   npx kasasagi@0.2.2 compare db/myapp.kasasagi.json --db --accept view:monthly_sales:sql
    ```
 
 4. Add `db/myapp.kasasagi-reviewed.json`, which was created next to the model, to your repository. In CI, this file is read automatically.
@@ -221,7 +221,7 @@ Review changes to this file in the same way as changes to the model. The diff sh
 Tables that a migration tool creates for itself, such as `schema_migrations`, are reported as differences that exist only in the database. If you don't want them in the model, mark them as reviewed in the same way.
 
 ```sh
-npx kasasagi@0.2.1 compare db/myapp.kasasagi.json --db --accept table:schema_migrations
+npx kasasagi@0.2.2 compare db/myapp.kasasagi.json --db --accept table:schema_migrations
 ```
 
 ### Renames
@@ -229,7 +229,7 @@ npx kasasagi@0.2.1 compare db/myapp.kasasagi.json --db --accept table:schema_mig
 If a migration renames something and the model hasn't been updated, it appears as two items, each existing on only one side. If two items may be a rename, the `--rename` option to use is shown with them. Add it and compare again to see whether there are any differences besides the rename.
 
 ```sh
-npx kasasagi@0.2.1 compare db/myapp.kasasagi.json --db --rename customers.tel=customers.phone
+npx kasasagi@0.2.2 compare db/myapp.kasasagi.json --db --rename customers.tel=customers.phone
 ```
 
 Once you have checked, change the name in the model too. Even with `--rename`, the names are still different, so the exit code is still 1. Adding the option to your CI configuration doesn't make the drift go away.
@@ -242,7 +242,7 @@ The logical names and comments in the model are compared with the comments in th
 
 Pin the version of everything you run in CI. This prevents the contents from changing without your knowledge, and makes it possible to tell why a result changed.
 
-**kasasagi**: Write the full version number, as in `kasasagi@0.2.1` in the example. Don't use `kasasagi@latest`, and don't leave out the number. On npm, the contents of a version never change once it has been published. The libraries that kasasagi uses are included in the package, so pinning the version pins everything that runs.
+**kasasagi**: Write the full version number, as in `kasasagi@0.2.2` in the example. Don't use `kasasagi@latest`, and don't leave out the number. On npm, the contents of a version never change once it has been published. The libraries that kasasagi uses are included in the package, so pinning the version pins everything that runs.
 
 To upgrade:
 
@@ -250,7 +250,7 @@ To upgrade:
 2. Create a pull request that changes only the number, and run CI.
 3. If a new version checks or compares in a different way, the result can change even though neither the model nor the database has changed. Don't mix the upgrade with other changes.
 
-Dependabot doesn't cover versions written in a workflow like this, so upgrade them by hand. If your repository has a `package.json`, you can add kasasagi to the development dependencies with `npm install --save-dev --save-exact kasasagi@0.2.1`. A hash of the contents is then recorded in `package-lock.json` too, and Dependabot can open pull requests that tell you about new versions. In the workflow, write `npx kasasagi check …` after `npm ci`.
+Dependabot doesn't cover versions written in a workflow like this, so upgrade them by hand. If your repository has a `package.json`, you can add kasasagi to the development dependencies with `npm install --save-dev --save-exact kasasagi@0.2.2`. A hash of the contents is then recorded in `package-lock.json` too, and Dependabot can open pull requests that tell you about new versions. In the workflow, write `npx kasasagi check …` after `npm ci`.
 
 **When you run it in a container**: Pin a full commit hash (40 characters), because what a tag or branch points to can change later. Always choose a commit that is on `main`. This command shows the latest commit on `main`:
 
