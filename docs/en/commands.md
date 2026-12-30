@@ -2,19 +2,20 @@
 
 **English** | [日本語](../commands.md)
 
-Without opening the screen, you can check a design, format a model file, show part of a model, output DDL, compare a model with a database or another file, and generate SQL that changes a database to match the model. The exit code also tells you the result, so you can use the commands in scripts.
+Without opening the screen, you can check a design, format a model file, show part of a model, create a model from a database, output DDL, compare a model with a database or another file, and generate SQL that changes a database to match the model. The exit code also tells you the result, so you can use the commands in scripts.
 
 ```sh
 kasasagi check   myapp.kasasagi.json                 # Check the design for errors
 kasasagi format  myapp.kasasagi.json                 # Format the file the way saving does (rewrites it)
 kasasagi show    myapp.kasasagi.json                 # List the tables and views, or show the ones you choose
+kasasagi import  myapp.kasasagi.json --database postgresql --db   # Create a new model file from a database
 kasasagi ddl     myapp.kasasagi.json                 # Output DDL
 kasasagi compare myapp.kasasagi.json --db            # Compare with a database
 kasasagi compare myapp.kasasagi.json --with old.kasasagi.json   # Compare with another file
 kasasagi alter   myapp.kasasagi.json --db            # Generate SQL that changes the database to match the model
 ```
 
-Only `format` changes model files, and with `--check` it doesn't change them either. From a database, only the definitions are read, in read-only mode. **No command writes anything to a database.** Results go to standard output. Notices and the reasons for failures go to standard error.
+Only `format` changes model files, and only `import` creates them. With `--check`, `format` doesn't change them either. `import` never overwrites an existing file. From a database, only the definitions are read, in read-only mode. **No command writes anything to a database.** Results go to standard output. Notices and the reasons for failures go to standard error.
 
 The commands on this page are written for kasasagi [installed](usage.md#installing-updating-and-uninstalling) with `npm install -g kasasagi`. If you use it without installing it, read `kasasagi` as `npx kasasagi`. If you [run it in a container](container.md), read it as `./kasasagi`. In scripts, specify the version, as in `npx --yes kasasagi@0.2.3`. You then aren't asked whether to install the package, and the results don't change.
 
@@ -27,7 +28,7 @@ The commands on this page are written for kasasagi [installed](usage.md#installi
 | 2 | Couldn't run: for example, invalid options, a file that can't be opened, a database that can't be reached, or an unsupported Node.js version |
 | 3 | No definite differences, but there are items for a person to check |
 
-For `alter`, 0 and 3 have a slightly different meaning. See [Exit codes of alter](#exit-codes-of-alter).
+For `alter` and `import`, 0 and 3 have a slightly different meaning. See [Exit codes of alter](#exit-codes-of-alter) and [Result of creating a model](#result-of-creating-a-model).
 
 For the steps and example configuration for CI, see the [CI guide](ci.md).
 
@@ -232,6 +233,80 @@ These fields are present only with `--table`.
 | `domains`, `relations` | The contents of the domains and relationships |
 | `outside` | Connections to items not shown: `relations` (`name`, `child`, `parent`) and `views` (`view`, `source`) |
 | `untracedViews` | The names of views whose SELECT statement can't be read, so what they read is unknown |
+
+## Creating a model from a database
+
+`import` reads the definitions in a database and creates a new model file. The contents are the same as when you [import from a database](usage.md#importing-from-a-database) on the screen.
+
+```sh
+kasasagi import myapp.kasasagi.json --database postgresql --db --schema public   # Connect to a database
+kasasagi import myapp.kasasagi.json --database sqlite --from app.db              # Read from a file
+```
+
+For `--database`, specify `postgresql`, `mysql`, `mariadb`, `sqlite`, or `bigquery`. You also need either `--db` or `--from`.
+
+- `--db` works with PostgreSQL, MySQL, and MariaDB. The connection, password, encryption, and certificates are specified in the same way as for [`compare --db`](#comparing-with-a-database). `--schema` is for PostgreSQL only, and the default is `public`. **As with `compare --db`, unless you set otherwise, the connection to PostgreSQL isn't encrypted, and the certificate of MySQL and MariaDB isn't verified.**
+- `--from` reads one file: an SQLite database file or `.sql` file, or a file exported from MySQL, MariaDB, or BigQuery. The page for each database explains how to make one ([SQLite](databases/sqlite.md#importing-from-a-file), [MySQL](databases/mysql.md#importing-from-a-file), [MariaDB](databases/mariadb.md#importing-from-a-file), [BigQuery](databases/bigquery.md#importing-definitions)). For several BigQuery tables, export them one after another into a single file.
+- If there is a file whose name ends with `-wal` next to an SQLite database file, changes that haven't been written to the database file yet can't be read. Use a `.sql` file exported with `.schema` instead.
+
+**Existing files are never overwritten.** If there is a file, folder, or link with the same name, the command exits with 2 before connecting to the database. Anything created while it is reading isn't overwritten either. If it fails partway or you stop it with Ctrl+C, no unfinished file is left behind. There is no option to overwrite, because creating the model again would lose the positions in the diagram, logical names, and domains. To bring changes in the database into an existing model, check the differences with `compare`, and then [choose what to apply](usage.md#applying-selected-differences) on the screen.
+
+Positions in the diagram (`layout`) aren't written. When you open the file on the screen, the tables are arranged automatically, and the positions are written when you save.
+
+### Result of creating a model
+
+| Exit code | Meaning |
+|---|---|
+| 0 | The file was created. No definitions were found that the diagram can't show |
+| 2 | The file wasn't created: for example, a file with the same name exists, the database can't be reached, or no tables or views are visible |
+| 3 | The file was created, but there is something for a person to check: definitions that the diagram can't show, or items that may be hidden because of missing privileges |
+
+With 3, the definitions that the diagram can't show are listed in the same form as in `compare`. They aren't included in the model file.
+
+```
+Created myapp.kasasagi.json from app.sql (SQLite definitions): 2 tables and 1 relationship
+
+Not imported (1)
+  - CHECK constraint orders.total: CHECK (total >= 0)  id=note:check:orders.total
+```
+
+With `--format json`, the same information is output as JSON. If the exit code is 2, nothing is written to standard output.
+
+```json
+{
+  "outputVersion": 1,
+  "result": "review",
+  "file": "myapp.kasasagi.json",
+  "source": {
+    "kind": "file",
+    "database": "sqlite",
+    "file": "app.sql"
+  },
+  "imported": {
+    "domains": 0,
+    "tables": 2,
+    "views": 0,
+    "relations": 1
+  },
+  "notImported": [
+    {
+      "id": "note:check:orders.total",
+      "kind": "check",
+      "name": "orders.total",
+      "detail": "CHECK (total >= 0)"
+    }
+  ],
+  "information": []
+}
+```
+
+| Field | Contents |
+|---|---|
+| `result` | `created` for exit code 0, `review` for 3 |
+| `source` | What was read. `kind` is `database` or `file`. For a file, only its name is given, not where it is. If some items may be hidden, `partial` is `true` |
+| `imported` | How many of each were put in the model |
+| `notImported` | Definitions that the diagram can't show. The fields are the same as in `notCompared` of `compare` |
+| `information` | Notices that need no action, such as a database version that hasn't been tested |
 
 ## Outputting DDL
 
@@ -512,4 +587,5 @@ The format differs from the JSON output of `compare`. Fields may be added. If th
 - **The results contain definitions from the database.** Check whether they may appear in, for example, public CI logs. Don't put passwords or similar data in default values or comments.
 - The host you connect to, the user name, and the password are never shown, neither in the results nor in the reasons for failures.
 - Control characters and line breaks in names and comments are shown in a visible form. Even so, anyone who can write to the database or the model file can decide what that text says, so don't treat it as instructions. If you let an AI agent read the results, have it treat that text as data too.
+- If you don't want to give an AI agent the connection details of a database, run `import` and `compare --db` yourself, and give the agent only the resulting file or output.
 - kasasagi uses the network only if you specify `--db`. In a container, commands without `--db` have no network access at all.

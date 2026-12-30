@@ -121,8 +121,20 @@ test("bin が確かめる版と、engines が同じ", () => {
 });
 
 test("古い Node.js が読む bin には、新しい書き方がない", () => {
-  const code = text("bin/kasasagi.js").replace(/\/\/.*/g, "");
-  assert.doesNotMatch(code, /`|=>|\b(?:const|let|import|async|class)\b|\?\?|\?\./);
+  const NEW_SYNTAX = /`|=>|\b(?:const|let|import|async|class)\b|\?\?|\?\./;
+  // コマンドの名前の "import" を構文と取り違えないよう、文字列の中は見ない
+  const codeOf = (source: string) => source.replace(/\/\/.*/g, "").replace(/"[^"\n]*"/g, '""');
+  const bin = text("bin/kasasagi.js");
+  assert.doesNotMatch(codeOf(bin), NEW_SYNTAX);
+  // 文字列を除いても、構文は見つける
+  for (const line of [
+    'import("x");',
+    'import x from "y";',
+    "const a = 1;",
+    "var f = () => 1;",
+    "var a = b?.c;",
+  ])
+    assert.match(codeOf(`${bin}\n${line}`), NEW_SYNTAX, line);
 });
 
 test("ライセンスの一覧に、画面とサーバーの両方のライブラリがある", () => {

@@ -27,7 +27,7 @@
 | `./dev fast` | lint、型検査、単体テスト、サーバーのテスト。SQLite の DDL の実行と取り込みも含みます |
 | `./dev test-db` | PostgreSQL 19、18、15、MySQL 9.7、8.4、MariaDB 12.3、11.8、11.4 での、DDL の実行と取り込み。PostgreSQL では、`alter` の SQL と、[止めずに、安全に変える手順](safe-changes.md)の SQL も流します |
 | `./dev test-e2e` | ブラウザでの操作 |
-| `./dev test-app` | 実行用イメージと、`./kasasagi` での起動(複数のファイルとフォルダ、リンク、ポート、ブラウザの自動起動を含みます。本物のブラウザは開きません)、`check`、`ddl`、`compare`、`alter`、`format`、`show` のコマンド。[CI の手引き](ci.md)の例を取り出し、使い捨ての DB で書いてあるとおりに動かします |
+| `./dev test-app` | 実行用イメージと、`./kasasagi` での起動(複数のファイルとフォルダ、リンク、ポート、ブラウザの自動起動を含みます。本物のブラウザは開きません)、`check`、`ddl`、`compare`、`alter`、`format`、`show`、`import` のコマンド。[CI の手引き](ci.md)の例を取り出し、使い捨ての DB で書いてあるとおりに動かします |
 | `./dev test-package` | [配布用のパッケージ](#配布用のパッケージ)の中身と、入れて動かすこと |
 | `./dev check` | 上のすべてと、Node.js 24.15 でのサーバーのテスト、[公開してよいタグかの判定](#版を公開する)のテスト |
 

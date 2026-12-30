@@ -134,7 +134,7 @@ const INFORMATION: readonly NoteCode[] = ["databaseVersion", "definer", "partiti
 /** 確認済みの記録に入るので、変えない */
 const WAL_ID = "note:wal:反映前の変更";
 
-function notesFrom(skipped: readonly Skipped[]): Note[] {
+export function notesFrom(skipped: readonly Skipped[]): Note[] {
   // 名前には「テーブル.カラム」のように、はじめから点が入る
   const plain = (name: string) => (/^[\p{L}\p{N}_$.-]+$/u.test(name) ? name : JSON.stringify(name));
   const groups = Map.groupBy(skipped, ({ code, name }) => {

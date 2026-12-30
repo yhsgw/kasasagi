@@ -52,7 +52,7 @@ ln -s "$PWD/kasasagi" ~/.local/bin/kasasagi   # clone したフォルダで実�
 - **Linux**: `--local-db` を付けて起動し、ホストに `localhost` を指定します。コンテナが、kasasagi を動かしている PC のネットワークを直接使うようになるので、必要なときだけ付けてください。
 - **macOS**: オプションを付けずに起動し、ホストに `host.docker.internal` を指定します。
 
-`compare --db` と `alter --db` も同じです。環境変数の値は次のようにします。
+`compare --db`、`alter --db`、`import --db` も同じです。環境変数の値は次のようにします。
 
 ```sh
 PGHOST=localhost ./kasasagi compare myapp.kasasagi.json --db --local-db   # Linux

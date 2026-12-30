@@ -1667,7 +1667,7 @@ export const ja = {
   "summary.notDrawn": "図にできないので、比べていない定義 {count} 件",
   // コマンド
   "cli.unexpected": "思わぬ失敗で終わりました({code})",
-  "cli.unknownCommand": "check、ddl、compare、alter、format、show のどれかを指定してください",
+  "cli.unknownCommand": "check、ddl、compare、alter、format、show、import のどれかを指定してください",
   "cli.localDbAlone": "--local-db は --db と一緒に使ってください",
   "cli.noFile": "モデルのファイルを指定してください",
   "cli.manyFiles": "モデルのファイルは 1 つだけ指定してください",
@@ -1687,6 +1687,22 @@ export const ja = {
   "cli.noItem": "{name} という名前のテーブルもビューもありません",
   "cli.noItemNear": "{name} という名前のテーブルもビューもありません。近い名前: {near}",
   "cli.showList": "--table を付けずに動かすと、一覧が見られます",
+  "cli.importDatabase": "--database で、DB の種類を指定してください({values})",
+  "cli.importSource": "--db か --from のどちらか 1 つを指定してください",
+  "cli.manyFrom": "--from に指定できるファイルは 1 つだけです",
+  "cli.useFrom":
+    "{database} には接続できません。DB のファイルか、DB から書き出したファイルを --from で指定してください",
+  "cli.useDb": "{database} のモデルは、ファイルからは作れません。--db で DB に接続してください",
+  "cli.fromModel":
+    "--from に、kasasagi のモデルは指定できません。DB のファイルか、DB から書き出したファイルを指定してください",
+  "cli.importFailed": "{file} は作っていません: {reason}",
+  "cli.importTaken":
+    "同じ名前のファイルかフォルダ、リンクがあります。import は、今あるものを上書きしません。DB の変更を今のモデルに入れるには、compare で違いを確かめ、画面で選んで取り入れてください",
+  "cli.importNothing":
+    "見えるテーブルとビューが 1 つもありません。接続先やファイルの指定と、DB の利用者の権限を確認してください(MySQL と MariaDB では、有効でないロールの権限は使えません)",
+  "cli.importNoFolder": "置き場所のフォルダがありません",
+  "cli.imported": "{source}から {file} を作りました: {counts}",
+  "cli.importHidden": "見えていないテーブルやビューが、モデルに入っていないかもしれません。",
   // show の結果。出すときに、行の初めに # を付ける
   "show.file": "{file}: {database}",
   "show.fileSchema": "{file}: {database}、スキーマ {schema}",
@@ -1782,6 +1798,10 @@ export const ja = {
   {command} show    <モデル> [--table <名前>] [--around <段数>] [--format text|json]
     show は、テーブルとビューの一覧を出す。--table(繰り返し可)を付けると、その中身を、ファイルに書かれている形で出す
     --around は、外部キーとビューの参照を、その段数までたどって、つながるものも出す(既定は 0)
+  {command} import  <新しいモデル> --database <種類> --db [--schema <名前>] [--format text|json]
+  {command} import  <新しいモデル> --database <種類> --from <DB のファイルか、DB から書き出したファイル>
+    import は、DB の定義から、新しいモデルのファイルを作る。同じ名前のファイルがあれば、何も書かない
+    種類は {databases}。接続先は環境変数で指定する。--schema は PostgreSQL だけ(既定は public)
   {command} ddl     <モデル> [--output <ファイル>]
   {command} compare <モデル> --db [--schema <名前>]
   {command} compare <モデル> --with <別の .kasasagi.json か、DB から書き出したファイル>
@@ -1800,6 +1820,7 @@ export const ja = {
       --lang <言語>            出す文の言語({languages})。省くと、環境変数の KASASAGI_LANG、LC_ALL、LC_MESSAGES、LANG で決める
 
 終了コード: 0 違いなし、1 違いがある(check、ddl、alter では設計のエラー、format --check では整っていない)、2 実行できなかった、3 要確認だけ
+import では、0 はすべてをモデルにした、3 は作ったが、図にできない定義か、見えていないものがある
 alter では、0 は違いのすべてを SQL にした、3 は SQL に含めていない違いが残る`,
   "start.usage": `使い方: {command} [<ファイル.kasasagi.json か、フォルダ> …] [オプション]
 
@@ -1817,6 +1838,7 @@ alter では、0 は違いのすべてを SQL にした、3 は SQL に含めて
   {command} check <ファイル>      設計の誤りを調べる
   {command} format <ファイル>     ファイルを、保存したときと同じ形に整える(書き換える)
   {command} show <ファイル>       一覧か、選んだテーブルとビューの中身を出す
+  {command} import <ファイル> …   DB から、新しいモデルのファイルを作る
   {command} ddl <ファイル>        DDL を出す
   {command} compare <ファイル> …  DB や別のファイルと比べる
   {command} alter <ファイル> …    DB をモデルに合わせる SQL を出す(DB には流さない)

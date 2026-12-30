@@ -9,6 +9,7 @@ import {
   paragraph,
   sentences,
   type Text,
+  type Translator,
   translator,
 } from "../../i18n/message.ts";
 import { dialectOf } from "../dialects/index.ts";
@@ -38,12 +39,20 @@ export const noteText = (n: Note): { kind: Message; name: Text; detail: Text } =
       ) ?? "",
 });
 
+/** 図にできないものの、JSON での形 */
+export interface NoteJson {
+  id: string;
+  kind: Note["code"];
+  name: string;
+  detail: string;
+}
+export const noteJson = (n: Note, { say }: Pick<Translator, "say">): NoteJson => {
+  const { name, detail } = noteText(n);
+  return { id: n.id, kind: n.code, name: say(name), detail: say(detail) };
+};
+
 function toJson(r: Report, language: Language): string {
-  const { say } = translator(language);
-  const note = (n: Note) => {
-    const { name, detail } = noteText(n);
-    return { id: n.id, kind: n.code, name: say(name), detail: say(detail) };
-  };
+  const note = (n: Note) => noteJson(n, translator(language));
   return safeJson({
     outputVersion: 1,
     result: r.result,

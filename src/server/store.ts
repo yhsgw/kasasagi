@@ -1,6 +1,6 @@
 // モデルファイルの読み書き。書きかけで壊さず、他での変更も上書きしない。
 import { createHash, randomBytes } from "node:crypto";
-import { rmSync, type Stats } from "node:fs";
+import { rmSync, type Stats, statSync } from "node:fs";
 import { type FileHandle, link, lstat, open, readFile, realpath, rename, rm, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { ModelFileError } from "../core/file.ts";
@@ -83,12 +83,19 @@ async function placeNew(temporary: string, target: string): Promise<void> {
   } catch (e) {
     if (!["EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS"].includes(codeOf(e) ?? "")) exists(e);
     // ハードリンクを使えないディスク。空のファイルで名前を取ってから、置き換える
-    await (await open(target, "wx", 0o644).catch(exists)).close();
+    const taken = await open(target, "wx", 0o644).catch(exists);
+    // 置き換える前に止められたら、空のファイルを残さない
+    const cleaned = onExit(() => {
+      if (statSync(target).size === 0) rmSync(target);
+    });
     try {
+      await taken.close();
       await rename(temporary, target);
     } catch (problem) {
       await rm(target, { force: true });
       throw problem;
+    } finally {
+      cleaned();
     }
     return;
   }

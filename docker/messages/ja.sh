@@ -14,6 +14,7 @@ text_no_folder_or_file='フォルダがありません: {1}(モデルのファ�
 text_no_value='{1} には値が必要です'
 text_unknown_option='知らないオプションです: {1}'
 text_one_model='モデルのファイルは 1 つだけ指定してください'
+text_one_from='--from に指定できるファイルは 1 つだけです'
 text_model_name='モデルのファイルの名前は .kasasagi.json で終わるようにしてください'
 text_model_name_of='モデルのファイルの名前は .kasasagi.json で終わるようにしてください: {1}'
 text_not_for_command='{1} では使えない指定があります'
@@ -51,6 +52,7 @@ text_usage='使い方: ./kasasagi [<ファイル.kasasagi.json か、フォル�
   ./kasasagi check <ファイル>      設計の誤りを調べる
   ./kasasagi format <ファイル>     ファイルを、保存したときと同じ形に整える(書き換える)
   ./kasasagi show <ファイル>       一覧か、選んだテーブルとビューの中身を出す
+  ./kasasagi import <ファイル> …   DB から、新しいモデルのファイルを作る
   ./kasasagi ddl <ファイル>        DDL を出す
   ./kasasagi compare <ファイル> …  DB や別のファイルと比べる
   ./kasasagi alter <ファイル> …    DB をモデルに合わせる SQL を出す(DB には流さない)
@@ -60,6 +62,8 @@ text_command_usage='使い方:
   ./kasasagi check   <モデル> [--strict] [--format text|json]
   ./kasasagi format  <モデル> [--check] [--format text|json]
   ./kasasagi show    <モデル> [--table <名前>] [--around <段数>] [--format text|json]
+  ./kasasagi import  <新しいモデル> --database <種類> --db [--schema <名前>] [--local-db] [--format text|json]
+  ./kasasagi import  <新しいモデル> --database <種類> --from <DB のファイルか、DB から書き出したファイル>
   ./kasasagi ddl     <モデル> [--output <ファイル>]
   ./kasasagi compare <モデル> --db [--schema <名前>] [--local-db]
   ./kasasagi compare <モデル> --with <別の .kasasagi.json か、DB から書き出したファイル>
@@ -74,6 +78,11 @@ show
   テーブルとビューの一覧を出す。ファイルは書き換えない
   --table <名前>              その中身を、ファイルに書かれている形で出す(繰り返し可)
   --around <段数>             外部キーとビューの参照を、その段数までたどって、つながるものも出す(既定は 0)
+import
+  DB の定義から、新しいモデルのファイルを作る。同じ名前のファイルがあれば、何も書かない。DB には何も書かない
+  --database <種類>           postgresql、mysql、mariadb、sqlite、bigquery
+  --db、--schema、--local-db  compare と同じ。--schema の既定は public
+  --from <ファイル>           DB に接続せずに、ファイルから読む(sqlite、mysql、mariadb、bigquery)
 compare
   --db                        環境変数(PGHOST、MYSQL_HOST など)で指定した DB と比べる。DB には何も書かない
   --schema <名前>             比べるスキーマ(PostgreSQL だけ。既定はモデルのスキーマ)
@@ -96,4 +105,5 @@ alter(PostgreSQL だけ)
 
 終了コード
   0 違いなし   1 違いがある(check、ddl、alter では設計のエラー、format --check では整っていない)   2 実行できなかった   3 要確認だけ
+  import では、0 はすべてをモデルにした、3 は作ったが、図にできない定義か、見えていないものがある
   alter では、0 は違いのすべてを SQL にした、3 は SQL に含めていない違いが残る'

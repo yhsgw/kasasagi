@@ -230,8 +230,8 @@ mount_folder_of() { # 引数: ファイル 置くフォルダ。そのファイ�
   mount "$(folder_of "$1")" "$2"
 }
 
-run_command() { # 引数: check、ddl、compare、alter、format、show と、その引数
-  local command=$1 with='' real reviewed='' output='' use_db=0 accept=0 include=0 only_check=0 part=0 status=0 options
+run_command() { # 引数: check、ddl、compare、alter、format、show、import と、その引数
+  local command=$1 with='' from='' real reviewed='' output='' use_db=0 accept=0 include=0 only_check=0 part=0 status=0 options
   shift
   options=()
   while [ $# -gt 0 ]; do
@@ -241,10 +241,12 @@ run_command() { # 引数: check、ddl、compare、alter、format、show と、�
       --local-db) local_db=1; shift ;;
       --check) only_check=1; options+=("$1"); shift ;;
       --strict | --no-transaction) options+=("$1"); shift ;;
-      --with | --reviewed | --output | --schema | --rename | --include | --ignore | --accept | --format | --table | --around)
+      --with | --reviewed | --output | --schema | --rename | --include | --ignore | --accept | --format | --table | --around | --database | --from)
         [ $# -ge 2 ] || die no_value "$1"
         case "$1" in
           --with) with=$2 ;;
+          --from) [ -z "$from" ] || die one_from; from=$2 ;;
+          --database) database=$2; options+=("$1=$2") ;;
           --reviewed) reviewed=$2 ;;
           --output) output=$2 ;;
           --accept) accept=1; options+=("$1=$2") ;;
@@ -266,8 +268,9 @@ run_command() { # 引数: check、ddl、compare、alter、format、show と、�
   [ "$command" = alter ] || [ "$include" = 0 ] || die not_for_command "$command"
   [ "$command" = format ] || [ "$only_check" = 0 ] || die not_for_command "$command"
   [ "$command" = show ] || [ "$part" = 0 ] || die not_for_command "$command"
+  [ "$command" = import ] || [ -z "$from$database" ] || die not_for_command "$command"
   case "$command" in check | ddl | format | show) [ "$use_db$local_db" = 00 ] || die not_for_command "$command" ;; esac
-  case "$command" in check | compare | format | show) [ -z "$output" ] || die no_output "$command" ;; esac
+  case "$command" in check | compare | format | show | import) [ -z "$output" ] || die no_output "$command" ;; esac
   [ "$local_db" = 0 ] || [ "$use_db" = 1 ] || die local_db_alone
 
   if [ "$command" = format ]; then
@@ -276,7 +279,11 @@ run_command() { # 引数: check、ddl、compare、alter、format、show と、�
     [ -f "$real" ] || die no_file "$file"
     case "$real" in *.kasasagi.json) ;; *) die link_target_name "$file" ;; esac
   fi
-  if [ "$command" = format ] && [ "$only_check" = 0 ]; then
+  if [ "$command" = import ]; then
+    # まだないファイルを作るので、置くフォルダを渡す。同じ名前のものがあるかは、コンテナの中で確かめる
+    mount_folder_of "$file" /model
+    [ "$(folder_of "$file")" != / ] || die no_root
+  elif [ "$command" = format ] && [ "$only_check" = 0 ]; then
     # 一時ファイルから置き換えるので、フォルダごと渡す
     [ "$(folder_of "$real")" != / ] || die no_root
     mount_folder_of "$real" /model
@@ -287,6 +294,10 @@ run_command() { # 引数: check、ddl、compare、alter、format、show と、�
   if [ -n "$with" ]; then
     mount_file "$with" /with
     options+=("--with=/with/$(basename "$with")")
+  fi
+  if [ -n "$from" ]; then
+    mount_file "$from" /from
+    options+=("--from=/from/$(basename "$from")")
   fi
   if [ -n "$output" ]; then
     # 書くときはフォルダを渡すので、リンクのままだと、先のファイルがコンテナの中から見えない
@@ -331,7 +342,7 @@ run_command() { # 引数: check、ddl、compare、alter、format、show と、�
 refuse_secrets "$@"
 [ "$wrong_language" = 0 ] || die bad_language
 names=()
-case "${1:-}" in check | ddl | compare | alter | format | show) run_command "$@" ;; esac
+case "${1:-}" in check | ddl | compare | alter | format | show | import) run_command "$@" ;; esac
 
 while [ $# -gt 0 ]; do
   case "$1" in

@@ -52,7 +52,7 @@ From inside the container, you can't connect to a database on the same computer 
 - **Linux**: Start kasasagi with `--local-db`, and specify `localhost` as the host. The container then has direct access to the network of the computer that kasasagi runs on, so add this option only when you need it.
 - **macOS**: Start kasasagi without the option, and specify `host.docker.internal` as the host.
 
-The same applies to `compare --db` and `alter --db`. Set the environment variables as follows:
+The same applies to `compare --db`, `alter --db`, and `import --db`. Set the environment variables as follows:
 
 ```sh
 PGHOST=localhost ./kasasagi compare myapp.kasasagi.json --db --local-db   # Linux

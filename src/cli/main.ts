@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// check、ddl、compare、alter、format、show の入り口。Node.js は、思わぬ失敗のときに 1 で終わる。
+// check、ddl、compare、alter、format、show、import の入り口。Node.js は、思わぬ失敗のときに 1 で終わる。
 // 1 は「違いがある」の意味なので、どこで失敗しても 2 になるようにする。訳も、そのあとで読み込む。
 // 訳を読む前に失敗したときは、種類だけを出す。
 let unexpected = (name: string): string => `kasasagi: ${name}`;

@@ -1,5 +1,6 @@
 // コマンドの標準出力と標準エラーに、接続先、利用者の名前、パスワード、証明書の場所が出ないことを、日英の両方で確かめる。
 // 本物の DB との接続は test/db/command.test.ts で確かめる。
+import { readdirSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
@@ -70,7 +71,10 @@ describe.each(LANGUAGES)("%s", (language) => {
     ["compare", "json"],
     ["alter", "text"],
     ["alter", "json"],
+    ["import", "text"],
+    ["import", "json"],
   ])("%s --format %s: つながらない理由に出さない", async (name, format) => {
+    const target = name === "import" ? [join(dir, "new.kasasagi.json"), "--database", "postgresql"] : [file];
     const verified = { PGSSLMODE: "verify-full", PGSSLROOTCERT: "/himitsu/ca.pem" };
     const cases: Record<string, string>[] = [
       { PGHOST: "127.0.0.1", PGPORT: port },
@@ -80,12 +84,21 @@ describe.each(LANGUAGES)("%s", (language) => {
       { PGHOST: "127.0.0.1", PGPORT: port, PGSSLMODE: "himitsu" },
     ];
     for (const env of cases) {
-      const found = await command(language, { ...LOGIN, ...env }, name, file, "--db", "--format", format);
+      const found = await command(
+        language,
+        { ...LOGIN, ...env },
+        name,
+        ...target,
+        "--db",
+        "--format",
+        format,
+      );
       expect(found).toMatchObject({ code: 2, out: "", log: "[]" });
       expect(LEAKS.filter((x) => found.err.includes(x))).toEqual([]);
       expect(JAPANESE.test(found.err)).toBe(language === "ja");
       // 理由は 1 行に収まり、端末や CI への命令にならない
       expect(found.err).toMatch(/^[^\p{Cc}\p{Zl}\p{Zp}]+\n$/u);
+      expect(readdirSync(dir)).toEqual(["a.kasasagi.json"]);
     }
   });
 
@@ -102,6 +115,9 @@ describe.each(LANGUAGES)("%s", (language) => {
       ["compare", file, "--db", "--password=himitsu"],
       ["alter", file, "--db", "-phimitsu"],
       ["compare", "postgres://dareka:himitsu@db.example/app"],
+      ["import", file, "--database", "postgresql", "--db", "--password", "himitsu"],
+      ["import", file, "--database=himitsu", "--db"],
+      ["import", file, "--database", "sqlite", "--from", "sqlite://dareka:himitsu@x"],
       ["himitsu"],
       ["check", file, "himitsu"],
     ]) {
