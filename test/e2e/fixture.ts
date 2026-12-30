@@ -44,9 +44,7 @@ export class Workspace {
 
   /** 同じポートで起動し直し、新しい URL を返す。画面はそのまま */
   async restart(env: Record<string, string> = {}, args: string[] = []): Promise<string> {
-    const { server } = this;
-    this.close();
-    if (server) await once(server, "exit");
+    await this.closed();
     this.output = "";
     return this.start(env, args);
   }
@@ -73,6 +71,13 @@ export class Workspace {
   close(): void {
     this.stopped = true;
     this.server?.kill("SIGTERM");
+  }
+
+  /** 止めて、終わるまで待つ。サーバーは、止める合図のあとも、最近使ったファイルの記録などを書き終えることがある */
+  async closed(): Promise<void> {
+    const { server } = this;
+    this.close();
+    if (server && server.exitCode === null && server.signalCode === null) await once(server, "exit");
   }
 
   table = (name: string): Locator => this.page.locator(`.react-flow__node[data-id="${name}"]`);
@@ -117,7 +122,8 @@ export const test = base.extend<{ workspace: Workspace }>({
     await mkdir(folder, { recursive: true });
     const workspace = new Workspace(page, join(folder, "shop.kasasagi.json"), 6200 + info.parallelIndex);
     await use(workspace);
-    workspace.close();
+    // 待たずに消すと、消している間に書かれて、消せないことがある
+    await workspace.closed();
     await rm(dir, { recursive: true });
     expect(problems, "画面のエラーと外部への通信").toEqual([]);
   },
