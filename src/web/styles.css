@@ -454,6 +454,8 @@ button.danger {
 }
 .sidebar-head {
   display: grid;
+  /* 幅を決めていない input が、フォントによって列を広げ、欄からはみ出さないようにする */
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   padding: 10px;
 }
