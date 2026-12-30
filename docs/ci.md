@@ -64,19 +64,19 @@ jobs:
         with:
           node-version: 26
       - name: 設計を検査する
-        run: npx --yes kasasagi@0.3.0 check db/myapp.kasasagi.json
+        run: npx --yes kasasagi@0.3.1 check db/myapp.kasasagi.json
       - name: 移行の SQL を流す
         run: |
           for file in db/migrations/*.sql; do
             psql --no-psqlrc --quiet --set ON_ERROR_STOP=1 --file "$file"
           done
       - name: モデルと比べる
-        run: npx --yes kasasagi@0.3.0 compare db/myapp.kasasagi.json --db
+        run: npx --yes kasasagi@0.3.1 compare db/myapp.kasasagi.json --db
 ```
 
 - `--yes` は、パッケージを入れてよいかを聞かずに進める指定です。
 - 移行のツールを使っているときは、「移行の SQL を流す」の中を、そのツールのコマンドに置き換えます。
-- モデルが 2 つ以上あるときは、`check` と `compare` を、モデルごとに書きます。`check` は、`for model in db/*.kasasagi.json; do npx --yes kasasagi@0.3.0 check "$model"; done` のように、まとめて動かせます。1 つでもエラーがあれば、そこで止まります。
+- モデルが 2 つ以上あるときは、`check` と `compare` を、モデルごとに書きます。`check` は、`for model in db/*.kasasagi.json; do npx --yes kasasagi@0.3.1 check "$model"; done` のように、まとめて動かせます。1 つでもエラーがあれば、そこで止まります。
 - 言語の設定がないことの多い CI では、`KASASAGI_LANG` を指定しないと、コマンドの文が英語になります。[文の言語](#文の言語)を見てください。
 - `public` 以外のスキーマは、モデルに書いたスキーマの名前で比べます。`--schema <名前>` で変えられます。
 
@@ -139,7 +139,7 @@ MariaDB では、さらに `services` を次のようにします。
             sqlite3 -bail "$RUNNER_TEMP/myapp.db" < "$file"
           done
       - name: モデルと比べる
-        run: npx --yes kasasagi@0.3.0 compare db/myapp.kasasagi.json --with "$RUNNER_TEMP/myapp.db"
+        run: npx --yes kasasagi@0.3.1 compare db/myapp.kasasagi.json --with "$RUNNER_TEMP/myapp.db"
 ```
 
 BigQuery には、CI の中で動かせる DB がないので、この手順は使えません。
@@ -186,7 +186,7 @@ npm のパッケージの代わりに、[コンテナ](container.md)でも動か
 
 ```sh
 status=0
-npx --yes kasasagi@0.3.0 compare db/myapp.kasasagi.json --db || status=$?
+npx --yes kasasagi@0.3.1 compare db/myapp.kasasagi.json --db || status=$?
 [ "$status" = 3 ] || exit "$status"
 ```
 
@@ -209,7 +209,7 @@ npx --yes kasasagi@0.3.0 compare db/myapp.kasasagi.json --db || status=$?
 3. 書き方だけの違いなら、結果に出た `id=` の値を指定して、確認済みにします。
 
    ```sh
-   npx kasasagi@0.3.0 compare db/myapp.kasasagi.json --db --accept view:monthly_sales:sql
+   npx kasasagi@0.3.1 compare db/myapp.kasasagi.json --db --accept view:monthly_sales:sql
    ```
 
 4. モデルの隣にできた `db/myapp.kasasagi-reviewed.json` を、リポジトリに入れます。CI は、このファイルを自動で読みます。
@@ -223,7 +223,7 @@ npx --yes kasasagi@0.3.0 compare db/myapp.kasasagi.json --db || status=$?
 `schema_migrations` のような、移行のツールが自分のために作るテーブルは、「DB だけにあるもの」として違いになります。モデルに入れないなら、同じように確認済みにします。
 
 ```sh
-npx kasasagi@0.3.0 compare db/myapp.kasasagi.json --db --accept table:schema_migrations
+npx kasasagi@0.3.1 compare db/myapp.kasasagi.json --db --accept table:schema_migrations
 ```
 
 ### 名前を変えたとき
@@ -231,7 +231,7 @@ npx kasasagi@0.3.0 compare db/myapp.kasasagi.json --db --accept table:schema_mig
 移行で名前を変え、モデルを直していないと、片方だけにある 2 つのものとして出ます。改名かもしれない組には、`--rename` の指定が一緒に出ます。付けて比べ直すと、改名のほかに違いがないかを確かめられます。
 
 ```sh
-npx kasasagi@0.3.0 compare db/myapp.kasasagi.json --db --rename customers.tel=customers.phone
+npx kasasagi@0.3.1 compare db/myapp.kasasagi.json --db --rename customers.tel=customers.phone
 ```
 
 確かめたら、モデルの名前も変えてください。`--rename` を付けても、名前の違いは残るので、終了コードは 1 のままです。CI の設定に書き足しても、ずれは消えません。
@@ -244,7 +244,7 @@ npx kasasagi@0.3.0 compare db/myapp.kasasagi.json --db --rename customers.tel=cu
 
 CI で動かすものは、版を決めておきます。知らないうちに中身が変わることを防ぎ、結果が変わったときに、理由を切り分けられます。
 
-**kasasagi**: 例のように `kasasagi@0.3.0` と、版の番号を最後まで書きます。`kasasagi@latest` や、番号のない書き方は使わないでください。npm では、一度公開された版の中身は変わりません。使うライブラリもパッケージに含まれているので、版を決めれば、動くものがすべて決まります。
+**kasasagi**: 例のように `kasasagi@0.3.1` と、版の番号を最後まで書きます。`kasasagi@latest` や、番号のない書き方は使わないでください。npm では、一度公開された版の中身は変わりません。使うライブラリもパッケージに含まれているので、版を決めれば、動くものがすべて決まります。
 
 上げるときは、次のようにします。
 
@@ -252,7 +252,7 @@ CI で動かすものは、版を決めておきます。知らないうちに�
 2. 番号だけを変えたプルリクエストを作り、CI を動かします。
 3. 新しい版で検査や比べ方が変わると、モデルも DB も変えていないのに、結果が変わることがあります。ほかの変更と混ぜないでください。
 
-ワークフローに書いた版は、Dependabot の対象にならないので、手で上げてください。`package.json` のあるリポジトリなら、`npm install --save-dev --save-exact kasasagi@0.3.0` で開発用の依存に加えると、中身のハッシュも `package-lock.json` に残り、Dependabot で新しい版を知らせるプルリクエストを受け取れます。ワークフローでは、`npm ci` のあとに `npx kasasagi check …` と書きます。
+ワークフローに書いた版は、Dependabot の対象にならないので、手で上げてください。`package.json` のあるリポジトリなら、`npm install --save-dev --save-exact kasasagi@0.3.1` で開発用の依存に加えると、中身のハッシュも `package-lock.json` に残り、Dependabot で新しい版を知らせるプルリクエストを受け取れます。ワークフローでは、`npm ci` のあとに `npx kasasagi check …` と書きます。
 
 **コンテナで動かすとき**: コミットのハッシュ(40 桁)で固定します。タグやブランチの中身は、あとから変わることがあるからです。使うコミットは、必ず `main` にあるものから選びます。次のコマンドで、`main` の最新のコミットが分かります。
 
