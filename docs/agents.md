@@ -24,7 +24,7 @@ kasasagi guide
 
 ```
 DB の設計は db/myapp.kasasagi.json にあります。
-編集する前に `npx --yes kasasagi@0.3.1 guide` を実行し、出てきた手引きに従ってください。
+編集する前に `npx --yes kasasagi@0.4.0 guide` を実行し、出てきた手引きに従ってください。
 ```
 
 版を決めて書くと、手引きと、エージェントが使うコマンドの版がそろいます。kasasagi を新しくしたら、この番号も変えてください。

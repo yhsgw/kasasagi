@@ -1,6 +1,6 @@
 {
   "name": "kasasagi",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "private": true,
   "description": "Design PostgreSQL, MySQL, MariaDB, SQLite, and BigQuery schemas as ER diagrams, in a local app that runs in your browser",
   "license": "MIT",

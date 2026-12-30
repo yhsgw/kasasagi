@@ -2,9 +2,9 @@
 
 [English](en/agent-guide.md) | **日本語**
 
-`*.kasasagi.json`(DB の設計。以下、モデル)を、AI エージェントなどが直接編集するときの決まりです。`kasasagi@0.3.1` のもので、この版で書ける `formatVersion` は 3 までです。
+`*.kasasagi.json`(DB の設計。以下、モデル)を、AI エージェントなどが直接編集するときの決まりです。`kasasagi@0.4.0` のもので、この版で書ける `formatVersion` は 3 までです。
 
-ここでは `kasasagi` と書きます。この手引きを `npx --yes kasasagi@0.3.1 guide` で出したなら、`npx --yes kasasagi@0.3.1 check …` のように、同じ書き方で動かしてください。
+ここでは `kasasagi` と書きます。この手引きを `npx --yes kasasagi@0.4.0 guide` で出したなら、`npx --yes kasasagi@0.4.0 check …` のように、同じ書き方で動かしてください。
 
 ## 進め方
 
