@@ -362,26 +362,49 @@ describe("途中で失敗しても、何も残さない", () => {
   afterEach(() => {
     for (const c of children.splice(0)) c.kill("SIGKILL");
   });
-  /** 途中で止まったままにする。置く直前、ハードリンクを使えないディスクでの置き換えの直前 */
-  const hang = (noLinks: boolean) => `
+  /** 途中で止まったままにする。body は、止める所 */
+  const hang = (body: string) => `
+    import { writeFileSync } from "node:fs";
     import fsp from "node:fs/promises";
     import { syncBuiltinESMExports } from "node:module";
+    const target = ${JSON.stringify(at(NEW))};
+    const { open, rm } = fsp;
     const stop = () => new Promise(() => setInterval(() => undefined, 1000));
-    ${noLinks ? 'fsp.link = async () => { throw Object.assign(new Error(), { code: "EPERM" }); }; fsp.rename = stop;' : "fsp.link = stop;"}
+    const refuse = async () => { throw Object.assign(new Error(), { code: "EPERM" }); };
+    ${body}
     syncBuiltinESMExports();`;
+  /** ファイルができてから、開き終わったことが伝わるまでを、終わらないほど長くする */
+  const slowOpen = (temporary: boolean) =>
+    `fsp.open = async (path, ...more) => {
+      const handle = await open(path, ...more);
+      return String(path).endsWith(".tmp") === ${temporary} ? stop() : handle;
+    };`;
+  const AT = {
+    placing: "fsp.link = stop;",
+    // ハードリンクを使えないディスク
+    replacing: "fsp.link = refuse; fsp.rename = stop;",
+    created: `fsp.link = stop; ${slowOpen(true)}`,
+    taken: `fsp.link = refuse; fsp.rename = stop; ${slowOpen(false)}`,
+    // 名前を取る直前に、ほかで空のファイルができた
+    others: `fsp.link = async () => { writeFileSync(target, ""); return refuse(); };
+      fsp.rm = (path, ...more) => (String(path).endsWith(".tmp") ? stop() : rm(path, ...more));`,
+  };
   test.each([
     ["SIGINT", "読み取りの途中", undefined, 0],
-    ["SIGINT", "置く直前", false, 1],
-    ["SIGTERM", "置く直前", false, 1],
-    ["SIGHUP", "置く直前", false, 1],
-    ["SIGINT", "名前を取ったあと", true, 2],
-  ] as const)("%s で止められた: %s", async (signal, _, noLinks, expected) => {
+    ["SIGINT", "置く直前", "placing", 1],
+    ["SIGTERM", "置く直前", "placing", 1],
+    ["SIGHUP", "置く直前", "placing", 1],
+    ["SIGINT", "名前を取ったあと", "replacing", 2],
+    ["SIGINT", "一時ファイルができた直後", "created", 1],
+    ["SIGINT", "名前を取った直後", "taken", 2],
+    ["SIGINT", "ほかで作られた空のファイルは消さない", "others", 2],
+  ] as const)("%s で止められた: %s", async (signal, _, where, expected) => {
     const env: NodeJS.ProcessEnv = { ...process.env, TMPDIR: at("tmp") };
-    if (noLinks === undefined) {
+    if (where === undefined) {
       const many = Array.from({ length: 60_000 }, (_, i) => `CREATE TABLE t${i} (id INTEGER, a TEXT);`);
       writeFileSync(at("app.sql"), many.join("\n"));
     } else {
-      writeFileSync(at("hang.mjs"), hang(noLinks));
+      writeFileSync(at("hang.mjs"), hang(AT[where]));
       env.NODE_OPTIONS = `--import=${at("hang.mjs")}`;
     }
     const [program, ...first] = CLI;
@@ -394,7 +417,7 @@ describe("途中で失敗しても、何も残さない", () => {
     await vi.waitUntil(ready, { timeout: 20_000, interval: 5 });
     child.kill(signal);
     expect(await ended).toBe(signal);
-    expect(files()).toEqual([]);
+    expect(files()).toEqual(where === "others" ? ["new.kasasagi.json"] : []);
     expect(readdirSync(at("tmp")).filter((n) => n.startsWith("kasasagi-"))).toEqual([]);
   });
 });

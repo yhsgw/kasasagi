@@ -1,11 +1,11 @@
 // モデルファイルの読み書き。書きかけで壊さず、他での変更も上書きしない。
 import { createHash, randomBytes } from "node:crypto";
-import { rmSync, type Stats, statSync } from "node:fs";
+import { constants, rmSync, type Stats, statSync } from "node:fs";
 import { type FileHandle, link, lstat, open, readFile, realpath, rename, rm, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { ModelFileError } from "../core/file.ts";
 import { type Message, message, TextError } from "../i18n/message.ts";
-import { onExit } from "./cleanup.ts";
+import { createForNow } from "./cleanup.ts";
 
 /** ファイルの内容から決まる版。ファイルがまだないときは null */
 export type Revision = string | null;
@@ -74,22 +74,23 @@ async function keepPermissions(handle: FileHandle, before: Stats): Promise<void>
 
 /** まだないファイルを置く。確かめたあとに、ほかで同じ名前のファイルができていたら、上書きしない */
 async function placeNew(temporary: string, target: string): Promise<void> {
-  const exists = (e: unknown): never => {
-    if (codeOf(e) === "EEXIST") throw new ConflictError(message("server.fileExists"));
-    throw e;
-  };
+  const whyNot = (e: unknown) =>
+    codeOf(e) === "EEXIST" ? new ConflictError(message("server.fileExists")) : e;
   try {
     await link(temporary, target);
   } catch (e) {
-    if (!["EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS"].includes(codeOf(e) ?? "")) exists(e);
+    if (!["EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS"].includes(codeOf(e) ?? "")) throw whyNot(e);
     // ハードリンクを使えないディスク。空のファイルで名前を取ってから、置き換える
-    const taken = await open(target, "wx", 0o644).catch(exists);
-    // 置き換える前に止められたら、空のファイルを残さない
-    const cleaned = onExit(() => {
-      if (statSync(target).size === 0) rmSync(target);
-    });
+    let cleaned: () => void;
     try {
-      await taken.close();
+      // 置き換える前に止められたら、空のファイルを残さない
+      cleaned = createForNow(target, 0o644, () => {
+        if (statSync(target).size === 0) rmSync(target);
+      });
+    } catch (problem) {
+      throw whyNot(problem);
+    }
+    try {
       await rename(temporary, target);
     } catch (problem) {
       await rm(target, { force: true });
@@ -186,9 +187,9 @@ export class ModelStore {
     const target = current ? await this.target(path) : path;
     const before = current ? await stat(target) : undefined;
     const temporary = join(dirname(target), temporaryNameOf(basename(target)));
-    const handle = await open(temporary, "wx", before ? 0o600 : 0o644);
-    const cleaned = onExit(() => rmSync(temporary, { force: true }));
+    const cleaned = createForNow(temporary, before ? 0o600 : 0o644);
     try {
+      const handle = await open(temporary, constants.O_RDWR | constants.O_NOFOLLOW);
       try {
         await handle.writeFile(text, "utf8");
         if (before) await keepPermissions(handle, before);
