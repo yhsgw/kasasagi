@@ -279,6 +279,6 @@ git ls-remote https://github.com/yhsgw/kasasagi.git refs/heads/main
 - 動かすのは、`main` への push や、決まった時刻(`schedule`)だけにします。`pull_request` では動かしません。
 - パスワードはシークレットに入れ、環境変数(`PGPASSWORD`、`MYSQL_PWD`)で、比べるステップだけに渡します。
 - サーバーの証明書も確かめます。何を指定するかは、DB によって違います。
-  - [PostgreSQL](databases/postgresql.md#環境変数): `PGSSLMODE=verify-full` を指定します。専用の認証局を使う DB では、`PGSSLROOTCERT` に CA 証明書のファイルも指定します。公的な認証局を使う DB では、`PGSSLROOTCERT=system` だけを指定しても、同じように確かめます。
+  - [PostgreSQL](databases/postgresql.md#環境変数で暗号化を決める): `PGSSLMODE=verify-full` を指定します。専用の認証局を使う DB では、`PGSSLROOTCERT` に CA 証明書のファイルも指定します。**どちらも指定しないと、暗号化せずに接続します。**
   - [MySQL](databases/mysql.md#db-に接続して取り込む) と [MariaDB](databases/mariadb.md#db-に接続して取り込む): **`MYSQL_SSL_CA` を指定しないと、証明書を確かめずに接続します。** 専用の認証局を使う DB では CA 証明書のファイルを、公的な認証局を使う DB では `system` を指定します。
 - 公開のリポジトリでは動かさないでください。本番の定義が、CI の記録に出ます。

@@ -76,6 +76,8 @@ describe.each(LANGUAGES)("%s", (language) => {
       { PGHOST: "127.0.0.1", PGPORT: port },
       { PGHOST: "db.himitsu.invalid" },
       { PGHOST: "127.0.0.1", PGPORT: port, ...verified },
+      { PGHOST: "127.0.0.1", PGPORT: port, PGSSLROOTCERT: "/himitsu/ca.pem" },
+      { PGHOST: "127.0.0.1", PGPORT: port, PGSSLMODE: "himitsu" },
     ];
     for (const env of cases) {
       const found = await command(language, { ...LOGIN, ...env }, name, file, "--db", "--format", format);

@@ -19,14 +19,14 @@ PostgreSQL の設計、DDL の生成、DB からの取り込みができます�
 |---|---|
 | `PGHOST`、`PGPORT`、`PGDATABASE`、`PGUSER`、`PGPASSWORD` | 接続先、ユーザー、パスワード |
 | `PGPASSFILE` | パスワードを書いたファイル。指定がなければ `~/.pgpass` |
-| `PGSSLMODE` | 通信の暗号化。画面で「環境変数 PGSSLMODE に従う」を選んだときに使います。どちらでも指定しなければ、通信は暗号化されません。ただし、`PGSSLROOTCERT` が `system` なら、`verify-full` と同じになります |
+| `PGSSLMODE` | [通信の暗号化](#環境変数で暗号化を決める)。画面では、「環境変数に従う」を選んだときに使います |
 | `PGSSLROOTCERT` | サーバーの証明書を確かめるための認証局。専用の認証局なら CA 証明書のファイル、公的な認証局なら `system` |
 
 ## サーバーの証明書を確かめる
 
 ネットワーク越しの DB には、「暗号化し、サーバーの証明書も確かめる」を選んで接続してください。接続先が本物かどうかを確かめられます。
 
-クラウドや社内の DB は、専用の認証局の証明書を使っていることがあります。そのときは、認証局の CA 証明書(PEM 形式)を環境変数で指定して起動します。
+クラウドや社内の DB は、専用の認証局の証明書を使っていることがあります。そのときは、認証局の CA 証明書(PEM 形式)を環境変数で指定して起動します。`PGSSLMODE` を指定していなければ、画面で「環境変数に従う」を選んだままでも、証明書を確かめます。
 
 ```sh
 PGSSLROOTCERT=~/certs/ca.pem kasasagi ~/myapp.kasasagi.json
@@ -34,15 +34,21 @@ PGSSLROOTCERT=~/certs/ca.pem kasasagi ~/myapp.kasasagi.json
 
 公的な認証局の証明書を使う DB なら、「暗号化し、サーバーの証明書も確かめる」を選べば、`PGSSLROOTCERT` は要りません。指定がないときと `system` のときは、Node.js が信頼する認証局(ふつうは Node.js に付属の一覧)で確かめます。OS に追加した認証局は使いません。社内の認証局などの証明書を使う DB には、`system` ではつながらないので、CA 証明書のファイルを指定してください。
 
-### PGSSLMODE を省いたとき
+### 環境変数で暗号化を決める
 
-画面で「環境変数 PGSSLMODE に従う」を選んだときと、[`compare --db`](../commands.md#db-と比べる)、[`alter --db`](../commands.md#db-を変える-sql-を作る)では、環境変数で決まります。`PGSSLMODE` を省いたときの動きは、`PGSSLROOTCERT` によって違います。
+画面で「環境変数に従う」を選んだときと、[`compare --db`](../commands.md#db-と比べる)、[`alter --db`](../commands.md#db-を変える-sql-を作る)では、`PGSSLMODE` に従います。
 
-- `system`: `PGSSLMODE=verify-full` と同じです。暗号化し、証明書とホスト名を確かめます。確かめられないサーバーと、暗号化に対応していないサーバーにはつながりません。
-- CA 証明書のファイル: **暗号化せず、証明書も確かめません。** `PGSSLMODE=verify-full` も指定してください。
-- 指定なし: 暗号化しません。
+| `PGSSLMODE` | 動き |
+|---|---|
+| `verify-full`、`verify-ca`、`require`、`prefer` | 暗号化し、証明書とホスト名を確かめます。4 つとも同じです |
+| `no-verify` | 暗号化しますが、証明書は確かめません |
+| `disable`、`allow` | 暗号化しません |
+| 指定なし | `PGSSLROOTCERT` に CA 証明書のファイルか `system` を指定していれば、`verify-full` と同じです。なければ暗号化しません |
 
-`PGSSLMODE` を指定すると、`PGSSLROOTCERT` が `system` でも、その指定に従います。たとえば `disable` なら暗号化しません。
+- 証明書とホスト名を確かめるときは、確かめられないサーバーと、暗号化に対応していないサーバーにはつながりません。
+- `PGSSLROOTCERT` を設定したまま、同じ PC の DB や Cloud SQL Auth Proxy のように、暗号化しない接続先につなぐときは、`PGSSLMODE=disable` も指定します。画面では「暗号化しない」も選べます。
+- ホストが `/` で始まる Unix ソケットの DB には、`PGSSLMODE` を指定しなければ、`PGSSLROOTCERT` があっても、暗号化せずにつなぎます。
+- 表にない値のときは、接続せずに止まります。大文字と小文字は区別します。
 
 ## Aurora PostgreSQL
 
@@ -66,7 +72,7 @@ IAM 認証を使うときは、パスワードの欄に `aws rds generate-db-aut
 
 IAM データベース認証を使うときは、Auth Proxy に `--auto-iam-authn` を付けます。
 
-Auth Proxy を使わずに接続するときは、インスタンスの CA 証明書を `PGSSLROOTCERT` に指定します。証明書の名前が接続先のホスト名と一致しないインスタンスには、証明書を確かめる設定では接続できません。
+Auth Proxy を使わずに接続するときは、インスタンスの CA 証明書を `PGSSLROOTCERT` に指定します。証明書の名前が接続先のホスト名と一致しないインスタンスには、証明書を確かめる設定では接続できません。`PGSSLROOTCERT` だけを指定したときも同じです。
 
 ## ビュー
 

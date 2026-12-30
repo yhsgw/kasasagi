@@ -73,7 +73,7 @@ kasasagi compare myapp.kasasagi.json --db
 
 - **パスワードは、引数では受け取りません。** 環境変数(`PGPASSWORD`、`MYSQL_PWD`)か、PostgreSQL では `~/.pgpass` で渡してください。`postgres://…` の形の指定も受け取りません。
 - PostgreSQL で比べるスキーマは、モデルに書いたスキーマ(なければ `public`)です。`--schema <名前>` で変えられます。
-- PostgreSQL の通信の暗号化は `PGSSLMODE` で決まります。**指定しないと、暗号化しません。** ただし、`PGSSLROOTCERT` に `system` を指定すると、`PGSSLMODE` がなくても、暗号化し、証明書とホスト名を確かめます。`system` を使えるのは、公的な認証局を使う DB です。詳しくは [PostgreSQL の説明](databases/postgresql.md#pgsslmode-を省いたとき)を見てください。
+- PostgreSQL との通信は、`PGSSLMODE` か `PGSSLROOTCERT` を指定しないと、**暗号化しません。** `PGSSLROOTCERT` を指定すると、暗号化し、証明書とホスト名を確かめます。専用の認証局を使う DB では CA 証明書のファイルを、公的な認証局を使う DB では `system` を指定してください。`PGSSLMODE` も指定したときは、`PGSSLMODE` に従います。詳しくは [PostgreSQL の説明](databases/postgresql.md#環境変数で暗号化を決める)を見てください。
 - MySQL と MariaDB との通信は、いつも暗号化します。暗号化に対応していない DB とは比べられません。**サーバーの証明書は、`MYSQL_SSL_CA` を指定しないと確かめません。** 指定するものは、DB の証明書によって違います。
   - 専用の認証局を使う DB: CA 証明書のファイル
   - 公的な認証局を使う DB: `system`。Node.js が信頼する認証局(ふつうは Node.js に付属の一覧)で確かめます。OS に追加した認証局は使わないので、社内の認証局などは、CA 証明書のファイルで指定してください。

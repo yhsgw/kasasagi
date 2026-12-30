@@ -8,11 +8,25 @@ What changed for users in each version. From 0.2.0 on, each version is described
 
 ### English
 
-- **For PostgreSQL, setting only `PGSSLROOTCERT=system` now encrypts the connection and verifies the server certificate and host name**, the same as `PGSSLMODE=verify-full`. Until now, the connection wasn't encrypted unless you also set `PGSSLMODE`. This applies to `compare --db` and `alter --db`, and to the screen when you choose “Use PGSSLMODE (no encryption if it isn't set)”. **With this setting, you can no longer connect to a server whose certificate isn't from a public certificate authority, or that doesn't support encryption.** If the database uses a private certificate authority, set `PGSSLROOTCERT` to its CA certificate file and `PGSSLMODE` to `verify-full`. Nothing changes if you already set `PGSSLMODE`. See [If you don't set PGSSLMODE](docs/en/databases/postgresql.md#if-you-dont-set-pgsslmode).
+These changes affect how kasasagi connects to PostgreSQL with `compare --db` and `alter --db`, and on the screen when the encryption setting is “Use environment variables (no encryption if unset)”. In 0.2.2, that choice was called “Use PGSSLMODE (no encryption if it isn't set)”.
+
+- **If you set `PGSSLROOTCERT` but not `PGSSLMODE`, the connection is now encrypted, and the server certificate and host name are verified**, the same as with `PGSSLMODE=verify-full`. Until now, the connection wasn't encrypted. This applies whether `PGSSLROOTCERT` is a CA certificate file or `system`, which stands for public certificate authorities.
+  - **You may no longer be able to connect to a server that you could connect to before**: one that doesn't support encryption, whose certificate isn't from the authority you specified, or whose certificate has a different host name. To connect without encryption as before, set `PGSSLMODE=disable`.
+  - Databases on a Unix socket aren't affected.
+- **If `PGSSLMODE` has a value that kasasagi doesn't recognize, it now stops without connecting.** Until now, it connected without encryption. Values are case-sensitive, so `VERIFY-FULL` is also an error. The values that worked before work the same way.
+
+See [Setting encryption with environment variables](docs/en/databases/postgresql.md#setting-encryption-with-environment-variables).
 
 ### 日本語
 
-- **PostgreSQL で、`PGSSLROOTCERT=system` だけを指定したときも、暗号化し、サーバーの証明書とホスト名を確かめるようにしました。** `PGSSLMODE=verify-full` と同じ動きです。これまでは、`PGSSLMODE` も指定しないと、暗号化していませんでした。対象は、`compare --db` と `alter --db`、画面で「環境変数 PGSSLMODE に従う」を選んだときです。**公的な認証局の証明書でないサーバーと、暗号化に対応していないサーバーには、この指定ではつながらなくなります。** 専用の認証局を使う DB では、`PGSSLROOTCERT` に CA 証明書のファイルを、`PGSSLMODE` に `verify-full` を指定してください。`PGSSLMODE` を指定しているときの動きは変わりません。詳しくは [PGSSLMODE を省いたとき](docs/databases/postgresql.md#pgsslmode-を省いたとき)を見てください。
+PostgreSQL への接続の変更です。対象は、`compare --db` と `alter --db`、画面で通信の暗号化に「環境変数に従う」を選んだときです。この選択肢は、0.2.2 では「環境変数 PGSSLMODE に従う」という名前でした。
+
+- **`PGSSLROOTCERT` を指定して `PGSSLMODE` を省いたとき、暗号化し、サーバーの証明書とホスト名を確かめるようにしました。** `PGSSLMODE=verify-full` と同じ動きです。これまでは暗号化していませんでした。`PGSSLROOTCERT` が CA 証明書のファイルでも、公的な認証局を表す `system` でも同じです。
+  - **今までつながっていたサーバーに、つながらなくなることがあります。** 暗号化に対応していないとき、証明書が指定した認証局のものでないとき、証明書の名前がホスト名と違うときです。今までどおり暗号化せずにつなぐには、`PGSSLMODE=disable` を指定してください。
+  - Unix ソケットの DB への接続は変わりません。
+- **`PGSSLMODE` が知らない値のときは、接続せずに止まるようにしました。** これまでは、暗号化せずに接続していました。大文字と小文字は区別するので、`VERIFY-FULL` もエラーになります。今まで使えていた値の動きは変わりません。
+
+詳しくは[環境変数で暗号化を決める](docs/databases/postgresql.md#環境変数で暗号化を決める)を見てください。
 
 ## 0.2.2(2026-12-30)
 

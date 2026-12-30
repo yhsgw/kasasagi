@@ -1238,7 +1238,7 @@ export const en: Texts = {
   "connection.environment": "the environment variables set when kasasagi was started",
   "connection.environmentPgpass": "the environment variables set when kasasagi was started, or ~/.pgpass",
   "connection.dataset": "Dataset",
-  "tls.pgsslmode": "Use PGSSLMODE (no encryption if it isn't set)",
+  "tls.pgsslmode": "Use environment variables (no encryption if unset)",
   "tls.verify": "Encrypt and verify the server certificate",
   "tls.encrypt": "Encrypt (without verifying the certificate)",
   "tls.off": "Don't encrypt",
@@ -1435,6 +1435,8 @@ export const en: Texts = {
   // 取り込みの失敗。接続先と認証情報は入れない
   "source.failed": "Import failed: {reason}",
   "source.authority": "Can't read the CA certificate file. Check the {variable} environment variable",
+  "source.badSslMode":
+    "The PGSSLMODE environment variable has an invalid value. Set it to disable, prefer, require, verify-ca, or verify-full, in lowercase and without spaces",
   "source.untrusted":
     "Couldn't verify the server certificate. If the database uses a private certificate authority, set the {variable} environment variable to its CA certificate file and restart kasasagi",
   "source.hostNotFound": "Host not found",
