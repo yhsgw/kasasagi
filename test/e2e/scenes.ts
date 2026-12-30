@@ -9,6 +9,7 @@ import type { Database, Model } from "../../src/core/model.ts";
 import type { Language } from "../../src/i18n/languages.ts";
 import { type Translator, translator } from "../../src/i18n/message.ts";
 import { expect, type Workspace } from "./fixture.ts";
+import { openRelation } from "./relations.ts";
 
 export interface Scene {
   page: Page;
@@ -93,6 +94,15 @@ export const SCENES: [string, (scene: Scene) => Promise<void>, Database?][] = [
       await s.page.getByRole("tab", { name: s.t("term.relationships") }).click();
       await button(s.page, s.t("table.editRelationship")).first().click();
       await expect(s.page.getByLabel(s.t("relationship.name"))).toBeVisible();
+    },
+  ],
+  [
+    "06a-relationship-notes",
+    async (s) => {
+      await openRelation(s.page, "book_authors_book_id_fkey");
+      await s.page.getByLabel(s.t("relationship.cardinality")).selectOption("1");
+      await expect(s.page.getByText(s.t("relationship.leastOne"))).toBeVisible();
+      await expect(s.page.getByText(s.t("relationship.keyColumn"))).toBeVisible();
     },
   ],
   [

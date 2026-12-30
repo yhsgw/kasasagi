@@ -1,4 +1,7 @@
+// リレーションの編集欄。制約の名前、件数、動作と、子のカラムの「必須」を変える。
+import { useId } from "react";
 import { dialectOf } from "../../core/dialects/index.ts";
+import { atMostOne } from "../../core/dialects/keys.ts";
 import * as edit from "../../core/edit.ts";
 import {
   CARDINALITIES,
@@ -9,10 +12,10 @@ import {
   type Relation,
   relationKey,
 } from "../../core/model.ts";
-import type { Key } from "../../i18n/message.ts";
+import type { Key, PlainKey } from "../../i18n/message.ts";
 import { Rich, useText } from "../text.tsx";
 import type { Editing } from "../useDocument.ts";
-import { Labeled, TextField } from "./fields.tsx";
+import { isKeyColumn, Labeled, NotNullBox, TextField } from "./fields.tsx";
 
 const CARDINALITY_LABELS = {
   "0..1": "relationship.zeroOrOne",
@@ -37,6 +40,18 @@ function actionsOf(model: Model, field: "onDelete" | "onUpdate", now: Referentia
     : [...new Set(["noAction" as const, ...actions, now])];
 }
 
+/** 選んだ件数のうち、モデルの制約や DDL では守られない部分の説明。誤りではないので、注意としては出さない */
+function cardinalityNotes(model: Model, { child, childCardinality }: Relation): PlainKey[] {
+  const upper = !childCardinality.endsWith("n");
+  const table = edit.findTable(model, child.table);
+  // ユニーク制約もインデックスもない DB では、制約を足せない
+  const unguarded = !dialectOf(model).noIndexes && !atMostOne(table, child.columns);
+  return [
+    ...(upper && unguarded ? (["relationship.unguarded"] as const) : []),
+    ...(childCardinality.startsWith("1") ? (["relationship.leastOne"] as const) : []),
+  ];
+}
+
 export function RelationEditor(
   props: Editing & {
     model: Model;
@@ -58,6 +73,10 @@ export function RelationEditor(
     if (problem === undefined) props.onChanged(next);
     return problem;
   };
+  const id = useId();
+  const notes = cardinalityNotes(model, relation);
+  const child = edit.findTable(model, relation.child.table);
+  const others = model.relations.filter((r) => r.child.table === child.name && relationKey(r) !== key);
   const update = (patch: Omit<edit.RelationPatch, "name">) =>
     apply((m) => edit.updateRelation(m, key, patch).model);
   const action = (label: string, field: "onDelete" | "onUpdate") => {
@@ -88,6 +107,7 @@ export function RelationEditor(
         <Labeled label={t("relationship.cardinalityPerParent")}>
           <select
             aria-label={t("relationship.cardinality")}
+            aria-describedby={notes.length > 0 ? `${id}-notes` : undefined}
             value={relation.childCardinality}
             onChange={(e) => update({ childCardinality: e.target.value as Cardinality })}
           >
@@ -105,7 +125,16 @@ export function RelationEditor(
         </button>
       </div>
       <div className="editor-body">
-        <table className="grid narrow">
+        {notes.length > 0 && (
+          <div className="cardinality-notes" id={`${id}-notes`}>
+            {notes.map((note) => (
+              <p className="hint" key={note}>
+                {t(note)}
+              </p>
+            ))}
+          </div>
+        )}
+        <table className="grid narrow relation-columns">
           <thead>
             <tr>
               {(["parent", "child"] as const).map((side) => (
@@ -124,15 +153,44 @@ export function RelationEditor(
                   />
                 </th>
               ))}
+              <th className="fixed">{t("term.notNull")}</th>
             </tr>
           </thead>
           <tbody>
-            {relation.parent.columns.map((c, i) => (
-              <tr key={c}>
-                <td>{c}</td>
-                <td>{relation.child.columns[i]}</td>
-              </tr>
-            ))}
+            {relation.parent.columns.map((c, i) => {
+              const name = relation.child.columns[i] ?? "";
+              const column = child.columns.find((x) => x.name === name);
+              const shared = others.filter((r) => r.child.columns.includes(name)).map((r) => r.name);
+              const about = [
+                ...(isKeyColumn(child, column) ? [t("relationship.keyColumn")] : []),
+                ...(shared.length > 0 ? [t("relationship.sharedColumn", { names: shared })] : []),
+              ];
+              const aboutId = `${id}-${i}`;
+              return (
+                <tr key={c}>
+                  <td>{c}</td>
+                  <td>{name}</td>
+                  <td>
+                    <div className="required">
+                      <NotNullBox
+                        label={t("columns.of.notNull", { column: name })}
+                        table={child}
+                        column={column}
+                        describedBy={about.length > 0 ? aboutId : undefined}
+                        onChange={(p) => apply((m) => edit.updateColumn(m, child.name, name, p))}
+                      />
+                      {about.length > 0 && (
+                        <div className="hint" id={aboutId}>
+                          {about.map((text) => (
+                            <p key={text}>{text}</p>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
         <p className="hint">

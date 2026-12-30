@@ -6,7 +6,7 @@ import { type Column, type Model, resolveType, type Table } from "../../core/mod
 import { message } from "../../i18n/message.ts";
 import { useText } from "../text.tsx";
 import type { Editing } from "../useDocument.ts";
-import { isComposing, optional, TextField } from "./fields.tsx";
+import { isComposing, NotNullBox, optional, TextField } from "./fields.tsx";
 
 interface Row {
   /** なければ、入力用の空の行 */
@@ -316,13 +316,12 @@ function ColumnRow(props: RowProps) {
         />
       </td>
       <td className="center">
-        <input
-          type="checkbox"
-          data-cell="notNull"
-          aria-label={label("notNull")}
-          checked={c !== undefined && (c.notNull === true || key.includes(c.name))}
-          disabled={c !== undefined && key.includes(c.name)}
-          onChange={(e) => pick(patch({ notNull: e.target.checked || undefined }))}
+        <NotNullBox
+          cell="notNull"
+          label={label("notNull")}
+          table={table}
+          column={c}
+          onChange={(p) => pick(patch(p))}
         />
       </td>
       <td>

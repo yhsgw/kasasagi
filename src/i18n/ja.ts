@@ -248,6 +248,12 @@ export const ja = {
   "relationship.delete": "リレーションを削除",
   "relationship.parentSide": "親: {table}",
   "relationship.childSide": "子: {table}",
+  "relationship.unguarded":
+    "子を 1 件までに限る制約は、モデルにありません。条件付きのインデックスやアプリで守っているなら、このままで構いません。",
+  "relationship.leastOne":
+    "「最低 1 件」は、図の上だけの情報です。DDL には出ません。DB から取り込んだリレーションでは、0 件からになります。",
+  "relationship.keyColumn": "主キーのカラムなので、いつも必須です。",
+  "relationship.sharedColumn": "ほかの外部キーでも使っています: {names}",
   "relationship.parents":
     "子 1 件に対する親は{parents}(子のカラムの「必須」から決まります)。カラムの対応を変えるときは、作り直してください。",
   // リレーションを作る
