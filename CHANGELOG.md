@@ -4,6 +4,16 @@ What changed for users in each version. From 0.2.0 on, each version is described
 
 利用者から見て変わったことを、版ごとに書きます。`0.x` の間は、使い方が変わる変更(引数、終了コード、保存形式、対応する Node.js)で真ん中の数字を、ほかの変更で最後の数字を上げます。
 
+## 0.2.3(unreleased / 未公開)
+
+### English
+
+- **For PostgreSQL, setting only `PGSSLROOTCERT=system` now encrypts the connection and verifies the server certificate and host name**, the same as `PGSSLMODE=verify-full`. Until now, the connection wasn't encrypted unless you also set `PGSSLMODE`. This applies to `compare --db` and `alter --db`, and to the screen when you choose “Use PGSSLMODE (no encryption if it isn't set)”. **With this setting, you can no longer connect to a server whose certificate isn't from a public certificate authority, or that doesn't support encryption.** If the database uses a private certificate authority, set `PGSSLROOTCERT` to its CA certificate file and `PGSSLMODE` to `verify-full`. Nothing changes if you already set `PGSSLMODE`. See [If you don't set PGSSLMODE](docs/en/databases/postgresql.md#if-you-dont-set-pgsslmode).
+
+### 日本語
+
+- **PostgreSQL で、`PGSSLROOTCERT=system` だけを指定したときも、暗号化し、サーバーの証明書とホスト名を確かめるようにしました。** `PGSSLMODE=verify-full` と同じ動きです。これまでは、`PGSSLMODE` も指定しないと、暗号化していませんでした。対象は、`compare --db` と `alter --db`、画面で「環境変数 PGSSLMODE に従う」を選んだときです。**公的な認証局の証明書でないサーバーと、暗号化に対応していないサーバーには、この指定ではつながらなくなります。** 専用の認証局を使う DB では、`PGSSLROOTCERT` に CA 証明書のファイルを、`PGSSLMODE` に `verify-full` を指定してください。`PGSSLMODE` を指定しているときの動きは変わりません。詳しくは [PGSSLMODE を省いたとき](docs/databases/postgresql.md#pgsslmode-を省いたとき)を見てください。
+
 ## 0.2.2(2026-12-30)
 
 ### English
