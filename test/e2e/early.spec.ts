@@ -129,6 +129,8 @@ test("図の準備が終わる前に一覧で選んで、別のモデルを開�
     context.waitForEvent("page"),
     page.getByRole("dialog").getByRole("link", { name: "other.kasasagi.json" }).click(),
   ]);
+  // 新しいタブは、空のページから移ってくる。移り終わる前に中を調べると、例外になる
+  await expect(other.locator(".file-name")).toBeVisible();
   await expect.poll(() => preparation(other, "held")).toBe(1);
   await preparation(other, "release");
   await expect(other.locator('.react-flow__node[data-id="t1"]')).toBeInViewport();
