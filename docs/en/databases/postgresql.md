@@ -19,8 +19,8 @@ Fields you leave blank on the import screen use the values of the environment va
 |---|---|
 | `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD` | Connection details, user, and password |
 | `PGPASSFILE` | A file that contains the password. Without it, `~/.pgpass` is used |
-| `PGSSLMODE` | Encryption of the connection. Used if you choose “Use PGSSLMODE (no encryption if it isn't set)” on the screen. If neither specifies encryption, the connection isn't encrypted |
-| `PGSSLROOTCERT` | The CA certificate file used to verify the server certificate |
+| `PGSSLMODE` | Encryption of the connection. Used if you choose “Use PGSSLMODE (no encryption if it isn't set)” on the screen. If neither specifies encryption, the connection isn't encrypted. The exception is when `PGSSLROOTCERT` is `system`, which works the same as `verify-full` |
+| `PGSSLROOTCERT` | The certificate authority used to verify the server certificate: the CA certificate file for a private authority, or `system` for a public one |
 
 ## Verifying the server certificate
 
@@ -31,6 +31,18 @@ Databases in the cloud or inside a company may use a certificate from a private 
 ```sh
 PGSSLROOTCERT=~/certs/ca.pem kasasagi ~/myapp.kasasagi.json
 ```
+
+If the database uses a certificate from a public certificate authority, you don't need `PGSSLROOTCERT` when you choose “Encrypt and verify the server certificate”. When it isn't set, or is set to `system`, the certificate is checked against the authorities that Node.js trusts, which is normally the list that comes with Node.js. Authorities you've added to your operating system aren't used. That means `system` doesn't work for something like a company-internal authority, so specify the CA certificate file instead.
+
+### If you don't set PGSSLMODE
+
+Environment variables decide how to connect when you choose “Use PGSSLMODE (no encryption if it isn't set)” on the screen, and when you use [`compare --db`](../commands.md#comparing-with-a-database) or [`alter --db`](../commands.md#generating-sql-that-changes-a-database). If you don't set `PGSSLMODE`, what happens depends on `PGSSLROOTCERT`:
+
+- `system`: The same as `PGSSLMODE=verify-full`. The connection is encrypted, and the certificate and host name are verified. kasasagi doesn't connect to a server that can't be verified or that doesn't support encryption.
+- A CA certificate file: **The connection isn't encrypted, and the certificate isn't verified.** Set `PGSSLMODE=verify-full` as well.
+- Not set: The connection isn't encrypted.
+
+If you do set `PGSSLMODE`, it takes priority even when `PGSSLROOTCERT` is `system`. For example, with `disable` the connection isn't encrypted.
 
 ## Aurora PostgreSQL
 

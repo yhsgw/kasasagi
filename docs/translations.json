@@ -16,16 +16,16 @@
     "ja": "085c923b96042053"
   },
   "commands": {
-    "en": "70a59296b12c62f0",
-    "ja": "03504cf0ca69024c"
+    "en": "32549c92916dc04a",
+    "ja": "c2ce4dc2abbc2001"
   },
   "safe-changes": {
     "en": "e273cc9dac816648",
     "ja": "653ee11ef3f729b0"
   },
   "ci": {
-    "en": "0848441275567e39",
-    "ja": "9ee72486cf11bc0a"
+    "en": "15230d6ee5cfdb75",
+    "ja": "ccbf0576a3bbb3f2"
   },
   "container": {
     "en": "43ecfd8720381243",
@@ -52,8 +52,8 @@
     "ja": "eff24e331902f126"
   },
   "databases/postgresql": {
-    "en": "311d1c9cac0c4124",
-    "ja": "d9410441c394d49b"
+    "en": "a6cfc8045bfba144",
+    "ja": "f5c95ba1872c6931"
   },
   "databases/sqlite": {
     "en": "3d430cd8b5b0b244",

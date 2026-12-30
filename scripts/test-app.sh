@@ -108,6 +108,17 @@ case "$out" in *PGHOST* | *PGPASSWORD* | *himitsu*) fail "MySQL のモデルに�
 case "$out" in *"--env MYSQL_HOST --env MYSQL_PWD"*) ;; *) fail "MySQL の環境変数を渡していない" ;; esac
 out=$(passed examples/shop.kasasagi.json)
 case "$out" in *MYSQL_* | *himitsu*) fail "PostgreSQL のモデルに、余計な環境変数を渡している" ;; esac
+# system は、ファイルの場所ではなく決まった値なので、同じ名前のファイルがあっても、値のまま渡す
+echo '-----BEGIN CERTIFICATE-----' >"$work/system"
+printf '#!/bin/sh\n[ "$1" = run ] && echo "$@" "値=$PGSSLROOTCERT"\nexit 0\n' >"$work/bin/docker"
+root=$PWD
+for command in "$root/examples/shop.kasasagi.json" "compare $root/examples/shop.kasasagi.json --db" "alter $root/examples/shop.kasasagi.json --db"; do
+  # shellcheck disable=SC2086
+  out=$(cd "$work" && PATH="$work/bin:$PATH" PGSSLROOTCERT=system "$root/kasasagi" $command)
+  case "$out" in *"--env PGSSLROOTCERT "*"値=system") ;; *) fail "system を、値のまま渡していない: $command" ;; esac
+  case "$out" in *PGSSLROOTCERT.pem* | *"$work/system"*) fail "system を、ファイルとして渡している: $command" ;; esac
+done
+printf '#!/bin/sh\n[ "$1" = run ] && echo "$@"\nexit 0\n' >"$work/bin/docker"
 for kind in sqlite bigquery; do
   out=$(passed "$work/new.kasasagi.json" --database "$kind")
   case "$out" in *PGHOST* | *MYSQL_* | *pgpass*) fail "$kind のモデルに、余計なものを渡している" ;; esac

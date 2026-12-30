@@ -279,6 +279,6 @@ To check whether production matches the migration SQL, compare with the producti
 - Run it only on pushes to `main` or on a schedule (`schedule`). Don't run it on `pull_request`.
 - Store the password as a secret, and pass it in an environment variable (`PGPASSWORD` or `MYSQL_PWD`) only to the step that compares.
 - Verify the server certificate too. What you need to specify depends on the database.
-  - [PostgreSQL](databases/postgresql.md#environment-variables): Specify `PGSSLMODE=verify-full`. If the database uses a private certificate authority, also specify the CA certificate file in `PGSSLROOTCERT`.
+  - [PostgreSQL](databases/postgresql.md#environment-variables): Specify `PGSSLMODE=verify-full`. If the database uses a private certificate authority, also specify the CA certificate file in `PGSSLROOTCERT`. If it uses a public one, `PGSSLROOTCERT=system` on its own verifies the certificate in the same way.
   - [MySQL](databases/mysql.md#importing-over-a-connection) and [MariaDB](databases/mariadb.md#importing-over-a-connection): **Unless you specify `MYSQL_SSL_CA`, kasasagi connects without verifying the certificate.** Specify the CA certificate file if the database uses a private certificate authority, or `system` if it uses a public one.
 - Don't run it in a public repository. The definitions of your production database would appear in the CI logs.

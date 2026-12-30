@@ -30,6 +30,8 @@ const AUTHORITY = "PGSSLROOTCERT";
 async function tlsOptions(tls: ConnectionInput["tls"]): Promise<pg.ClientConfig["ssl"]> {
   if (tls === "off") return false;
   if (tls === "encrypt") return { rejectUnauthorized: false };
+  // libpq と同じく、system を指定して PGSSLMODE を省いたときは、verify-full とみなす。空文字も、省いたものとして扱う
+  if (!process.env.PGSSLMODE && process.env[AUTHORITY] === "system") return { rejectUnauthorized: true };
   const byMode = /^(prefer|require|verify-ca|verify-full)$/.test(process.env.PGSSLMODE ?? "");
   if (tls !== "verify" && !byMode) return undefined;
   const ca = await readAuthority(AUTHORITY);

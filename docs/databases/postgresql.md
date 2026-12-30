@@ -19,8 +19,8 @@ PostgreSQL の設計、DDL の生成、DB からの取り込みができます�
 |---|---|
 | `PGHOST`、`PGPORT`、`PGDATABASE`、`PGUSER`、`PGPASSWORD` | 接続先、ユーザー、パスワード |
 | `PGPASSFILE` | パスワードを書いたファイル。指定がなければ `~/.pgpass` |
-| `PGSSLMODE` | 通信の暗号化。画面で「環境変数 PGSSLMODE に従う」を選んだときに使います。どちらでも指定しなければ、通信は暗号化されません |
-| `PGSSLROOTCERT` | サーバーの証明書を確かめるための、CA 証明書のファイル |
+| `PGSSLMODE` | 通信の暗号化。画面で「環境変数 PGSSLMODE に従う」を選んだときに使います。どちらでも指定しなければ、通信は暗号化されません。ただし、`PGSSLROOTCERT` が `system` なら、`verify-full` と同じになります |
+| `PGSSLROOTCERT` | サーバーの証明書を確かめるための認証局。専用の認証局なら CA 証明書のファイル、公的な認証局なら `system` |
 
 ## サーバーの証明書を確かめる
 
@@ -31,6 +31,18 @@ PostgreSQL の設計、DDL の生成、DB からの取り込みができます�
 ```sh
 PGSSLROOTCERT=~/certs/ca.pem kasasagi ~/myapp.kasasagi.json
 ```
+
+公的な認証局の証明書を使う DB なら、「暗号化し、サーバーの証明書も確かめる」を選べば、`PGSSLROOTCERT` は要りません。指定がないときと `system` のときは、Node.js が信頼する認証局(ふつうは Node.js に付属の一覧)で確かめます。OS に追加した認証局は使いません。社内の認証局などの証明書を使う DB には、`system` ではつながらないので、CA 証明書のファイルを指定してください。
+
+### PGSSLMODE を省いたとき
+
+画面で「環境変数 PGSSLMODE に従う」を選んだときと、[`compare --db`](../commands.md#db-と比べる)、[`alter --db`](../commands.md#db-を変える-sql-を作る)では、環境変数で決まります。`PGSSLMODE` を省いたときの動きは、`PGSSLROOTCERT` によって違います。
+
+- `system`: `PGSSLMODE=verify-full` と同じです。暗号化し、証明書とホスト名を確かめます。確かめられないサーバーと、暗号化に対応していないサーバーにはつながりません。
+- CA 証明書のファイル: **暗号化せず、証明書も確かめません。** `PGSSLMODE=verify-full` も指定してください。
+- 指定なし: 暗号化しません。
+
+`PGSSLMODE` を指定すると、`PGSSLROOTCERT` が `system` でも、その指定に従います。たとえば `disable` なら暗号化しません。
 
 ## Aurora PostgreSQL
 
