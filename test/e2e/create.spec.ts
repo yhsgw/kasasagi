@@ -3,7 +3,7 @@ import { chmod, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/
 import { dirname, join } from "node:path";
 import type { Page } from "@playwright/test";
 import { PACKAGED, recentIn } from "../program.ts";
-import { exampleText, expect, test, type Workspace } from "./fixture.ts";
+import { exampleText, expect, interceptLater, test, type Workspace } from "./fixture.ts";
 
 async function home(workspace: Workspace): Promise<(name: string) => string> {
   const root = join(dirname(workspace.path), "home");
@@ -161,16 +161,18 @@ test("保存に時間がかかっても、新しいタブが止められない�
   context,
 }) => {
   const at = await home(workspace);
+  const creating = await interceptLater(page, "POST", /\/api\/create$/);
   await begin(page, workspace, at, "a/shop.kasasagi.json");
   // ブラウザが、押した操作と結び付けるのは 5 秒ほどまで
-  await page.route("**/api/create", async (route) => {
+  creating.start(async (route) => {
     await new Promise((r) => setTimeout(r, 5500));
     await route.continue();
   });
   await pick(page, "別名で保存…");
   const [other] = await Promise.all([context.waitForEvent("page"), saveAs(page).click()]);
+  await creating.caught();
   await expect(fileName(other)).toHaveText("shop-2.kasasagi.json", { timeout: 12_000 });
-  await page.unroute("**/api/create");
+  creating.stop();
 
   await page.evaluate(() => {
     window.open = () => null;
@@ -218,6 +220,7 @@ test("名前を付けてから保存するまでに同じ名前のファイル�
   context,
 }) => {
   const at = await home(workspace);
+  const creating = await interceptLater(page, "POST", /\/api\/create$/);
   await begin(page, workspace, at, "empty");
   await nameField(page).fill("new");
   await create(page).click();
@@ -230,13 +233,14 @@ test("名前を付けてから保存するまでに同じ名前のファイル�
 
   // 別名で保存でも、確かめてから書くまでの間にできたものを上書きしない
   await page.getByRole("button", { name: "こちらの内容を別名で保存する…" }).click();
-  await page.route("**/api/create", async (route) => {
+  creating.start(async (route) => {
     const response = await route.fetch();
     await writeFile(at("empty/taken.kasasagi.json"), exampleText);
     await route.fulfill({ response });
   });
   await nameField(page).fill("taken");
   await saveAs(page).click();
+  await creating.caught();
   await expect(page.getByRole("alert")).toContainText("先に作られています: taken.kasasagi.json");
   await expect.poll(() => context.pages().length).toBe(1);
   expect(await readFile(at("empty/taken.kasasagi.json"), "utf8")).toBe(exampleText);

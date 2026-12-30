@@ -5,7 +5,7 @@ import type { Page } from "@playwright/test";
 import { generateDdl } from "../../src/core/dialects/index.ts";
 import { parseModel } from "../../src/core/file.ts";
 import { HOSTS, withDatabase } from "../db/server.ts";
-import { expect, test } from "./fixture.ts";
+import { expect, interceptLater, test } from "./fixture.ts";
 
 const host = HOSTS[0] as string;
 const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name, exact: true });
@@ -26,6 +26,7 @@ test("取り込みの画面から比べて取り入れ、書き出した DDL を
       comment on table reservations is '予約';
       drop view overdue_loans;
     `);
+    const reading = await interceptLater(page, "POST", /\/api\/import$/);
     await workspace.open(text);
     await button(page, "DB から取り込む").click();
     await button(page, "今のモデルと比べて取り入れる").click();
@@ -58,12 +59,13 @@ test("取り込みの画面から比べて取り入れ、書き出した DDL を
     const held = new Promise<void>((resolve) => {
       finish = resolve;
     });
-    await page.route("**/api/**", async (route) => {
+    reading.start(async (route) => {
       await held;
       await route.continue();
     });
     const adopt = button(page, /^選んだ \d+ 件を取り入れる$/);
     await button(page, "読み直す").click();
+    await reading.caught();
     await expect(adopt).toBeDisabled();
     finish();
     await expect(row(page, /^違い: books\.extra.*bigint/)).toHaveAttribute("aria-checked", "false");

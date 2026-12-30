@@ -4,7 +4,7 @@ import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { test as base, expect, type Locator, type Page } from "@playwright/test";
+import { test as base, expect, type Locator, type Page, type Request, type Route } from "@playwright/test";
 import { recentIn, SERVER } from "../program.ts";
 
 export { expect };
@@ -98,6 +98,63 @@ export class Workspace {
     await mouse.move(box.x + 30 + dx, box.y + 12 + dy, { steps: 4 });
     await mouse.up();
   }
+}
+
+/**
+ * 画面からの要求を、途中から横取りする。ページを開く前に呼び、横取りしたい所で start を呼ぶ。
+ * 開いたページで page.route を呼ぶと、戻ってから少しの間、要求がそのままサーバーに届くことがある
+ * (画面が版をたずねるなど、ほかの要求と重なったとき)。開く前に仕掛けておけば、起きない。
+ */
+export async function interceptLater(page: Page, method: string, url: RegExp) {
+  let handle: ((route: Route) => Promise<void>) | undefined;
+  let state = "要求がない";
+  const sent = new Set<Request>();
+  const isTarget = (r: Request) => r.method() === method && url.test(r.url());
+  await page.route(url, async (route) => {
+    if (!handle || !isTarget(route.request())) return route.fallback();
+    state = "受け止めた";
+    await handle(route);
+  });
+  page.on("request", (r) => {
+    if (handle && isTarget(r)) sent.add(r);
+  });
+  page.on("response", (r) => {
+    if (sent.has(r.request()) && state === "要求がない") state = "横取りできず、サーバーの答えが届いた";
+  });
+  return {
+    start(next: (route: Route) => Promise<void>): void {
+      state = "要求がない";
+      sent.clear();
+      handle = next;
+    },
+    stop(): void {
+      handle = undefined;
+    },
+    /** 仕掛けが効いたことを確かめる */
+    caught: (options: { timeout?: number } = {}) =>
+      expect.poll(() => state, { message: `${method} ${url} の横取り`, ...options }).toBe("受け止めた"),
+  };
+}
+
+/** モデルの読み書きの答えを 1 回だけ止める。ページを開く前に呼び、止めたい所で start を呼ぶ */
+export async function holdModelAnswer(page: Page, method: "GET" | "PUT") {
+  const { start, stop, caught } = await interceptLater(page, method, /\/api\/models\/[^/]+\/model$/);
+  let answer = () => {};
+  const waiting = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  return {
+    start: () =>
+      start(async (route) => {
+        stop();
+        // サーバーは処理を終えたが、答えがまだ画面に届いていない
+        const response = await route.fetch();
+        await waiting;
+        await route.fulfill({ response });
+      }),
+    caught,
+    answer: () => answer(),
+  };
 }
 
 export const test = base.extend<{ workspace: Workspace }>({
