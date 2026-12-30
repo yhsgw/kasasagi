@@ -18,6 +18,10 @@ export function documentUrl(path: string): string {
   return `${REPOSITORY}/blob/v${version}/${path}`;
 }
 
+/** エージェント向けの手引き。文書のファイルを、コマンドがそのまま出す。言語ごとの文書がなければ、英語にする */
+export const guideFile = (language: string): string =>
+  at(PACKAGED ? "../" : "../../") + (language === "ja" ? "docs/agent-guide.md" : "docs/en/agent-guide.md");
+
 /** ビルド済みの画面 */
 export const WEB_ROOT = at(PACKAGED ? "../web" : "../../dist");
 

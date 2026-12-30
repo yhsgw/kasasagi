@@ -13,6 +13,7 @@ kasasagi ddl     myapp.kasasagi.json                 # Output DDL
 kasasagi compare myapp.kasasagi.json --db            # Compare with a database
 kasasagi compare myapp.kasasagi.json --with old.kasasagi.json   # Compare with another file
 kasasagi alter   myapp.kasasagi.json --db            # Generate SQL that changes the database to match the model
+kasasagi guide                                       # Show the guide for AI agents
 ```
 
 Only `format` changes model files, and only `import` creates them. With `--check`, `format` doesn't change them either. `import` never overwrites an existing file. From a database, only the definitions are read, in read-only mode. **No command writes anything to a database.** Results go to standard output. Notices and the reasons for failures go to standard error.
@@ -100,6 +101,7 @@ Each item in `issues` has these fields. More fields may be added.
 | `at` | The names of the place, whichever apply: `table`, `view`, `column`, `relation`, `unique`, `index`, and `domain`. If none apply, as with the schema name, `at` is left out |
 | `pointer` | The place in the file, as a [JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901). In names, `~` is written as `~0` and `/` as `~1`. An empty string means the whole file. If a required property is missing, it points to the object the property belongs in |
 | `line`, `column` | The line and column in the file. Only present if the file can't be read as JSON (`notJson`), contains text that isn't valid UTF-8 (`notUtf8`), or has the same property more than once (`duplicateProperty`). For the first two, there is no `at` or `pointer` |
+| `allowed` | An array of the property names you can use there. Only present for an unknown property (`unknownProperty`). The names depend on the database, and on whether a view is materialized. If `database` is missing, the names can't be determined, so `allowed` is left out |
 | `table` | For design errors and warnings, the name of the table or view |
 | `message` | Text for people to read. It depends on the language and the version |
 
@@ -576,6 +578,16 @@ The format differs from the JSON output of `compare`. Fields may be added. If th
 | `omitted` | Changes that aren't included in the SQL. `risk` is one of the two risky values above, or `cannot`, `rename`, `unsure`, or `outside`. `include` lists every id you need to specify with `--include` to include the change. It is empty if the change can't be included |
 | `renameCandidates` | Possible renames |
 | `notCompared` | Definitions the diagram can't show |
+
+## Showing the guide for AI agents
+
+`guide` outputs a guide for AI agents and others that edit model files directly.
+
+```sh
+kasasagi guide
+```
+
+It doesn't need a model file, doesn't use the network, and doesn't write to any files. The output is the [Guide to editing models](agent-guide.md) for the version you're using. For how to have an agent read it, and what to watch out for, see [Using kasasagi with AI agents](agents.md).
 
 ## Using the commands safely
 

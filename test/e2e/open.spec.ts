@@ -469,6 +469,24 @@ test("読むと内容が消えるモデルは、場所を示して断り、フ�
   await expect(orders(page)).toBeVisible();
 });
 
+test("知らない項目のあるファイルは、開くときも、開いている間に変わったときも、そこで使える項目を知らせる", async ({
+  page,
+  workspace,
+}) => {
+  const wrong = exampleText.replace('"name": "orders",', '"name": "orders", "colums": [],');
+  const usable = "name、logicalName、comment、columns、primaryKey、uniques、indexes";
+  const told = `認識されていないキー: "colums"。ここで使える項目は、${usable} です`;
+  await workspace.open(wrong);
+  await expect(page.getByRole("alert").getByRole("listitem")).toHaveText(`tables[1](orders): ${told}`);
+
+  await writeFile(workspace.path, exampleText);
+  await page.getByRole("button", { name: "もう一度開く" }).click();
+  await expect(orders(page)).toBeVisible();
+  await writeFile(workspace.path, wrong);
+  await expect(page.getByRole("region", { name: "ファイルの変更" })).toContainText(told, { timeout: 15_000 });
+  await expect(orders(page)).toBeVisible();
+});
+
 test("壊れたモデルが混ざっていても、ほかは開ける", async ({ page, workspace }) => {
   const at = await home(workspace);
   await writeFile(at("a/billing.kasasagi.json"), "{");

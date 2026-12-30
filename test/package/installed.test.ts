@@ -140,6 +140,18 @@ for (const [title, install] of Object.entries(places)) {
         shown.filter((line) => !known.has(line)),
         [],
       );
+      // 手引きは、文書と同じ。同じ名前のフォルダは、./ を付ければ画面で開くものになる
+      for (const [language, file] of [
+        ["ja", "docs/agent-guide.md"],
+        ["en", "docs/en/agent-guide.md"],
+      ] as const) {
+        const [title, , , , ...body] = readFileSync(file, "utf8").split("\n");
+        const stdout = [title, "", ...body].join("\n");
+        assert.deepEqual(run("guide", "--lang", language), { status: 0, stdout, stderr: "" });
+      }
+      const folder = run("./guide");
+      assert.equal(folder.status, 2);
+      assert.match(folder.stderr, /フォルダがありません: \.\/guide/);
       // DB につながらないときも、2 で終わる
       const refused = run("alter", "shop.kasasagi.json", "--db");
       assert.equal(refused.status, 2, refused.stderr);

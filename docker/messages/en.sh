@@ -18,6 +18,7 @@ text_one_from='You can specify only one file with --from'
 text_model_name='The name of a model file must end with .kasasagi.json'
 text_model_name_of='The name of a model file must end with .kasasagi.json: {1}'
 text_not_for_command='Some of the options cannot be used with {1}'
+text_guide_alone='guide does not take a file name'
 text_no_output='--output cannot be used with {1}'
 text_local_db_alone='Use --local-db together with --db'
 text_docker_failed='Could not run the container (docker exit code {1})'
@@ -56,6 +57,7 @@ Commands that do not open the screen:
   ./kasasagi ddl <file>        Generate DDL
   ./kasasagi compare <file> …  Compare with a database or another file
   ./kasasagi alter <file> …    Generate SQL that changes the database to match the model (does not run it)
+  ./kasasagi guide             Show the guide for AI agents and others that edit model files directly
   For details, run ./kasasagi compare --help'
 
 text_command_usage='Usage:
@@ -68,6 +70,7 @@ text_command_usage='Usage:
   ./kasasagi compare <model> --db [--schema <name>] [--local-db]
   ./kasasagi compare <model> --with <another .kasasagi.json, or a file exported from the database>
   ./kasasagi alter   <model> --db [--schema <name>] [--local-db] [--output <file>]
+  ./kasasagi guide
 
 check
   --strict                    Exit with 1 even if there are only warnings
@@ -100,6 +103,8 @@ alter (PostgreSQL only)
   --output <file>             Write the SQL to a file
   --format text|json          json prints the SQL and the reasons to standard output as JSON
   --no-transaction            Do not write BEGIN and COMMIT (for migration tools that add their own)
+guide
+  Shows the guide for AI agents and others that edit model files directly. Read it before you edit. It does not need a model file
 Every command
   --lang <language>           Language of the messages (ja, en). Without it, KASASAGI_LANG, LC_ALL, LC_MESSAGES, and LANG decide
 

@@ -11,7 +11,8 @@ var minor = Number(numbers[1]);
 var supported = (major === 24 && minor >= 15) || major === 26;
 
 var args = process.argv.slice(2);
-var isCommand = ["check", "ddl", "compare", "alter", "format", "show", "import"].indexOf(args[0]) >= 0;
+var commands = ["check", "ddl", "compare", "alter", "format", "show", "import", "guide"];
+var isCommand = commands.indexOf(args[0]) >= 0;
 var end = args.indexOf("--");
 var options = end < 0 ? args : args.slice(0, end);
 

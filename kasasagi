@@ -230,9 +230,31 @@ mount_folder_of() { # 引数: ファイル 置くフォルダ。そのファイ�
   mount "$(folder_of "$1")" "$2"
 }
 
-run_command() { # 引数: check、ddl、compare、alter、format、show、import と、その引数
-  local command=$1 with='' from='' real reviewed='' output='' use_db=0 accept=0 include=0 only_check=0 part=0 status=0 options
+run_cli() { # 引数: コマンドの名前 その引数…。コンテナで動かし、同じ終了コードで終わる
+  local status=0
+  build cli kasasagi-cli:local
+  # 端末につながない。つなぐと、標準出力と標準エラーが混ざる
+  docker "${args[@]}" kasasagi-cli:local "$@" || status=$?
+  case "$status" in
+    0 | 1 | 2 | 3) exit "$status" ;;
+    *) die docker_failed "$status" ;;
+  esac
+}
+run_guide() { # 引数: guide の後ろの引数。モデルを使わないので、フォルダも接続情報も渡さない
+  case "${1:-}" in
+    '') ;;
+    -h | --help) text command_usage; exit 0 ;;
+    -*) text unknown_option "$(option_name "$1")" >&2; text command_usage >&2; exit 2 ;;
+    *) die guide_alone ;;
+  esac
+  args+=(--network none)
+  run_cli guide
+}
+
+run_command() { # 引数: check、ddl、compare、alter、format、show、import、guide と、その引数
+  local command=$1 with='' from='' real reviewed='' output='' use_db=0 accept=0 include=0 only_check=0 part=0 options
   shift
+  [ "$command" != guide ] || run_guide "$@"
   options=()
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -330,19 +352,13 @@ run_command() { # 引数: check、ddl、compare、alter、format、show、import
     fi
   fi
 
-  build cli kasasagi-cli:local
-  # 端末につながない。つなぐと、標準出力と標準エラーが混ざる
-  docker "${args[@]}" kasasagi-cli:local "$command" "/model/$(basename "$file")" ${options[@]+"${options[@]}"} || status=$?
-  case "$status" in
-    0 | 1 | 2 | 3) exit "$status" ;;
-    *) die docker_failed "$status" ;;
-  esac
+  run_cli "$command" "/model/$(basename "$file")" ${options[@]+"${options[@]}"}
 }
 
 refuse_secrets "$@"
 [ "$wrong_language" = 0 ] || die bad_language
 names=()
-case "${1:-}" in check | ddl | compare | alter | format | show | import) run_command "$@" ;; esac
+case "${1:-}" in check | ddl | compare | alter | format | show | import | guide) run_command "$@" ;; esac
 
 while [ $# -gt 0 ]; do
   case "$1" in

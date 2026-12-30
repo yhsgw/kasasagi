@@ -82,6 +82,22 @@ test("PostgreSQL: 例のファイルを流した DB と比べる", async () => {
   });
 });
 
+test.each(["docs/agent-guide.md", "docs/en/agent-guide.md"])(
+  "%s の例は、そのまま流せて、ビューのカラムも DB と同じになる",
+  async (file) => {
+    const guide = await readFile(new URL(`../../${file}`, import.meta.url), "utf8");
+    const example = guide.match(/^```json\n([\s\S]*?)^```$/m)?.[1] as string;
+    await writeFile(path, example);
+    await withDatabase(HOSTS[0] as string, async (db, name) => {
+      await db.query(generateDdl(parseModel(example)));
+      const env = { PGHOST: HOSTS[0] as string, PGUSER: "postgres", PGDATABASE: name };
+      const { code, out, err } = await compare(env, "--accept", "view:new_orders:sql");
+      // DB が書き直すビューの文のほかに、違いも要確認もない
+      expect({ code, err }, out).toMatchObject({ code: 0 });
+    });
+  },
+);
+
 test("alter: 読み取りだけの利用者で SQL を作り、流すと違いがなくなる", async () => {
   const wanted: Model = {
     ...emptyModel("x"),

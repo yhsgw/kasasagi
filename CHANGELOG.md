@@ -9,10 +9,16 @@ What changed for users in each version. From 0.2.0 on, each version is described
 ### English
 
 - After you restart kasasagi and open its new URL, saving in a tab that was already open now works even if the new tab is slow to respond, for example on a busy computer. Until now, the save could fail with a message that kasasagi was restarted. Your edits weren't lost, and saving again worked.
+- **Added the `guide` command, which outputs a guide for AI agents that edit model files directly.** It covers the steps, an example of a model file with a view, what to update when renaming or deleting something, and what not to do. It doesn't need a model file, doesn't use the network, and doesn't write to any files. See [Using kasasagi with AI agents](docs/en/agents.md).
+  - **`kasasagi guide` no longer opens a folder named `guide`.** To open one, write `kasasagi ./guide`.
+- If a model file has a property that kasasagi doesn't know, the message now lists the names you can use there, on the screen and in the commands. With `--format json`, they are also in `allowed`. The existing fields haven't changed.
 
 ### 日本語
 
 - kasasagi を起動し直して新しい URL を開いたあと、パソコンが混んでいるなどで新しいタブの反応が遅くても、前から開いていたタブで保存できるようにしました。これまでは、「起動し直されています」と出て保存できないことがありました。編集は失われず、もう一度保存すればできました。
+- **モデルのファイルを直接編集する AI エージェントのための手引きを出す、`guide` コマンドを加えました。** 進め方、ビューのあるモデルの例、改名や削除のときに直すところ、してはいけないことが書いてあります。モデルのファイルは要りません。通信せず、ファイルにも書きません。[AI エージェントと一緒に使う](docs/agents.md)を見てください。
+  - **`kasasagi guide` では、`guide` という名前のフォルダを開けなくなりました。** 開くときは、`kasasagi ./guide` と書いてください。
+- モデルのファイルに知らない項目があるとき、そこで使える項目の名前も知らせるようにしました。画面とコマンドの両方で出ます。`--format json` では、`allowed` にも入ります。今までの項目は変わりません。
 
 ## 0.3.1(2026-12-30)
 

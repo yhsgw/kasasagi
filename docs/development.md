@@ -27,7 +27,7 @@
 | `./dev fast` | lint、型検査、単体テスト、サーバーのテスト。SQLite の DDL の実行と取り込みも含みます |
 | `./dev test-db` | PostgreSQL 19、18、15、MySQL 9.7、8.4、MariaDB 12.3、11.8、11.4 での、DDL の実行と取り込み。PostgreSQL では、`alter` の SQL と、[止めずに、安全に変える手順](safe-changes.md)の SQL も流します |
 | `./dev test-e2e` | ブラウザでの操作 |
-| `./dev test-app` | 実行用イメージと、`./kasasagi` での起動(複数のファイルとフォルダ、リンク、ポート、ブラウザの自動起動を含みます。本物のブラウザは開きません)、`check`、`ddl`、`compare`、`alter`、`format`、`show`、`import` のコマンド。[CI の手引き](ci.md)の例を取り出し、使い捨ての DB で書いてあるとおりに動かします |
+| `./dev test-app` | 実行用イメージと、`./kasasagi` での起動(複数のファイルとフォルダ、リンク、ポート、ブラウザの自動起動を含みます。本物のブラウザは開きません)、`check`、`ddl`、`compare`、`alter`、`format`、`show`、`import`、`guide` のコマンド。[CI の手引き](ci.md)の例を取り出し、使い捨ての DB で書いてあるとおりに動かします |
 | `./dev test-package` | [配布用のパッケージ](#配布用のパッケージ)の中身と、入れて動かすこと |
 | `./dev check` | 上のすべてと、Node.js 24.15 でのサーバーのテスト、[公開してよいタグかの判定](#版を公開する)のテスト |
 
@@ -202,5 +202,6 @@ macOS でも動かす画面テストでは、`Ctrl` と組み合わせるキー�
 - `alter` の SQL のコメントは、必ず `src/core/alter/write.ts` の `comment` で書いてください。訳や名前に改行などが入っていても、コメントの外に出て SQL として動くことを防ぎます。危険の分類などの判断には、文ではなく、鍵か識別子を使ってください。文は言語で変わります。
 - 起動スクリプト `./kasasagi` の文は、`docker/messages/ja.sh` と `en.sh` に同じ名前で足してください。書けるのは `' '` で囲んだ文字だけです。値の場所は `{1}`、`{2}` で示します。値を `eval` や `printf` の書式に渡さないでください。
 - コマンドの出力で `docs/` の文書を案内するときは、`src/server/program.ts` の `documentUrl` を使ってください。動いている版の文書の URL になります。
+- `guide` が出すのは、`docs/agent-guide.md` と `docs/en/agent-guide.md` です。同じ文を、ほかに書かないでください。出力は、日本語も英語も 8 KB までです。中に書いたコマンドと JSON の例は、`test/server/guide.test.ts` がすべて動かします。
 - コードに残っている日本語は、確認済みの記録の指紋、JSON Schema の説明などです。その数を `test/frozen/japanese-in-code.json` に記録し、増えると単体テストが失敗します。
 - DDL や取り込みの結果は、`test/frozen` に保存したものと比べます。出力を意図して変えたときだけ、`--update` を付けてテストを動かし、差分を確かめてください。

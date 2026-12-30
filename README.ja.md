@@ -28,6 +28,7 @@ ER 図を描きながら PostgreSQL、MySQL、MariaDB、SQLite、BigQuery のテ
 | 選んで取り入れる | DB や別のファイルとの違いから、選んだものだけを[モデルに反映](docs/usage.md#選んで取り入れる)できます。図の配置や論理名は残ります |
 | DB を変える SQL | PostgreSQL の DB をモデルに合わせる SQL を[作れます](docs/commands.md#db-を変える-sql-を作る)。初めは安全な変更だけで、指定すれば、ほかの変更も含められます。DB には流しません |
 | コマンド | 設計の検査、DDL の出力、DB や別のファイルとの比較を、画面を開かずに[コマンド](docs/commands.md)で行えます。スクリプトからも使えます。[CI](docs/ci.md) でモデルと DB のずれを見つけられます |
+| AI エージェント | エージェントがモデルのファイルを直接編集し、変わったところを図で確かめられます。[エージェント向けの手引き](docs/agents.md)は `kasasagi guide` で出せます |
 | 別の DB の下書き | たとえば PostgreSQL のモデルから、MySQL のモデルの下書きを作れます。変えたところは一覧で確認できます |
 
 ## 始め方
@@ -150,6 +151,8 @@ Windows では、npm のパッケージも確認できていません。コン�
 - [使い方](docs/usage.md): 複数のモデルを開く、新しく作る、別名で保存、編集、キーの一覧、DDL、図の書き出し、DB からの取り込み、比較、起動オプション、更新と削除
 - [コンテナで動かす](docs/container.md): Docker で切り離して動かすときの始め方と、使い方の違い
 - [コマンド](docs/commands.md): 設計の検査、DDL の出力、DB や別のファイルとの比較、DB をモデルに合わせる SQL
+- [AI エージェントと一緒に使う](docs/agents.md): エージェントに手引きを読ませる方法と、気をつけること
+- [モデルを編集するための手引き](docs/agent-guide.md): `kasasagi guide` が出す、エージェント向けの手引き
 - [誤りの符号](docs/issue-codes.md): `check` などの JSON に出る `code` の一覧
 - [止めずに、安全に変える手順](docs/safe-changes.md): 動いている PostgreSQL の表を変えるときの流れと、落とし穴
 - [CI の手引き](docs/ci.md): プルリクエストのたびに、モデルと移行の SQL のずれを見つける

@@ -24,6 +24,8 @@ test("入っているファイルは、決まったものだけ", () => {
     "README.md",
     "THIRD-PARTY-LICENSES.md",
     "bin/kasasagi.js",
+    "docs/agent-guide.md",
+    "docs/en/agent-guide.md",
     "lib/catalog.mjs",
     "lib/catalog2.mjs",
     "lib/catalog3.mjs",

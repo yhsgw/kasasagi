@@ -1,4 +1,4 @@
-// check、ddl、compare、alter、format、show、import。結果は標準出力、知らせと失敗の理由は標準エラーに出す。
+// check、ddl、compare、alter、format、show、import、guide。結果は標準出力、知らせと失敗の理由は標準エラーに出す。
 // 終了コード: 0 は違いなし、1 は確かな違い(check、ddl、alter では設計のエラー、format --check では整っていない)、2 は実行できなかった、
 // 3 は要確認だけ(alter では、SQL に含めていない違いが残る。import では、作ったが、図にできないものがある)。
 import { access, constants, lstat, readFile, realpath, stat, writeFile } from "node:fs/promises";
@@ -40,7 +40,7 @@ import { hideConnection, ImportError } from "../server/import/connection.ts";
 import { importFiles, importForAlter, importModel } from "../server/import/index.ts";
 import { readOther } from "../server/import/other.ts";
 import { SUFFIX } from "../server/new-name.ts";
-import { COMMAND, documentUrl } from "../server/program.ts";
+import { COMMAND, documentUrl, guideFile } from "../server/program.ts";
 import {
   fingerprint,
   NOTHING_REVIEWED,
@@ -98,6 +98,7 @@ const COMMANDS: Readonly<Record<string, (args: string[], terminal: Terminal) => 
   format: formatCommand,
   show,
   import: importCommand,
+  guide,
 };
 export const COMMAND_NAMES: readonly string[] = Object.keys(COMMANDS);
 
@@ -166,17 +167,19 @@ function ignoreLocalDb(values: { db: boolean; "local-db": boolean }, { stderr, t
   print(stderr, [t.say(LOCAL_DB_IGNORED)]);
 }
 
-function read<T extends ParseArgsOptionsConfig>(args: string[], options: T) {
+function argumentsOf<T extends ParseArgsOptionsConfig>(args: string[], options: T) {
   try {
-    const { values, positionals } = parseArgs({ args, options, allowPositionals: true, strict: true });
-    const [file] = positionals;
-    if (file === undefined) return misused(message("cli.noFile"));
-    if (positionals.length > 1) return misused(message("cli.manyFiles"));
-    return { values, file };
+    return parseArgs({ args, options, allowPositionals: true, strict: true });
   } catch (e) {
-    if (e instanceof CommandError) throw e;
     return misused(wrongOption(e));
   }
+}
+function read<T extends ParseArgsOptionsConfig>(args: string[], options: T) {
+  const { values, positionals } = argumentsOf(args, options);
+  const [file] = positionals;
+  if (file === undefined) return misused(message("cli.noFile"));
+  if (positionals.length > 1) return misused(message("cli.manyFiles"));
+  return { values, file };
 }
 
 function choice<T extends string>(name: string, value: string, known: readonly T[]): T {
@@ -693,6 +696,15 @@ async function writeNew(path: string, text: string): Promise<void> {
       notCreated(path, message("cli.importTaken"));
     whyNotCreated(path, e);
   });
+}
+
+/** 手引きの文書の、ほかの言語への案内の行。コマンドの出力には要らない */
+const OTHER_LANGUAGES = /^(?:\[English\]|\*\*English\*\*).*\n\n/m;
+/** エージェント向けの手引き。モデルは要らず、文書のファイルを読んで出すだけ */
+async function guide(args: string[], { stdout, t }: Terminal): Promise<ExitCode> {
+  if (argumentsOf(args, {}).positionals.length > 0) misused(message("cli.guideAlone"));
+  stdout((await readFile(guideFile(t.language), "utf8")).replace(OTHER_LANGUAGES, ""));
+  return 0;
 }
 
 /** 点で区切った名前を読む。点や = を含む名前は、id と同じく "…" で囲む */
