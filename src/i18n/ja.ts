@@ -1104,6 +1104,7 @@ export const ja = {
     'database が "{database}" で、ビューのあるファイルでは、formatVersion に {version} を書いてください',
   "file.invalid": "ファイルの内容に誤りがあります",
   "file.databases": "対応している値は {databases} です",
+  "file.allowed": "ここで使える項目は、{names} です",
   "file.oneLine": "1 行ずつに分けて書いてください",
   "file.duplicateDomain": "型ドメイン「{name}」が重複しています",
   "file.duplicateTable": "テーブル「{name}」が重複しています",
@@ -1667,7 +1668,7 @@ export const ja = {
   "summary.notDrawn": "図にできないので、比べていない定義 {count} 件",
   // コマンド
   "cli.unexpected": "思わぬ失敗で終わりました({code})",
-  "cli.unknownCommand": "check、ddl、compare、alter、format、show、import のどれかを指定してください",
+  "cli.unknownCommand": "check、ddl、compare、alter、format、show、import、guide のどれかを指定してください",
   "cli.localDbAlone": "--local-db は --db と一緒に使ってください",
   "cli.noFile": "モデルのファイルを指定してください",
   "cli.manyFiles": "モデルのファイルは 1 つだけ指定してください",
@@ -1791,6 +1792,7 @@ export const ja = {
   "start.logged": "エラー: {name}",
   "start.loggedCode": "エラー: {name} ({code})",
   // 使い方。何行もある文は、` ` で囲んで、そのまま書く
+  "cli.guideAlone": "guide に、ファイルの名前は要りません",
   "cli.usage": `使い方:
   {command} check   <モデル> [--strict] [--format text|json]
   {command} format  <モデル> [--check] [--format text|json]
@@ -1816,6 +1818,8 @@ export const ja = {
       --rename <名前>=<名前>   モデルと DB の名前の組を、改名の SQL にする(繰り返し可)
       --include <id>           データを失うか、失敗しうる変更を、SQL に含める(繰り返し可)
       --format text|json
+  {command} guide   [--lang <言語>]
+    guide は、AI エージェントなどがモデルのファイルを直接編集するときの、手引きを出す。編集する前に読む
   どのコマンドにも付けられる指定:
       --lang <言語>            出す文の言語({languages})。省くと、環境変数の KASASAGI_LANG、LC_ALL、LC_MESSAGES、LANG で決める
 
@@ -1842,5 +1846,6 @@ alter では、0 は違いのすべてを SQL にした、3 は SQL に含めて
   {command} ddl <ファイル>        DDL を出す
   {command} compare <ファイル> …  DB や別のファイルと比べる
   {command} alter <ファイル> …    DB をモデルに合わせる SQL を出す(DB には流さない)
+  {command} guide                 モデルのファイルを直接編集する AI エージェントなどに、手引きを出す
   くわしくは {command} compare --help`,
 } as const satisfies Record<string, string>;

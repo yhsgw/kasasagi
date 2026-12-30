@@ -30,6 +30,9 @@ try {
   cpSync(join(root, "packaging"), folder, { recursive: true });
   chmodSync(join(folder, "bin/kasasagi.js"), 0o755);
   cpSync(join(root, "LICENSE"), join(folder, "LICENSE"));
+  // guide が出す手引き
+  for (const guide of ["docs/agent-guide.md", "docs/en/agent-guide.md"])
+    cpSync(join(root, guide), join(folder, guide));
   const readme = readFileSync(join(root, "README.md"), "utf8");
   writeFileSync(join(folder, "README.md"), packagedReadme(readme, REPOSITORY, manifest().version));
   writeFileSync(join(folder, "THIRD-PARTY-LICENSES.md"), licensesOf(libraries));

@@ -19,7 +19,7 @@
 | `src/core/convert` | 別の DB のモデルへの変換 |
 | `src/core/compare` | 2 つのモデルの比較、改名かもしれない組の候補、選んだ違いの取り入れ |
 | `src/core/alter` | DB をモデルに合わせる SQL。変更ごとに安全かどうかを決め、SQL と要約を書く |
-| `src/cli` | `check`、`ddl`、`compare`、`alter`、`format`、`show`、`import` のコマンド |
+| `src/cli` | `check`、`ddl`、`compare`、`alter`、`format`、`show`、`import`、`guide` のコマンド |
 | `src/server` | ローカルサーバー、ファイルの読み書き、DB への接続 |
 | `src/web` | 画面 |
 | `src/i18n` | 画面とコマンドが出す文と、値を入れて文にする部品。日本語は `ja.ts`、英語は `en.ts` にあります |

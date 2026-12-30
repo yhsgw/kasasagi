@@ -17,6 +17,8 @@ export interface FoundFileIssue extends FileIssue {
   /** 1 つに決まらなければ省く */
   place?: Path;
   position?: TextPosition;
+  /** 知らない項目のとき、そこで使える項目の名前 */
+  allowed?: string[];
 }
 type AddAt = (path: Text, message: Message, place: Path) => void;
 

@@ -1213,6 +1213,7 @@ export const en: Texts = {
   "file.wrongVersionViews": 'In a file with database "{database}" and views, formatVersion must be {version}',
   "file.invalid": "The file contains errors",
   "file.databases": "The supported values are {databases}",
+  "file.allowed": "You can use these properties here: {names}",
   "file.oneLine": "Write one line per element",
   "file.duplicateDomain": "Duplicate domain “{name}”",
   "file.duplicateTable": "Duplicate table “{name}”",
@@ -1806,7 +1807,7 @@ export const en: Texts = {
   "summary.notDrawn": "Definitions not compared, because the diagram can't show them: {count}",
   // コマンド
   "cli.unexpected": "Stopped because of an unexpected error ({code})",
-  "cli.unknownCommand": "Specify one of check, ddl, compare, alter, format, show, or import",
+  "cli.unknownCommand": "Specify one of check, ddl, compare, alter, format, show, import, or guide",
   "cli.localDbAlone": "Use --local-db together with --db",
   "cli.noFile": "Specify a model file",
   "cli.manyFiles": "Specify only one model file",
@@ -1954,6 +1955,7 @@ export const en: Texts = {
   "start.logged": "Error: {name}",
   "start.loggedCode": "Error: {name} ({code})",
   // 使い方。何行もある文は、` ` で囲んで、そのまま書く
+  "cli.guideAlone": "guide doesn't take a file name",
   "cli.usage": `Usage:
   {command} check   <model> [--strict] [--format text|json]
   {command} format  <model> [--check] [--format text|json]
@@ -1979,6 +1981,8 @@ export const en: Texts = {
       --rename <name>=<name>      Write SQL that renames a name in the database to a name in the model (model=database, repeatable)
       --include <id>              Include a change that loses data or may fail (repeatable)
       --format text|json
+  {command} guide   [--lang <language>]
+    guide shows the guide for AI agents and others that edit model files directly. Read it before you edit
   Options for every command:
       --lang <language>           Language of the messages ({languages}). Without it, KASASAGI_LANG, LC_ALL, LC_MESSAGES, and LANG decide
 
@@ -2005,5 +2009,6 @@ Commands that don't open the screen:
   {command} ddl <file>        Generate DDL
   {command} compare <file> …  Compare with a database or another file
   {command} alter <file> …    Generate SQL that changes the database to match the model (doesn't run it)
+  {command} guide             Show the guide for AI agents and others that edit model files directly
   For details, run {command} compare --help`,
 };

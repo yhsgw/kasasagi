@@ -223,8 +223,8 @@ describe("終了コード", () => {
 describe("コマンドの名前", () => {
   const source = (path: string) => readFileSync(join(import.meta.dirname, "../..", path), "utf8");
   test("3 つの入り口でそろっている。漏れると、画面の起動として扱われる", () => {
-    expect(COMMAND_NAMES).toEqual(["check", "ddl", "compare", "alter", "format", "show", "import"]);
-    const packaged = source("packaging/bin/kasasagi.js").match(/^var isCommand = (\[.*\])\.indexOf/m)?.[1];
+    expect(COMMAND_NAMES).toEqual(["check", "ddl", "compare", "alter", "format", "show", "import", "guide"]);
+    const packaged = source("packaging/bin/kasasagi.js").match(/^var commands = (\[.*\]);$/m)?.[1];
     expect(JSON.parse(packaged ?? "[]")).toEqual(COMMAND_NAMES);
     const script = source("kasasagi").match(/^case "\$\{1:-\}" in (.*)\) run_command "\$@" ;; esac$/m)?.[1];
     expect(script?.split(" | ")).toEqual(COMMAND_NAMES);
@@ -232,7 +232,9 @@ describe("コマンドの名前", () => {
   test("使い方と、同じ名前のフォルダの説明に、すべてある", async () => {
     const files = ["ja", "en"].flatMap((l) => [`src/i18n/${l}.ts`, `docker/messages/${l}.sh`]);
     for (const name of COMMAND_NAMES) {
-      const used = new RegExp(`^  (\\{command\\}|\\./kasasagi) ${name} +<`, "gm");
+      // guide だけは、ファイルを受け取らない
+      const rest = name === "guide" ? "\\b" : " +<";
+      const used = new RegExp(`^  (\\{command\\}|\\./kasasagi) ${name}${rest}`, "gm");
       for (const file of files)
         expect(source(file).match(used)?.length, `${file} ${name}`).toBeGreaterThan(1);
       for (const file of ["docs/usage.md", "docs/en/usage.md"])

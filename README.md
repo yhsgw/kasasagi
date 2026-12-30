@@ -28,6 +28,7 @@ A local app, used in your browser, for designing PostgreSQL, MySQL, MariaDB, SQL
 | Applying differences | [Apply only the differences you choose](docs/en/usage.md#applying-selected-differences) from a database or another file to the model. The layout and logical names are kept |
 | SQL that changes a database | For PostgreSQL, [generate SQL](docs/en/commands.md#generating-sql-that-changes-a-database) that changes the database to match the model. Only safe changes are included unless you ask for more, and kasasagi never runs the SQL |
 | Commands | Check a design, output DDL, and compare with a database or another file from the [command line](docs/en/commands.md) or a script, without opening the screen. In [CI](docs/en/ci.md), this catches a model and a database that have drifted apart |
+| AI agents | Let an agent edit the model file directly, and check what changed in the diagram. `kasasagi guide` outputs a [guide for agents](docs/en/agents.md) |
 | Drafts for another database | For example, create a draft MySQL model from a PostgreSQL model. Everything that was changed is listed |
 
 ## Getting started
@@ -152,6 +153,8 @@ Documents marked “(Japanese)” are available only in Japanese.
 - [Usage guide](docs/en/usage.md): opening several models, creating models, saving under another name, editing, keyboard shortcuts, DDL, exporting diagrams, importing from a database, comparing, startup options, updating and uninstalling
 - [Running in a container](docs/en/container.md): getting started with Docker isolation, and what works differently
 - [Commands](docs/en/commands.md): checking a design, outputting DDL, comparing with a database or another file, and generating SQL that changes a database to match the model
+- [Using kasasagi with AI agents](docs/en/agents.md): having an agent read the guide, and what to watch out for
+- [Guide to editing models](docs/en/agent-guide.md): the guide for agents that `kasasagi guide` outputs
 - [Issue codes](docs/en/issue-codes.md): the values of `code` in the JSON output of `check` and other commands
 - [Making changes safely, without downtime](docs/en/safe-changes.md): the steps and pitfalls of changing tables in a running PostgreSQL database
 - [CI guide](docs/en/ci.md): catching differences between the model and your migration SQL on every pull request

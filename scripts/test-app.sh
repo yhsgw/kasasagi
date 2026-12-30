@@ -131,7 +131,7 @@ for kind in mysql mariadb; do
 done
 echo "OK: DB の種類ごとの環境変数"
 
-# ここから、check、ddl、compare、alter、format、show、import のコマンド
+# ここから、check、ddl、compare、alter、format、show、import、guide のコマンド
 expect_code() { # 引数: 終了コード 引数…。出力は $work/out と $work/err に残す
   local expected=$1 actual=0
   shift
@@ -229,6 +229,10 @@ case "$out" in *MYSQL_* | *himitsu* | *--publish* | *"--network none"*) fail "im
 out=$(passed import "$work/real/new.kasasagi.json" --database mariadb --db)
 case "$out" in *"--env MYSQL_HOST --env MYSQL_PWD"*) ;; *) fail "import に、MariaDB の環境変数を渡していない" ;; esac
 case "$out" in *PGHOST* | *himitsu*) fail "MariaDB の import に、余計なものを渡している" ;; esac
+# 手引きには、モデルもフォルダも接続情報も渡さない
+out=$(passed guide)
+case "$out" in *"--network none"*"kasasagi-cli:local guide") ;; *) fail "guide の起動のしかたが違う" ;; esac
+case "${out/--env KASASAGI_LANG=ja /}" in *type=bind* | *--env* | *pgpass* | *himitsu* | *--publish*) fail "guide に、余計なものを渡している" ;; esac
 # 空白、引用符、$ を含む名前も、1 つの引数のまま渡る
 printf '#!/bin/sh\n[ "$1" = run ] && printf "%%s\\n" "$@"\nexit 0\n' >"$work/bin/docker"
 out=$(passed alter "$work/a.kasasagi.json" --db --format json \
@@ -250,6 +254,7 @@ for command in "alter $work/a.kasasagi.json --db --accept x" "alter $work/a.kasa
   "import $work/new.kasasagi.json --database bigquery --from $work/schema.sql --from $work/schema.sql" "import $work/new.kasasagi.json --database sqlite --output $work/x" \
   "import $work/new.json --database postgresql --db" "import /new.kasasagi.json --database postgresql --db" "check $work/a.kasasagi.json --from $work/schema.sql" "compare $work/a.kasasagi.json --db --database mysql" \
   "check $work/a.kasasagi.json --table x" "compare $work/a.kasasagi.json --db --around 1" \
+  "guide $work/a.kasasagi.json" "guide --output $work/x" "guide --db" \
   "check $work/a.kasasagi.json --check" "format $work/other.kasasagi.json" "format $work/none.kasasagi.json" \
   "check $work/a.kasasagi.json --db" "ddl $work/a.kasasagi.json --db" "compare $work/a.kasasagi.json --db --output $work/x"; do
   # shellcheck disable=SC2086
@@ -291,6 +296,14 @@ grep -q '近い名前: "orders"' "$work/err" || fail "近い名前が出ない"
 expect_code 2 show "$model" --table orders --around -1
 grep -q '0 以上の整数' "$work/err" || fail "--around の値を断らない"
 cmp -s examples/shop.kasasagi.json "$model" || fail "モデルが書き換わっている"
+
+# 手引きは、文書のファイルから、ほかの言語への案内の行と次の空行を除いたもの
+for given in "ja docs/agent-guide.md" "en docs/en/agent-guide.md"; do
+  read -r name file <<<"$given"
+  expect_code 0 guide --lang "$name"
+  [ ! -s "$work/err" ] || fail "成功したのに、標準エラーに何かが出る"
+  sed '3,4d' "$file" | cmp -s - "$work/out" || fail "手引きが、文書と違う: $name"
+done
 
 # 整える。書き換えるのは、そのファイルだけ
 tr -d '\n' <examples/shop.kasasagi.json >"$model"

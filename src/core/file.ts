@@ -1,7 +1,7 @@
 // モデルファイル(.kasasagi.json)の読み込み、検証、書き出し。
 import type * as z from "zod";
 import { LANGUAGES } from "../i18n/languages.ts";
-import { type Message, message, type Text, TextError } from "../i18n/message.ts";
+import { type Message, message, sentences, type Text, TextError } from "../i18n/message.ts";
 import { type FoundFileIssue, integrityIssues } from "./integrity.ts";
 import { issueCode } from "./issue-codes.ts";
 import {
@@ -11,9 +11,18 @@ import {
   type TextPosition,
   unreadablePosition,
 } from "./json-position.ts";
-import { DATABASES, FORMAT, FORMAT_VERSION, formatVersionOf, isDatabase, type Model } from "./model.ts";
-import { existing } from "./place.ts";
-import { modelSchema, ZOD_TEXTS } from "./schema.ts";
+import {
+  DATABASES,
+  FORMAT,
+  FORMAT_VERSION,
+  formatVersionOf,
+  isDatabase,
+  MATERIALIZED_ONLY,
+  type Model,
+  PLAIN_ONLY,
+} from "./model.ts";
+import { existing, type Path } from "./place.ts";
+import { modelSchema, propertiesAt, ZOD_TEXTS } from "./schema.ts";
 
 export { type FileIssue, integrityIssues } from "./integrity.ts";
 export { serializeModel } from "./serialize.ts";
@@ -150,14 +159,34 @@ function shapeIssues(raw: unknown, schema: ReturnType<typeof modelSchema>): Foun
     (l) => [l, schema.safeParse(raw, { error: ZOD_TEXTS[l] }).error?.issues ?? []] as const,
   );
   const [[, first] = []] = found;
-  return (first ?? []).map((issue, i) => ({
-    path: describePath(raw, issue.path),
-    message:
+  return (first ?? []).map((issue, i) => {
+    const text =
       issue.code === "custom"
         ? (issue.params?.found as Message)
-        : { each: Object.fromEntries(found.map(([l, issues]) => [l, issues[i]?.message ?? ""])) },
-    ...shapePlace(raw, issue),
-  }));
+        : { each: Object.fromEntries(found.map(([l, issues]) => [l, issues[i]?.message ?? ""])) };
+    const allowed =
+      issue.code === "unrecognized_keys"
+        ? allowedAt(raw, schema, issue.path as (string | number)[])
+        : undefined;
+    return {
+      path: describePath(raw, issue.path),
+      message: allowed ? sentences(text, message("file.allowed", { names: allowed })) : text,
+      ...shapePlace(raw, issue),
+      ...(allowed && { allowed }),
+    };
+  });
+}
+
+/** そこで使える項目の名前。DB の種類が書かれていなければ、決められない */
+function allowedAt(raw: unknown, schema: ReturnType<typeof modelSchema>, path: Path): string[] | undefined {
+  if ((raw as Raw).database === undefined) return undefined;
+  const names = propertiesAt(schema, path);
+  if (path[0] !== "views" || path.length !== 2) return names;
+  // 形の定義は、普通のビューとマテリアライズドビューで同じ。片方だけで使える項目は、もう片方では断るので出さない
+  const view = (raw as { views: Raw[] }).views[path[1] as number];
+  const materialized = view?.materialized === true && names?.includes("materialized");
+  const unusable: readonly string[] = materialized ? PLAIN_ONLY : MATERIALIZED_ONLY;
+  return names?.filter((name) => !unusable.includes(name));
 }
 
 /** 知らない項目が 1 つなら、その項目を指す。いくつもあれば、それらを含むところを指す */

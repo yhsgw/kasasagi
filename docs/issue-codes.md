@@ -20,7 +20,7 @@
 | `invalidFormatVersion` | `formatVersion` が整数でないか、DB の種類とビューの有無に合わない |
 | `unknownDatabase` | `database` が、対応していない値になっている |
 | `missingProperty` | 必要な項目がない。`pointer` は、それを書くところを指します |
-| `unknownProperty` | 知らない項目がある。綴りの誤りか、その DB にない指定です |
+| `unknownProperty` | 知らない項目がある。綴りの誤りか、その DB にない指定です。そこで使える項目の名前は、`allowed` に出ます |
 | `duplicateProperty` | 1 つの `{ }` の中に、同じ項目が 2 回以上ある。`line` と `column` は、2 つ目以降の場所です。残すほうを決めて、もう一方を消してください |
 | `invalidValue` | 値の型か、書ける範囲が違う |
 

@@ -53,9 +53,12 @@ COPY src/i18n ./src/i18n
 COPY src/server ./src/server
 USER node
 
-# check、ddl、compare、alter のコマンド用。画面をビルドしないので、すぐに作れる
+# check、ddl、compare などのコマンド用。画面をビルドしないので、すぐに作れる
 FROM runtime AS cli
 COPY src/cli ./src/cli
+# guide が出す手引き
+COPY docs/agent-guide.md ./docs/
+COPY docs/en/agent-guide.md ./docs/en/
 ENTRYPOINT ["node", "/app/src/cli/main.ts"]
 
 # 配布用の画面をビルドする

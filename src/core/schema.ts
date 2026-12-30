@@ -17,6 +17,7 @@ import {
   REFERENTIAL_ACTIONS,
   VIEW_SECURITIES,
 } from "./model.ts";
+import type { Path } from "./place.ts";
 
 /** zod の文。言語を全体の設定にすると、言語の違う画面の文が混ざるので、読むたびに渡す */
 export const ZOD_TEXTS: Record<Language, z.core.$ZodErrorMap> = {
@@ -278,6 +279,21 @@ export function modelSchema(database: Database) {
     layout: z.record(z.string(), Position).default({}),
   });
 }
+
+/** そこで使える項目の名前。形の定義をたどって求める。項目を持つところでなければ undefined */
+export function propertiesAt(schema: ReturnType<typeof modelSchema>, path: Path): string[] | undefined {
+  let at = inner(schema);
+  for (const key of path) {
+    if (at instanceof z.ZodObject) at = inner(at.shape[key]);
+    else if (at instanceof z.ZodArray) at = inner(at.element);
+    else if (at instanceof z.ZodRecord) at = inner(at.valueType);
+    else return undefined;
+  }
+  return at instanceof z.ZodObject ? Object.keys(at.shape) : undefined;
+}
+/** 省けることと既定値の指定を外す */
+const inner = (schema: unknown): unknown =>
+  schema instanceof z.ZodOptional || schema instanceof z.ZodDefault ? inner(schema.unwrap()) : schema;
 
 export type Model = z.infer<ReturnType<typeof modelSchema>>;
 export type Table = Model["tables"][number];

@@ -16,6 +16,8 @@ export interface ReportedIssue extends Partial<TextPosition> {
   at?: At;
   /** ファイルの中の場所(JSON Pointer)。書かれていない項目なら、それを書くはずのところ */
   pointer?: string;
+  /** そこで使える項目の名前。unknownProperty だけに付く */
+  allowed?: string[];
   message: string;
 }
 
@@ -87,6 +89,7 @@ export function reportInvalid(error: ModelFileError, file: string, language: Lan
   };
   const found = issues.map((i) => ({
     ...{ severity: "error" as const, code: i.code, ...(i.place && placeIn(raw, i.place)), ...i.position },
+    ...(i.allowed && { allowed: i.allowed }),
     message: say(message("common.at", { place: i.path, text: i.message })),
   }));
   return { outputVersion: 1, result: "invalid", file, issues: found.length > 0 ? found : [whole] };

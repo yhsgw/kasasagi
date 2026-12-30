@@ -94,8 +94,8 @@ const READERS: Record<string, (path: string, good: string) => string[][]> = {
   format: (path) => [[path], [path, "--check"]],
   show: (path) => [[path], [path, "--table", "orders"], [path, "--table", "gone"]],
 };
-test("コマンドを足したら、ここにも足す。モデルを読まないのは import だけ", () => {
-  expect([...Object.keys(READERS), "import"].sort()).toEqual([...COMMAND_NAMES].sort());
+test("コマンドを足したら、ここにも足す。モデルを読まないのは import と guide だけ", () => {
+  expect([...Object.keys(READERS), "import", "guide"].sort()).toEqual([...COMMAND_NAMES].sort());
 });
 
 describe.each(BROKEN)("コマンド: %s", (code, content, issue) => {

@@ -13,6 +13,7 @@ kasasagi ddl     myapp.kasasagi.json                 # DDL を出す
 kasasagi compare myapp.kasasagi.json --db            # DB と比べる
 kasasagi compare myapp.kasasagi.json --with old.kasasagi.json   # 別のファイルと比べる
 kasasagi alter   myapp.kasasagi.json --db            # DB をモデルに合わせる SQL を作る
+kasasagi guide                                       # AI エージェント向けの手引きを出す
 ```
 
 モデルのファイルを書き換えるのは `format` だけ、作るのは `import` だけです。`format` も、`--check` を付ければ書き換えません。`import` は、今あるファイルを上書きしません。DB からは、読み取り専用で定義だけを読みます。**どのコマンドも、DB には何も書きません。** 結果は標準出力に、知らせと失敗の理由は標準エラーに出します。
@@ -100,6 +101,7 @@ kasasagi check --lang ja myapp.kasasagi.json
 | `at` | 場所の名前。`table`、`view`、`column`、`relation`、`unique`、`index`、`domain` のうち、当てはまるもの。スキーマの名前のように、当てはまるものがなければ、項目ごと省きます |
 | `pointer` | ファイルの中の場所。[JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901) の形で、名前の中の `~` は `~0`、`/` は `~1` と書きます。空の文字列は、ファイル全体です。必要な項目がないときは、それを書くところを指します |
 | `line`、`column` | ファイルの中の行と桁。JSON として読めないとき(`notJson`)、UTF-8 ではない文字があるとき(`notUtf8`)、同じ項目が 2 回以上あるとき(`duplicateProperty`)だけに付きます。初めの 2 つには、`at` と `pointer` は付きません |
+| `allowed` | そこで使える項目の名前の配列。知らない項目があるとき(`unknownProperty`)だけに付きます。DB の種類と、普通のビューかマテリアライズドビューかで変わります。`database` が書かれていないときは、決められないので付きません |
 | `table` | 設計の誤りと注意で、テーブルかビューの名前 |
 | `message` | 人が読む文。言語と版によって変わります |
 
@@ -576,6 +578,16 @@ ALTER TABLE public.customers ADD CONSTRAINT customers_code_key UNIQUE (code);
 | `omitted` | SQL に含めていない変更。`risk` は上の 2 つと `cannot`、`rename`、`unsure`、`outside`。`include` は、含めるために `--include` で指定する id のすべて。含められないものは空 |
 | `renameCandidates` | 改名かもしれない組 |
 | `notCompared` | 図にできない定義 |
+
+## AI エージェント向けの手引きを出す
+
+`guide` は、モデルのファイルを直接編集する AI エージェントなどに読ませる手引きを出します。
+
+```sh
+kasasagi guide
+```
+
+モデルのファイルは要りません。通信せず、ファイルにも書きません。出すのは、使っている版の[モデルを編集するための手引き](agent-guide.md)です。エージェントに読ませる方法と、気をつけることは、[AI エージェントと一緒に使う](agents.md)にあります。
 
 ## 安全に使うために
 

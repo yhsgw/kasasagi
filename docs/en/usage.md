@@ -78,7 +78,7 @@ cd ~/proj-a/db && kasasagi                        # Without arguments, the curre
 - If anything you pass is invalid, nothing starts: kasasagi shows the reason and exits with code 2. You can't pass `/`.
 - You can leave out the arguments only when you start kasasagi from a terminal. If a script calls it without arguments, it shows the usage and exits with code 2.
 - `--database` applies to the files you passed that don't exist yet.
-- For a folder named `check`, `ddl`, `compare`, `alter`, `format`, `show`, or `import`, write `./check` and so on.
+- For a folder named `check`, `ddl`, `compare`, `alter`, `format`, `show`, `import`, or `guide`, write `./check` and so on.
 
 ### Opening models from the screen
 

@@ -18,6 +18,7 @@ text_one_from='--from に指定できるファイルは 1 つだけです'
 text_model_name='モデルのファイルの名前は .kasasagi.json で終わるようにしてください'
 text_model_name_of='モデルのファイルの名前は .kasasagi.json で終わるようにしてください: {1}'
 text_not_for_command='{1} では使えない指定があります'
+text_guide_alone='guide に、ファイルの名前は要りません'
 text_no_output='{1} では --output を使えません'
 text_local_db_alone='--local-db は --db と一緒に使ってください'
 text_docker_failed='コンテナを動かせませんでした(docker の終了コード {1})'
@@ -56,6 +57,7 @@ text_usage='使い方: ./kasasagi [<ファイル.kasasagi.json か、フォル�
   ./kasasagi ddl <ファイル>        DDL を出す
   ./kasasagi compare <ファイル> …  DB や別のファイルと比べる
   ./kasasagi alter <ファイル> …    DB をモデルに合わせる SQL を出す(DB には流さない)
+  ./kasasagi guide                 モデルのファイルを直接編集する AI エージェントなどに、手引きを出す
   くわしくは ./kasasagi compare --help'
 
 text_command_usage='使い方:
@@ -68,6 +70,7 @@ text_command_usage='使い方:
   ./kasasagi compare <モデル> --db [--schema <名前>] [--local-db]
   ./kasasagi compare <モデル> --with <別の .kasasagi.json か、DB から書き出したファイル>
   ./kasasagi alter   <モデル> --db [--schema <名前>] [--local-db] [--output <ファイル>]
+  ./kasasagi guide
 
 check
   --strict                    注意だけのときも 1 で終わる
@@ -100,6 +103,8 @@ alter(PostgreSQL だけ)
   --output <ファイル>         SQL をファイルに書く
   --format text|json          json は、SQL と理由を JSON で標準出力に出す
   --no-transaction            BEGIN と COMMIT を書かない(移行のツールが、自分で囲むとき)
+guide
+  AI エージェントなどがモデルのファイルを直接編集するときの、手引きを出す。編集する前に読む。モデルのファイルは要らない
 どのコマンドでも
   --lang <言語>               出す文の言語(ja、en)。省くと、環境変数の KASASAGI_LANG、LC_ALL、LC_MESSAGES、LANG で決める
 
