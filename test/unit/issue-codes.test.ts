@@ -247,7 +247,8 @@ test("どの誤りも、場所をたどれて、場所の名前がファイル�
   expect(count).toBeGreaterThan(250);
 });
 
-test("言語で変わるのは、message だけ", () => {
+// すべての例を 2 つの言語で調べるので、混んだ PC では 5 秒を超えることがある
+test("言語で変わるのは、message だけ", { timeout: 30_000 }, () => {
   const shape = (raw: unknown, language: Language) =>
     report(raw, language).map(({ message: _, ...rest }) => rest);
   for (const raw of ALL) expect(shape(raw, "en")).toEqual(shape(raw, "ja"));

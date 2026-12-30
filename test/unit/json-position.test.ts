@@ -36,7 +36,8 @@ test.each<[title: string, text: string, line: number, column: number]>([
   expect(at(text)).toEqual([line, column]);
 });
 
-test("合否は、いつも JSON.parse と同じ。場所は、文字の中に収まる", () => {
+// 10 万通りを調べるので、混んだ PC では 5 秒を超えることがある
+test("合否は、いつも JSON.parse と同じ。場所は、文字の中に収まる", { timeout: 30_000 }, () => {
   const parts = ['{', "}", "[", "]", ",", ":", '"a"', '"\\n"', '"', "\\", "0", "1", "-", ".", "e", "true", "nul", "null", " ", "\n", "あ"]; // biome-ignore format: 短く書く
   let seed = 7;
   const next = (max: number) => {

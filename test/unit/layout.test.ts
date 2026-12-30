@@ -88,22 +88,27 @@ test.each([499, 500])("階層の決め方が変わる境目の前後で、配置
   await expect(lines.join("")).toMatchFileSnapshot(`../frozen/diagram/connected-${count}.layout.txt`);
 });
 
+// 大きな図を 2 回並べるので、混んだ PC では 5 秒を超えることがある。速さを確かめるテストではない
 test.each<[string, Model]>([
   ["500 テーブル", connectedModel(500)],
   ["1000 テーブル", connectedModel(1000)],
   ["1 つの親に 600 の子", hubModel(600)],
-])("大きなまとまりでも、親を左、子を右に、重ねずに置き、何度並べても同じになる: %s", (_title, model) => {
-  const layout = autoLayout(model);
-  expect(overlaps({ ...model, layout })).toEqual([]);
-  const tables = new Map(model.tables.map((t) => [t.name, t]));
-  const reversed = model.relations.filter(({ parent, child }) => {
-    const [from, to] = [layout[parent.table], layout[child.table]];
-    if (!from || !to) throw new Error("配置がない");
-    return from.x + tableSize(model, tables.get(parent.table) as Table, "both").width > to.x;
-  });
-  expect(reversed).toEqual([]);
-  expect(autoLayout(structuredClone(model))).toEqual(layout);
-});
+])(
+  "大きなまとまりでも、親を左、子を右に、重ねずに置き、何度並べても同じになる: %s",
+  { timeout: 30_000 },
+  (_title, model) => {
+    const layout = autoLayout(model);
+    expect(overlaps({ ...model, layout })).toEqual([]);
+    const tables = new Map(model.tables.map((t) => [t.name, t]));
+    const reversed = model.relations.filter(({ parent, child }) => {
+      const [from, to] = [layout[parent.table], layout[child.table]];
+      if (!from || !to) throw new Error("配置がない");
+      return from.x + tableSize(model, tables.get(parent.table) as Table, "both").width > to.x;
+    });
+    expect(reversed).toEqual([]);
+    expect(autoLayout(structuredClone(model))).toEqual(layout);
+  },
+);
 
 test("新しいテーブルは、選んだテーブルの右、下、近くの空いた場所の順に置く", () => {
   const model = generateModel(1);
