@@ -8,11 +8,13 @@ What changed for users in each version. From 0.2.0 on, each version is described
 
 ### English
 
-- Applying only a change to a key no longer changes the order of the columns in a relationship you didn't select. This happened in PostgreSQL and SQLite models when the order of the key's columns changed or the key was removed, and in BigQuery models when the key was removed. The relationship still paired the same columns, but the DDL listed them in a different order, and a difference in that relationship could come back to the list after you had marked it as reviewed.
+- Applying a difference no longer changes the column order of a relationship you didn't select. In PostgreSQL, SQLite, and BigQuery models, this could happen when you applied a difference in the table that a multi-column foreign key references, such as a change to its key or its comment. The relationship still paired the same columns, but the DDL listed them in a different order, and a difference in that relationship could come back to the list after you had marked it as reviewed. In BigQuery, the order still follows the key when the order of the key's columns changes.
+- Applying a difference where a unique constraint in the model is an index with the same name in the database now gives you that index. In PostgreSQL and SQLite, if the index was unique, it was added as a unique constraint instead, so the difference stayed in the list. If the index wasn't unique, every database except BigQuery got a unique constraint that the database doesn't have.
 
 ### 日本語
 
-- キーの違いだけを取り入れたとき、選んでいないリレーションのカラムの並びまで変わることがあったのを直しました。PostgreSQL と SQLite では、キーのカラムの並びが変わったときと、キーがなくなったとき、BigQuery では、キーがなくなったときに起きていました。対応するカラムの組は同じままですが、DDL に書かれるカラムの順が変わり、そのリレーションの違いを確認済みにしていると、もう一度一覧に出ることがありました。
+- 違いを取り入れたとき、選んでいないリレーションのカラムの並びまで変わることがあったのを直しました。PostgreSQL、SQLite、BigQuery で、複数のカラムを使う外部キーの参照先のテーブルについて、キーや説明などの違いを取り入れると起きることがありました。対応するカラムの組は同じままですが、DDL に書かれるカラムの順が変わり、そのリレーションの違いを確認済みにしていると、もう一度一覧に出ることがありました。BigQuery では、キーのカラムの並びが変わったときだけ、これまでどおりキーに合わせます。
+- モデルのユニーク制約が、DB では同じ名前のインデックスになっているとき、その違いを取り入れると、DB と同じインデックスになるようにしました。これまでは、PostgreSQL と SQLite では、ユニークなインデックスを取り入れてもユニーク制約になり、違いが一覧に残っていました。ユニークでないインデックスのときは、PostgreSQL、SQLite、MySQL、MariaDB で、DB にはないユニーク制約がモデルに入っていました。
 
 ## 0.4.1(2026-12-31)
 

@@ -9,7 +9,13 @@ import { modelFromCatalog } from "../../src/core/dialects/postgresql/catalog.ts"
 import { parseModel } from "../../src/core/file.ts";
 import type { Model } from "../../src/core/model.ts";
 import { readCatalog } from "../../src/server/import/postgresql.ts";
-import { adoptionFromDatabase, expectAdopted, keepsOrderFromDatabase, otherOf } from "../adopt-samples.ts";
+import {
+  adoptionFromDatabase,
+  changesKeyKindFromDatabase,
+  expectAdopted,
+  keepsOrderFromDatabase,
+  otherOf,
+} from "../adopt-samples.ts";
 import { HOSTS, withDatabase } from "./server.ts";
 
 const library = parseModel(
@@ -35,6 +41,10 @@ test.each(HOSTS.map((host, i) => [host, FROM + i * COUNT] as const))(
 
 test.each(HOSTS)("キーの並びだけを取り入れても、選んでいないリレーションは変えず、DB に作れる: %s", (host) =>
   keepsOrderFromDatabase("postgresql", roundTrip(host)),
+);
+
+test.each(HOSTS)("DB でユニーク制約がインデックスに変わったのを取り入れると、DB と同じになる: %s", (host) =>
+  changesKeyKindFromDatabase("postgresql", roundTrip(host)),
 );
 
 test.each(HOSTS)(

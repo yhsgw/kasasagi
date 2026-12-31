@@ -686,10 +686,15 @@ const pairsOf = ({ parent, child }: Pick<Relation, "parent" | "child">): string 
  * 参照先のキーの並びが変わって、同じ並びのキーがなくなったら、相手の並びにそろえる。
  * カラムの組は同じで意味は変わらないので、違いには出ていない。並びが違っても作れるかを、確かめていない DB で使う
  */
-export function inTheirOrder(r: Relation, parent: Table | undefined, sides: Sides): Relation {
-  if (r.parent.columns.length < 2 || !parent || !isReferable(parent, r.parent.columns)) return r;
+export function inTheirOrder(
+  r: Relation,
+  before: Table | undefined,
+  after: Table | undefined,
+  sides: Sides,
+): Relation {
   const wanted = r.parent.columns.join("\n");
-  if (uniqueKeys(parent).some((k) => k.join("\n") === wanted)) return r;
+  const has = (t: Table) => uniqueKeys(t).some((k) => k.join("\n") === wanted);
+  if (!before || !after || !has(before) || has(after) || !isReferable(after, r.parent.columns)) return r;
   const twin = sides.twinOf(r);
   return twin ? { ...r, ...twin } : r;
 }

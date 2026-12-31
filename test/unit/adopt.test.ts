@@ -28,11 +28,13 @@ import {
   type Column,
   type Database,
   emptyModel,
+  type Index,
   type Model,
   type Relation,
   type Table,
   type View,
 } from "../../src/core/model.ts";
+import { otherOf } from "../adopt-samples.ts";
 import { checkDesign } from "../texts.ts";
 
 /** 画面と同じように、足したものを図に置く */
@@ -914,6 +916,34 @@ describe.each(["mysql", "mariadb"] as const)("複合キーの並び: %s", (datab
   );
 });
 
+describe.each(["postgresql", "sqlite", "mysql", "mariadb"] as const)(
+  "同じ名前のまま、ユニーク制約がインデックスに変わったとき: %s",
+  (database) => {
+    const make = (keys: Partial<Table>) => model({ tables: [table("t", ["a", "b"], keys)] }, database);
+    const mine = make({ uniques: [{ name: "k", columns: ["a"] }] });
+    const isSame = database === "mysql" || database === "mariadb";
+
+    test.each([
+      ["ユニークでないもの", { name: "k", columns: [{ name: "b" }] }, undefined],
+      // MySQL と MariaDB では、ユニークなインデックスとユニーク制約は同じものなので、手元の形のままにする
+      ["ユニークなもの", { name: "k", unique: true, columns: [{ name: "b" }] }, ["b"]],
+    ] as const)("%s を取り入れると、相手と同じになる", (_, index, columns) => {
+      const theirs = make({ indexes: [structuredClone(index) as unknown as Index] });
+      for (const kind of ["database", "model"] as const) {
+        const other = otherOf(theirs, kind);
+        const p = planAll(mine, other, NO_RENAMES);
+        expect([...p.initial]).toEqual(["unique:t.k"]);
+        const after = adopt(p, mine, p.initial).model;
+        expect(compareWith(after, other, NO_RENAMES).differences).toEqual([]);
+        const { uniques, indexes } = after.tables[0] as Table;
+        const kept = isSame && columns !== undefined;
+        expect(uniques).toEqual(kept ? [{ name: "k", columns }] : undefined);
+        expect(indexes).toEqual(kept ? undefined : [index]);
+      }
+    });
+  },
+);
+
 test("中身が同じインデックスが相手に 2 つあるとき、片方を取り入れると、残りは改名として出る", () => {
   const indexed = (...names: string[]) =>
     model({
@@ -975,6 +1005,23 @@ describe("選んでいないリレーションの、カラムの並び", () => {
       const p = plan(mine, design(database, {}, "ba", cascade));
       const after = adopt(p, mine, new Set(["primaryKey:p"])).model;
       expect(after.relations).toEqual(mine.relations);
+    },
+  );
+
+  test.each(["postgresql", "sqlite", "bigquery", "mysql", "mariadb"] as const)(
+    "キーが変わらないなら、参照先の説明だけを取り入れても、変えない: %s",
+    (database) => {
+      const described = (m: Model): Model => ({
+        ...m,
+        tables: m.tables.map((t) => (t.name === "p" ? { ...t, comment: "説明" } : t)),
+      });
+      // MySQL と MariaDB では、両方の並びのキーがあるので、どちらの並びでも作れる
+      const needs = database === "mysql" || database === "mariadb";
+      const keys = { ...key("ab"), ...(needs ? { uniques: [{ name: "u", columns: ["b", "a"] }] } : {}) };
+      const mine = design(database, keys, "ba");
+      const p = plan(mine, described(design(database, keys, "ab", cascade)));
+      const after = adopt(p, mine, pick(p, "table:p:description")).model;
+      expect(after).toEqual(described(mine));
     },
   );
 

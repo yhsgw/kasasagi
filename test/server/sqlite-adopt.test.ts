@@ -9,7 +9,11 @@ import { generateDdl } from "../../src/core/dialects/index.ts";
 import { parseModel } from "../../src/core/file.ts";
 import type { Model } from "../../src/core/model.ts";
 import { importFiles } from "../../src/server/import/index.ts";
-import { adoptionFromDatabase, keepsOrderFromDatabase } from "../adopt-samples.ts";
+import {
+  adoptionFromDatabase,
+  changesKeyKindFromDatabase,
+  keepsOrderFromDatabase,
+} from "../adopt-samples.ts";
 import { forSqlite } from "../sqlite-samples.ts";
 
 const library = forSqlite(
@@ -41,3 +45,6 @@ test("全部なら違いが 0 になり、一部なら選んだものだけが�
 
 test("キーの並びだけを取り入れても、選んでいないリレーションは変えず、DB に作れる", () =>
   keepsOrderFromDatabase("sqlite", roundTrip));
+
+test("DB でユニーク制約がインデックスに変わったのを取り入れると、DB と同じになる", () =>
+  changesKeyKindFromDatabase("sqlite", roundTrip));

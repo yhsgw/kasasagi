@@ -409,7 +409,9 @@ class Adopter {
       if (place >= 0) at.splice(place, 1);
       if (d.op === "remove") continue;
       const theirs = this.theirsOf(d) as Unique | Index;
-      const next = isIndex(theirs) && !isIndex(old) && d.object === "unique" ? asUnique(theirs) : theirs;
+      // MySQL と MariaDB では、ユニーク制約とユニークなインデックスは同じものなので、手元と同じ形にする
+      const isSame = isMysql(this.plan.mine) && isIndex(theirs) && theirs.unique;
+      const next = isSame && !isIndex(old) ? asUnique(theirs) : theirs;
       const [list, from] = isIndex(next) ? [indexes, indexes.length] : [uniques, uniques.length];
       put({ ...next, name: old.name });
       // 並び順は変えない
@@ -509,7 +511,7 @@ class Adopter {
       const [old, now] = [before?.get(r.child.table), after?.get(to.child.table)];
       // PostgreSQL と SQLite は、並びが違っても作れる。選んでいないリレーションは変えない
       if (mine.database === "bigquery" && touched(to.parent.table))
-        to = inTheirOrder(to, after?.get(to.parent.table), this.sides);
+        to = inTheirOrder(to, before?.get(to.parent.table), after?.get(to.parent.table), this.sides);
       if (old && now) to = this.limited(to, atMostOne(old, r.child.columns), now, r.name);
       origins.set(to, r);
       result.push(to);
@@ -632,9 +634,9 @@ const named = (key: PrimaryKey, name: string | undefined): PrimaryKey => ({
   ...(name === undefined ? {} : { name }),
   columns: key.columns,
 });
+const isMysql = ({ database }: Model): boolean => database === "mysql" || database === "mariadb";
 const isSerial = (model: Model, c: Column): boolean =>
-  (model.database === "mysql" || model.database === "mariadb") &&
-  /^serial$/i.test(resolveType(model, c).trim());
+  isMysql(model) && /^serial$/i.test(resolveType(model, c).trim());
 
 /** 論理名とコメントを、相手と同じにする */
 const describedBy = <T extends { logicalName?: string | undefined; comment?: string | undefined }>(
