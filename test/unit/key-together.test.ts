@@ -320,6 +320,12 @@ describe("DB ごとの、参照先になれるキー", () => {
         identity: "byDefault",
       });
       expect(together(child(mine), child(theirs), PK)).toEqual([PK, F]);
+      // 同じ名前の、ユニークでないインデックスに変わっていても、同じ
+      const plain = patchTable("p", () => ({
+        uniques: undefined,
+        indexes: [{ name: "k", columns: [{ name: "a" }] }],
+      }))(theirs);
+      expect(together(child(mine), child(plain), PK)).toEqual([PK, F]);
     },
   );
 });
