@@ -467,6 +467,20 @@ test("前のものが残っていれば、同じ名前のものが現れても�
   expect(sameBetween(gone, before, []).size).toBe(2);
 });
 
+test("消えたカラムが、テーブルの改名と一緒に戻ったときも、自分が書いたコメントは残す", () => {
+  const back: Edit = (m) => {
+    const { columns } = updateColumn(shop, "orders", "total", { logicalName: "金額" }).tables[1] as Table;
+    return renamed(patch("orders", { columns })(m));
+  };
+  const s = new Screen()
+    .outside((m) => deleteColumn(m, "orders", "total"))
+    .outside(back)
+    .edit((m) => updateColumn(m, "purchases", "total", { comment: "人の編集" }))
+    .revert((id) => id === "column:purchases.total:description", PAIR);
+  const total = tableOf(s.present, "purchases").columns.find((c) => c.name === "total");
+  expect(total).toMatchObject({ logicalName: "合計金額", comment: "人の編集" });
+});
+
 describe("組になったあとの、自分の改名", () => {
   test("別の位置に作り直されたテーブルを改名しても、位置の知らせは残り、戻せる", () => {
     const s = new Screen()
@@ -520,6 +534,16 @@ describe("新しい名前で先に増え、あとで古いほうが消えたと�
     expect(tableOf(s.present, "purchases")).toMatchObject({ logicalName: "注文", comment: "人の編集" });
     s.revert(name, PAIR);
     expect(s.present.layout).toEqual(shop.layout);
+  });
+
+  test("古いほうに、消える前に自分が書いたコメントは、ほかの変更に数えない", () => {
+    const s = new Screen()
+      .outside((m) => updateTable(m, "customers", { comment: "x" }))
+      .edit((m) => updateTable(m, "orders", { comment: "人の編集" }))
+      .outside(added)
+      .outside(without)
+      .revert(description, PAIR);
+    expect(tableOf(s.present, "purchases")).toMatchObject({ logicalName: "注文", comment: "人の編集" });
   });
 
   test("カラムも同じ", () => {
