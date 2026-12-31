@@ -1,5 +1,5 @@
 // リレーションの編集欄。子の件数の説明と、子のカラムの「必須」。
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { convertModel } from "../../src/core/convert/index.ts";
 import { parseModel, serializeModel } from "../../src/core/file.ts";
 import type { Cardinality, Model } from "../../src/core/model.ts";
@@ -185,8 +185,20 @@ for (const language of LANGUAGES)
       }
   });
 
+/** 名前ごとの、折り返した行の数。見出しのテーブル名と、対応表のカラム名 */
+const linesOf = (section: Locator, spacing: string): Promise<[string | null, number][]> =>
+  section.evaluate((e: HTMLElement, value) => {
+    e.style.letterSpacing = value;
+    const names = e.querySelectorAll(".relation-columns :is(th button, tbody td:not(:last-child))");
+    return [...names].map((x) => {
+      const range = document.createRange();
+      range.selectNodeContents(x);
+      return [x.textContent, new Set([...range.getClientRects()].map((r) => r.top)).size];
+    });
+  }, spacing);
+
 for (const language of LANGUAGES)
-  test(`ほかの外部キーの名前が多くて幅が足りなくても、ふつうの長さのカラム名は折れない(${language})`, async ({
+  test(`ほかの外部キーの名前が多くて幅が足りなくても、ふつうの長さの名前は折れない(${language})`, async ({
     workspace,
     page,
   }) => {
@@ -202,26 +214,31 @@ for (const language of LANGUAGES)
     await workspace.open(serializeModel(model));
     await page.evaluate((l) => localStorage.setItem("kasasagi.lang", l), language);
     await page.reload();
-    await openRelation(page, "shipments_order_fkey");
     const section = page.getByRole("region", { name: t("relationship.label") });
-    await expect(section.getByText("shipments_customer_history_20_fkey")).toBeVisible();
-
-    for (const width of [1280, 1024, 800, 700])
-      for (const spacing of ["normal", "2px"]) {
-        await page.setViewportSize({ width, height: 800 });
-        const lines = await section.evaluate((e: HTMLElement, value) => {
-          e.style.letterSpacing = value;
-          return [...e.querySelectorAll("tbody td:not(:last-child)")].map((cell) => {
-            const range = document.createRange();
-            range.selectNodeContents(cell);
-            return [cell.textContent, new Set([...range.getClientRects()].map((r) => r.top)).size];
-          });
-        }, spacing);
-        expect(lines, `幅 ${width}、文字の間 ${spacing}`).toEqual([
-          ["id", 1],
-          ["order_id", 1],
-          ["customer_id", 1],
-          ["customer_id", 1],
-        ]);
-      }
+    for (const [relation, names] of [
+      ["shipments_order_fkey", ["orders", "shipments", "id", "order_id", "customer_id", "customer_id"]],
+      // 見出しのテーブル名が、カラム名より長い
+      ["shipments_customer_id_fkey", ["customers", "shipments", "id", "customer_id"]],
+    ] as const) {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await openRelation(page, relation);
+      await expect(section.getByText("shipments_customer_history_20_fkey")).toBeVisible();
+      for (const width of [1280, 1024, 800, 700])
+        for (const spacing of ["normal", "2px"]) {
+          await page.setViewportSize({ width, height: 800 });
+          const lines = await linesOf(section, spacing);
+          expect(lines, `${relation}、幅 ${width}、文字の間 ${spacing}`).toEqual(names.map((n) => [n, 1]));
+        }
+    }
   });
+
+test("右に余白があれば、とても長いカラム名も折らない", async ({ workspace, page }) => {
+  const long = "c".repeat(63);
+  await workspace.open(exampleText.replaceAll('"customer_id"', JSON.stringify(long)));
+  await openRelation(page, "orders_customer_id_fkey");
+  await expect(editor(page).getByText(long).first()).toBeVisible();
+  for (const width of [1280, 800]) {
+    await page.setViewportSize({ width, height: 800 });
+    expect(await linesOf(editor(page), "normal"), `幅 ${width}`).toContainEqual([long, 1]);
+  }
+});

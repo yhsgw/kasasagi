@@ -940,11 +940,6 @@ button.danger {
   max-width: 100%;
   overflow-wrap: anywhere;
 }
-/* 名前は、右の長い説明に押されても、入る幅なら途中で折らない */
-.relation-columns td:not(:last-child) {
-  max-width: 24vw;
-  overflow-wrap: break-word;
-}
 .grid.relation-columns th:not(.fixed) {
   white-space: normal;
 }
@@ -965,6 +960,8 @@ button.danger {
   margin: 3px 0 2px;
 }
 .relation-columns .hint {
+  /* 名前より先に、こちらを折り返す。ここを広げると、左の短い名前が途中で折れる */
+  max-width: 40vw;
   margin: 0;
   font-size: 12px;
 }
