@@ -3,6 +3,7 @@
 // 違いは一覧と同じ部品で求めるので、一覧に出ないものが残っているとみなすことはない。
 import { compareModels, type Difference } from "./compare/diff.ts";
 import { type Entry, numbersOf, renamesBetween } from "./compare/lineage.ts";
+import { type Part, partsBetween } from "./compare/parts.ts";
 import { type Item, itemsOf, type Model, type Relation, relationKey } from "./model.ts";
 
 /**
@@ -23,6 +24,8 @@ export interface Trace {
    * それが改名されたのか、消えて別のものが増えたのか、分からない
    */
   added?: { under: readonly Place[]; known: ReadonlySet<string> };
+  /** 1 つの違いに入っている、別々の項目。places は、すべての項目の場所を合わせたもの */
+  parts?: readonly (Pick<Part, "keep"> & { places: readonly Place[] })[];
 }
 
 const defined = <T>(...values: (T | undefined)[]): T[] => values.filter((v) => v !== undefined);
@@ -118,7 +121,15 @@ export function tracesOf(before: Model, after: Model): Trace[] {
       item,
     };
   };
-  return differences.map(trace);
+  const partsOf = partsBetween(before, after, names);
+  return differences.map((d) => {
+    const found = trace(d);
+    const parts = partsOf(d).map(({ field, keep }) => ({
+      keep,
+      places: found.places.map((place) => inside(place, field)),
+    }));
+    return parts.length === 0 ? found : { ...found, places: parts.flatMap((p) => p.places), parts };
+  });
 }
 
 /** 覚えた場所。同じところか、その内側か外側が変わっていれば、関係があるとみなす */
@@ -164,4 +175,16 @@ export function stillThere(
   });
   const remaining = new Places(left);
   return { traces: found, left: new Set([...touched].filter((place) => remaining.relatesTo(place))) };
+}
+
+/**
+ * 1 つの違いに、覚えた場所の項目と、そうでない項目(人があとで変えたもの)が入っていれば、
+ * あとのほうを今の値にした、前のモデル。そのような違いがなければ、before をそのまま返す
+ */
+export function keepingEdits(before: Model, traces: readonly Trace[], touched: ReadonlySet<Place>): Model {
+  const places = new Places(touched);
+  return traces.reduce((model, { parts = [] }) => {
+    const mine = parts.filter((part) => !part.places.some((place) => places.relatesTo(place)));
+    return mine.length === parts.length ? model : mine.reduce((m, part) => part.keep(m), model);
+  }, before);
 }

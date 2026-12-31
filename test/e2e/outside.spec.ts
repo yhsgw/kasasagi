@@ -337,6 +337,27 @@ test.describe("選んで戻す", () => {
     expect(saved).toEqual(["番号", "顧客ID", "合計金額", "日時"]);
   });
 
+  test("同じ行に自分の編集があっても、ほかで変わった項目だけを戻す", async ({ workspace, page }) => {
+    await openOrders(workspace, page);
+    await writeFile(workspace.path, exampleText.replace('"注文"', '"受注"'));
+    await expect(markOf(workspace, "orders")).toHaveText("違い 1");
+    await field(page, "テーブルのコメント").fill("自分のコメント");
+    await page.keyboard.press("Tab");
+    await expect(status(page)).toHaveText("未保存の変更あり");
+
+    await button(bar(page), "変わった所を見る").click();
+    // 前の内容にも、自分の編集が入る。残るものが、戻す前に分かる
+    await choose(page, /前 注文\\n自分のコメント、今 受注\\n自分のコメント/);
+    await button(review(page), "選んだ 1 件を戻す").click();
+    await expect(workspace.table("orders")).toContainText("注文");
+    // 残っているのは自分の編集だけなので、印と知らせも消える
+    await expect(review(page)).toHaveCount(0);
+    await expect(bar(page)).toHaveCount(0);
+    await expect(marked(page)).toHaveCount(0);
+    await workspace.save();
+    expect(await fileOf(workspace)).toEqual(patch(shop, "orders", { comment: "自分のコメント" }));
+  });
+
   test("消えたテーブルを、前の位置に戻す。違いがなくなれば、印も一覧も消える", async ({
     workspace,
     page,

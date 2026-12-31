@@ -8,7 +8,7 @@ import { visible } from "./compare/safe-text.ts";
 import { placeAdded, placeArrived, placeBack } from "./layout.ts";
 import { type Item, itemsOf, type Model, own, type Position, relationKey } from "./model.ts";
 import { serializeModel, writeDomain, writeRelation, writeTable, writeView } from "./serialize.ts";
-import { stillThere, tracesOf } from "./traces.ts";
+import { keepingEdits, stillThere, tracesOf } from "./traces.ts";
 
 type Layout = Model["layout"];
 
@@ -145,6 +145,11 @@ export interface OutsideChange {
 export interface Remaining {
   /** 残っているものだけの記録。次の編集へ引き継ぐ */
   left: Unchecked;
+  /**
+   * 選んで戻すときに比べる相手。確認したときの内容だが、ほかの変更と人の編集が 1 つの違いにまとまる所では、
+   * 人が変えた項目を今の値にする。そのような所がなければ、left.base と同じオブジェクト
+   */
+  target: Model;
   change: OutsideChange;
   /** ほかで動いたものと、確認したときの位置。人があとで動かしたものは入らない */
   moved: readonly { item: Item; from: Position }[];
@@ -168,6 +173,7 @@ export function remainingOf({ base, touched, moves }: Unchecked, present: Model)
   const items = traces.flatMap(({ item }) => (item ? [item] : []));
   return {
     left: { base, touched: left, moves: still },
+    target: keepingEdits(base, traces, touched),
     change: {
       items: new Map(
         items.map((x) => [

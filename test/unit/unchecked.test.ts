@@ -25,6 +25,7 @@ import { placeAdded } from "../../src/core/layout.ts";
 import {
   type Domain,
   emptyModel,
+  type Index,
   type Item,
   itemsOf,
   type Model,
@@ -77,9 +78,10 @@ class Screen {
   }
   plan(...pairs: Pairing[]): Plan {
     const base = this.unchecked?.base as Model;
-    const other: Other = { model: base, skipped: [], theirs: { kind: "checked", database: base.database } };
+    const model = this.remaining?.target ?? base;
+    const other: Other = { model, skipped: [], theirs: { kind: "checked", database: base.database } };
     const known = pairingsOf(renamesBetween(this.present, base));
-    const renames = renamesFrom([...known, ...pairs], this.present, base);
+    const renames = renamesFrom([...known, ...pairs], this.present, model);
     const found = compareWith(this.present, other, renames);
     const report = judge({
       mine: this.present,
@@ -96,11 +98,10 @@ class Screen {
   }
   revert(wanted: (id: string) => boolean, ...pairs: Pairing[]): this {
     const plan = this.plan(...pairs);
+    const base = this.unchecked?.base as Model;
     const ids = choose(plan, new Set(), [...plan.differences.keys()].filter(wanted));
     expect(ids.size).toBeGreaterThan(0);
-    return this.edit(
-      (m) => adopt(plan, m, ids, (x) => placeReturned(x, plan.other.model, this.present)).model,
-    );
+    return this.edit((m) => adopt(plan, m, ids, (x) => placeReturned(x, base, this.present)).model);
   }
 }
 const all = () => true;
@@ -562,5 +563,320 @@ describe("どんな変更でも", () => {
     });
     expect(kept).toBeGreaterThan(5);
     expect(emptied).toBeGreaterThan(5);
+  });
+});
+
+describe("1 つの行に、ほかの変更と自分の編集がある", () => {
+  const patchTable = (name: string, change: (t: Table) => Partial<Table>) => (m: Model) => ({
+    ...m,
+    tables: m.tables.map((t) => (t.name === name ? { ...t, ...change(t) } : t)),
+  });
+  const patchRelation = (change: Partial<Model["relations"][number]>) => (m: Model) => ({
+    ...m,
+    relations: m.relations.map((r) => ({ ...r, ...change })),
+  });
+  const orders = (change: Partial<Table>) => patchTable("orders", () => change);
+  const column = (change: Parameters<typeof updateColumn>[3]) => (m: Model) =>
+    updateColumn(m, "orders", "total", change);
+  const withView: Model = placeAdded({
+    ...shop,
+    views: [{ name: "v", sql: ["select id from orders"], columns: [{ name: "id" }] }],
+  });
+  const index = (columns: string[], more: Partial<Index> = {}) =>
+    orders({ indexes: [{ name: "i", ...more, columns: columns.map((name) => ({ name })) }] });
+  const key = (columns: string[], name?: string) =>
+    orders({ primaryKey: { ...(name ? { name } : {}), columns } });
+
+  type Edit = (m: Model) => Model;
+  const ROWS: [string, Model, [Edit, Edit], string][] = [
+    [
+      "テーブルの論理名とコメント",
+      shop,
+      [orders({ logicalName: "受注" }), orders({ comment: "x" })],
+      "table:",
+    ],
+    [
+      "カラムの論理名とコメント",
+      shop,
+      [column({ logicalName: "金額" }), column({ comment: "x" })],
+      "column:",
+    ],
+    [
+      "ビューの論理名とコメント",
+      withView,
+      [
+        (m) => ({ ...m, views: m.views.map((v) => ({ ...v, logicalName: "一覧" })) }),
+        (m) => ({ ...m, views: m.views.map((v) => ({ ...v, comment: "x" })) }),
+      ],
+      "view:",
+    ],
+    [
+      "ビューのカラムの論理名とコメント",
+      withView,
+      [{ logicalName: "番号" }, { comment: "x" }].map(
+        (change): Edit =>
+          (m) => ({
+            ...m,
+            views: m.views.map((v) => ({ ...v, columns: v.columns.map((c) => ({ ...c, ...change })) })),
+          }),
+      ) as [Edit, Edit],
+      "column:",
+    ],
+    [
+      "リレーションの削除と更新の動作",
+      shop,
+      [patchRelation({ onDelete: "cascade" }), patchRelation({ onUpdate: "cascade" })],
+      "relation:",
+    ],
+    [
+      "リレーションのカラムと動作",
+      shop,
+      [
+        patchRelation({ child: { table: "orders", columns: ["id"] } }),
+        patchRelation({ onDelete: "cascade" }),
+      ],
+      "relation:",
+    ],
+    [
+      "主キーのカラムと名前",
+      shop,
+      [
+        patchTable("orders", (t) => ({
+          primaryKey: { ...t.primaryKey, columns: ["id", "customer_id"] },
+        })),
+        patchTable("orders", (t) => ({
+          primaryKey: { columns: t.primaryKey?.columns ?? [], name: "my_key" },
+        })),
+      ],
+      "primaryKey:",
+    ],
+    [
+      "インデックスのカラムとユニーク",
+      index(["total"])(shop),
+      [
+        patchTable("orders", (t) => ({
+          indexes: t.indexes?.map((i) => ({ ...i, columns: [...i.columns, { name: "id" }] })),
+        })),
+        patchTable("orders", (t) => ({ indexes: t.indexes?.map((i) => ({ ...i, unique: true })) })),
+      ],
+      "index:",
+    ],
+  ];
+
+  const start = (m: Model) => startLineage({ ...m });
+  test.each(ROWS)("ほかで変わった項目だけを戻し、自分の編集は残す: %s", (_, model, [a, b], id) => {
+    for (const [outside, mine] of [
+      [a, b],
+      [b, a],
+    ] as const) {
+      const s = new Screen(start(model)).outside(outside).edit(mine);
+      const plan = s.plan();
+      expect([...plan.differences.keys()].filter((x) => x.startsWith(id))).toHaveLength(1);
+      s.revert((x) => x.startsWith(id));
+      expect(design(s.present)).toEqual(design(mine(model)));
+      // 残ったのは自分の編集だけなので、確認していない変更はもうない
+      expect(s.remaining).toBeUndefined();
+    }
+  });
+
+  test.each(ROWS)("ほかで両方の項目が変わっていれば、どちらも戻す: %s", (_, model, [a, b], id) => {
+    const s = new Screen(start(model)).outside((m) => b(a(m))).revert((x) => x.startsWith(id));
+    expect(design(s.present)).toEqual(design(model));
+    expect(s.remaining).toBeUndefined();
+  });
+
+  test("ほかで変わった項目を自分も変えていたら、確認したときの内容に戻す", () => {
+    const s = new Screen()
+      .outside(orders({ logicalName: "受注" }))
+      .edit(orders({ logicalName: "ご注文", comment: "x" }))
+      .revert((id) => id.endsWith(":description"));
+    expect(tableOf(s.present, "orders")).toMatchObject({ logicalName: "注文", comment: "x" });
+    expect(s.remaining).toBeUndefined();
+  });
+
+  test("自分だけが変えた行を選ぶと、その編集が戻る", () => {
+    const s = new Screen()
+      .outside(orders({ logicalName: "受注" }))
+      .edit((m) => updateTable(m, "customers", { logicalName: "お客様", comment: "x" }))
+      .revert((id) => id === "table:customers:description");
+    expect(tableOf(s.present, "customers")).toEqual(tableOf(shop, "customers"));
+    expect(s.said).toEqual(["変更: 受注"]);
+  });
+
+  test("一覧の行にも、戻る項目だけが違いとして出る", () => {
+    const s = new Screen().outside(orders({ logicalName: "受注" })).edit(orders({ comment: "x" }));
+    expect(s.plan().differences.get("table:orders:description")).toMatchObject({
+      mine: "受注\nx",
+      theirs: "注文\nx",
+    });
+    // 混ざった行がなければ、確認したときの内容と、そのまま比べる
+    const apart = new Screen()
+      .outside(orders({ logicalName: "受注" }))
+      .edit((m) => updateTable(m, "customers", { comment: "x" }));
+    expect(apart.remaining?.target).toBe(shop);
+  });
+
+  test("ほかで変わった項目を自分で元に戻したら、あとの編集だけが残っていても、印は消える", () => {
+    const s = new Screen()
+      .outside(orders({ logicalName: "受注" }))
+      .edit(orders({ logicalName: "注文", comment: "x" }));
+    expect(s.remaining).toBeUndefined();
+  });
+
+  test("テーブルとカラムを自分が改名していても、項目ごとに分ける", () => {
+    const renames = (m: Model) =>
+      renameColumn(
+        renameColumn(renameTable(m, "orders", "purchases"), "purchases", "customer_id", "buyer"),
+        "customers",
+        "id",
+        "no",
+      );
+    const described = new Screen()
+      .outside(orders({ logicalName: "受注" }))
+      .edit((m) => updateTable(renames(m), "purchases", { comment: "x" }))
+      .revert((id) => id.endsWith(":description"));
+    expect(tableOf(described.present, "purchases")).toMatchObject({ logicalName: "注文", comment: "x" });
+    expect(described.remaining).toBeUndefined();
+
+    const [relation] = shop.relations;
+    const moved = patchRelation({ child: { table: "purchases", columns: ["total"] } });
+    const acted = new Screen()
+      .outside(patchRelation({ onDelete: "cascade" }))
+      .edit((m) => moved(renames(m)))
+      .revert((id) => id.startsWith("relation:"));
+    expect(acted.present.relations).toEqual([
+      {
+        ...relation,
+        parent: { table: "customers", columns: ["no"] },
+        child: { table: "purchases", columns: ["total"] },
+      },
+    ]);
+    expect(acted.remaining).toBeUndefined();
+
+    const keyed = new Screen()
+      .outside(key(["id"], "my_key"))
+      .edit((m) =>
+        patchTable("purchases", (t) => ({
+          primaryKey: { ...t.primaryKey, columns: ["id", "buyer"] },
+        }))(renames(m)),
+      )
+      .revert((id) => id.startsWith("primaryKey:"));
+    expect(tableOf(keyed.present, "purchases").primaryKey).toEqual({ columns: ["id", "buyer"] });
+    expect(keyed.remaining).toBeUndefined();
+  });
+
+  test("自分が足したカラムを使うリレーションも、使うカラムを残して、動作だけを戻す", () => {
+    const s = new Screen()
+      .outside(patchRelation({ onDelete: "cascade" }))
+      .edit((m) =>
+        patchRelation({ child: { table: "orders", columns: ["column_1"] } })(addColumn(m, "orders")),
+      )
+      .revert((id) => id.startsWith("relation:"));
+    expect(s.present.relations[0]).toMatchObject({
+      child: { table: "orders", columns: ["column_1"] },
+      onDelete: "restrict",
+    });
+    expect(tableOf(s.present, "orders").columns.map((c) => c.name)).toContain("column_1");
+    expect(s.remaining).toBeUndefined();
+  });
+
+  test("続けてほかで変わっても、間にした自分の編集は残す", () => {
+    const s = new Screen()
+      .outside(orders({ logicalName: "受注" }))
+      .edit(orders({ comment: "x" }))
+      .outside(orders({ logicalName: "受注一覧" }))
+      .revert((id) => id.endsWith(":description"));
+    expect(tableOf(s.present, "orders")).toMatchObject({ logicalName: "注文", comment: "x" });
+    expect(s.remaining).toBeUndefined();
+  });
+
+  /** 1 つの項目だけの変更。row が同じものは、一覧の 1 行にまとまる */
+  interface Change {
+    row: string;
+    field: string;
+    apply: Edit;
+  }
+  /** モデルにあるものから、項目ごとの変更を並べる。by は、変えた人ごとに違う文字 */
+  const changesIn = (m: Model, by: string): Change[] => {
+    const described = (
+      row: string,
+      at: (m: Model, patch: { logicalName?: string; comment?: string }) => Model,
+    ) =>
+      (["logicalName", "comment"] as const).map((field) => ({
+        row: `${row}:description`,
+        field,
+        apply: (x: Model) => at(x, { [field]: `${field} ${by}` }),
+      }));
+    /** 今とも、もう 1 人とも違う動作 */
+    const other = (now: string | undefined) =>
+      (["cascade", "setNull", "restrict"] as const).filter((x) => x !== now)[by === "x" ? 0 : 1];
+    return [
+      ...m.tables.flatMap((t) => [
+        ...described(`table:${t.name}`, (x, patch) => updateTable(x, t.name, patch)),
+        ...t.columns.flatMap((c) =>
+          described(`column:${t.name}.${c.name}`, (x, patch) => updateColumn(x, t.name, c.name, patch)),
+        ),
+        ...(t.indexes ?? []).flatMap(({ name, unique, columns }) => {
+          const patch = (change: Partial<Index>) =>
+            patchTable(t.name, (x) => ({
+              indexes: x.indexes?.map((i) => (i.name === name ? { ...i, ...change } : i)),
+            }));
+          const reversed = columns.map(
+            (c) => ({ ...c, order: c.order === "desc" ? undefined : "desc" }) as const,
+          );
+          const row = `index:${t.name}.${name}`;
+          return unique
+            ? []
+            : [
+                { row, field: "columns", apply: patch({ columns: reversed }) },
+                { row, field: "kind", apply: patch({ unique: true }) },
+              ];
+        }),
+      ]),
+      ...m.relations.flatMap((r) =>
+        (["onDelete", "onUpdate"] as const).map((field) => ({
+          row: `relation:${relationKey(r)}`,
+          field,
+          apply: (x: Model): Model => ({
+            ...x,
+            relations: x.relations.map((y) =>
+              relationKey(y) === relationKey(r) ? { ...y, [field]: other(r[field]) } : y,
+            ),
+          }),
+        })),
+      ),
+    ];
+  };
+
+  test.each(BASES)("どの項目を、どちらが変えていても、ほかで変わった項目だけが戻る: %s", async (_, base) => {
+    let mixed = 0;
+    await withSeeds(1, 12, (rand) => {
+      const model = startLineage(placeAdded(read(base())));
+      const rate = 0.1 + rand() * 0.4;
+      const outside = changesIn(model, "x").filter(() => rand() < rate);
+      const mine = changesIn(model, "y").filter(() => rand() < rate);
+      const [target] = model.tables;
+      const renamed = rand() < 0.5 && target ? target.name : undefined;
+      const apply = (list: readonly Change[]) => (m: Model) => {
+        const next = list.reduce((x, change) => change.apply(x), m);
+        return renamed === undefined ? next : renameTable(next, renamed, "zz_renamed");
+      };
+      const s = new Screen(model)
+        .outside((m) => outside.reduce((x, change) => change.apply(x), m))
+        .edit(apply(mine));
+      const kept = mine.filter((a) => !outside.some((b) => a.row === b.row && a.field === b.field));
+      const onlyMine = new Set(mine.filter((a) => !outside.some((b) => a.row === b.row)).map((c) => c.row));
+      mixed += kept.filter((c) => !onlyMine.has(c.row)).length;
+      // 自分だけが変えた行と、自分の改名は選ばない
+      const own = follow(model, apply(mine.filter((c) => onlyMine.has(c.row))));
+      const checked: Other = { model, skipped: [], theirs: { kind: "checked", database: model.database } };
+      const found = compareWith(own, checked, renamesBetween(own, model));
+      const ownIds = new Set(found.differences.map((d) => d.id));
+      if (outside.length === 0) return;
+      s.revert((id) => !ownIds.has(id));
+      expect(design(s.present)).toEqual(design(apply(kept)(model)));
+      expect(s.remaining).toBeUndefined();
+    });
+    expect(mixed).toBeGreaterThan(5);
   });
 });

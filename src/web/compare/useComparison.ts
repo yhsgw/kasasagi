@@ -102,7 +102,8 @@ export function useComparison(
   const last = useRef<{ mine: Model; other: Other }>(undefined);
   useEffect(() => {
     if (!other || !records) return;
-    const editing = last.current?.other === other && last.current.mine !== mine;
+    // 相手の内容は、自分の編集に合わせて変わることがある。同じ相手かどうかは、theirs で見る
+    const editing = last.current?.other.theirs === other.theirs && last.current.mine !== mine;
     let stopped = false;
     const run = async () => {
       try {
