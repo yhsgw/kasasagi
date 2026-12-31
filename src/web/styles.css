@@ -778,9 +778,11 @@ button.danger {
 }
 /* 編集欄を開くなどして低いときは、欄の全体を 1 つにつなげてスクロールする。中の部分を別々にスクロールさせると、
    見える所が狭くなり、どれが動くのかも分からない。境目は、高さ 700 の窓で編集欄を閉じているときには、当てはまらない値にする */
-@container compare (height < 620px) {
+@container compare (height < 600px) {
   .compare-result {
     flex: 1 0 auto;
+    /* 中身が短くなっても、見えている所を保つために空ける分 */
+    padding-bottom: var(--held, 0);
   }
   .compare-result .summary,
   .detail {

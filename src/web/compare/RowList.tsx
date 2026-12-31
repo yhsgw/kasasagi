@@ -114,7 +114,9 @@ export function RowList<T extends ListRow>(props: {
         {drawn.map((i) => {
           const row = rows[i] as T;
           const { content, label, className = "", checked } = props.children(row);
-          const style = { top: i * HEIGHT, height: HEIGHT };
+          // 見えるところへ送るとき、先頭の行では、その見出しも見せる
+          const scrollMarginTop = rows[i - 1]?.heading ? HEIGHT : 0;
+          const style = { top: i * HEIGHT, height: HEIGHT, scrollMarginTop };
           return row.heading ? (
             <div key={row.key} className={`head ${className}`} style={style} role="presentation">
               {content}

@@ -149,12 +149,45 @@ for (const place of ["compare", "review"] as const)
         await page.keyboard.press(key);
         await frame(page);
         expect(await isOnTop(selected), `「${key}」、高さ ${height}`).toBe(true);
+        // 先頭の行では、どのテーブルのものか分かるように、見出しも見せる
+        if (key === "Home") expect(await isOnTop(root.locator(".row-list .head").first())).toBe(true);
         if (key === " " && checked !== null)
           await expect(selected).not.toHaveAttribute("aria-checked", checked);
         await expect(listbox).toBeFocused();
       }
     }
   });
+
+test("欄をスクロールしていても、押した行はマウスの下から動かず、続けて押しても別の行に当たらない", async ({
+  workspace,
+  page,
+}) => {
+  const root = await openPlace(workspace, page, "compare", "ja");
+  const target = root.getByRole("option", { name: /orders\.orders_coupon_fk/ });
+  const memo = root.getByRole("option", { name: /orders\.memo/ });
+  for (const height of HEIGHTS)
+    for (const part of ["行", "印"]) {
+      await page.setViewportSize({ width: WIDTH, height: 1600 });
+      await show(root, "長い文");
+      await page.setViewportSize({ width: WIDTH, height });
+      await target.scrollIntoViewIfNeeded();
+      // 行が欄の上の端に来るまで送る。ここで説明が短くなると、欄の中身も短くなる
+      const box = await target.boundingBox();
+      const top = await root.boundingBox();
+      if (!box || !top) throw new Error("行が見えない");
+      await wheel(page, root, box.y - top.y - 8);
+      const at = await target.boundingBox();
+      if (!at) throw new Error("行が見えない");
+      const checked = await memo.getAttribute("aria-checked");
+      for (let i = 0; i < 2; i++) {
+        await page.mouse.click(at.x + (part === "印" ? 20 : 150), at.y + at.height / 2);
+        await frame(page);
+        await expect(target, `${part}、高さ ${height}`).toHaveAttribute("aria-selected", "true");
+        expect((await target.boundingBox())?.y, `${part}、高さ ${height}`).toBeCloseTo(at.y, 0);
+      }
+      await expect(memo).toHaveAttribute("aria-checked", checked ?? "");
+    }
+});
 
 test("右の欄が低いときは、欄だけがスクロールし、一覧はつぶれない", async ({ workspace, page }) => {
   const root = await openPlace(workspace, page, "compare", "en");
