@@ -122,22 +122,34 @@ const files = (folder: string): string[] =>
     .filter((f) => f.endsWith(".kasasagi.json"))
     .map((f) => join(folder, f));
 const accepted = (database: Model["database"], list: [string, Partial<Model>][]) =>
-  list.map(([, part]) => {
+  list.map(([title, part]): [string, Model] => {
     const views = part.views ?? [];
     const formatVersion = formatVersionOf(database, views.length > 0);
-    return parseModel(JSON.stringify({ ...emptyModel("x", database), ...part, formatVersion }));
+    return [
+      `${database}: ${title}`,
+      parseModel(JSON.stringify({ ...emptyModel("x", database), ...part, formatVersion })),
+    ];
   });
-/** 例と、テストで使うモデルの全部 */
-const SAMPLES: [title: string, models: Model[]][] = [
+const numbered = (title: string, models: Model[]) =>
+  models.map((m, i): [string, Model] => [`${title} ${i + 1}`, m]);
+/** 例と、テストで使うモデルの全部。まとめて 1 件にすると、見本が増えるほど時間切れに近づくので、1 つずつ分ける */
+const SAMPLES: [title: string, model: Model][] = [
   ...["examples", "test/frozen", "test/package"]
     .flatMap(files)
-    .map((f): [string, Model[]] => [relative(".", f), [parseModel(readFileSync(f, "utf8"))]]),
-  ["postgresql", [trickyModel(), cyclicModel(), builtinNamesModel(), postgresqlViews()]],
-  ["mysql", [trickyMysql(), mysqlViews(forMysql), ...accepted("mysql", MYSQL)]],
-  ["mariadb", [trickyMariadb(), mysqlViews(forMariadb), ...accepted("mariadb", MARIADB)]],
-  ["sqlite", [trickySqlite(), sqliteViews(), ...accepted("sqlite", SQLITE)]],
-  ["bigquery", [trickyBigQuery(), bigqueryViews(), ...accepted("bigquery", BIGQUERY)]],
-  ["作ったもの", [1, 2, 3].flatMap((s) => [generateModel(20, s), withViews(generateModel(12, s), 6, s)])],
+    .map((f): [string, Model] => [relative(".", f), parseModel(readFileSync(f, "utf8"))]),
+  ...numbered("postgresql", [trickyModel(), cyclicModel(), builtinNamesModel(), postgresqlViews()]),
+  ...numbered("mysql", [trickyMysql(), mysqlViews(forMysql)]),
+  ...accepted("mysql", MYSQL),
+  ...numbered("mariadb", [trickyMariadb(), mysqlViews(forMariadb)]),
+  ...accepted("mariadb", MARIADB),
+  ...numbered("sqlite", [trickySqlite(), sqliteViews()]),
+  ...accepted("sqlite", SQLITE),
+  ...numbered("bigquery", [trickyBigQuery(), bigqueryViews()]),
+  ...accepted("bigquery", BIGQUERY),
+  ...numbered(
+    "作ったもの",
+    [1, 2, 3].flatMap((s) => [generateModel(20, s), withViews(generateModel(12, s), 6, s)]),
+  ),
 ];
 
 const reversed = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).reverse()) as T;
@@ -211,7 +223,7 @@ async function savedOnScreen(path: string): Promise<string> {
 
 describe("結果は、画面の保存と 1 バイトも違わない", () => {
   test("例とテスト用のモデルは、5 種類の DB とビューを含む", () => {
-    const all = SAMPLES.flatMap(([, models]) => models);
+    const all = SAMPLES.map(([, model]) => model);
     for (const database of DATABASES)
       for (const views of [true, false])
         expect(
@@ -221,30 +233,28 @@ describe("結果は、画面の保存と 1 バイトも違わない", () => {
     expect(all.length).toBeGreaterThan(140);
   });
 
-  test.each(SAMPLES)("%s", async (_title, models) => {
-    for (const model of models) {
-      const messy = scrambled(model);
-      for (const [title, given] of [
-        ["並びと書き方が違う", messy],
-        ["BOM", `\ufeff${messy}`],
-        ["CRLF", messy.replaceAll("\n", "\r\n")],
-        ["1 行", untidy(JSON.parse(messy))],
-        ["整っているが BOM がある", `\ufeff${serializeModel(model)}`],
-        ["終わりの改行がない", serializeModel(model).trimEnd()],
-      ] as const) {
-        const path = save(given);
-        expect(await command("format", path), title).toEqual({
-          ...{ code: 0, err: "" },
-          out: "m.kasasagi.json: 整えました\n",
-        });
-        const text = readFileSync(path, "utf8");
-        expect(text, title).toBe(await savedOnScreen(save(given, "screen.kasasagi.json")));
-        expect(text, title).toBe(serializeModel(model));
-        expect(contentOf(text), title).toEqual(contentOf(given));
-        // 2 回目は、書かない
-        const again = await expectUntouched(path, () => command("format", path));
-        expect(again).toEqual({ code: 0, out: "m.kasasagi.json: 整っています\n", err: "" });
-      }
+  test.each(SAMPLES)("%s", async (_title, model) => {
+    const messy = scrambled(model);
+    for (const [title, given] of [
+      ["並びと書き方が違う", messy],
+      ["BOM", `\ufeff${messy}`],
+      ["CRLF", messy.replaceAll("\n", "\r\n")],
+      ["1 行", untidy(JSON.parse(messy))],
+      ["整っているが BOM がある", `\ufeff${serializeModel(model)}`],
+      ["終わりの改行がない", serializeModel(model).trimEnd()],
+    ] as const) {
+      const path = save(given);
+      expect(await command("format", path), title).toEqual({
+        ...{ code: 0, err: "" },
+        out: "m.kasasagi.json: 整えました\n",
+      });
+      const text = readFileSync(path, "utf8");
+      expect(text, title).toBe(await savedOnScreen(save(given, "screen.kasasagi.json")));
+      expect(text, title).toBe(serializeModel(model));
+      expect(contentOf(text), title).toEqual(contentOf(given));
+      // 2 回目は、書かない
+      const again = await expectUntouched(path, () => command("format", path));
+      expect(again).toEqual({ code: 0, out: "m.kasasagi.json: 整っています\n", err: "" });
     }
   });
 
