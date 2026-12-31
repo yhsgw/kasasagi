@@ -1,10 +1,11 @@
 // 反映したほかの変更のうち、まだ確認していないものの印と一覧。印は、一覧を閉じていても付けておく。
-import { useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { countItems } from "../../core/changes.ts";
 import type { Ignored, Other } from "../../core/compare/evaluate.ts";
 import { type Mark, marksOf } from "../../core/compare/listing.ts";
+import type { Pairing } from "../../core/compare/renames.ts";
 import type { Model } from "../../core/model.ts";
-import { placeReturned, type Remaining, returnMoved } from "../../core/outside.ts";
+import { placeReturned, type Remaining, remainingOf, returnMoved } from "../../core/outside.ts";
 import { type Message, message, type Text } from "../../i18n/message.ts";
 import { useText } from "../text.tsx";
 import type { Doc } from "../useDocument.ts";
@@ -39,7 +40,14 @@ export function OutsideReview(props: {
     (): Other => ({ model: target, skipped: [], theirs, checked: base }),
     [target, theirs, base],
   );
-  const state = useComparison(mine, other, doc, NOTHING_IGNORED, base);
+  const { left } = unchecked;
+  // 改名と決めた組があれば、組にしたものの中でも、ほかの変更と自分の編集を分ける
+  const targetFor = useCallback(
+    (pairs: readonly Pairing[]) =>
+      pairs.length === 0 ? target : (remainingOf(left, mine, pairs)?.target ?? target),
+    [left, mine, target],
+  );
+  const state = useComparison(mine, other, doc, NOTHING_IGNORED, base, targetFor);
   const { report } = state;
   const adoption = useAdoption(state.plan, report);
 
@@ -48,6 +56,13 @@ export function OutsideReview(props: {
   useEffect(() => () => onMarks(undefined), [onMarks]);
 
   if (!props.open) return null;
+  /** 名前まで戻してから、場所を決める */
+  const revert = (name: Message, done: Message, change: (model: Model) => Model) => {
+    const renames = state.plan?.renames;
+    return props.onRevert(name, done, (m) =>
+      placeReturned(change(m), base, mine, renames && { moves: left.moves, renames }),
+    );
+  };
   const returnPlaces = () => {
     const count = moved.length;
     props.onRevert(message("revert.placesName", { count }), message("revert.placesDone", { count }), (m) =>
@@ -100,8 +115,8 @@ export function OutsideReview(props: {
                 report={report}
                 mine={mine}
                 waiting={state.stale}
-                onAdopt={props.onRevert}
-                place={(m) => placeReturned(m, base, mine)}
+                onAdopt={revert}
+                place={(m) => m}
                 onDone={state.renamed}
                 onClosed={focus}
               />

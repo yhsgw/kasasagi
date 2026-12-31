@@ -29,6 +29,8 @@ const NOT_RECORDED: Reviews = { fileName: "", revision: null, reviewed: [] };
 interface Compared {
   mine: Model;
   other: Other;
+  /** 渡された相手。other の内容は、決めた組に合わせて変わることがある */
+  asked: Other;
   renames: Renames;
   found: Comparison;
   reviews: Reviews;
@@ -63,6 +65,7 @@ export interface ComparisonState {
 /**
  * baseline は、編集の記録から改名を求める、もとのモデル。
  * 相手がほかで保存されたファイルのときは、最後に保存した自分を渡す。
+ * targetFor は、決めた組に合わせて、相手の内容の一部を変えるとき。名前は変えない
  */
 export function useComparison(
   mine: Model,
@@ -70,6 +73,7 @@ export function useComparison(
   file: Target & { fileName: string },
   ignore: readonly Ignored[],
   baseline?: Model,
+  targetFor?: (pairings: readonly Pairing[]) => Model,
 ): ComparisonState {
   const { id, place, fileName } = file;
   const target = useMemo(() => ({ id, place }), [id, place]);
@@ -112,13 +116,14 @@ export function useComparison(
         const renames = isHistory(other.theirs)
           ? renamesBetween(mine, other.model)
           : renamesFrom([...known, ...pairings], mine, other.model);
-        const found = compareWith(mine, other, renames);
+        const against = targetFor ? { ...other, model: targetFor(pairings) } : other;
+        const found = compareWith(mine, against, renames);
         const byId = new Map(records.reviewed.map((r) => [r.id, r.fingerprint]));
         const recorded = itemsIn(found).filter((i) => byId.has(i.id));
         const same = await Promise.all(recorded.map(async (i) => (await fingerprint(i)) === byId.get(i.id)));
         if (stopped) return;
         const matched = new Set(recorded.filter((_, i) => same[i]).map((i) => i.id));
-        setCompared({ mine, other, renames, found, reviews: records, matched });
+        setCompared({ mine, other: against, asked: other, renames, found, reviews: records, matched });
         setProblem(undefined);
         last.current = { mine, other };
       } catch (e) {
@@ -132,11 +137,11 @@ export function useComparison(
       stopped = true;
       clearTimeout(timer);
     };
-  }, [mine, other, baseline, records, pairings]);
+  }, [mine, other, baseline, targetFor, records, pairings]);
 
   const report = useMemo(() => {
     if (!compared) return undefined;
-    const { reviews, ...rest } = compared;
+    const { reviews, asked: _, ...rest } = compared;
     const found = judge({
       ...rest,
       file: fileName,
@@ -196,7 +201,7 @@ export function useComparison(
   return {
     report,
     problem,
-    stale: compared !== undefined && (compared.mine !== mine || compared.other !== other),
+    stale: compared !== undefined && (compared.mine !== mine || compared.asked !== other),
     plan,
     pairings,
     renamed,

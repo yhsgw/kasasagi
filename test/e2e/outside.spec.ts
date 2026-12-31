@@ -459,6 +459,75 @@ test.describe("選んで戻す", () => {
     expect(await workspace.read()).toBe(exampleText);
   });
 
+  test("改名として扱うと、あとで書いたコメントは残り、名前と一緒に、図の位置も戻る", async ({
+    workspace,
+    page,
+  }) => {
+    await openOrders(workspace, page);
+    // 位置を書かずに、名前と論理名を変える
+    const renamed = renameTable(patch(shop, "orders", { logicalName: "購入" }), "orders", "purchases");
+    const { purchases: _, ...layout } = renamed.layout;
+    await writeFile(workspace.path, serializeModel({ ...renamed, layout }));
+    await workspace.table("purchases").click({ position: { x: 40, y: 10 } });
+    await field(page, "テーブルのコメント").fill("自分のコメント");
+    await page.keyboard.press("Tab");
+    await expect(status(page)).toHaveText("未保存の変更あり");
+
+    await button(bar(page), "変わった所を見る").click();
+    await button(page, "編集欄を閉じる").click();
+    await row(page, /改名かもしれない/).click();
+    await button(review(page), "改名として扱う").click();
+    // やめると、消えて増えたものに戻る。もう一度、改名として扱う
+    await row(page, /名前を orders から purchases に変えました/).click();
+    await button(review(page), "改名をやめる").click();
+    await row(page, /改名かもしれない/).click();
+    await button(review(page), "改名として扱う").click();
+    // 前の内容にも、自分のコメントが入る
+    await choose(page, /前 注文\\n自分のコメント、今 購入\\n自分のコメント/);
+    await choose(page, /名前を orders から purchases に変えました/);
+    await button(review(page), "選んだ 2 件を戻す").click();
+    await expect(workspace.table("orders")).toContainText("注文");
+    await expect(review(page)).toHaveCount(0);
+    await expect(bar(page)).toHaveCount(0);
+
+    // 取り消してもやり直しても、知らせと内容が合う
+    await button(page.getByRole("banner"), "元に戻す").click();
+    await expect(workspace.table("purchases")).toContainText("購入");
+    await expect(bar(page).getByRole("listitem")).toHaveText([
+      "削除: 注文",
+      "追加: 購入",
+      "リレーション 2 本",
+    ]);
+    await button(page, "やり直す").click();
+    await expect(workspace.table("orders")).toContainText("注文");
+    await expect(bar(page)).toHaveCount(0);
+    await workspace.save();
+    expect(await fileOf(workspace)).toEqual(patch(shop, "orders", { comment: "自分のコメント" }));
+  });
+
+  test("ほかで消えて、別の位置に作り直されたテーブルも、位置の変化を知らせる", async ({
+    workspace,
+    page,
+  }) => {
+    await workspace.open(exampleText);
+    await expect(workspace.table("orders")).toBeVisible();
+    await writeFile(
+      workspace.path,
+      text((m) => deleteItem(m, "orders")),
+    );
+    await expect(workspace.table("orders")).toHaveCount(0);
+    await writeFile(
+      workspace.path,
+      text((m) => ({ ...m, layout: { ...m.layout, orders: { x: 520, y: 300 } } })),
+    );
+    await expect(bar(page).getByRole("listitem")).toHaveText(["図の位置: 1 テーブル"]);
+    await button(bar(page), "変わった所を見る").click();
+    await button(review(page), "位置を戻す").click();
+    await expect(bar(page)).toHaveCount(0);
+    await workspace.save();
+    expect(await workspace.read()).toBe(exampleText);
+  });
+
   test("型ドメインを戻すと、使うカラムにも効く", async ({ workspace, page }) => {
     await workspace.open(exampleText);
     await expect(workspace.table("orders")).toBeVisible();

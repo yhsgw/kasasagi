@@ -4,6 +4,7 @@
 import { logRenames } from "../edit.ts";
 import { itemsOf, type Model } from "../model.ts";
 import type { Renames } from "./diff.ts";
+import { type Pairing, pairingsOf, renamesFrom } from "./renames.ts";
 
 export interface Entry {
   id: number;
@@ -67,20 +68,53 @@ export function follow(model: Model, change: (model: Model) => Model): Model {
   return result;
 }
 
+/** 番号は違っても、同じものとみなすもの。新しい番号から、前の番号を引く。カラムの番号も入る */
+export type Same = ReadonlyMap<number, number>;
+
+/**
+ * 消えたあとに別の番号で現れたものを、前のものと組にする。同じ名前のものと、利用者が改名と決めたもの。
+ * known は、すでに組にしたもの。前のものが now にまだあれば、組にしない
+ */
+export function sameBetween(now: Model, before: Model, pairs: readonly Pairing[], known?: Same): Same {
+  const [current, old] = [numbersOf(now), numbersOf(before)];
+  const shared = new Set(old.values());
+  // 別の番号のものがなければ、組にするものもない。編集のたびに呼ぶので、先に確かめる
+  if ([...current.values()].every((entry) => shared.has(entry))) return known ?? new Map();
+  const same = new Map(known);
+  const renames = renamesFrom([...pairingsOf(renamesBetween(now, before, known)), ...pairs], now, before);
+  type Ids = readonly (readonly [string, number])[];
+  const join = (ids: Ids, earlier: ReadonlyMap<string, number>, names?: ReadonlyMap<string, string>) => {
+    const taken = new Set([...earlier.values()]);
+    const alive = new Set(ids.map(([, id]) => same.get(id) ?? id));
+    for (const [name, id] of ids) {
+      const was = earlier.get(names?.get(name) ?? name);
+      if (was !== undefined && !taken.has(id) && !same.has(id) && !alive.has(was)) same.set(id, was);
+    }
+  };
+  const idsOf = (entries: Entries): Ids => [...entries].map(([name, { id }]) => [name, id]);
+  join(idsOf(current), new Map(idsOf(old)), renames.tables);
+  const byId = new Map([...old.values()].map((entry) => [entry.id, entry]));
+  for (const [name, entry] of current) {
+    const was = byId.get(same.get(entry.id) ?? entry.id);
+    if (was && was !== entry) join([...entry.columns], was.columns, renames.columns.get(name));
+  }
+  return same;
+}
+
 /** before から now までの間に、名前の変わったもの。どちらも、開いている間のモデル */
-export function renamesBetween(now: Model, before: Model): Renames {
+export function renamesBetween(now: Model, before: Model, same?: Same): Renames {
   const tables = new Map<string, string>();
   const columns = new Map<string, Map<string, string>>();
   const [current, old] = [entriesOf.get(now), entriesOf.get(before)];
   if (!current || !old || current === old) return { tables, columns };
   const byId = new Map([...old].map(([name, entry]) => [entry.id, { name, entry }]));
   for (const [name, entry] of current) {
-    const was = byId.get(entry.id);
+    const was = byId.get(same?.get(entry.id) ?? entry.id);
     if (!was || (was.name === name && was.entry === entry)) continue;
     if (was.name !== name) tables.set(name, was.name);
     const names = new Map([...was.entry.columns].map(([column, id]) => [id, column]));
     const changed = [...entry.columns].flatMap(([column, id]): [string, string][] => {
-      const from = names.get(id);
+      const from = names.get(same?.get(id) ?? id);
       return from === undefined || from === column ? [] : [[column, from]];
     });
     if (changed.length > 0) columns.set(name, new Map(changed));
