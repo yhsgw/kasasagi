@@ -441,6 +441,8 @@ function anyDesign(rand: () => number, database: Database): Model {
 }
 const TIMES = Number(process.env.ADOPT_TIMES ?? 40) * 10;
 const FROM = Number(process.env.ADOPT_SEED ?? 1);
+/** 混んだ環境でも時間切れにならないよう、種を 2 つに分ける */
+const PARTS = DATABASES.flatMap((database) => [0, 1].map((part) => [database, part + 1, part] as const));
 
 /** 参照先がキーでないという、設計の検査のエラーがあるリレーション */
 const broken = (m: Model): string[] =>
@@ -464,11 +466,11 @@ function needless(p: Plan, asked: readonly string[], ids: ReadonlySet<string>): 
   });
 }
 
-test.each(DATABASES)(
-  "どれを選んでも、参照先がキーでないリレーションを新しく作らない: %s",
-  async (database) => {
+test.each(PARTS)(
+  "どれを選んでも、参照先がキーでないリレーションを新しく作らない: %s %i",
+  async (database, _, part) => {
     let [chosen, together, alone] = [0, 0, 0];
-    await withSeeds(FROM, TIMES, (rand) => {
+    await withSeeds(FROM + (part * TIMES) / 2, TIMES / 2, (rand) => {
       const mine = validDesign(rand, database);
       const theirs = rand() < 0.8 ? validDesign(rand, database) : anyDesign(rand, database);
       const p = planAll(mine, otherOf(theirs, rand() < 0.5 ? "database" : "model"), NO_RENAMES);
@@ -494,17 +496,17 @@ test.each(DATABASES)(
       }
       chosen += asked.length;
     });
-    expect(chosen).toBeGreaterThan(TIMES / 2);
+    expect(chosen).toBeGreaterThan(TIMES / 4);
     expect(together).toBeGreaterThan(0);
     expect(alone).toBeGreaterThan(0);
   },
 );
 
-test.each(DATABASES)(
-  "ほかの変更をどれだけ戻しても、参照先のキーがなくならず、余分に戻さない: %s",
-  async (database) => {
+test.each(PARTS)(
+  "ほかの変更をどれだけ戻しても、参照先のキーがなくならず、余分に戻さない: %s %i",
+  async (database, _, part) => {
     let [reverted, more] = [0, 0];
-    await withSeeds(FROM, TIMES / 2, (rand) => {
+    await withSeeds(FROM + (part * TIMES) / 4, TIMES / 4, (rand) => {
       /** 一部だけを、別の設計のものに変える */
       const change = (m: Model): Model => {
         for (;;) {
@@ -532,7 +534,7 @@ test.each(DATABASES)(
       reverted++;
       if (ids.size > asked.length) more++;
     });
-    expect(reverted).toBeGreaterThan(TIMES / 10);
+    expect(reverted).toBeGreaterThan(TIMES / 20);
     expect(more).toBeGreaterThan(0);
   },
 );
