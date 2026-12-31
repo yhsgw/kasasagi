@@ -510,7 +510,7 @@ class Adopter {
         if (d.op === "rename") to = { ...to, name: d.theirs as string };
         else if (d.field === "childCardinality") to = { ...to, childCardinality: d.theirs as Cardinality };
         else if (d.op === "change") {
-          const theirs = this.relationOf(d, after);
+          const theirs = this.relationOf(d, next);
           const { onDelete, onUpdate } = theirs;
           to = { ...to, ...this.sides.endsOf(theirs), onDelete, onUpdate };
         }
@@ -560,20 +560,19 @@ class Adopter {
     return list;
   }
   /** リレーションの違いの相手側。人が変えた参照先のキーを一緒に消すなら、確認したときの内容にする */
-  private relationOf(d: Difference, after: ReadonlyMap<string, Table> | undefined): Relation {
+  private relationOf(d: Difference, next: Model): Relation {
     const theirs = this.theirsOf(d) as Relation;
     const before = this.sides.earlierParent(d);
     if (!before) return theirs;
     const { mine } = this.plan;
-    const hasKey = (parent: Table | undefined, columns: readonly string[]) =>
-      parent !== undefined && hasParentKey(mine.database, parent, columns);
-    const { table, columns } = this.sides.endsOf(theirs).parent;
-    const old = mine.tables.find((t) => t.name === table);
+    const hasKey = (model: Model, { table, columns }: Relation["parent"]) => {
+      const parent = model.tables.find((t) => t.name === table);
+      return parent !== undefined && hasParentKey(model, parent, columns);
+    };
+    const { parent } = this.sides.endsOf(theirs);
     // 初めからキーでなかったのなら、人がまだ作っていないだけなので、そのまま残す
-    const loses = hasKey(old, columns) && !hasKey(after?.get(table), columns);
-    return loses && hasKey(after?.get(before.table), before.columns)
-      ? (this.sides.checkedOf(d) as Relation)
-      : theirs;
+    const loses = hasKey(mine, parent) && !hasKey(next, parent);
+    return loses && hasKey(next, before) ? (this.sides.checkedOf(d) as Relation) : theirs;
   }
   /** 違いの相手側。人の編集を残した所が、一緒に消すものを使っていれば、確認したときの内容にする */
   private theirsOf(d: Difference): unknown {

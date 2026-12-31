@@ -681,7 +681,7 @@ function mustReorder(m: Model, r: Relation, mine: Model, old: Relation): boolean
 }
 const isSameRelation = (a: Relation, b: Relation): boolean => relationKey(a) === relationKey(b);
 const canRefer = (m: Model, r: Relation): boolean =>
-  hasParentKey(m.database, m.tables.find((t) => t.name === r.parent.table) as Table, r.parent.columns);
+  hasParentKey(m, m.tables.find((t) => t.name === r.parent.table) as Table, r.parent.columns);
 
 /**
  * MySQL と MariaDB は、外部キーのカラムに自動でインデックスを作るので、その違いは、両方に外部キーがある間は出ない。

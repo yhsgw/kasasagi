@@ -303,7 +303,7 @@ describe("DB ごとの、参照先になれるキー", () => {
   });
 
   test.each(["mysql", "mariadb"] as const)(
-    "モデルに書いていない、serial に付くユニーク制約は、残るキーに数えない: %s",
+    "モデルに書いていない、serial に付くユニーク制約も、残るキーに数える: %s",
     (database) => {
       const typed = (m: Model, more: Partial<Model["tables"][number]["columns"][number]>): Model =>
         patchTable("p", (t) => ({ columns: t.columns.map((c, i) => (i === 0 ? { ...c, ...more } : c)) }))(m);
@@ -319,13 +319,13 @@ describe("DB ごとの、参照先になれるキー", () => {
         type: "bigint unsigned",
         identity: "byDefault",
       });
-      expect(together(child(mine), child(theirs), PK)).toEqual([PK, F]);
-      // 同じ名前の、ユニークでないインデックスに変わっていても、同じ
+      expect(together(child(mine), child(theirs), PK)).toEqual([PK]);
+      // 相手で、同じ名前の、ユニークでないインデックスに変わっていれば、そのキーもなくす違いを選んだときだけ、一緒に選ぶ
       const plain = patchTable("p", () => ({
         uniques: undefined,
         indexes: [{ name: "k", columns: [{ name: "a" }] }],
       }))(theirs);
-      expect(together(child(mine), child(plain), PK)).toEqual([PK, F]);
+      expect(together(child(mine), child(plain), PK)).toEqual([PK]);
     },
   );
 });
