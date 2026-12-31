@@ -2,7 +2,7 @@
 import { message } from "../../../i18n/message.ts";
 import { MYSQL_QUERY } from "../../sql/syntaxes.ts";
 import type { Dialect } from "../dialect.ts";
-import { checkDesign } from "./check.ts";
+import { checkDesign, isOutOfOrder } from "./check.ts";
 import { generateDdl } from "./ddl.ts";
 import { MYSQL, type Product } from "./product.ts";
 import { QUERY } from "./query.ts";
@@ -93,6 +93,7 @@ export const familyDialect = (
   typeProblem,
   generateDdl: (model) => generateDdl(model, product),
   findIssues: (model) => checkDesign(model, product),
+  isOutOfOrder: (model, relation) => isOutOfOrder(model, relation, product),
   typeError: (type) => typeError(type, product),
   referenceType,
 });

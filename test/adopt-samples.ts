@@ -9,7 +9,7 @@ import { follow, renamesBetween, startLineage } from "../src/core/compare/lineag
 import { type Pairing, renamesFrom } from "../src/core/compare/renames.ts";
 import type { Skipped } from "../src/core/dialects/dialect.ts";
 import { dialectOf } from "../src/core/dialects/index.ts";
-import { atMostOne, uniqueKeys } from "../src/core/dialects/keys.ts";
+import { atMostOne, isReferable, uniqueKeys } from "../src/core/dialects/keys.ts";
 import { defaultPrimaryKeyName } from "../src/core/dialects/postgresql/check.ts";
 import * as edit from "../src/core/edit.ts";
 import { EditError } from "../src/core/edit.ts";
@@ -24,6 +24,7 @@ import {
   itemsOf,
   type Model,
   own,
+  type Relation,
   relationKey,
   resolveType,
   type Table,
@@ -587,8 +588,14 @@ export function expectAdopted(plan: Plan, pairings: readonly Pairing[], chosen: 
     expect(changed).toEqual([]);
   }
   expectKept(plan, model, ds);
+  // どちらの側でも作れる外部キーは、一部だけを取り入れても、キーと並びが食い違わない
+  if ([mine, other.model].every((m) => m.relations.every((r) => canRefer(m, r) && !isOutOfOrder(m, r))))
+    expect(model.relations.filter((r) => isOutOfOrder(model, r)).map(relationKey)).toEqual([]);
   return model;
 }
+const isOutOfOrder = (m: Model, r: Relation): boolean => dialectOf(m).isOutOfOrder?.(m, r) === true;
+const canRefer = (m: Model, r: Relation): boolean =>
+  isReferable(m.tables.find((t) => t.name === r.parent.table) as Table, r.parent.columns);
 
 /**
  * MySQL と MariaDB は、外部キーのカラムに自動でインデックスを作るので、その違いは、両方に外部キーがある間は出ない。

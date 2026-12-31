@@ -1,6 +1,6 @@
 // モデルの基本。メモリ上の形は、ファイルの形(schema.ts)と同じにしている。
 import { type Message, message } from "../i18n/message.ts";
-import type { Column, Model, Relation, Table, View } from "./schema.ts";
+import type { Column, Index, Model, Relation, Table, Unique, View } from "./schema.ts";
 
 export type {
   Column,
@@ -133,6 +133,9 @@ export function emptyModel(name: string, database: Database = "postgresql"): Mod
 export type Item = Table | View;
 export const isView = (item: Item): item is View => "sql" in item;
 export const itemsOf = (model: Pick<Model, "tables" | "views">): Item[] => [...model.tables, ...model.views];
+
+/** ユニーク制約ではなく、インデックスか */
+export const isIndex = (key: Unique | Index): key is Index => typeof key.columns[0] !== "string";
 
 export type ViewKind = "view" | "materializedView";
 /** ビューの種類。テーブルなら undefined */

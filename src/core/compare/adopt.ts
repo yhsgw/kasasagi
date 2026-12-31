@@ -2,7 +2,7 @@
 
 import { message } from "../../i18n/message.ts";
 import { dialectOf } from "../dialects/index.ts";
-import { atMostOne, uniqueKeys } from "../dialects/keys.ts";
+import { atMostOne } from "../dialects/keys.ts";
 import { defaultPrimaryKeyName } from "../dialects/postgresql/check.ts";
 import { EditError, renameColumn, renameTable, renameView, renameViewColumn } from "../edit.ts";
 import { integrityIssues } from "../integrity.ts";
@@ -12,6 +12,7 @@ import {
   type Domain,
   type Index,
   type Item,
+  isIndex,
   isView,
   MATERIALIZED_ONLY,
   type Model,
@@ -25,7 +26,7 @@ import {
   type View,
 } from "../model.ts";
 import { namesColumn, sourcesOf, targetFinder } from "../views.ts";
-import { columnsIn, isFromDatabase, type Plan, Sides } from "./choose.ts";
+import { columnsIn, inTheirOrder, isFromDatabase, type Plan, Sides } from "./choose.ts";
 import { type Difference, idName, impliedRequired, partitionWith } from "./diff.ts";
 import { comparedType } from "./types.ts";
 
@@ -486,41 +487,21 @@ class Adopter {
         else if (d.field === "childCardinality") to = { ...to, childCardinality: d.theirs as Cardinality };
         else if (d.op === "change") {
           const { onDelete, onUpdate } = d.theirs as Relation;
-          to = { ...to, ...this.ends(d.theirs as Relation), onDelete, onUpdate };
+          to = { ...to, ...this.sides.endsOf(d.theirs as Relation), onDelete, onUpdate };
         }
       }
       const [old, now] = [before?.get(r.child.table), after?.get(to.child.table)];
-      if (touched(to.parent.table)) to = this.inTheirOrder(to, after?.get(to.parent.table));
+      if (touched(to.parent.table)) to = inTheirOrder(to, after?.get(to.parent.table), this.sides);
       result.push(old && now ? this.limited(to, atMostOne(old, r.child.columns), now, r.name) : to);
     }
     for (const d of this.chosen) {
       if (d.object !== "relation" || d.op !== "add") continue;
       const r = d.theirs as Relation;
-      const to = { ...r, ...this.ends(r) };
+      const to = { ...r, ...this.sides.endsOf(r) };
       const child = after?.get(to.child.table);
       result.push(child ? this.limited(to, !r.childCardinality.endsWith("n"), child) : to);
     }
     return result;
-  }
-  private ends(r: Relation): Pick<Relation, "parent" | "child"> {
-    const end = ({ table, columns }: Relation["child"]) => {
-      const name = this.sides.itemOf(table);
-      return { table: name, columns: columns.map((c) => this.sides.columnOf(name, c)) };
-    };
-    return { parent: end(r.parent), child: end(r.child) };
-  }
-  /**
-   * 参照先のキーの並びが変わって、同じ並びのキーがなくなったら、相手の並びにそろえる。
-   * カラムの組は同じで意味は変わらないので、違いには出ていない。そのままだと、DB によっては作れなくなる
-   */
-  private inTheirOrder(r: Relation, parent: Table | undefined): Relation {
-    if (r.parent.columns.length < 2 || !parent) return r;
-    const wanted = r.parent.columns.join("\n");
-    if (uniqueKeys(parent).some((k) => k.join("\n") === wanted)) return r;
-    const pairs = ({ parent: p, child: c }: Pick<Relation, "parent" | "child">) =>
-      JSON.stringify([p.table, c.table, p.columns.map((n, i) => `${n}\n${c.columns[i]}`).sort()]);
-    const same = this.plan.other.model.relations.map((x) => this.ends(x)).find((x) => pairs(x) === pairs(r));
-    return same ? { ...r, ...same } : r;
   }
   /** 多重度の上限を、子のカラムが重複できるかに合わせる。下限と、重複できるかが変わらないものは、そのまま */
   private limited(r: Relation, was: boolean, child: Table, tell?: string): Relation {
@@ -586,7 +567,6 @@ class Adopter {
   }
 }
 
-const isIndex = (key: Unique | Index): key is Index => typeof key.columns[0] !== "string";
 const asUnique = (i: Index): Unique | Index =>
   i.columns.some((c) => c.order === "desc") ? i : { name: i.name, columns: i.columns.map((c) => c.name) };
 const named = (key: PrimaryKey, name: string | undefined): PrimaryKey => ({

@@ -1,7 +1,7 @@
 // DB の種類ごとに差し替える部品の形。画面とサーバーは、この形だけを通して使う。
 import type { Message, Text } from "../../i18n/message.ts";
 import type { FoundIssue } from "../issue.ts";
-import type { Column, Identity, Model, ReferentialAction, Table } from "../model.ts";
+import type { Column, Identity, Model, ReferentialAction, Relation, Table } from "../model.ts";
 import type { QuerySyntax } from "../sql/query.ts";
 import type { Detail, NoteCode } from "./notes.ts";
 
@@ -117,6 +117,8 @@ export interface Dialect {
   generateDdl(model: Model): string;
   /** 設計の誤りを、DDL を流す前に見つける */
   findIssues(model: Model): FoundIssue[];
+  /** 参照先のキーとカラムの並びが違うので、外部キーを作れないか。並びを問わない DB では省く */
+  isOutOfOrder?(model: Model, relation: Relation): boolean;
   /** 型の書き方として受け付けられないときに理由を返す */
   typeProblem(type: string): Message | undefined;
   /** DDL が失敗する型の誤り */
