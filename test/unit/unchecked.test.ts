@@ -819,6 +819,28 @@ describe("1 つの行に、ほかの変更と自分の編集がある", () => {
     }
   });
 
+  test("自分が足したカラムを戻すと、前の内容に要る、自分が消したカラムも戻る", () => {
+    const s = new Screen()
+      .outside(patchRelation({ onDelete: "cascade" }))
+      .edit((m) => {
+        const moved = patchRelation({ child: { table: "orders", columns: ["column_1"] } })(
+          addColumn(m, "orders"),
+        );
+        return deleteColumn(moved, "orders", "customer_id");
+      })
+      .revert((id) => id === "column:orders.column_1");
+    expect(s.present.relations).toEqual(shop.relations);
+    expect(
+      tableOf(s.present, "orders")
+        .columns.map((c) => c.name)
+        .sort(),
+    ).toEqual(
+      tableOf(shop, "orders")
+        .columns.map((c) => c.name)
+        .sort(),
+    );
+  });
+
   test("自分が足したテーブルを一緒に戻すなら、それを参照するリレーションも、もとに戻す", () => {
     const extra = { name: "zz", columns: [{ name: "id", type: "bigint" }], primaryKey: { columns: ["id"] } };
     const s = new Screen()

@@ -885,6 +885,11 @@ describe.each(["mysql", "mariadb"] as const)("複合キーの並び: %s", (datab
     expect(after.tables).toEqual(here.tables);
   });
 
+  test("並びの違いではなく、参照先のキーがなくなるだけなら、これまでどおり 1 つだけ選べる", () => {
+    const p = plan(mine, composite({ primaryKey: { columns: ["a"] } }, undefined));
+    expect([...pick(p, "primaryKey:p")]).toEqual(["primaryKey:p"]);
+  });
+
   test("並びに関わらないものは、これまでどおり、1 つだけ選べる", () => {
     // 主キーがほかの並びになっても、参照している並びのユニーク制約が残る
     const here = composite({ ...key("ab"), ...unique("ba") }, ["yx", "ba"]);
