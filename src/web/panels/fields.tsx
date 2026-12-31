@@ -1,5 +1,6 @@
 // 編集パネルで共通に使う部品。
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import type { Column, Table } from "../../core/model.ts";
 import type { Text } from "../../i18n/message.ts";
 import { useText } from "../text.tsx";
 
@@ -92,6 +93,36 @@ export function TextField(props: TextFieldProps) {
         </span>
       )}
     </>
+  );
+}
+
+/** 主キーのカラムは、いつも必須 */
+export const isKeyColumn = (table: Table, column: Column | undefined): boolean =>
+  column !== undefined && table.primaryKey?.columns.includes(column.name) === true;
+
+/** カラムの「必須」。主キーのカラムでは変えられない */
+export function NotNullBox(props: {
+  label: string;
+  table: Table;
+  /** なければ、入力用の空の行 */
+  column: Column | undefined;
+  /** 表の中での列の名前。行の移動で使う */
+  cell?: string;
+  /** 説明の要素の id */
+  describedBy?: string | undefined;
+  onChange(patch: Pick<Column, "notNull">): void;
+}) {
+  const key = isKeyColumn(props.table, props.column);
+  return (
+    <input
+      type="checkbox"
+      data-cell={props.cell}
+      aria-label={props.label}
+      aria-describedby={props.describedBy}
+      checked={key || props.column?.notNull === true}
+      disabled={key}
+      onChange={(e) => props.onChange({ notNull: e.target.checked || undefined })}
+    />
   );
 }
 

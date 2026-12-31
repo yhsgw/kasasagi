@@ -248,8 +248,10 @@ Drag the circle at the top right of the parent table to the child table to open 
 
 - For the child columns, create new ones or choose existing ones.
 - On the “Relationships” tab of the table editor, click the name of the other table to go to it.
-- Select a line to edit the constraint name, the cardinality, and what `ON DELETE` and `ON UPDATE` do.
-- Whether a parent is required is determined by “Not null” on the child columns.
+- Select a line to edit the constraint name, the cardinality, what `ON DELETE` and `ON UPDATE` do, and “Not null” on the child columns.
+- Whether a parent is required is determined by “Not null” on the child columns. If the foreign key has more than one column, each child has “Exactly one” parent when all of them are not null, and “Zero or one” otherwise.
+- Choosing a cardinality doesn't change any constraints. If you choose “Zero or one” or “Exactly one” and the model has no primary key, unique constraint, or unique index that limits each parent to one child, the editor says so. If a partial index or your application takes care of that, you can leave it as it is. This isn't shown for BigQuery, which has no unique constraints or indexes.
+- The minimum of one in “Exactly one” and “One or more” is shown only in the diagram. It isn't in the DDL, and in relationships imported from a database, the minimum is zero.
 
 ## Views
 

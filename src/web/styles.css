@@ -935,6 +935,39 @@ button.danger {
   width: auto;
   min-width: 360px;
 }
+/* 長い名前は、幅に合わせて折り返す */
+.grid.relation-columns {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.grid.relation-columns th:not(.fixed) {
+  white-space: normal;
+}
+.relation-columns th button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: left;
+  white-space: normal;
+}
+.relation-columns .required {
+  display: flex;
+  gap: 8px;
+  align-items: start;
+}
+.relation-columns .required input {
+  flex: none;
+  /* 右の説明の 1 行目と、高さをそろえる */
+  margin: 3px 0 2px;
+}
+.relation-columns .hint {
+  /* 名前より先に、こちらを折り返す。ここを広げると、左の短い名前が途中で折れる */
+  max-width: 40vw;
+  margin: 0;
+  font-size: 12px;
+}
+.relation-columns .hint p {
+  margin: 0;
+}
 .grid th {
   position: sticky;
   z-index: 1;

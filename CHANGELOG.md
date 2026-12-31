@@ -4,6 +4,22 @@ What changed for users in each version. From 0.2.0 on, each version is described
 
 利用者から見て変わったことを、版ごとに書きます。`0.x` の間は、使い方が変わる変更(引数、終了コード、保存形式、対応する Node.js)で真ん中の数字を、ほかの変更で最後の数字を上げます。
 
+## 0.4.1(unreleased / 未公開)
+
+### English
+
+- You can now change “Not null” on the child columns while editing a relationship. It is the same setting as in the table editor, and it determines whether a parent is required. Columns that are also used in other foreign keys are marked.
+- When you edit a relationship, the editor now explains what the cardinality you chose means where needed. This doesn't change the model file, the DDL, or the output of any command.
+  - If you choose “Zero or one” or “Exactly one” and no constraint in the model limits each parent to one child, the editor says so. This isn't an error or a warning.
+  - For “Exactly one” and “One or more”, the editor explains that the minimum of one is shown only in the diagram.
+
+### 日本語
+
+- リレーションの編集欄で、子のカラムの「必須」を変えられるようにしました。テーブルの編集欄の「必須」と同じもので、親が必ず要るかどうかが、これで決まります。ほかの外部キーでも使っているカラムには、その名前を表示します。
+- リレーションの編集欄で、選んだ子の件数に、必要なときは説明を表示するようにしました。モデルのファイル、DDL、コマンドの結果は変わりません。
+  - 「0 または 1 件」か「必ず 1 件」を選んでいて、子を 1 件までに限る制約がモデルにないとき、そのことを表示します。エラーや注意ではありません。
+  - 「必ず 1 件」と「1 件以上」では、「最低 1 件」が図の上だけの情報であることを表示します。
+
 ## 0.4.0(2026-12-31)
 
 ### English

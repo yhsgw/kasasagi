@@ -256,6 +256,12 @@ export const en: Texts = {
   "relationship.delete": "Delete relationship",
   "relationship.parentSide": "Parent: {table}",
   "relationship.childSide": "Child: {table}",
+  "relationship.unguarded":
+    "No constraint in the model limits each parent to one child. If a partial index or your application takes care of that, you can leave it as it is.",
+  "relationship.leastOne":
+    "The minimum of one is shown only in the diagram. It isn't in the DDL, and in relationships imported from a database, the minimum is zero.",
+  "relationship.keyColumn": "Always not null, because it is in the primary key.",
+  "relationship.sharedColumn": "Also used in other foreign keys: {names}",
   "relationship.parents":
     "Parents for each child: {parents} (determined by “Not null” on the child columns). To change which columns are matched, delete the relationship and create it again.",
   // リレーションを作る
