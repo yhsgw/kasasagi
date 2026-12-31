@@ -587,7 +587,9 @@ export function expectAdopted(plan: Plan, pairings: readonly Pairing[], chosen: 
     // 並びをそろえただけで、ほかは同じもの
     const isReordered = (d: Difference): boolean => {
       const old = plan.differences.get(d.id);
-      if (d.object !== "relation" || d.op !== "change" || d.field !== undefined || !old) return false;
+      // 名前とほかの所が両方違うと、変更ではなく、消えたものと増えたものになる
+      const isWhole = d.op === "change" || d.op === "remove";
+      if (d.object !== "relation" || !isWhole || d.field !== undefined || !old) return false;
       const [now, was] = [d.mine as Relation, old.mine as Relation];
       const back = withEnds(now, was);
       const before = contentOf(old);
