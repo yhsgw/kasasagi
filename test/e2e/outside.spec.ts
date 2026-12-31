@@ -358,6 +358,28 @@ test.describe("選んで戻す", () => {
     expect(await fileOf(workspace)).toEqual(patch(shop, "orders", { comment: "自分のコメント" }));
   });
 
+  test("ほかで主キーが変わったとき、主キーを戻すと、それを参照するリレーションも戻り、自分の編集は残る", async ({
+    workspace,
+    page,
+  }) => {
+    await openOrders(workspace, page);
+    const outside = text((m) => ({
+      ...patch(m, "customers", { primaryKey: { columns: ["email"] } }),
+      relations: [],
+    }));
+    await writeFile(workspace.path, outside);
+    await expect(bar(page)).toBeVisible();
+    await field(page, "テーブルのコメント").fill("自分のコメント");
+    await page.keyboard.press("Tab");
+    await button(bar(page), "変わった所を見る").click();
+    // リレーションの参照先に要る主キーだけが、一緒に選ばれる
+    await choose(page, /リレーション/);
+    await expect(review(page)).toContainText(/一緒に選びました: 「customers 主キー」/);
+    await button(review(page), "選んだ 2 件を戻す").click();
+    await workspace.save();
+    expect(await fileOf(workspace)).toEqual(patch(shop, "orders", { comment: "自分のコメント" }));
+  });
+
   test("消えたテーブルを、前の位置に戻す。違いがなくなれば、印も一覧も消える", async ({
     workspace,
     page,

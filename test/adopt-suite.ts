@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import { parseModel } from "../src/core/file.ts";
 import type { Model } from "../src/core/model.ts";
-import { asImported, otherOf, scramble, tryAdoption, withSeeds } from "./adopt-samples.ts";
+import { asImported, otherOf, referable, scramble, tryAdoption, withSeeds } from "./adopt-samples.ts";
 import { trickyBigQuery } from "./bigquery-samples.ts";
 import { forMariadb } from "./mariadb-samples.ts";
 import { forMysql, trickyMysql } from "./mysql-samples.ts";
@@ -38,12 +38,15 @@ export function adoptionSuite(kind: "model" | "database"): void {
     { timeout: 3_600_000 },
     async (_, base) => {
       let chosen = 0;
+      Object.assign(referable, { plans: 0, keys: 0 });
       await withSeeds(FROM, TIMES, (rand) => {
         const s = scramble(base(), rand, 1 + Math.floor(rand() * 9));
         const theirs = kind === "model" ? s.theirs : asImported(s.theirs);
         chosen += tryAdoption(s, otherOf(theirs, kind), rand).chosen;
       });
       expect(chosen).toBeGreaterThan(TIMES);
+      expect(referable.plans).toBeGreaterThan(TIMES);
+      expect(referable.keys).toBeGreaterThan(0);
     },
   );
 }

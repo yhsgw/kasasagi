@@ -240,7 +240,8 @@ test("同じモデルを 2 つのタブで開くと知らせ、あとから保�
   await edit(copy, "発注");
   await save(copy);
   await page.keyboard.press("ControlOrMeta+s");
-  await expect(page.getByRole("dialog", { name: "ファイルが他で変更されています" })).toBeVisible();
+  const conflict = page.getByRole("dialog", { name: "ファイルが他で変更されています" });
+  await expect(conflict.getByRole("option")).not.toHaveCount(0);
   expect(await readFile(at("a/shop.kasasagi.json"), "utf8")).toContain('"発注"');
   await copy.close();
   await expect(page.getByText(text)).toHaveCount(0);
@@ -394,7 +395,7 @@ test("キーボードだけで選び、閉じると元の場所に戻る。狭�
   await page.setViewportSize({ width: 1400, height: 900 });
   await orders(page).click({ position: { x: 40, y: 10 } });
   await page.getByLabel("テーブルの論理名").press("ControlOrMeta+o");
-  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("status")).toHaveText("フォルダ 1、モデル 4");
 });
 
 test("新しいタブを止められたら、リンクを出す。Ctrl を押しながらでも開ける", async ({

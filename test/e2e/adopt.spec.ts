@@ -177,6 +177,30 @@ test("キーボードだけで、選び、外し、確かめて、取り入れ�
   expect(saved.tables.map((t) => t.name)).toContain("coupons");
 });
 
+test("参照先のキーがなくなる違いは、リレーションの削除と一緒に選び、一緒に外す", async ({
+  workspace,
+  page,
+}) => {
+  await workspace.open(serializeModel(mine));
+  const other = later((m) => {
+    Object.assign(tableOf(m, "client"), { primaryKey: { columns: ["tel"] } });
+    m.relations = [];
+  });
+  await compareWith(page, workspace, other);
+  const [key, relation] = [row(page, /^違い: client 主キー/), row(page, /^違い: orders\.orders_fk/)];
+  // リレーションの削除は初めは選ばないので、それがないと成り立たない主キーの違いも選ばない
+  for (const item of [key, relation]) await expect(item).toHaveAttribute("aria-checked", "false");
+  const mark = key.locator(".check");
+  await mark.click();
+  for (const item of [key, relation]) await expect(item).toHaveAttribute("aria-checked", "true");
+  await expect(panel(page)).toContainText(
+    /一緒に選びました: 「orders\.orders_fk リレーション」\(モデルから消えるもの 1 件を含む\)/,
+  );
+  await relation.locator(".check").click();
+  for (const item of [key, relation]) await expect(item).toHaveAttribute("aria-checked", "false");
+  await expect(panel(page)).toContainText(/一緒に外しました: 「client 主キー」/);
+});
+
 test("改名は、決めるまでその組だけを残す。決めると、位置とリレーションが付いてきて、影響するビューを知らせる", async ({
   workspace,
   page,

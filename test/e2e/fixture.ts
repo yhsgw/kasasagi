@@ -157,6 +157,11 @@ export async function holdModelAnswer(page: Page, method: "GET" | "PUT") {
   };
 }
 
+/** エラーの出た要求の場所。# や ? のあとには token や合言葉が入ることがあるので、パスだけにする */
+function placeOf(url: string): string {
+  return URL.canParse(url) ? ` (${new URL(url).pathname})` : "";
+}
+
 export const test = base.extend<{ workspace: Workspace }>({
   workspace: async ({ page }, use, info) => {
     const problems: string[] = [];
@@ -167,7 +172,7 @@ export const test = base.extend<{ workspace: Workspace }>({
       // エラーの名前は、切れた時機で変わる
       if (workspace.stopped && m.location().url.endsWith("/revision") && m.text().includes("net::ERR_"))
         return;
-      problems.push(m.text());
+      problems.push(`${m.text()}${placeOf(m.location().url)}`);
     });
     // 自分のサーバー以外への通信があれば、失敗にする
     page.on("request", (r) => {

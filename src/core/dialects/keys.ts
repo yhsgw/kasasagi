@@ -1,5 +1,5 @@
 // 主キー、ユニーク制約、ユニークなインデックスの見方。どの DB でも同じ。
-import type { Model, Relation, Table } from "../model.ts";
+import type { Database, Model, Relation, Table } from "../model.ts";
 
 /** 値の組が重複しないと決まっているカラムの組 */
 export function uniqueKeys(t: Table): string[][] {
@@ -19,6 +19,16 @@ export function atMostOne(child: Table, columns: readonly string[]): boolean {
 export function isReferable(parent: Table, columns: readonly string[]): boolean {
   const wanted = [...columns].sort().join("\n");
   return uniqueKeys(parent).some((k) => [...k].sort().join("\n") === wanted);
+}
+
+/** 外部キーの参照先になれるキー。BigQuery では、主キーだけ */
+export const parentKeys = (database: Database, t: Table): string[][] =>
+  database === "bigquery" ? (t.primaryKey ? [t.primaryKey.columns] : []) : uniqueKeys(t);
+
+/** 並び順を除いて、外部キーの参照先になれるカラムの組か */
+export function hasParentKey(database: Database, parent: Table, columns: readonly string[]): boolean {
+  const wanted = [...columns].sort().join("\n");
+  return parentKeys(database, parent).some((k) => [...k].sort().join("\n") === wanted);
 }
 
 /** 外部キーのカラムに、必須のものがあるか */

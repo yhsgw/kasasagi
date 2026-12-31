@@ -446,6 +446,8 @@ Things that exist only on the other side and differences in values are selected 
 
 Differences that your selection depends on are selected with it. For example, selecting a relationship also selects the columns it uses and the table it references, and selecting the deletion of a column also deletes the indexes and relationships that use it. Clearing a selection works in the same way. Whatever was changed along with it is shown below the list.
 
+A foreign key can only be created if the columns it references are a primary key or unique (in BigQuery, only a primary key works). So selecting a relationship also selects the difference that provides the key it needs, and selecting a difference that removes a key or moves it to other columns also selects the differences in the relationships that reference it. If that means deleting a relationship, the difference in the key isn't selected from the start either. If another key on the same columns remains, you can select them separately. If the other side has the same relationship and its referenced columns aren't a key there either, only the difference in the key is selected.
+
 In MySQL and MariaDB, a foreign key on several columns can only be created if its columns are in the same order as in the key it references. If applying one without the other would break that, the differences in the key and in the relationship are selected together.
 
 The following can't be applied. Select the row to see the reason.

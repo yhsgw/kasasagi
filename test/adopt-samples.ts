@@ -9,7 +9,7 @@ import { follow, renamesBetween, startLineage } from "../src/core/compare/lineag
 import { type Pairing, renamesFrom } from "../src/core/compare/renames.ts";
 import type { Skipped } from "../src/core/dialects/dialect.ts";
 import { dialectOf } from "../src/core/dialects/index.ts";
-import { atMostOne, isReferable, uniqueKeys } from "../src/core/dialects/keys.ts";
+import { atMostOne, hasParentKey, uniqueKeys } from "../src/core/dialects/keys.ts";
 import { defaultPrimaryKeyName } from "../src/core/dialects/postgresql/check.ts";
 import * as edit from "../src/core/edit.ts";
 import { EditError } from "../src/core/edit.ts";
@@ -563,6 +563,9 @@ function pairingsAfter(plan: Plan, pairings: readonly Pairing[], chosen: Readonl
     .map((p) => (p.table === undefined ? p : { ...p, table: tables.get(p.table) ?? p.table }));
 }
 
+/** 参照先のキーを確かめた回数。0 なら、確かめたことにならない */
+export const referable = { plans: 0, keys: 0 };
+
 /**
  * 選んだものを取り入れて、次のことを確かめる。
  * モデルが成り立つ。選んだものだけが変わる。触っていないテーブル、配置、型ドメイン、多重度、論理名は変わらない。
@@ -614,6 +617,12 @@ export function expectAdopted(plan: Plan, pairings: readonly Pairing[], chosen: 
   // どちらの側でも作れる外部キーは、一部だけを取り入れても、キーと並びが食い違わない
   if ([mine, other.model].every((m) => m.relations.every((r) => canRefer(m, r) && !isOutOfOrder(m, r))))
     expect(model.relations.filter((r) => isOutOfOrder(model, r)).map(relationKey)).toEqual([]);
+  // どちらの側でも参照先がキーなら、一部だけを取り入れても、キーのままになる
+  if ([mine, other.model].every((m) => m.relations.every((r) => canRefer(m, r)))) {
+    expect(model.relations.filter((r) => !canRefer(model, r)).map(relationKey)).toEqual([]);
+    for (const d of plan.differences.values()) referable.keys += d.object === "primaryKey" ? 1 : 0;
+    referable.plans++;
+  }
   return model;
 }
 /**
@@ -672,7 +681,7 @@ function mustReorder(m: Model, r: Relation, mine: Model, old: Relation): boolean
 }
 const isSameRelation = (a: Relation, b: Relation): boolean => relationKey(a) === relationKey(b);
 const canRefer = (m: Model, r: Relation): boolean =>
-  isReferable(m.tables.find((t) => t.name === r.parent.table) as Table, r.parent.columns);
+  hasParentKey(m.database, m.tables.find((t) => t.name === r.parent.table) as Table, r.parent.columns);
 
 /**
  * MySQL と MariaDB は、外部キーのカラムに自動でインデックスを作るので、その違いは、両方に外部キーがある間は出ない。

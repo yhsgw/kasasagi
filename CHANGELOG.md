@@ -14,6 +14,7 @@ What changed for users in each version. From 0.2.0 on, each version is described
 - When a table or column is renamed elsewhere and you choose “Treat as a rename”, reverting a row no longer discards your own edit in the same row. For example, if the logical name was also changed elsewhere and you wrote a comment, your comment now stays. The same applies to relationships, primary keys, and indexes of that table, and to tables, columns, and relationships that were deleted elsewhere and then created again with the same name. Your edits can still be reverted if a renamed table is renamed again, or deleted and created again, elsewhere before you review the first rename.
 - When you revert the name of a table or view that was renamed elsewhere, and the changed file didn't include its position, it now returns to where it was in the diagram. Before, it stayed in the new place, and the notice disappeared. If the file gave it a different position, the notice now stays so that you can return the position too.
 - If a table or view is deleted elsewhere and then created again in a different place, the notice now says that its position changed, and you can return it.
+- Applying only some of the differences, or reverting only some of the changes made elsewhere, no longer leaves a relationship that references columns that are neither a primary key nor unique. Selecting a relationship now also selects the key it needs, and selecting a difference that removes the key also selects the relationships that reference it. When that would delete a relationship, the difference in the key is no longer selected from the start. This applies to every database. There are two exceptions where you still get the error: when the other side has the same relationship and its referenced columns aren't a key there either, and, in MySQL and MariaDB, when a relationship references a `serial` column that isn't the primary key and the model doesn't list a unique constraint for it.
 
 ### 日本語
 
@@ -23,6 +24,7 @@ What changed for users in each version. From 0.2.0 on, each version is described
 - ほかで改名されたテーブルとカラムを「改名として扱う」にして戻すとき、同じ行に入っている、自分の編集を残すようにしました。たとえば、ほかで論理名も変わっていて、自分がコメントを書いていた場合、これまではコメントも消えていました。そのテーブルのリレーション、主キー、インデックスも同じです。ほかで消えて、同じ名前で作り直されたテーブル、カラム、リレーションでも、自分の編集が残ります。改名を確認しないうちに、そのテーブルがほかでもう一度改名されたり、消えて作り直されたりしたときは、まだ自分の編集も一緒に戻ることがあります。
 - ほかで改名されたテーブルやビューの名前を戻すとき、変更されたファイルに位置が書かれていなかった場合は、図の前の位置に戻るようにしました。これまでは新しい場所に残ったまま、知らせが消えていました。ファイルに別の位置が書かれていた場合は、位置も戻せるように、知らせを残します。
 - ほかで消えたテーブルやビューが、別の位置に作り直されたとき、位置が変わったことを知らせ、前の位置に戻せるようにしました。
+- 違いの一部だけを取り入れたり、ほかの変更の一部だけを戻したりすると、リレーションの参照先が主キーでもユニークでもなくなり、エラーになることがあったのを直しました。リレーションを選ぶと、参照先に要るキーも選ばれ、キーがなくなる違いを選ぶと、それを参照するリレーションの違いも選ばれます。そのためにリレーションの削除が要るときは、キーの違いを、初めから選ばないようにしました。すべての DB が対象です。次の 2 つの場合は、これまでどおりエラーになります。同じリレーションが比べた相手にもあり、相手でも参照先がキーになっていないとき。MySQL と MariaDB で、リレーションの参照先が、主キーではない `serial` のカラムで、そのユニーク制約をモデルに書いていないとき。
 
 ## 0.4.1(2026-12-31)
 

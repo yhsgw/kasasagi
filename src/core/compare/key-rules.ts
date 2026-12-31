@@ -1,0 +1,132 @@
+// 外部キーは、参照先のカラムの組が主キーかユニークでないと作れない。違いの一部だけを取り入れたときに、
+// 参照先のキーがないリレーションが新しくできないよう、一緒に取り入れるものを決める。
+// 同じカラムの組のキーは 2 つ以上あることがあり、最後の 1 つがなくなるときだけ困る。1 つの違いに要るものとしては
+// 書けないので、「これが全部選ばれたら、このうちのどれかが要る」という決まりにする。
+import { parentKeys } from "../dialects/keys.ts";
+import { type Relation, relationKey, type Table } from "../model.ts";
+import { columnsIn, type Sides } from "./choose.ts";
+import type { Difference } from "./diff.ts";
+
+/** when が全部選ばれたら、any のどれか 1 つも選ばれていなければならない。any は、先のものほど優先する */
+export interface KeyRule {
+  when: readonly string[];
+  any: readonly string[];
+}
+
+export const isBroken = ({ when, any }: KeyRule, chosen: ReadonlySet<string>): boolean =>
+  when.every((id) => chosen.has(id)) && !any.some((id) => chosen.has(id));
+
+/** 参照先になれるかは、カラムの並びによらない */
+const setOf = (columns: readonly string[]): string => JSON.stringify([...columns].sort());
+
+const RANK = ["primaryKey", "unique", "index"];
+
+/** あるカラムの組について、取り入れると、なくなるキーと、できるキー。どちらも、残したい順に並べる */
+interface Keys {
+  lost: string[];
+  gained: string[];
+}
+
+export function keyRules(sides: Sides, differences: readonly Difference[]): KeyRule[] {
+  // 書いていないキーは、取り入れたあとの設計でも数えない。MySQL の serial に付くユニーク制約が、これに当たる
+  const mine = sides.original;
+  const whole = differences.filter((d) => d.field === undefined);
+  const changes = Map.groupBy(
+    // BigQuery では、主キーだけが参照先になれる
+    whole.filter((d) => (mine.database === "bigquery" ? RANK.slice(0, 1) : RANK).includes(d.object)),
+    (d) => d.table as string,
+  );
+  const tables = new Map(mine.tables.map((t) => [t.name, t]));
+  const changed = new Map(
+    whole
+      .filter((d) => d.object === "relation" && d.op !== "add")
+      .map((d) => [relationKey(d.mine as Relation), d]),
+  );
+  const rules: KeyRule[] = [];
+
+  /** 違いの、どちらかの側のカラムの組。参照先になれないものなら undefined */
+  const columnsOf = (table: string, d: Difference, side: "mine" | "theirs"): string | undefined => {
+    const key = d[side] as { columns: readonly unknown[]; unique?: boolean } | undefined;
+    if (!key) return undefined;
+    // ユニーク制約が、同じ名前のインデックスに変わることがあるので、違いの種類ではなく、中身で見る
+    const isPlain = key.columns.some((c) => typeof c !== "string") && !key.unique;
+    return isPlain ? undefined : setOf(columnsIn(sides.keyIn(table, d, side)));
+  };
+  const known = new Map<string, Map<string, Keys> & { kept: Set<string> }>();
+  /** テーブルのキーが、カラムの組ごとに、どう変わるか。kept は、何を取り入れても残るもの */
+  const keysOf = (t: Table) => {
+    const found = known.get(t.name);
+    if (found) return found;
+    const rank = (d: Difference) => RANK.indexOf(d.object);
+    const ds = (changes.get(t.name) ?? []).toSorted((a, b) => rank(a) - rank(b));
+    const written = new Set(["", ...[...(t.uniques ?? []), ...(t.indexes ?? [])].map((k) => k.name)]);
+    const isChanged = (name: string) => ds.some((d) => d.op !== "add" && d.name === name);
+    const kept = new Set(
+      parentKeys(mine.database, {
+        ...t,
+        primaryKey: isChanged("") ? undefined : t.primaryKey,
+        uniques: t.uniques?.filter((k) => !isChanged(k.name)),
+        indexes: t.indexes?.filter((k) => !isChanged(k.name)),
+      }).map(setOf),
+    );
+    const keys = Object.assign(new Map<string, Keys>(), { kept });
+    const at = (columns: string): Keys => {
+      const entry = keys.get(columns) ?? { lost: [], gained: [] };
+      keys.set(columns, entry);
+      return entry;
+    };
+    for (const d of ds) {
+      const now = written.has(d.name) ? columnsOf(t.name, d, "mine") : undefined;
+      const then = columnsOf(t.name, d, "theirs");
+      if (now !== undefined && now === then) kept.add(now);
+      else {
+        if (now !== undefined) at(now).lost.push(d.id);
+        if (then !== undefined) at(then).gained.push(d.id);
+      }
+    }
+    known.set(t.name, keys);
+    return keys;
+  };
+  /** 取り入れると変わる、カラムの組のキー。いつもあるなら undefined */
+  const changing = (parent: Relation["parent"]): Keys | undefined => {
+    const t = tables.get(parent.table);
+    if (!t || !changes.has(t.name)) return undefined;
+    const [keys, columns] = [keysOf(t), setOf(parent.columns)];
+    return keys.kept.has(columns) ? undefined : keys.get(columns);
+  };
+  /** when を取り入れると、parent を参照するものができる。キーが相手にもなければ、相手と同じになるだけなので、何もしない */
+  const arrive = (when: readonly string[], parent: Relation["parent"]) => {
+    const keys = changing(parent);
+    if (keys && keys.gained.length > 0) rules.push({ when: [...keys.lost, ...when], any: keys.gained });
+  };
+
+  const done = new Set<string>();
+  for (const r of mine.relations) {
+    const d = changed.get(relationKey(r));
+    const next = d?.theirs === undefined ? undefined : sides.endsOf(d.theirs as Relation).parent;
+    const isSame = (parent: Relation["parent"]) =>
+      parent.table === r.parent.table && setOf(parent.columns) === setOf(r.parent.columns);
+    const stays = !d || (next !== undefined && isSame(next));
+    const keys = changing(r.parent);
+    if (keys && keys.lost.length > 0) {
+      const { lost: when, gained } = keys;
+      const place = JSON.stringify([r.parent.table, setOf(r.parent.columns)]);
+      if (!stays) rules.push({ when, any: [...gained, d.id] });
+      else if (gained.length > 0) {
+        if (!done.has(place)) rules.push({ when, any: gained });
+        done.add(place);
+      } else if (d) {
+        // 参照先は人が変えたもので、そのキーが相手にない。確認したときの参照先に戻す
+        const before = sides.earlierParent(d);
+        if (before && !isSame(before)) {
+          rules.push({ when, any: [d.id] });
+          arrive([...when, d.id], before);
+        }
+      }
+    }
+    if (d && next && !stays) arrive([d.id], next);
+  }
+  for (const d of whole)
+    if (d.object === "relation" && d.op === "add") arrive([d.id], sides.endsOf(d.theirs as Relation).parent);
+  return rules;
+}

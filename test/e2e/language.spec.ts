@@ -33,6 +33,8 @@ test("ブラウザの言語の一覧から、対応しているものを選ぶ�
   // ブラウザを 3 回開き直すので、混んだ環境では時間がかかる
   test.slow();
   await workspace.open(exampleText);
+  // モデルを読み終える前にサーバーを止めると、その要求が途中で切れる
+  await expect(status(page)).toHaveText("保存済み");
   // ふだんのテストは、日本語のブラウザで動かしている
   expect(await lang(page)).toBe("ja");
   const url = await workspace.restart();

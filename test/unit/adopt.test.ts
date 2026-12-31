@@ -911,9 +911,9 @@ describe.each(["mysql", "mariadb"] as const)("複合キーの並び: %s", (datab
     expect(after.tables).toEqual(here.tables);
   });
 
-  test("並びの違いではなく、参照先のキーがなくなるだけなら、これまでどおり 1 つだけ選べる", () => {
-    const p = plan(mine, composite({ primaryKey: { columns: ["a"] } }, undefined));
-    expect([...pick(p, "primaryKey:p")]).toEqual(["primaryKey:p"]);
+  test("並びの違いではなく、参照先のキーがなくなるときも、リレーションの違いを一緒に選ぶ", () => {
+    const [chosen] = together(mine, composite({ primaryKey: { columns: ["a"] } }, undefined), "primaryKey:p");
+    expect(chosen).toEqual(["primaryKey:p", "relation:t.f"]);
   });
 
   test("並びに関わらないものは、これまでどおり、1 つだけ選べる", () => {
