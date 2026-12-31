@@ -221,7 +221,7 @@ export const SCENES: [string, (scene: Scene) => Promise<void>, Database?][] = [
       await button(s.page, s.t("sidebar.addTable")).click();
       await writeFile(s.workspace.path, serializeModel(changed(s.model)));
       await button(s.page, s.t("app.save")).click();
-      await expect(dialog(s.page, s.t("conflict.title"))).toBeVisible();
+      await expect(s.page.getByRole("region", { name: s.t("conflict.label") })).toBeVisible();
     },
   ],
   [

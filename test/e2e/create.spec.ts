@@ -228,7 +228,8 @@ test("名前を付けてから保存するまでに同じ名前のファイル�
   await page.getByRole("button", { name: "テーブルを追加" }).click();
   await writeFile(at("empty/new.kasasagi.json"), exampleText);
   await page.keyboard.press("ControlOrMeta+s");
-  await expect(dialog(page, "ファイルが他で変更されています")).toBeVisible();
+  const conflict = dialog(page, "ファイルが他で変更されています");
+  await expect(conflict.getByRole("option")).not.toHaveCount(0);
   expect(await readFile(at("empty/new.kasasagi.json"), "utf8")).toBe(exampleText);
 
   // 別名で保存でも、確かめてから書くまでの間にできたものを上書きしない
@@ -351,7 +352,10 @@ test("コンテナ版と同じ形では、最近使ったファイルを残さ�
   workspace.targets = [at("a/shop.kasasagi.json")];
   await page.goto(await workspace.start({}, ["--prefix", dirname(workspace.path)]));
   await expect(orders(page)).toBeVisible();
+  // 最近使ったファイルがないという答えは、画面に出ない。届く前に見ると、必ず合格してしまう
+  const answered = page.waitForResponse(/\/api\/recent$/);
   await page.locator(".file-name").click();
+  await answered;
   await expect(menu(page).getByRole("menuitem")).toHaveText([/^開く、新しく作る/, "別名で保存…"]);
   await expect(readdir(join(dirname(workspace.path), "../state"))).rejects.toThrow("ENOENT");
 });
