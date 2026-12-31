@@ -1,14 +1,5 @@
 // 比べた結果の一覧と、選んだ 1 件の詳しい内容。比べる欄と、衝突の画面の両方で使う。
-import {
-  type ReactNode,
-  type RefObject,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Difference } from "../../core/compare/diff.ts";
 import { canReview, type Ignored, isHistory, isPast, type Report } from "../../core/compare/evaluate.ts";
 import { candidateKey, countsOf, headline, listRows, ownerOf, type Row } from "../../core/compare/listing.ts";
@@ -65,34 +56,6 @@ function signOf(d: Difference, past: boolean): [sign: string, name: Key & `compa
   return [SIGNS[d.op], d.op === "rename" ? "compare.kind.renamed" : "compare.kind.different"];
 }
 
-/**
- * 欄を下へスクロールしているときに、下の説明が短い行を選ぶと、欄の中身も短くなって、一覧がマウスの下でずれる。
- * 続けて押すと別の行に当たるので、足りない分だけ下を空けて、見えている所を保つ。
- */
-function useSteadyScroll(result: RefObject<HTMLElement | null>): void {
-  const last = useRef(0);
-  useEffect(() => {
-    const area = result.current?.parentElement;
-    if (!area) return;
-    const note = () => {
-      last.current = area.scrollTop;
-    };
-    area.addEventListener("scroll", note);
-    return () => area.removeEventListener("scroll", note);
-  }, [result]);
-  useLayoutEffect(() => {
-    const element = result.current;
-    const area = element?.parentElement;
-    if (!element || !area || area.clientHeight === 0) return;
-    const top = last.current;
-    element.style.setProperty("--held", "0px");
-    const lack = top - (area.scrollHeight - area.clientHeight);
-    if (lack <= 0) return;
-    element.style.setProperty("--held", `${lack}px`);
-    area.scrollTop = top;
-  });
-}
-
 export function CompareResult(props: {
   report: Report;
   state: ComparisonState;
@@ -120,7 +83,8 @@ export function CompareResult(props: {
   const [sql, setSql] = useState<Difference>();
   const box = useRef<HTMLDivElement>(null);
   const result = useRef<HTMLDivElement>(null);
-  useSteadyScroll(result);
+  /** 一覧をマウスで押したときの、一覧の見えている位置 */
+  const pressed = useRef<number>(undefined);
   const id = useId();
 
   const rows = useMemo(
@@ -138,6 +102,20 @@ export function CompareResult(props: {
     return next >= 0 ? next : rows.findLastIndex((r) => !r.heading);
   }, [rows, chosen]);
   const row = rows[at];
+
+  // 欄を下へスクロールしているときに、下の説明が短い行を押すと、欄の中身も短くなって、一覧がマウスの下でずれる。
+  // 続けて押すと別の行に当たるので、足りない分だけ下を空けて、一覧を動かさない。ほかの操作では、空けた分をなくす
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 下の説明か知らせが変わったときに動かす
+  useLayoutEffect(() => {
+    const [element, list, before] = [result.current, box.current, pressed.current];
+    pressed.current = undefined;
+    element?.style.setProperty("--held", "0px");
+    if (!element?.parentElement || !list || before === undefined) return;
+    const moved = list.getBoundingClientRect().top - before;
+    if (moved <= 0) return;
+    element.style.setProperty("--held", `${moved}px`);
+    element.parentElement.scrollTop += moved;
+  }, [chosen, message, row?.key]);
 
   const { autoFocus } = props;
   useEffect(() => {
@@ -337,6 +315,13 @@ export function CompareResult(props: {
           onMove={move}
           onOpen={go}
           onToggle={adoption && choose}
+          onPress={() => {
+            pressed.current = box.current?.getBoundingClientRect().top;
+            // 何も変わらなかったら、次の操作に持ち越さない
+            requestAnimationFrame(() => {
+              pressed.current = undefined;
+            });
+          }}
           describedBy={adoption && `${id}-how`}
           label={t("compare.list")}
           id={id}

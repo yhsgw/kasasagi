@@ -189,6 +189,70 @@ test("欄をスクロールしていても、押した行はマウスの下か�
     }
 });
 
+const topOf = async (part: Locator) => (await part.boundingBox())?.y ?? Number.NaN;
+
+test("欄をスクロールしていても、印を続けて押すと、一緒に選ばれたものの知らせが出入りしても、同じ行に当たる", async ({
+  workspace,
+  page,
+}) => {
+  const root = await openPlace(workspace, page, "compare", "ja");
+  const relation = root.getByRole("option", { name: /orders\.orders_client_fk/ });
+  for (const height of HEIGHTS) {
+    await page.setViewportSize({ width: WIDTH, height: 1600 });
+    await show(root, "長い文");
+    await page.setViewportSize({ width: WIDTH, height });
+    await relation.scrollIntoViewIfNeeded();
+    await wheel(page, root, (await topOf(relation)) - (await topOf(root)) - 8);
+    const box = await relation.boundingBox();
+    if (!box) throw new Error("行が見えない");
+    const checked = await relation.getAttribute("aria-checked");
+    for (let i = 0; i < 4; i++) {
+      await page.mouse.click(box.x + 20, box.y + box.height / 2);
+      await frame(page);
+      expect(await topOf(relation), `${i + 1} 回目、高さ ${height}`).toBeCloseTo(box.y, 0);
+    }
+    await expect(relation).toHaveAttribute("aria-checked", checked ?? "");
+  }
+});
+
+test("欄をスクロールしている間に、上の知らせが消えても、一覧は動かない", async ({ workspace, page }) => {
+  test.slow();
+  const root = await openPlace(workspace, page, "compare", "ja");
+  await page.context().grantPermissions(["clipboard-write"]);
+  const listbox = root.getByRole("listbox");
+  for (const height of [800, 700]) {
+    await page.setViewportSize({ width: WIDTH, height: 1600 });
+    await show(root, "値");
+    await page.setViewportSize({ width: WIDTH, height });
+    await toTop(root);
+    await root.getByRole("button", { name: "コピー" }).click();
+    const notice = root.getByText("コピーしました");
+    await expect(notice).toBeAttached();
+    await wheel(page, root, 5000);
+    const before = await topOf(listbox);
+    await expect(notice).toHaveCount(0);
+    await frame(page);
+    // 1 ピクセルに満たない端数は、丸めで変わる
+    expect(Math.abs((await topOf(listbox)) - before), `高さ ${height}`).toBeLessThan(1);
+  }
+});
+
+test("下のボタンを押して行が一覧から消えても、欄の下に空きが残らない", async ({ workspace, page }) => {
+  const root = await openPlace(workspace, page, "compare", "ja");
+  await page.setViewportSize({ width: WIDTH, height: 1600 });
+  await show(root, "長い文");
+  await page.setViewportSize({ width: WIDTH, height: 800 });
+  await wheel(page, root, 5000);
+  const detail = root.getByRole("region", { name: "選んだ違い" });
+  await detail.getByRole("button", { name: "確認済みにする" }).click();
+  await expect(root.locator(".message-line")).toContainText("確認済みにしました");
+  await frame(page);
+  expect(await isOnTop(root.locator('[aria-selected="true"]'))).toBe(true);
+  const bottom = (part: Locator) => part.evaluate((e) => e.getBoundingClientRect().bottom);
+  await wheel(page, root, 5000);
+  expect(Math.abs((await bottom(root)) - (await bottom(detail)))).toBeLessThan(2);
+});
+
 test("右の欄が低いときは、欄だけがスクロールし、一覧はつぶれない", async ({ workspace, page }) => {
   const root = await openPlace(workspace, page, "compare", "en");
   await show(root, "長い文");

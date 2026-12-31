@@ -27,6 +27,8 @@ export function RowList<T extends ListRow>(props: {
   onOpen(at: number): void;
   /** Space を押したか、印を押した。省くと、選ぶ印は付かない */
   onToggle?: ((at: number) => void) | undefined;
+  /** マウスで押した。onMove と onToggle より先に呼ぶ */
+  onPress(): void;
   /** 使い方の説明の id */
   describedBy?: string | undefined;
   label: string;
@@ -109,6 +111,7 @@ export function RowList<T extends ListRow>(props: {
       tabIndex={0}
       onScroll={(e) => setView({ top: e.currentTarget.scrollTop, height: e.currentTarget.clientHeight })}
       onKeyDown={onKeyDown}
+      onClickCapture={props.onPress}
     >
       <div style={{ height: total * HEIGHT }} role="presentation">
         {drawn.map((i) => {
