@@ -27,6 +27,8 @@ export function RowList<T extends ListRow>(props: {
   onOpen(at: number): void;
   /** Space を押したか、印を押した。省くと、選ぶ印は付かない */
   onToggle?: ((at: number) => void) | undefined;
+  /** マウスで押した。onMove と onToggle より先に呼ぶ */
+  onPress(): void;
   /** 使い方の説明の id */
   describedBy?: string | undefined;
   label: string;
@@ -87,6 +89,10 @@ export function RowList<T extends ListRow>(props: {
     else if (e.key === " " && at >= 0 && props.onToggle) props.onToggle(at);
     else return;
     e.preventDefault();
+    // 一覧の入った欄がスクロールしていて、行が欄の外に出ているときは、描き直したあとに、欄も送る
+    requestAnimationFrame(() =>
+      box.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" }),
+    );
   };
 
   const first = Math.max(0, Math.floor(view.top / HEIGHT) - EXTRA);
@@ -105,12 +111,15 @@ export function RowList<T extends ListRow>(props: {
       tabIndex={0}
       onScroll={(e) => setView({ top: e.currentTarget.scrollTop, height: e.currentTarget.clientHeight })}
       onKeyDown={onKeyDown}
+      onClickCapture={props.onPress}
     >
       <div style={{ height: total * HEIGHT }} role="presentation">
         {drawn.map((i) => {
           const row = rows[i] as T;
           const { content, label, className = "", checked } = props.children(row);
-          const style = { top: i * HEIGHT, height: HEIGHT };
+          // 見えるところへ送るとき、先頭の行では、その見出しも見せる
+          const scrollMarginTop = rows[i - 1]?.heading ? HEIGHT : 0;
+          const style = { top: i * HEIGHT, height: HEIGHT, scrollMarginTop };
           return row.heading ? (
             <div key={row.key} className={`head ${className}`} style={style} role="presentation">
               {content}

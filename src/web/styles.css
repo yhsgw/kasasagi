@@ -540,8 +540,10 @@ button.danger {
   width: clamp(340px, 32vw, 480px);
   min-height: 0;
   padding: 10px 0 0;
+  overflow: hidden auto;
   border-left: 1px solid var(--line);
   background: var(--surface);
+  container: compare / size;
 }
 .compare[hidden] {
   display: none;
@@ -773,6 +775,24 @@ button.danger {
 }
 .detail select {
   max-width: 100%;
+}
+/* 編集欄を開くなどして低いときは、欄の全体を 1 つにつなげてスクロールする。中の部分を別々にスクロールさせると、
+   見える所が狭くなり、どれが動くのかも分からない。境目は、高さ 700 の窓で編集欄を閉じているときには、当てはまらない値にする */
+@container compare (height < 600px) {
+  .compare-result {
+    flex: 1 0 auto;
+    /* 中身が短くなっても、見えている所を保つために空ける分 */
+    padding-bottom: var(--held, 0);
+  }
+  .compare-result .summary,
+  .detail {
+    flex: none;
+    max-height: none;
+  }
+  /* 欄がとても低くても、一覧の外にマウスを置いて、欄をスクロールできるようにする */
+  .row-list {
+    flex-basis: clamp(80px, 60cqh, 160px);
+  }
 }
 .side-by-side {
   display: grid;
