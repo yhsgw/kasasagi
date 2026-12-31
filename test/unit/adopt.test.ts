@@ -252,6 +252,30 @@ describe("一緒に選ぶもの", () => {
   });
 });
 
+test.each(["postgresql", "mysql", "mariadb", "sqlite", "bigquery"] as const)(
+  "相手の主キーのカラムだけを取り入れても、必須のまま足す。主キーを選ばなくても、新しい違いは出ない: %s",
+  (database) => {
+    const type = database === "bigquery" ? "INT64" : "integer";
+    const keyed = (name: string) =>
+      model(
+        { tables: [table("t", [column(name, { type })], { primaryKey: { columns: [name] } })] },
+        database,
+      );
+    const [mine, theirs] = [keyed("old_id"), keyed("new_id")];
+    for (const kind of ["database", "model"] as const) {
+      const other = otherOf(theirs, kind);
+      const p = planAll(mine, other, NO_RENAMES);
+      const chosen = pick(p, "column:t.new_id");
+      expect([...chosen]).toEqual(["column:t.new_id"]);
+      const after = adopt(p, mine, chosen).model;
+      const left = compareWith(after, other, NO_RENAMES).differences.map((d) => d.id);
+      expect(sorted(left)).toEqual(["column:t.old_id", "primaryKey:t"]);
+      // 主キーも一緒に選べば、書かなくても必須になるので、相手の書き方のまま
+      expect(adopt(p, mine, everything(p)).model.tables[0]?.columns).toEqual(theirs.tables[0]?.columns);
+    }
+  },
+);
+
 describe("取り入れられないもの", () => {
   const mine = model({
     tables: [

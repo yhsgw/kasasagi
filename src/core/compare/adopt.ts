@@ -288,17 +288,21 @@ class Adopter {
     for (const d of key) t = { ...t, primaryKey: this.primaryKey(original, theirs, d) };
     if (gone.size > 0 && t.primaryKey?.columns.some((c) => gone.has(c))) t = { ...t, primaryKey: undefined };
 
-    // 必須かどうかは、主キーや自動採番からも決まる。選んでいないカラムでは、見た目の必須を変えない
+    // 必須かどうかは、主キーや自動採番からも決まる。選んでいないカラムでは、見た目の必須を変えない。
+    // 足すカラムは、相手の主キーを取り入れなくても、相手と同じ必須にする
     const before = new Map(compared.columns.map((c) => [c.name, c]));
+    const came = new Set(added.map((c) => c.name));
     const needy = key.length > 0;
     t = {
       ...t,
       columns: t.columns.map((c) => {
         const [old, found] = [before.get(c.name), patches.get(c.name)];
-        if (!old || (!needy && !found)) return c;
+        const isNew = came.has(c.name);
+        if (!isNew && (!old || (!needy && !found))) return c;
         const decided = found?.find((d) => d.field === "notNull");
         if (decided) return { ...c, notNull: decided.theirs === true ? true : undefined };
-        const was = old.notNull === true || impliedRequired(database, compared, old);
+        const [source, from] = isNew ? [theirs, c] : [compared, old as Column];
+        const was = from.notNull === true || impliedRequired(database, source, from);
         const implied = c.notNull === true || impliedRequired(database, t, c) || isSerial(this.plan.mine, c);
         return was && !implied ? { ...c, notNull: true } : c;
       }),
