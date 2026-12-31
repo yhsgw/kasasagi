@@ -86,6 +86,7 @@ export function keyRules(sides: Sides, differences: readonly Difference[]): KeyR
     const picks: Difference[][] = [[]];
     for (const d of related) picks.push(...picks.map((x) => [...x, d]));
     const good = picks.filter(isThere);
+    if (good.length === 0) return NEVER;
     return picks
       .filter((x) => !good.includes(x))
       .map((chosen) => ({
@@ -170,14 +171,14 @@ export function keyRules(sides: Sides, differences: readonly Difference[]): KeyR
     const place = JSON.stringify([r.parent.table, setOf(r.parent.columns)]);
     const isDone = done.has(place);
     if (stays) done.add(place);
-    for (const absent of keys?.absent ?? []) {
+    // 今もキーがないなら、取り入れてなくなるのではない
+    const isMissing = keys?.lost.length === 0 && keys.absent.some((x) => x.when.length === 0);
+    for (const absent of isMissing ? [] : (keys?.absent ?? [])) {
       const { lost, gained } = keys as Keys;
       const [when, any] = [
         [...lost, ...absent.when],
         [...gained, ...absent.any],
       ];
-      // 今もキーがないなら、取り入れてなくなるのではない
-      if (when.length === 0) continue;
       if (!stays) rules.push({ when, any: [...any, d.id] });
       else if (any.length > 0) {
         if (!isDone) rules.push({ when, any });

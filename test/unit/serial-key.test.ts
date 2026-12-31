@@ -153,6 +153,17 @@ describe.each(MYSQL)("%s", (database) => {
       expect(s.present.relations).toEqual([]);
       expect(errors(s.present)).toEqual([]);
     });
+    test("ほかで変わった型だけを戻すとき、まだキーでないカラムを参照する自分のリレーションは残る", () => {
+      const id = { name: "id", type: "serial" };
+      const base = alone(make({ type: "int" }));
+      const tables = base.tables.map((t) => ({ ...t, columns: [id, ...t.columns.slice(1)] }));
+      const s = new Screen(startLineage({ ...base, tables }))
+        .outside(setType({ type: "bigint unsigned" }))
+        .edit((m) => ({ ...m, relations }));
+      expect(sorted(choose(s.plan(), new Set(), [TYPE]))).toEqual([TYPE]);
+      s.revert((id) => id === TYPE);
+      expect(s.present.relations).toEqual(relations);
+    });
     test("ほかで serial でなくなり、消えたリレーションを戻すと、serial も一緒に戻る", () => {
       const s = new Screen(startLineage(make())).outside((m) => ({ ...setType(PLAIN)(m), relations: [] }));
       s.revert((id) => id === F);
@@ -163,7 +174,7 @@ describe.each(MYSQL)("%s", (database) => {
 
   test.each([1, 2])("どれを選んでも、参照先がキーでないリレーションを新しく作らない: %i", async (part) => {
     const broken = (m: Model) => errors(m).filter((e) => /主キーでもユニークでもありません/.test(e));
-    let [chosen, more] = [0, 0];
+    let [chosen, more, unkeyed] = [0, 0, 0];
     await withSeeds(part * 1000, 400, (rand) => {
       const pick = <T>(items: readonly T[]): T => items[Math.floor(rand() * items.length)] as T;
       const any = (): Model => {
@@ -184,8 +195,15 @@ describe.each(MYSQL)("%s", (database) => {
         };
       };
       const [mine, theirs] = [any(), any()];
-      if (broken(mine).length > 0) return;
       const p = planAll(mine, otherOf(theirs, pick(["database", "model"] as const)), NO_RENAMES);
+      if (broken(mine).length > 0) {
+        // 初めからキーでないものは、違いを取り入れてなくすのではないので、リレーションの違いを一緒に選ばない
+        for (const d of p.differences.values())
+          if (d.object !== "relation")
+            expect([...choose(p, new Set(), [d.id])].filter((id) => id.startsWith("relation:"))).toEqual([]);
+        unkeyed++;
+        return;
+      }
       const asked = [...p.differences.keys()].filter((id) => !p.blocked.has(id) && rand() < 0.4);
       const ids = choose(p, new Set(), asked);
       const allowed = new Set(broken(theirs));
@@ -196,14 +214,21 @@ describe.each(MYSQL)("%s", (database) => {
     });
     expect(chosen).toBeGreaterThan(100);
     expect(more).toBeGreaterThan(20);
+    expect(unkeyed).toBeGreaterThan(20);
   });
 });
 
-test("ほかの DB の serial は、ユニークにならないので、参照先に認めない", () => {
-  const m: Model = { ...design("mysql"), database: "postgresql" };
-  const tables = m.tables.map((t) => ({
-    ...t,
-    columns: t.columns.map((c) => (c.type === "bigint unsigned" ? { ...c, type: "integer" } : c)),
-  }));
-  expect(errors({ ...m, tables })).toEqual([expect.stringContaining("主キーでもユニークでもありません")]);
+test("PostgreSQL の serial は、ユニークにならないので、参照先のキーに数えない", () => {
+  const make = (key: string): Model => {
+    const m = design("mysql", {}, { primaryKey: { columns: [key] } });
+    const typed = (c: Column): Column => (c.type === "bigint unsigned" ? { ...c, type: "integer" } : c);
+    return {
+      ...m,
+      database: "postgresql",
+      tables: m.tables.map((t) => ({ ...t, columns: t.columns.map((c) => typed({ ...c, notNull: true })) })),
+    };
+  };
+  expect(errors(make("id"))).toEqual([expect.stringContaining("主キーでもユニークでもありません")]);
+  for (const kind of ["database", "model"] as const)
+    expect(together(planned(make("n"), alone(make("id")), kind), PK)).toEqual([PK, F]);
 });
