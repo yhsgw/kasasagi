@@ -87,6 +87,10 @@ export function RowList<T extends ListRow>(props: {
     else if (e.key === " " && at >= 0 && props.onToggle) props.onToggle(at);
     else return;
     e.preventDefault();
+    // 一覧の入った欄がスクロールしていて、行が欄の外に出ているときは、描き直したあとに、欄も送る
+    requestAnimationFrame(() =>
+      box.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" }),
+    );
   };
 
   const first = Math.max(0, Math.floor(view.top / HEIGHT) - EXTRA);
