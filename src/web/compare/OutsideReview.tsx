@@ -35,7 +35,10 @@ export function OutsideReview(props: {
   const { base } = unchecked.left;
   const mine = doc.history.present;
   const theirs = useMemo((): Other["theirs"] => ({ kind: "checked", database: base.database }), [base]);
-  const other = useMemo((): Other => ({ model: target, skipped: [], theirs }), [target, theirs]);
+  const other = useMemo(
+    (): Other => ({ model: target, skipped: [], theirs, checked: base }),
+    [target, theirs, base],
+  );
   const state = useComparison(mine, other, doc, NOTHING_IGNORED, base);
   const { report } = state;
   const adoption = useAdoption(state.plan, report);

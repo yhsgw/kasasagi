@@ -862,6 +862,29 @@ describe.each(["mysql", "mariadb"] as const)("複合キーの並び: %s", (datab
     });
   });
 
+  test("外部キーを支えるキーが残るなら、ほかのインデックスは 1 つだけ選べる", () => {
+    const index = (name: string, columns: string) => ({
+      name,
+      columns: [...columns].map((c) => ({ name: c })),
+    });
+    const there = composite({ ...key("ab"), indexes: [index("i", "a"), index("j", "b")] }, ["xy", "ab"]);
+    expect(together(mine, there, "index:p.i")[0]).toEqual(["index:p.i"]);
+    const here = composite({ ...key("ab"), indexes: [index("m", "a")] }, ["xy", "ab"]);
+    const other = composite({ ...key("ab"), indexes: [index("o", "ba")] }, ["xy", "ab"]);
+    expect(together(here, other, "index:p.o")[0]).toEqual(["index:p.o"]);
+    expect(together(here, other, "index:p.m")[0]).toEqual(["index:p.m"]);
+  });
+
+  test("動作だけを取り入れるなら、手元の主キーとリレーションの並びは、そのまま残す", () => {
+    const here = composite(key("ba"), ["yx", "ba"]);
+    const [f] = mine.relations;
+    const there = { ...mine, relations: [{ ...(f as Relation), onDelete: "cascade" as const }] };
+    const [chosen, after] = together(here, there, "relation:t.f");
+    expect(chosen).toEqual(["relation:t.f"]);
+    expect(after.relations).toEqual([{ ...(here.relations[0] as Relation), onDelete: "cascade" }]);
+    expect(after.tables).toEqual(here.tables);
+  });
+
   test("並びに関わらないものは、これまでどおり、1 つだけ選べる", () => {
     // 主キーがほかの並びになっても、参照している並びのユニーク制約が残る
     const here = composite({ ...key("ab"), ...unique("ba") }, ["yx", "ba"]);
@@ -884,4 +907,77 @@ describe.each(["mysql", "mariadb"] as const)("複合キーの並び: %s", (datab
       expect([...pick(added, "relation:t.f")]).toEqual(["relation:t.f"]);
     },
   );
+});
+
+test("MariaDB で、外部キーに自動で付くインデックスを頼るリレーションがあれば、一緒に選ぶ", () => {
+  const ints = (names: string) => [...names].map((name) => column(name, { type: "int", notNull: true }));
+  const link = (name: string, [child, from]: [string, string], [parent, to]: [string, string]): Relation => ({
+    ...relation(name, [child, ""], [parent, ""]),
+    child: { table: child, columns: [...from] },
+    parent: { table: parent, columns: [...to] },
+  });
+  const build = (relations: Relation[]) =>
+    model(
+      {
+        tables: [
+          table("p", ints("ab"), { primaryKey: { columns: ["a", "b"] } }),
+          table("q", ints("ba"), { primaryKey: { columns: ["b", "a"] } }),
+          table("t", ints("xyz")),
+        ],
+        relations,
+      },
+      "mariadb",
+    );
+  // f は、g のために p に自動で付くインデックス (b, a) がないと作れない
+  const here = build([link("g", ["p", "ba"], ["q", "ba"]), link("f", ["t", "yx"], ["p", "ba"])]);
+  const there = build([link("f", ["t", "xz"], ["p", "ab"])]);
+  const errors = (m: Model) => checkDesign(m).filter((i) => i.severity === "error");
+  expect([errors(here), errors(there)]).toEqual([[], []]);
+  const p = plan(here, there);
+  const chosen = pick(p, "relation:p.g");
+  expect(sorted(chosen)).toEqual(["relation:p.g", "relation:t.f"]);
+  expect(errors(adopt(p, here, chosen).model)).toEqual([]);
+  expect([...pick(p, "relation:t.f")]).toEqual(["relation:t.f"]);
+});
+
+test("MariaDB で主キーがなく、代わりに使われるキーが変わるときも、作れなくなるリレーションを一緒に選ぶ", () => {
+  const build = (first: string, linked: boolean) =>
+    model(
+      {
+        tables: [
+          table(
+            "p",
+            [..."abcd"].map((name) =>
+              column(name, { type: "int", ...(name === "d" ? {} : { notNull: true }) }),
+            ),
+            {
+              uniques: [first, "ca", "abc"].map((columns, i) => ({ name: `u${i}`, columns: [...columns] })),
+              indexes: [{ name: "i", columns: [{ name: "b" }] }],
+            },
+          ),
+          table(
+            "t",
+            [..."xyz"].map((name) => column(name, { type: "int" })),
+          ),
+        ],
+        relations: linked
+          ? [
+              {
+                ...relation("f", ["t", ""], ["p", ""]),
+                child: { table: "t", columns: [..."xyz"] },
+                parent: { table: "p", columns: [..."bca"] },
+              },
+            ]
+          : [],
+      },
+      "mariadb",
+    );
+  // インデックス (b) の後ろに、初めの必須のユニーク (c, a) が付くので、(b, c, a) を参照できる
+  const [here, there] = [build("d", true), build("ab", false)];
+  const errors = (m: Model) => checkDesign(m).filter((i) => i.severity === "error");
+  expect([errors(here), errors(there)]).toEqual([[], []]);
+  const p = plan(here, there);
+  const chosen = pick(p, "unique:p.u0");
+  expect(sorted(chosen)).toEqual(["relation:t.f", "unique:p.u0"]);
+  expect(errors(adopt(p, here, chosen).model)).toEqual([]);
 });

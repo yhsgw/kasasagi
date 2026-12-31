@@ -526,9 +526,9 @@ Click “Show changes” to go to the tables that changed and open the “Change
 
 - Deleted tables are no longer in the diagram, so check the message or the list for them. When you revert the deletion, the table comes back in its earlier position, or in a free space nearby if something else is there now.
 - Anything that a selected change depends on is selected with it. If reverting has other effects, such as deleting something from the model, you are asked to confirm first.
-- A single row can contain both a change made elsewhere and your own edit, for example when the logical name was changed elsewhere and you then wrote a comment. Reverting that row only reverts what was changed elsewhere, and your edit stays. If you both changed the same thing, it goes back to what it was before the change made elsewhere.
+- A single row can contain both a change made elsewhere and your own edit, for example when the logical name was changed elsewhere and you then wrote a comment. Reverting that row only reverts what was changed elsewhere, and your edit stays. If you also revert a column that you added, edits that use the column are reverted too. If you both changed the same thing, it goes back to what it was before the change made elsewhere.
 - If you select a row that only you edited, your edit is reverted. If you revert too much, a single “Undo” brings it back.
-- Tables and columns renamed elsewhere look as if one was deleted and another added. Select the “Possible rename” row and click “Treat as a rename”, and you can then revert just the name.
+- Tables and columns renamed elsewhere look as if one was deleted and another added. Select the “Possible rename” row and click “Treat as a rename”, and you can then revert just the name. However, if you revert the “logical name and comment” row of a table or column treated as renamed, any logical name or comment you wrote after the rename is also reverted.
 - If you had a comparison open, it comes back when you close the list.
 
 ### Screen settings

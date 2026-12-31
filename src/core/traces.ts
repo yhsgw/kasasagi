@@ -121,7 +121,7 @@ export function tracesOf(before: Model, after: Model): Trace[] {
       item,
     };
   };
-  const partsOf = partsBetween(before, after, names);
+  const partsOf = partsBetween(before, after, renames, names);
   return differences.map((d) => {
     const found = trace(d);
     const parts = partsOf(d).map(({ field, keep }) => ({

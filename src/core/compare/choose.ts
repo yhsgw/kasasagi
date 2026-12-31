@@ -3,13 +3,14 @@
 import { message, TextError } from "../../i18n/message.ts";
 import { parseComment } from "../dialects/comment.ts";
 import { dialectOf } from "../dialects/index.ts";
-import { isReferable, uniqueKeys } from "../dialects/keys.ts";
+import { uniqueKeys } from "../dialects/keys.ts";
 import {
   type Column,
   type Index,
   type Item,
   isIndex,
   isView,
+  itemsOf,
   MATERIALIZED_ONLY,
   type Model,
   PLAIN_ONLY,
@@ -31,6 +32,7 @@ import {
   withoutSerial,
 } from "./diff.ts";
 import { compareWith, contentOf, type Other, type Report, type Target } from "./evaluate.ts";
+import { orderNeeds } from "./key-order.ts";
 
 /**
  * 取り入れる操作を付けられる相手か。開いている間の自分と、衝突した相手には付けない。
@@ -161,6 +163,7 @@ export const isFromDatabase = ({ theirs }: Other): boolean =>
 export class Sides {
   readonly mine: Model;
   readonly theirs: Model;
+  private readonly checked: Model | undefined;
   private readonly names: Names;
   private readonly tables: Map<string, Table>;
   private readonly views: Map<string, View>;
@@ -169,6 +172,7 @@ export class Sides {
     const fromDatabase = isFromDatabase(other);
     this.mine = fromDatabase ? withoutSerial(mine) : mine;
     this.theirs = fromDatabase ? withoutSerial(other.model) : other.model;
+    this.checked = other.checked === other.model ? undefined : other.checked;
     this.names = names;
     this.tables = new Map(this.theirs.tables.map((t) => [this.itemOf(t.name), t]));
     this.views = new Map(this.theirs.views.map((v) => [this.itemOf(v.name), v]));
@@ -199,10 +203,49 @@ export class Sides {
     };
     return { parent: end(r.parent), child: end(r.child) };
   }
+  mapped(r: Relation): Relation {
+    return { ...r, ...this.endsOf(r) };
+  }
+  /** カラムの組が同じか。並びは問わない */
+  isTwin(a: Relation, b: Relation): boolean {
+    return pairsOf(a) === pairsOf(b);
+  }
+  /** 並びまで同じか */
+  isSameEnds(a: Relation, b: Relation): boolean {
+    return JSON.stringify([a.parent, a.child]) === JSON.stringify([b.parent, b.child]);
+  }
   /** 相手にある、カラムの組が同じリレーションの両端 */
   twinOf(r: Relation): Pick<Relation, "parent" | "child"> | undefined {
     const wanted = pairsOf(r);
     return this.theirs.relations.map((x) => this.endsOf(x)).find((x) => pairsOf(x) === wanted);
+  }
+  /** 相手の主キーを、手元の名前にする */
+  primaryKeyOf(table: string): PrimaryKey | undefined {
+    const key = this.theirTable(table)?.primaryKey;
+    return key && { ...key, columns: key.columns.map((c) => this.columnOf(table, c)) };
+  }
+  /** 違いの、どちらかの側のキー。名前は手元のもの。主キーは、ユニーク制約の形にする */
+  keyIn(table: string, d: Difference, side: "mine" | "theirs"): Unique | Index {
+    const key = d[side] as Unique | Index;
+    const nameOf = (c: string) => (side === "mine" ? c : this.columnOf(table, c));
+    if (isIndex(key))
+      return { ...key, name: d.name, columns: key.columns.map((c) => ({ ...c, name: nameOf(c.name) })) };
+    return { name: d.name, columns: key.columns.map(nameOf) };
+  }
+  /**
+   * 人の編集を残して戻す所の、確認したときの内容。人が足したものも一緒に戻すと、残す編集は成り立たなくなるので、
+   * こちらを使う。ほかの相手では、違いの相手側と同じ
+   */
+  checkedOf(d: Difference): unknown {
+    if (!this.checked) return d.theirs;
+    if (d.object === "relation") {
+      const key = relationKey(d.theirs as Relation);
+      return this.checked.relations.find((r) => relationKey(r) === key);
+    }
+    const name = (this.theirTable(d.table as string) ?? this.theirView(d.table as string))?.name;
+    const item = itemsOf(this.checked).find((t) => t.name === name);
+    if (d.object === "primaryKey") return item && !isView(item) ? item.primaryKey : undefined;
+    return item && keysIn(item).find((k) => k.name === (d.theirs as Unique | Index).name);
   }
 }
 
@@ -492,7 +535,7 @@ class Planner {
       for (const c of t.columns) this.needDomain(d, c.domain);
     } else if (d.op === "rename") this.takes(d, this.slot(String(d.theirs)), d.name);
     else if (d.op === "remove") {
-      for (const r of this.relationsOf.get(d.name) ?? []) this.mustGo(d, this.relationHere(r));
+      for (const r of this.relationsOf.get(d.name) ?? []) this.release(d, this.relationHere(r));
     } else if (d.field === "partitionBy" || d.field === "clusterBy") this.requireStorage(d);
   }
   private relationHere(r: Relation): Difference | undefined {
@@ -552,19 +595,33 @@ class Planner {
   private primaryKeyHere(table: string): Difference | undefined {
     return this.here.get(keyOf("primaryKey", table, ""));
   }
+  /** なくなるものを使っている違いを、一緒に取り入れる。確認したときの内容に戻すことになれば、それに要るものも */
+  private release(d: Difference, user: Difference | undefined): void {
+    this.mustGo(d, user);
+    if (user?.op !== "change" || !this.other.checked) return;
+    const before = this.sides.checkedOf(user);
+    if (user.object === "relation") {
+      const { child, parent } = before as Relation;
+      for (const end of [child, parent]) this.needColumns(d, this.sides.itemOf(end.table), end.columns);
+    } else if (before) this.needColumns(d, user.table as string, columnsIn(before as Unique | Index));
+  }
 
   /** カラムを消すには、それを使うものも、なくなるか変わらなければならない */
   private freeColumn(d: Difference, t: Table): void {
     const uses = (columns: readonly string[]) => columns.includes(d.name);
-    if (t.primaryKey && uses(t.primaryKey.columns)) this.mustGo(d, this.primaryKeyHere(t.name));
+    if (t.primaryKey && uses(t.primaryKey.columns)) {
+      // 主キーの名前だけがほかで変わり、カラムを人が変えていることがある
+      const named = this.other.checked && this.here.get(keyOf("primaryKey", t.name, "", "name"));
+      this.release(d, this.primaryKeyHere(t.name) ?? named);
+    }
     this.freeKeys(d, t, uses);
     for (const r of this.relationsOf.get(t.name) ?? []) {
       const ends = [r.child, r.parent].filter((end) => end.table === t.name);
-      if (ends.some((end) => uses(end.columns))) this.mustGo(d, this.relationHere(r));
+      if (ends.some((end) => uses(end.columns))) this.release(d, this.relationHere(r));
     }
   }
   private freeKeys(d: Difference, t: Item, uses: (columns: readonly string[]) => boolean): void {
-    for (const k of keysIn(t)) if (uses(columnsIn(k))) this.mustGo(d, this.keyHere(t.name, k.name));
+    for (const k of keysIn(t)) if (uses(columnsIn(k))) this.release(d, this.keyHere(t.name, k.name));
     const object = isView(t) ? "view" : "table";
     if (t.clusterBy && uses(t.clusterBy))
       this.mustGo(d, this.here.get(keyOf(object, undefined, t.name, "clusterBy")));
@@ -574,105 +631,12 @@ class Planner {
       this.mustGo(d, this.here.get(keyOf(object, undefined, t.name, "partitionBy")));
   }
 
-  // ---- 参照先のキーの並び ----
-
-  /**
-   * キーの並びと、それを参照するリレーションの並びが食い違うと、外部キーを作れない DB がある。
-   * 同じカラムの組のキーが別の並びになるときは、そのキーの違いをまとめて取り入れ、並びの合わなくなる
-   * リレーションの違いも、一緒に取り入れる
-   */
+  /** 参照先のキーと並びが食い違って、外部キーを作れなくならないようにする */
   private requireOrder(): void {
-    const { isOutOfOrder } = dialectOf(this.mine);
-    if (!isOutOfOrder) return;
-    const changes = this.found.differences.filter((d) => d.field === undefined);
-    const keyChanges = Map.groupBy(
-      changes.filter((d) => d.object === "primaryKey" || d.object === "unique" || d.object === "index"),
-      (d) => d.table as string,
-    );
-    const mapped = (r: Relation): Relation => ({ ...r, ...this.sides.endsOf(r) });
-    const came = changes
-      .filter((d) => d.object === "relation" && d.op !== "remove")
-      .map((d) => ({ d, r: mapped(d.theirs as Relation) }));
-
-    for (const [name, ds] of keyChanges) {
-      const mine = this.tables.get(name);
-      if (!mine) continue;
-      const theirs = ds.reduce((t, d) => this.withKey(t, d), mine);
-      const sides = {
-        mine: { table: mine, relations: this.mine.relations },
-        theirs: { table: theirs, relations: this.sides.theirs.relations.map(mapped) },
-      };
-      const breaks = (side: keyof typeof sides, r: Relation) => {
-        const { table, relations } = sides[side];
-        const others = relations.filter((x) => relationKey(x) !== relationKey(r));
-        const tables = this.mine.tables.map((t) => (t === mine ? table : t));
-        return isOutOfOrder({ ...this.mine, tables, relations: [...others, r] }, r);
-      };
-      const refers = (r: Relation) => r.parent.table === name && r.parent.columns.length > 1;
-      const used = (this.relationsOf.get(name) ?? []).filter((r) => refers(r) && !breaks("mine", r));
-      const wanted = came.filter(({ r }) => refers(r));
-
-      for (const set of new Set([...used, ...wanted.map(({ r }) => r)].map(setOf))) {
-        const here = used.filter((r) => setOf(r) === set);
-        const there = wanted.filter(({ r }) => setOf(r) === set);
-        const columns = set.split("\n");
-        const head = (key: readonly string[]) => key.slice(0, columns.length);
-        const isRelated = (key: readonly string[]) => head(key).every((c) => columns.includes(c));
-        const orders = [...keysOf(mine), ...keysOf(theirs)].filter(isRelated).map((k) => head(k).join("\n"));
-        if (new Set(orders).size < 2) continue;
-        // ユニークでないインデックスや、外部キーに自動で付くインデックスで参照できているなら、どれが要るかを
-        // 1 つに決められないので、そのテーブルのものをまとめる
-        const isPlain = (side: keyof typeof sides, r: Relation) =>
-          breaks(side, r) ||
-          !isReferable(sides[side].table, r.parent.columns) ||
-          uniqueKeys(sides[side].table).some((k) => k.join("\n") === r.parent.columns.join("\n"));
-        const all = !(
-          here.every((r) => isPlain("mine", r) && (this.sides.twinOf(r) || isPlain("theirs", r))) &&
-          there.every(({ r }) => isPlain("theirs", r))
-        );
-        const related = all
-          ? [...ds, ...changes.filter((d) => d.object === "relation" && d.table === name)]
-          : ds.filter((d) => this.columnsOf(d).some(isRelated));
-        const [first] = related;
-        if (!first) continue;
-        for (const [i, d] of related.entries()) this.need(d, related[(i + 1) % related.length]);
-        for (const r of here)
-          if (!this.sides.twinOf(r) && breaks("theirs", r)) this.mustGo(first, this.relationHere(r));
-        for (const { d, r } of there) if (breaks("mine", r)) this.need(d, first);
-      }
+    for (const { d, others, leaves } of orderNeeds(this.sides, this.found.differences)) {
+      for (const other of others) this.need(d, other);
+      if (leaves) this.mustGo(d, this.relationHere(leaves));
     }
-  }
-  /** キーの違いの、前と後のカラム */
-  private columnsOf({ table, mine, theirs }: Difference): string[][] {
-    const nameOf = (c: string) => this.sides.columnOf(table as string, c);
-    return [
-      ...(mine === undefined ? [] : [columnsIn(mine as Unique | Index)]),
-      ...(theirs === undefined ? [] : [columnsIn(theirs as Unique | Index).map(nameOf)]),
-    ];
-  }
-  /** キーの違いを 1 つだけ取り入れたテーブル */
-  private withKey(t: Table, d: Difference): Table {
-    const nameOf = (c: string) => this.sides.columnOf(t.name, c);
-    if (d.object === "primaryKey") {
-      const key = d.theirs as PrimaryKey | undefined;
-      return { ...t, primaryKey: key && { columns: key.columns.map(nameOf) } };
-    }
-    const [uniques, indexes] = [[...(t.uniques ?? [])], [...(t.indexes ?? [])]];
-    // 並びは、DB が選ぶキーに関わることがある。取り入れるときと同じに、入れ替えるものは元の場所に置く
-    const put = <T extends { name: string }>(list: T[], key: T | undefined) => {
-      const at = d.op === "add" ? -1 : list.findIndex((k) => k.name === d.name);
-      if (at >= 0) list.splice(at, 1, ...(key ? [key] : []));
-      else if (key) list.push(key);
-    };
-    const key = d.theirs as Unique | Index | undefined;
-    put(uniques, key && !isIndex(key) ? { name: d.name, columns: key.columns.map(nameOf) } : undefined);
-    put(
-      indexes,
-      key && isIndex(key)
-        ? { ...key, name: d.name, columns: key.columns.map((c) => ({ ...c, name: nameOf(c.name) })) }
-        : undefined,
-    );
-    return { ...t, uniques, indexes };
   }
 
   private requireView(d: Difference): void {
@@ -709,14 +673,6 @@ class Planner {
     }
   }
 }
-
-/** 参照先のカラムの組。並びは問わない */
-const setOf = (r: Relation): string => [...r.parent.columns].sort().join("\n");
-/** テーブルのキーとインデックスの、カラムの並び */
-const keysOf = (t: Table): string[][] => [
-  ...(t.primaryKey ? [t.primaryKey.columns] : []),
-  ...keysIn(t).map(columnsIn),
-];
 
 /** 親と子のカラムの組。並びが違っても、組が同じなら、同じ外部キーになる */
 const pairsOf = ({ parent, child }: Pick<Relation, "parent" | "child">): string =>

@@ -15,7 +15,8 @@ import {
   type Unique,
   type View,
 } from "../model.ts";
-import type { Difference, Names } from "./diff.ts";
+import type { Difference, Names, Renames } from "./diff.ts";
+import { pairingsOf, renamesFrom } from "./renames.ts";
 
 /** 違いの中の、値の違う項目 */
 export interface Part {
@@ -27,18 +28,31 @@ export interface Part {
 type Key = Unique | Index;
 type Described = Pick<Item, "logicalName" | "comment">;
 
-/** before と after を比べた違いから、項目を取り出す。項目に分けられない違いなら空 */
-export function partsBetween(before: Model, after: Model, names: Names): (d: Difference) => Part[] {
+/**
+ * before と after を比べた違いから、項目を取り出す。項目に分けられない違いなら空。
+ * renames は、開いている間の編集から求めた改名で、names は、それを使って比べた結果
+ */
+export function partsBetween(
+  before: Model,
+  after: Model,
+  renames: Renames,
+  names: Names,
+): (d: Difference) => Part[] {
   const [was, is] = [before, after].map((m) => new Map(itemsOf(m).map((t) => [t.name, t])));
   const mysql = after.database === "mysql" || after.database === "mariadb";
   const earlierTables = new Map([...names.tables].map(([from, to]) => [to, from]));
-  /** 今の名前から、前の名前を引く。前はその名前が別のものを指していたら undefined */
-  const tableBefore = (name: string): string | undefined =>
-    earlierTables.get(name) ?? (names.tables.has(name) ? undefined : name);
+  // 一覧では、前の名前が今もほかのものに使われていると、改名とはみなさず、同じ名前のものを組にする
+  const listed = renamesFrom(pairingsOf(renames), after, before);
+  /** 今の名前から、前の名前を引く。前はその名前が別のものを指していたか、一覧での組と違えば undefined */
+  const tableBefore = (name: string): string | undefined => {
+    const from = earlierTables.get(name) ?? (names.tables.has(name) ? undefined : name);
+    return from === (listed.tables.get(name) ?? name) ? from : undefined;
+  };
   const columnBefore = (table: string, name: string): string | undefined => {
     const known = names.columns.get(table);
-    const [from] = [...(known ?? [])].find(([, to]) => to === name) ?? [];
-    return from ?? (known?.has(name) ? undefined : name);
+    const [earlier] = [...(known ?? [])].find(([, to]) => to === name) ?? [];
+    const from = earlier ?? (known?.has(name) ? undefined : name);
+    return from === (listed.columns.get(table)?.get(name) ?? name) ? from : undefined;
   };
 
   const inItem =

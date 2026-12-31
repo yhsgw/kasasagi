@@ -79,7 +79,8 @@ class Screen {
   plan(...pairs: Pairing[]): Plan {
     const base = this.unchecked?.base as Model;
     const model = this.remaining?.target ?? base;
-    const other: Other = { model, skipped: [], theirs: { kind: "checked", database: base.database } };
+    const theirs = { kind: "checked", database: base.database } as const;
+    const other: Other = { model, skipped: [], theirs, checked: base };
     const known = pairingsOf(renamesBetween(this.present, base));
     const renames = renamesFrom([...known, ...pairs], this.present, model);
     const found = compareWith(this.present, other, renames);
@@ -778,6 +779,99 @@ describe("1 つの行に、ほかの変更と自分の編集がある", () => {
     });
     expect(tableOf(s.present, "orders").columns.map((c) => c.name)).toContain("column_1");
     expect(s.remaining).toBeUndefined();
+  });
+
+  test("自分が足したカラムも一緒に戻すなら、それを使う所は、確認したときの内容に戻す", () => {
+    const uses = (change: (t: Table) => Partial<Table>) => (m: Model) =>
+      patchTable("orders", change)(addColumn(m, "orders"));
+    const cases: [Edit, Edit, string][] = [
+      [
+        patchRelation({ onDelete: "cascade" }),
+        (m) => patchRelation({ child: { table: "orders", columns: ["column_1"] } })(addColumn(m, "orders")),
+        "relation:orders.orders_customer_id_fkey",
+      ],
+      [
+        patchTable("orders", (t) => ({ indexes: t.indexes?.map((i) => ({ ...i, unique: true })) })),
+        uses((t) => ({
+          indexes: t.indexes?.map((i) => ({ ...i, columns: [...i.columns, { name: "column_1" }] })),
+        })),
+        "index:orders.orders_customer_id_idx",
+      ],
+      [
+        key(["id"], "my_key"),
+        uses((t) => ({ primaryKey: { ...t.primaryKey, columns: ["id", "column_1"] } })),
+        "primaryKey:orders:name",
+      ],
+    ];
+    for (const [outside, mine, id] of cases) {
+      const screen = () => new Screen().outside(outside).edit(mine);
+      const everything = screen().revert(all);
+      expect(design(everything.present), id).toEqual(design(shop));
+      expect(everything.remaining).toBeUndefined();
+      // カラムだけを選んでも、使っている行が一緒に選ばれる
+      const plan = screen().plan();
+      expect([...choose(plan, new Set(), ["column:orders.column_1"])], id).toContain(id);
+      expect(design(screen().revert((x) => x === "column:orders.column_1").present), id).toEqual(
+        design(shop),
+      );
+      // 使っている行だけなら、足したカラムも使い方も残る
+      expect(design(screen().revert((x) => x === id).present), id).toEqual(design(mine(shop)));
+    }
+  });
+
+  test("自分が足したテーブルを一緒に戻すなら、それを参照するリレーションも、もとに戻す", () => {
+    const extra = { name: "zz", columns: [{ name: "id", type: "bigint" }], primaryKey: { columns: ["id"] } };
+    const s = new Screen()
+      .outside(patchRelation({ onDelete: "cascade" }))
+      .edit((m) =>
+        patchRelation({ parent: { table: "zz", columns: ["id"] } })({ ...m, tables: [...m.tables, extra] }),
+      )
+      .revert((id) => id === "table:zz");
+    expect(design(s.present)).toEqual(design(shop));
+  });
+
+  test("自分が、前の名前を別のカラムに付け直していたら、項目に分けずに、これまでどおり戻す", () => {
+    const swapped = (m: Model) => {
+      const renamed = renameColumn(addColumn(m, "orders"), "orders", "customer_id", "buyer");
+      return renameColumn(renamed, "orders", "column_1", "customer_id");
+    };
+    const index = (more: Partial<Index>, extra: string[] = []) =>
+      patchTable("orders", (t) => ({
+        indexes: t.indexes?.map((i) => ({
+          ...i,
+          ...more,
+          columns: [...i.columns, ...extra.map((name) => ({ name }))],
+        })),
+      }));
+    const indexed = new Screen()
+      .outside(index({ unique: true }))
+      .edit((m) => index({}, ["total"])(swapped(m)))
+      .revert((id) => id.startsWith("index:"));
+    expect(tableOf(indexed.present, "orders").indexes).toEqual(tableOf(shop, "orders").indexes);
+
+    const keyed = new Screen()
+      .outside(key(["id"], "my_key"))
+      .edit((m) =>
+        patchTable("orders", (t) => ({ primaryKey: { ...t.primaryKey, columns: ["id", "customer_id"] } }))(
+          swapped(m),
+        ),
+      )
+      .revert((id) => id.startsWith("primaryKey:"));
+    expect(tableOf(keyed.present, "orders").primaryKey).toEqual({ columns: ["id"] });
+
+    const described = new Screen().outside(column({ logicalName: "金額" })).edit((m) => {
+      const renamed = renameColumn(addColumn(m, "orders"), "orders", "total", "amount");
+      const reused = renameColumn(renamed, "orders", "column_1", "total");
+      return updateColumn(reused, "orders", "amount", { comment: "x" });
+    });
+    expect(described.remaining?.target).toBe(shop);
+  });
+
+  test("既定の名前を書いただけの主キーは、名前の違いとみなさない", () => {
+    const s = new Screen()
+      .outside(patchTable("orders", (t) => ({ primaryKey: { ...t.primaryKey, columns: ["id", "total"] } })))
+      .edit(key(["id", "total"], "orders_pkey"));
+    expect(s.remaining?.target).toBe(shop);
   });
 
   test("続けてほかで変わっても、間にした自分の編集は残す", () => {

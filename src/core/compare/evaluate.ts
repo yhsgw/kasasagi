@@ -29,6 +29,8 @@ export interface Other {
   skipped: readonly Skipped[];
   partial?: true;
   theirs: Target;
+  /** model が、ほかの変更を戻す相手で、人の編集を残したものなら、確認したときの内容そのまま */
+  checked?: Model;
 }
 
 /** 見ないことにできる違い。definition は、画面で一時的に隠すときだけに使う */
