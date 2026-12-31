@@ -131,6 +131,16 @@ describe.each(MYSQL)("%s", (database) => {
       expect(ids).toContain(TYPE);
       expect(ids).toContain("domain:b:type");
     });
+    test("相手でもキーでなければ、途中で serial になるだけの型の違いは選ばず、キーの違いだけを選ぶ", () => {
+      const domains = (type: string) => [{ name: "num", type }];
+      const mine = {
+        ...make({ type: undefined, domain: "num" }, UNIQUE),
+        domains: domains("bigint unsigned"),
+      };
+      const p = planned(mine, { ...make(PLAIN), domains: domains("serial") }, "model");
+      expect([...p.differences.keys()]).toEqual(expect.arrayContaining(["domain:num:type", TYPE]));
+      expect(sorted(choose(p, new Set(), ["unique:p.n"]))).toEqual(["unique:p.n"]);
+    });
   });
 
   describe("ほかの変更を選んで戻すとき", () => {

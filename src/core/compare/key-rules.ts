@@ -85,18 +85,14 @@ export function keyRules(sides: Sides, differences: readonly Difference[]): KeyR
     };
     const picks: Difference[][] = [[]];
     for (const d of related) picks.push(...picks.map((x) => [...x, d]));
-    const good = picks.filter(isThere);
-    if (good.length === 0) return NEVER;
-    return picks
-      .filter((x) => !good.includes(x))
-      .map((chosen) => ({
-        when: chosen.map((d) => d.id),
-        // 選び足すと、ユニーク制約が付くようになるもの
-        any: related
-          .filter((d) => !chosen.includes(d))
-          .filter((d) => good.some((x) => [...chosen, d].every((y) => x.includes(y))))
-          .map((d) => d.id),
-      }));
+    // 全部を取り入れてもキーにならないなら、途中でだけキーになる組み合わせに導かない
+    const comes = isThere(related);
+    const absent = picks.filter((x) => !isThere(x));
+    if (absent.length === picks.length) return NEVER;
+    return absent.map((chosen) => ({
+      when: chosen.map((d) => d.id),
+      any: comes ? related.filter((d) => !chosen.includes(d)).map((d) => d.id) : [],
+    }));
   };
 
   const known = new Map<string, Map<string, Keys> & { kept: Set<string> }>();
