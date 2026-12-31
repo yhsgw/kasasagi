@@ -773,6 +773,7 @@ function expectKept(plan: Plan, model: Model, chosen: readonly Difference[]): vo
     const now = relations.get(relationKey({ name, child: { ...r.child, table: nameOf(r.child.table) } }));
     expect(now, r.name).toBeDefined();
     if (now && !ds.some((d) => d.field === undefined)) {
+      expect([now.onDelete, now.onUpdate], r.name).toEqual([r.onDelete, r.onUpdate]);
       const endOf = (end: Relation["child"]) => ({
         table: nameOf(end.table),
         columns: end.columns.map((c) => columnNow(end.table, c)),
