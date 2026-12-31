@@ -185,8 +185,9 @@ export const test = base.extend<{ workspace: Workspace }>({
     const workspace = new Workspace(page, join(folder, "shop.kasasagi.json"), 6200 + info.parallelIndex);
     await use(workspace);
     // 答えを待っている要求を、サーバーを止めて切ると、エラーに数えてしまう。先に画面を閉じて、やめさせる。
-    // エラーが出ていれば、画面の画像を残せるように、開いたままにする。出たばかりのものが届くのを、先に待つ
-    await page.evaluate(() => new Promise((done) => setTimeout(done))).catch(() => {});
+    // エラーが出ていれば、画面の画像を残せるように、開いたままにする。出たばかりのものが届くのを、先に待つ。
+    // setTimeout は、画面の時計を止めたテストでは終わらないので、使わない
+    await page.evaluate(() => scheduler.postTask(() => {}, { delay: 1 })).catch(() => {});
     if (problems.length === 0) await page.close();
     // 待たずに消すと、消している間に書かれて、消せないことがある
     await workspace.closed();
