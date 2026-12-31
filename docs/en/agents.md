@@ -24,7 +24,7 @@ To make sure that the agent always reads the guide, add lines like these to the 
 
 ```
 The database design is in db/myapp.kasasagi.json.
-Before you edit it, run `npx --yes kasasagi@0.4.0 guide` and follow the guide that it outputs.
+Before you edit it, run `npx --yes kasasagi@0.4.1 guide` and follow the guide that it outputs.
 ```
 
 With the version written out, the guide matches the commands that the agent uses. When you update kasasagi, change this number too.
