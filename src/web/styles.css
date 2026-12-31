@@ -940,6 +940,11 @@ button.danger {
   max-width: 100%;
   overflow-wrap: anywhere;
 }
+/* 名前は、右の長い説明に押されても、入る幅なら途中で折らない */
+.relation-columns td:not(:last-child) {
+  max-width: 24vw;
+  overflow-wrap: break-word;
+}
 .grid.relation-columns th:not(.fixed) {
   white-space: normal;
 }

@@ -184,3 +184,44 @@ for (const language of LANGUAGES)
         expect(wide, `幅 ${width}、文字の間 ${spacing}`).toEqual([]);
       }
   });
+
+for (const language of LANGUAGES)
+  test(`ほかの外部キーの名前が多くて幅が足りなくても、ふつうの長さのカラム名は折れない(${language})`, async ({
+    workspace,
+    page,
+  }) => {
+    const t = translator(language);
+    const model = composite(parseModel(exampleText));
+    for (let i = 1; i <= 20; i++)
+      model.relations.push({
+        name: `shipments_customer_history_${i}_fkey`,
+        parent: { table: "customers", columns: ["id"] },
+        child: { table: "shipments", columns: ["customer_id"] },
+        childCardinality: "0..n",
+      });
+    await workspace.open(serializeModel(model));
+    await page.evaluate((l) => localStorage.setItem("kasasagi.lang", l), language);
+    await page.reload();
+    await openRelation(page, "shipments_order_fkey");
+    const section = page.getByRole("region", { name: t("relationship.label") });
+    await expect(section.getByText("shipments_customer_history_20_fkey")).toBeVisible();
+
+    for (const width of [1280, 1024, 800, 700])
+      for (const spacing of ["normal", "2px"]) {
+        await page.setViewportSize({ width, height: 800 });
+        const lines = await section.evaluate((e: HTMLElement, value) => {
+          e.style.letterSpacing = value;
+          return [...e.querySelectorAll("tbody td:not(:last-child)")].map((cell) => {
+            const range = document.createRange();
+            range.selectNodeContents(cell);
+            return [cell.textContent, new Set([...range.getClientRects()].map((r) => r.top)).size];
+          });
+        }, spacing);
+        expect(lines, `幅 ${width}、文字の間 ${spacing}`).toEqual([
+          ["id", 1],
+          ["order_id", 1],
+          ["customer_id", 1],
+          ["customer_id", 1],
+        ]);
+      }
+  });
