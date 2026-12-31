@@ -182,7 +182,16 @@ const touchesOf = (traces: readonly Trace[], before: Model, after: Model): Touch
 export const touched = (before: Model, after: Model): Touch[] =>
   touchesOf(tracesOf(before, after), before, after);
 
-const compared = new WeakMap<Model, WeakMap<Model, { key: string; traces: Trace[] }>>();
+/** 2 つの内容の違い。場所は、同じものとみなす前の番号で表す。大きなモデルで何度も引くので、先に表にする */
+interface Compared {
+  key: string;
+  changed: Places;
+  /** 丸ごと消えたか現れたもの */
+  whole: ReadonlySet<Place>;
+  /** 場所ごとの、そこと、その中の違い */
+  within: ReadonlyMap<Place, ReadonlySet<Trace>>;
+}
+const compared = new WeakMap<Model, WeakMap<Model, Compared>>();
 
 /**
  * 丸ごと消えて、丸ごと現れたものが、同じものとして組になっていれば、消える直前と現れた直後を比べて、
@@ -197,19 +206,32 @@ export function settle(
   const models = new Set(touches.flatMap((t) => [t.before, t.after]));
   const same = [...models].reduce((known, model) => sameBetween(model, base, [], known), paired);
   const key = JSON.stringify([...same]);
-  const changes = (before: Model, after: Model): Trace[] => {
-    const known = compared.get(after) ?? new WeakMap<Model, { key: string; traces: Trace[] }>();
+  const changes = (before: Model, after: Model): Compared => {
+    const known = compared.get(after) ?? new WeakMap<Model, Compared>();
     compared.set(after, known);
     const found = known.get(before);
-    if (found?.key === key) return found.traces;
+    if (found?.key === key) return found;
     // 古いほうが消える前に新しいほうが現れていると、両方がある。組にするほうだけを比べる
     const [b, a] = [idsIn(before), idsIn(after)];
     const replaced = new Set([...a].flatMap((id) => same.get(id) ?? []));
     const was = lessOf(before, (id) => b.has(same.get(id) ?? Number.NaN));
     const now = lessOf(after, (id) => replaced.has(id));
     const traces = tracesOf(was, now, renamesBetween(now, was, same));
-    known.set(before, { key, traces });
-    return traces;
+    const places: Place[] = [];
+    const whole = new Set<Place>();
+    const within = new Map<Place, Set<Trace>>();
+    for (const t of traces)
+      for (const place of t.places.map((p) => alike(p, same))) {
+        places.push(place);
+        if (t.whole) whole.add(place);
+        for (const outer of outward(place)) {
+          const list = within.get(outer) ?? new Set();
+          within.set(outer, list.add(t));
+        }
+      }
+    const result = { key, changed: new Places(places), whole, within };
+    known.set(before, result);
+    return result;
   };
 
   const groups = Map.groupBy(
@@ -223,15 +245,12 @@ export function settle(
     const later = group.slice(last + 1);
     // もう一度消えていれば、消えたことだけが残る
     if (!came || later.some((t) => t.place === came.place)) continue;
-    const isHere = (p: Place) => p === place || p.startsWith(`${place}\n`);
-    const around = outward(place);
-    const isNew = changes(base, came.after).some(
-      (t) => t.whole && t.places.some((p) => around.includes(alike(p, same))),
-    );
-    if (isNew) continue;
+    // 確認したときになかったものは、増えたもののままにする
+    const { whole } = changes(base, came.after);
+    if (outward(place).some((p) => whole.has(p))) continue;
     const gone = group.findLast((t, i) => t.whole === "gone" && (i < last || t.place !== came.place));
     const before = gone?.before ?? base;
-    const inside = changes(before, came.after).filter((t) => t.places.some((p) => isHere(alike(p, same))));
+    const inside = [...(changes(before, came.after).within.get(place) ?? [])];
     for (const t of group) split.set(t, []);
     split.set(came, touchesOf(inside, before, came.after));
   }
@@ -239,9 +258,7 @@ export function settle(
   if (same.size > 0)
     for (const t of touches) {
       if (t.whole) continue;
-      const place = alike(t.place, same);
-      const found = changes(t.before, t.after).flatMap((x) => x.places.map((p) => alike(p, same)));
-      if (!found.some((p) => outward(place).includes(p) || p.startsWith(`${place}\n`))) split.set(t, []);
+      if (!changes(t.before, t.after).changed.relatesTo(alike(t.place, same))) split.set(t, []);
     }
   // 同じところは、あとのものだけを残す
   const settled = new Map<string, Touch>();

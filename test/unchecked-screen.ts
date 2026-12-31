@@ -28,6 +28,7 @@ export const read = (m: Model) => parseModel(serializeModel(m));
 export class Screen {
   present: Model;
   unchecked: Unchecked | undefined;
+  private known?: { present: Model; unchecked: Unchecked | undefined; value: Remaining | undefined };
   constructor(start: Model = shop) {
     this.present = start;
   }
@@ -45,7 +46,12 @@ export class Screen {
     return this;
   }
   get remaining(): Remaining | undefined {
-    return this.unchecked && remainingOf(this.unchecked, this.present);
+    // 画面と同じように、モデルが変わるまで答えを覚える
+    if (this.known?.present !== this.present || this.known.unchecked !== this.unchecked) {
+      const { present, unchecked } = this;
+      this.known = { present, unchecked, value: unchecked && remainingOf(unchecked, present) };
+    }
+    return this.known.value;
   }
   get said(): string[] {
     const left = this.remaining;

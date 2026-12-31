@@ -583,9 +583,9 @@ describe("どの項目を、どちらが変えていても、ほかで変わっ�
     }
     return { pairs, move: (m: Model) => edits.reduce((x, edit) => edit(x), m) };
   };
-  const run = async (base: () => Model, how: "renamed" | "again") => {
+  const run = async (base: () => Model, how: "renamed" | "again", from: number) => {
     let mixed = 0;
-    await withSeeds(1, 12, (rand) => {
+    await withSeeds(from, 6, (rand) => {
       const model = startLineage(placeAdded(read(base())));
       const { pairs, move } = how === "renamed" ? scatter(model, rand) : { pairs: [], move: (m: Model) => m };
       const moved = move(model);
@@ -645,6 +645,12 @@ describe("どの項目を、どちらが変えていても、ほかで変わっ�
     });
     expect(mixed).toBeGreaterThan(5);
   };
-  test.each(BASES)("ほかで改名され、改名として扱ったとき: %s", (_, base) => run(base, "renamed"));
-  test.each(BASES)("ほかで消えて、作り直されたとき: %s", (_, base) => run(base, "again"));
+  // 混んだ環境でも時間切れにならないよう、種を 2 つに分ける
+  const parts = BASES.flatMap(([title, base]) => [1, 7].map((from) => [title, from, base] as const));
+  test.each(parts)("ほかで改名され、改名として扱ったとき: %s、種 %i から", (_, from, base) =>
+    run(base, "renamed", from),
+  );
+  test.each(parts)("ほかで消えて、作り直されたとき: %s、種 %i から", (_, from, base) =>
+    run(base, "again", from),
+  );
 });
