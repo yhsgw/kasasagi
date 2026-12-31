@@ -2,7 +2,7 @@
 
 import { message } from "../../i18n/message.ts";
 import { dialectOf } from "../dialects/index.ts";
-import { atMostOne } from "../dialects/keys.ts";
+import { atMostOne, isReferable } from "../dialects/keys.ts";
 import { defaultPrimaryKeyName } from "../dialects/postgresql/check.ts";
 import { EditError, renameColumn, renameTable, renameView, renameViewColumn } from "../edit.ts";
 import { integrityIssues } from "../integrity.ts";
@@ -28,6 +28,7 @@ import {
 import { namesColumn, sourcesOf, targetFinder } from "../views.ts";
 import { columnsIn, inTheirOrder, isFromDatabase, type Plan, Sides } from "./choose.ts";
 import { type Difference, idName, impliedRequired, partitionWith } from "./diff.ts";
+import { isBroken } from "./key-rules.ts";
 import { comparedType } from "./types.ts";
 
 /** 適用の前に知らせること。detail は、対象の名前と、変わる内容 */
@@ -78,6 +79,8 @@ export function adopt(
     if (plan.needs.get(id)?.some((n) => !chosen.has(n)))
       throw new EditError(message("adopt.incomplete", { id }));
   }
+  const missing = plan.rules.find((rule) => isBroken(rule, chosen));
+  if (missing) throw new EditError(message("adopt.incomplete", { id: missing.when[0] ?? "" }));
   if (chosen.size === 0) return { model: mine, effects: [] };
   const adopted = new Adopter(plan, chosen).run(place);
   const [issue] = integrityIssues(adopted.model);
@@ -507,7 +510,7 @@ class Adopter {
         if (d.op === "rename") to = { ...to, name: d.theirs as string };
         else if (d.field === "childCardinality") to = { ...to, childCardinality: d.theirs as Cardinality };
         else if (d.op === "change") {
-          const theirs = this.theirsOf(d) as Relation;
+          const theirs = this.relationOf(d, after);
           const { onDelete, onUpdate } = theirs;
           to = { ...to, ...this.sides.endsOf(theirs), onDelete, onUpdate };
         }
@@ -555,6 +558,17 @@ class Adopter {
       }
     }
     return list;
+  }
+  /** リレーションの違いの相手側。人が変えた参照先のキーを一緒に消すなら、確認したときの内容にする */
+  private relationOf(d: Difference, after: ReadonlyMap<string, Table> | undefined): Relation {
+    const theirs = this.theirsOf(d) as Relation;
+    const before = this.sides.earlierParent(d);
+    const hasKey = ({ table, columns }: Relation["parent"]) => {
+      const parent = after?.get(table);
+      return parent !== undefined && isReferable(parent, columns);
+    };
+    if (!before || hasKey(this.sides.endsOf(theirs).parent) || !hasKey(before)) return theirs;
+    return this.sides.checkedOf(d) as Relation;
   }
   /** 違いの相手側。人の編集を残した所が、一緒に消すものを使っていれば、確認したときの内容にする */
   private theirsOf(d: Difference): unknown {

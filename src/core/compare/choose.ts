@@ -33,6 +33,7 @@ import {
 } from "./diff.ts";
 import { compareWith, contentOf, type Other, type Report, type Target } from "./evaluate.ts";
 import { orderNeeds } from "./key-order.ts";
+import { isBroken, type KeyRule, keyRules } from "./key-rules.ts";
 
 /**
  * 取り入れる操作を付けられる相手か。開いている間の自分と、衝突した相手には付けない。
@@ -66,6 +67,8 @@ export interface Plan {
   readonly needs: ReadonlyMap<string, readonly string[]>;
   /** これがないと取り入れられないもの。needs の逆 */
   readonly dependents: ReadonlyMap<string, readonly string[]>;
+  /** リレーションと、参照先のキーを、一緒に取り入れる決まり */
+  readonly rules: readonly KeyRule[];
   readonly blocked: ReadonlyMap<string, Blocked>;
   /** 初めから選んでおくもの */
   readonly initial: ReadonlySet<string>;
@@ -81,13 +84,45 @@ function reach(from: Iterable<string>, next: ReadonlyMap<string, readonly string
 /** 選ぶ。要るものも一緒に選び、取り入れられないものは選ばない */
 export function choose(plan: Plan, chosen: ReadonlySet<string>, ids: Iterable<string>): Set<string> {
   const wanted = [...ids].filter((id) => plan.differences.has(id) && !plan.blocked.has(id));
-  return new Set([...chosen, ...reach(wanted, plan.needs)]);
+  const next = new Set([...chosen, ...reach(wanted, plan.needs)]);
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const rule of plan.rules) {
+      if (!isBroken(rule, next)) continue;
+      const more = rule.any.find((id) => !plan.blocked.has(id));
+      if (more === undefined) continue;
+      for (const id of reach([more], plan.needs)) next.add(id);
+      changed = true;
+    }
+  }
+  return next;
+}
+
+/** ids と、それがないと取り入れられないものを、すべて外す */
+function without(
+  { dependents, rules }: Pick<Plan, "dependents" | "rules">,
+  chosen: Iterable<string>,
+  ids: Iterable<string>,
+): Set<string> {
+  const left = new Set(chosen);
+  const drop = (gone: Iterable<string>) => {
+    for (const id of reach(gone, dependents)) left.delete(id);
+  };
+  drop(ids);
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const rule of rules) {
+      if (!isBroken(rule, left)) continue;
+      drop(rule.when);
+      changed = true;
+    }
+  }
+  return left;
 }
 
 /** 外す。それがないと取り入れられないものも、一緒に外す */
 export function unchoose(plan: Plan, chosen: ReadonlySet<string>, ids: Iterable<string>): Set<string> {
-  const gone = reach(ids, plan.dependents);
-  return new Set([...chosen].filter((id) => !gone.has(id)));
+  return without(plan, chosen, ids);
 }
 
 export const everything = (plan: Plan): Set<string> => choose(plan, new Set(), plan.differences.keys());
@@ -127,17 +162,17 @@ export function settle(
 /** report は一覧に出しているもの。そこにない違いは、取り入れない */
 export function planOf(mine: Model, other: Other, renames: Renames, found: Comparison, report: Report): Plan {
   if (!canAdopt(other.theirs)) throw new TextError(message("adopt.notAllowed"));
-  return new Planner(mine, other, renames, found, report).run();
+  return new Planner(mine, other, renames, found, report).run(true);
 }
 
-/** 絞り込みも、確認済みの記録も使わずに比べたときの表。テストで使う */
-export function planAll(mine: Model, other: Other, renames: Renames): Plan {
+/**
+ * 絞り込みも、確認済みの記録も使わずに比べたときの表。テストと、SQL を作る操作で使う。
+ * keys が false なら、参照先のキーの決まりを入れない。SQL を作る操作は、DB の事実から、自分で決める
+ */
+export function planAll(mine: Model, other: Other, renames: Renames, keys = true): Plan {
   const found = compareWith(mine, other, renames);
-  return planOf(mine, other, renames, found, {
-    differences: found.differences,
-    renameCandidates: [],
-    reviewed: [],
-  } as unknown as Report);
+  const report = { differences: found.differences, renameCandidates: [], reviewed: [] };
+  return new Planner(mine, other, renames, found, report as unknown as Report).run(keys);
 }
 
 /** 論理名かコメントの、どちらかが消えるか */
@@ -224,6 +259,11 @@ export class Sides {
     const key = this.theirTable(table)?.primaryKey;
     return key && { ...key, columns: key.columns.map((c) => this.columnOf(table, c)) };
   }
+  /** 人の編集を残して戻すリレーションの、確認したときの参照先 */
+  earlierParent(d: Difference): Relation["parent"] | undefined {
+    const before = this.checked && d.theirs ? (this.checkedOf(d) as Relation | undefined) : undefined;
+    return before && this.endsOf(before).parent;
+  }
   /** 違いの、どちらかの側のキー。名前は手元のもの。主キーは、ユニーク制約の形にする */
   keyIn(table: string, d: Difference, side: "mine" | "theirs"): Unique | Index {
     const key = d[side] as Unique | Index;
@@ -293,7 +333,7 @@ class Planner {
     this.schemaWide = dialectOf(mine).indexScope === "schema";
   }
 
-  run(): Plan {
+  run(withKeys: boolean): Plan {
     const { differences } = this.found;
     for (const d of differences) {
       const side = d.op === "add" ? this.there : this.here;
@@ -320,14 +360,10 @@ class Planner {
         else dependents.set(n, [id]);
       }
     const byId = new Map(differences.map((d) => [d.id, d]));
-    // 取り入れられないものが要るものも、取り入れられない
-    for (const [id, { reason, because }] of this.blocked)
-      for (const n of dependents.get(id) ?? []) {
-        const cause = because ?? byId.get(id);
-        if (!this.blocked.has(n)) this.blocked.set(n, { reason, ...(cause ? { because: cause } : {}) });
-      }
+    const rules = withKeys ? keyRules(this.sides, differences) : [];
+    this.spread(byId, dependents, rules);
+    const ids = differences.map((d) => d.id);
     const unwanted = differences.filter((d) => this.blocked.has(d.id) || !this.isInitial(d)).map((d) => d.id);
-    const out = reach(unwanted, dependents);
     return {
       mine: this.original,
       other: this.other,
@@ -336,9 +372,34 @@ class Planner {
       differences: byId,
       needs: this.needs,
       dependents,
+      rules,
       blocked: this.blocked,
-      initial: new Set(differences.map((d) => d.id).filter((id) => !out.has(id))),
+      initial: without({ dependents, rules }, ids, unwanted),
     };
+  }
+
+  /** 取り入れられないものが要るものも、取り入れられない */
+  private spread(
+    byId: ReadonlyMap<string, Difference>,
+    dependents: ReadonlyMap<string, readonly string[]>,
+    rules: readonly KeyRule[],
+  ): void {
+    const { blocked } = this;
+    const pass = (from: string, to: string) => {
+      const { reason, because } = blocked.get(from) as Blocked;
+      const cause = because ?? byId.get(from);
+      if (!blocked.has(to)) blocked.set(to, { reason, ...(cause ? { because: cause } : {}) });
+    };
+    for (let count = -1; count !== blocked.size; ) {
+      count = blocked.size;
+      for (const id of blocked.keys()) for (const n of dependents.get(id) ?? []) pass(id, n);
+      // 全部を一緒には取り入れられないだけなので、1 つを残せばよい
+      for (const { when, any } of rules) {
+        const [first, cause] = [when[0], any[0]];
+        if (first === undefined || cause === undefined) continue;
+        if (any.every((id) => blocked.has(id)) && !when.some((id) => blocked.has(id))) pass(cause, first);
+      }
+    }
   }
 
   /** 相手だけにあるものと、値の違い。手元の設計や説明が消えるものは、利用者が選んだときだけにする */

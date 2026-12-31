@@ -563,6 +563,9 @@ function pairingsAfter(plan: Plan, pairings: readonly Pairing[], chosen: Readonl
     .map((p) => (p.table === undefined ? p : { ...p, table: tables.get(p.table) ?? p.table }));
 }
 
+/** 参照先のキーを確かめた回数。0 なら、確かめたことにならない */
+export const referable = { plans: 0, keys: 0 };
+
 /**
  * 選んだものを取り入れて、次のことを確かめる。
  * モデルが成り立つ。選んだものだけが変わる。触っていないテーブル、配置、型ドメイン、多重度、論理名は変わらない。
@@ -614,6 +617,12 @@ export function expectAdopted(plan: Plan, pairings: readonly Pairing[], chosen: 
   // どちらの側でも作れる外部キーは、一部だけを取り入れても、キーと並びが食い違わない
   if ([mine, other.model].every((m) => m.relations.every((r) => canRefer(m, r) && !isOutOfOrder(m, r))))
     expect(model.relations.filter((r) => isOutOfOrder(model, r)).map(relationKey)).toEqual([]);
+  // どちらの側でも参照先がキーなら、一部だけを取り入れても、キーのままになる
+  if ([mine, other.model].every((m) => m.relations.every((r) => canRefer(m, r)))) {
+    expect(model.relations.filter((r) => !canRefer(model, r)).map(relationKey)).toEqual([]);
+    for (const d of plan.differences.values()) referable.keys += d.object === "primaryKey" ? 1 : 0;
+    referable.plans++;
+  }
   return model;
 }
 /**

@@ -109,7 +109,7 @@ export function planAlter(
       verdicts.set(d.id, { risk: "cannot", reason: serial.get(d.id) as Message });
 
   // DB の側に取り入れる形で、一緒に要るものを調べる
-  const reversed = planAll(flattened(now.model), asOther(mine, now), NO_RENAMES);
+  const reversed = planAll(flattened(now.model), asOther(mine, now), NO_RENAMES, false);
   // 何も指定しないときは、付けられないデフォルトがあれば、下の設計の検査で、そのテーブルの変更をすべてやめる
   const isPicking = include.size > 0 || renamed.differences.length > 0;
   const asksForDefault = (d: Difference) => isPicking || own.get(d.id) !== "safe";
