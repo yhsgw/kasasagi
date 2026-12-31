@@ -28,11 +28,13 @@ import {
   type Column,
   type Database,
   emptyModel,
+  type Index,
   type Model,
   type Relation,
   type Table,
   type View,
 } from "../../src/core/model.ts";
+import { otherOf } from "../adopt-samples.ts";
 import { checkDesign } from "../texts.ts";
 
 /** 画面と同じように、足したものを図に置く */
@@ -249,6 +251,30 @@ describe("一緒に選ぶもの", () => {
     expect(sorted(pick(back, "column:a.id:notNull"))).toEqual(["column:a.id:notNull", "primaryKey:a"]);
   });
 });
+
+test.each(["postgresql", "mysql", "mariadb", "sqlite", "bigquery"] as const)(
+  "相手の主キーのカラムだけを取り入れても、必須のまま足す。主キーを選ばなくても、新しい違いは出ない: %s",
+  (database) => {
+    const type = database === "bigquery" ? "INT64" : "integer";
+    const keyed = (name: string) =>
+      model(
+        { tables: [table("t", [column(name, { type })], { primaryKey: { columns: [name] } })] },
+        database,
+      );
+    const [mine, theirs] = [keyed("old_id"), keyed("new_id")];
+    for (const kind of ["database", "model"] as const) {
+      const other = otherOf(theirs, kind);
+      const p = planAll(mine, other, NO_RENAMES);
+      const chosen = pick(p, "column:t.new_id");
+      expect([...chosen]).toEqual(["column:t.new_id"]);
+      const after = adopt(p, mine, chosen).model;
+      const left = compareWith(after, other, NO_RENAMES).differences.map((d) => d.id);
+      expect(sorted(left)).toEqual(["column:t.old_id", "primaryKey:t"]);
+      // 主キーも一緒に選べば、書かなくても必須になるので、相手の書き方のまま
+      expect(adopt(p, mine, everything(p)).model.tables[0]?.columns).toEqual(theirs.tables[0]?.columns);
+    }
+  },
+);
 
 describe("取り入れられないもの", () => {
   const mine = model({
@@ -912,6 +938,131 @@ describe.each(["mysql", "mariadb"] as const)("複合キーの並び: %s", (datab
       expect([...pick(added, "relation:t.f")]).toEqual(["relation:t.f"]);
     },
   );
+});
+
+describe.each(["postgresql", "sqlite", "mysql", "mariadb"] as const)(
+  "同じ名前のまま、ユニーク制約がインデックスに変わったとき: %s",
+  (database) => {
+    const make = (keys: Partial<Table>) => model({ tables: [table("t", ["a", "b"], keys)] }, database);
+    const mine = make({ uniques: [{ name: "k", columns: ["a"] }] });
+    const isSame = database === "mysql" || database === "mariadb";
+
+    test.each([
+      ["ユニークでないもの", { name: "k", columns: [{ name: "b" }] }, undefined],
+      // MySQL と MariaDB では、ユニークなインデックスとユニーク制約は同じものなので、手元の形のままにする
+      ["ユニークなもの", { name: "k", unique: true, columns: [{ name: "b" }] }, ["b"]],
+    ] as const)("%s を取り入れると、相手と同じになる", (_, index, columns) => {
+      const theirs = make({ indexes: [structuredClone(index) as unknown as Index] });
+      for (const kind of ["database", "model"] as const) {
+        const other = otherOf(theirs, kind);
+        const p = planAll(mine, other, NO_RENAMES);
+        expect([...p.initial]).toEqual(["unique:t.k"]);
+        const after = adopt(p, mine, p.initial).model;
+        expect(compareWith(after, other, NO_RENAMES).differences).toEqual([]);
+        const { uniques, indexes } = after.tables[0] as Table;
+        const kept = isSame && columns !== undefined;
+        expect(uniques).toEqual(kept ? [{ name: "k", columns }] : undefined);
+        expect(indexes).toEqual(kept ? undefined : [index]);
+      }
+    });
+  },
+);
+
+test("中身が同じインデックスが相手に 2 つあるとき、片方を取り入れると、残りは改名として出る", () => {
+  const indexed = (...names: string[]) =>
+    model({
+      tables: [table("t", ["a"], { indexes: names.map((name) => ({ name, columns: [{ name: "a" }] })) })],
+    });
+  const [mine, theirs] = [indexed("old"), indexed("new_1", "new_2")];
+  const p = plan(mine, theirs);
+  expect(sorted(p.differences.keys())).toEqual(["index:t.new_1", "index:t.new_2", "index:t.old"]);
+  const after = adopt(p, mine, pick(p, "index:t.new_1")).model;
+  expect(after.tables).toEqual(indexed("old", "new_1").tables);
+  expect([...plan(after, theirs).differences.keys()]).toEqual(["index:t.old:name"]);
+});
+
+describe("選んでいないリレーションの、カラムの並び", () => {
+  const named = (names: string) => [...names].map((name) => column(name, { type: "INTEGER" }));
+  /** t の (x, y) が、p の (a, b) を参照する。keys は p のキー、order は書く並び */
+  const design = (
+    database: Database,
+    keys: Partial<Table>,
+    order: "ab" | "ba",
+    more: Partial<Relation> = {},
+  ): Model =>
+    model(
+      {
+        tables: [table("p", named("ab"), keys), table("t", named("xy"))],
+        relations: [
+          {
+            ...relation("f", ["t", ""], ["p", ""]),
+            child: { table: "t", columns: order === "ab" ? ["x", "y"] : ["y", "x"] },
+            parent: { table: "p", columns: [...order] },
+            ...more,
+          },
+        ],
+      },
+      database,
+    );
+  const key = (columns: string) => ({ primaryKey: { columns: [...columns] } });
+  const cascade = { onDelete: "cascade" } as const;
+
+  test.each(["postgresql", "sqlite"] as const)(
+    "並びを問わない DB では、参照先のキーの並びだけを取り入れても、変えない: %s",
+    (database) => {
+      const mine = design(database, key("ab"), "ab");
+      for (const more of [{}, cascade]) {
+        const theirs = design(database, key("ba"), "ba", more);
+        const p = plan(mine, theirs);
+        const after = adopt(p, mine, pick(p, "primaryKey:p")).model;
+        expect(after.tables).toEqual(theirs.tables);
+        expect(after.relations).toEqual(mine.relations);
+        expect(checkDesign(after).filter((i) => i.severity === "error")).toEqual([]);
+      }
+    },
+  );
+
+  test.each(["postgresql", "sqlite", "bigquery", "mysql", "mariadb"] as const)(
+    "参照先のキーがなくなるだけなら、どの DB でも、変えない: %s",
+    (database) => {
+      const mine = design(database, key("ab"), "ab");
+      const p = plan(mine, design(database, {}, "ba", cascade));
+      const after = adopt(p, mine, new Set(["primaryKey:p"])).model;
+      expect(after.relations).toEqual(mine.relations);
+    },
+  );
+
+  test.each(["postgresql", "sqlite", "bigquery", "mysql", "mariadb"] as const)(
+    "キーが変わらないなら、参照先の説明だけを取り入れても、変えない: %s",
+    (database) => {
+      const described = (m: Model): Model => ({
+        ...m,
+        tables: m.tables.map((t) => (t.name === "p" ? { ...t, comment: "説明" } : t)),
+      });
+      // MySQL と MariaDB では、両方の並びのキーがあるので、どちらの並びでも作れる
+      const needs = database === "mysql" || database === "mariadb";
+      const keys = { ...key("ab"), ...(needs ? { uniques: [{ name: "u", columns: ["b", "a"] }] } : {}) };
+      const mine = design(database, keys, "ba");
+      const p = plan(mine, described(design(database, keys, "ab", cascade)));
+      const after = adopt(p, mine, pick(p, "table:p:description")).model;
+      expect(after).toEqual(described(mine));
+    },
+  );
+
+  test("並びが合わないと作れない DB では、初めから参照先がキーでなくても、足すキーの並びに合わせる", () => {
+    const mine = design("mysql", {}, "ab");
+    const theirs = design("mysql", { uniques: [{ name: "u", columns: ["b", "a"] }] }, "ba", cascade);
+    const p = plan(mine, theirs);
+    const after = adopt(p, mine, pick(p, "unique:p.u")).model;
+    expect(after.relations).toEqual(theirs.relations.map((r) => ({ ...r, onDelete: undefined })));
+  });
+
+  test("BigQuery では、同じカラムの組のキーの並びが変わったら、これまでどおり合わせる", () => {
+    const mine = design("bigquery", key("ab"), "ab");
+    const theirs = design("bigquery", key("ba"), "ba");
+    const p = plan(mine, theirs);
+    expect(adopt(p, mine, everything(p)).model.relations).toEqual(theirs.relations);
+  });
 });
 
 test("MariaDB で、外部キーに自動で付くインデックスを頼るリレーションがあれば、一緒に選ぶ", () => {

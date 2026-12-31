@@ -9,7 +9,12 @@ import { parseModel } from "../../../src/core/file.ts";
 import { placeAdded } from "../../../src/core/layout.ts";
 import { emptyModel, type Model } from "../../../src/core/model.ts";
 import { readDefinition } from "../../../src/server/import/mysql.ts";
-import { adoptionFromDatabase, expectAdopted, otherOf } from "../../adopt-samples.ts";
+import {
+  adoptionFromDatabase,
+  changesKeyKindFromDatabase,
+  expectAdopted,
+  otherOf,
+} from "../../adopt-samples.ts";
 import { withDatabase } from "./server.ts";
 import type { Target } from "./target.ts";
 
@@ -20,25 +25,23 @@ export function testAdoption({ source, hosts, convert }: Target): void {
   const library = convert(
     parseModel(readFileSync(new URL("../../../examples/library.kasasagi.json", import.meta.url), "utf8")),
   );
+  /** 空の DB に DDL を流して、取り込む */
+  const roundTrip = (host: string) => (m: Model) =>
+    withDatabase(host, async (db, database) => {
+      await db.query(generateDdl(m));
+      return modelFromDefinition(source, "x", await readDefinition(source, { host, database, user: "root" }));
+    });
   test.each(hosts.map((host, i) => [host, FROM + i * COUNT] as const))(
     "全部なら違いが 0 になり、一部なら選んだものだけが変わる: %s",
     { timeout: 3_600_000 },
     async (host, from) => {
       expect(COUNT).toBeGreaterThan(0);
-      await adoptionFromDatabase(
-        library,
-        (m) =>
-          withDatabase(host, async (db, database) => {
-            await db.query(generateDdl(m));
-            return modelFromDefinition(
-              source,
-              "x",
-              await readDefinition(source, { host, database, user: "root" }),
-            );
-          }),
-        { from, count: COUNT },
-      );
+      await adoptionFromDatabase(library, roundTrip(host), { from, count: COUNT });
     },
+  );
+
+  test.each(hosts)("DB でユニーク制約がインデックスに変わったのを取り入れると、DB と同じになる: %s", (host) =>
+    changesKeyKindFromDatabase(source.product.database, roundTrip(host)),
   );
 
   /** t (x, y, z) が、p の (a, b) を参照する。child と parent は、カラムを 1 文字ずつ並べたもの */
@@ -95,10 +98,7 @@ export function testAdoption({ source, hosts, convert }: Target): void {
       ).map(([name, here, there, id]) => [host, name, here, there, id] as const),
     ),
   )("複合キーの並びの違いの片方だけを選んでも、DDL を流せる: %s %s", async (host, _, here, there, id) => {
-    const { model, skipped } = await withDatabase(host, async (db, database) => {
-      await db.query(generateDdl(there));
-      return modelFromDefinition(source, "x", await readDefinition(source, { host, database, user: "root" }));
-    });
+    const { model, skipped } = await roundTrip(host)(there);
     const plan = planAll(placeAdded(here), otherOf(model, "database", skipped), NO_RENAMES);
     expect([...plan.differences.keys()]).toContain(id);
     const adopted = expectAdopted(plan, [], choose(plan, new Set(), [id]));

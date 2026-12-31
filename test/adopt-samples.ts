@@ -18,6 +18,7 @@ import { placeAdded } from "../src/core/layout.ts";
 import {
   CARDINALITIES,
   type Database,
+  emptyModel,
   freeName,
   type Item,
   isView,
@@ -550,8 +551,13 @@ function pairingsAfter(plan: Plan, pairings: readonly Pairing[], chosen: Readonl
   return pairings
     .filter(
       (p) =>
+        // 同じ名前のリレーションやインデックスの改名は、カラムの改名ではない
         !done.some(
-          (d) => d.name === p.mine && (p.object === "column" ? d.table === p.table : d.table === undefined),
+          (d) =>
+            d.name === p.mine &&
+            (p.object === "column"
+              ? d.object === "column" && d.table === p.table
+              : d.object === "table" || d.object === "view"),
         ),
     )
     .map((p) => (p.table === undefined ? p : { ...p, table: tables.get(p.table) ?? p.table }));
@@ -570,17 +576,34 @@ export function expectAdopted(plan: Plan, pairings: readonly Pairing[], chosen: 
 
   const renames = renamesFrom(pairingsAfter(plan, pairings, chosen), model, other.model);
   const left = compareWith(model, other, renames).differences.filter(judgedAlone(plan, chosen));
-  expect(withoutAutomatic(plan, chosen, left.map(describeKey))).toEqual(
+  const found = beforeSettled(plan, chosen, left).map(describeKey);
+  expect(withoutAutomatic(plan, chosen, found)).toEqual(
     withoutAutomatic(plan, chosen, keysAfter(plan, chosen)),
   );
   // 改名していなければ、残った違いの内容も同じ
   const ds = [...chosen].map((id) => plan.differences.get(id) as Difference);
   if (!ds.some((d) => d.op === "rename")) {
     const contents = new Map([...plan.differences.values()].map((d) => [d.id, contentOf(d)]));
+    // 並びをそろえただけで、ほかは同じもの
+    const isReordered = (d: Difference): boolean => {
+      const old = plan.differences.get(d.id);
+      // 名前とほかの所が両方違うと、変更ではなく、消えたものと増えたものになる
+      const isWhole = d.op === "change" || d.op === "remove";
+      if (d.object !== "relation" || !isWhole || d.field !== undefined || !old) return false;
+      const [now, was] = [d.mine as Relation, old.mine as Relation];
+      const back = withEnds(now, was);
+      const before = contentOf(old);
+      return (
+        isSamePairs(now, was) &&
+        mustReorder(model, back, mine, was) &&
+        withLimits(contentOf({ ...d, mine: back }), before) === before
+      );
+    };
     // 並び順は足したカラムを含めて、ビューのカラムは論理名とコメントを含めて書くので変わる
     const changed = left.filter(
       (d) =>
         d.field !== "columnOrder" &&
+        !isReordered(d) &&
         !(d.field === "columns" && ds.some((x) => x.table === d.name && x.field === "description")) &&
         contents.has(d.id) &&
         contents.get(d.id) !== withLimits(contentOf(d), contents.get(d.id) ?? ""),
@@ -593,7 +616,61 @@ export function expectAdopted(plan: Plan, pairings: readonly Pairing[], chosen: 
     expect(model.relations.filter((r) => isOutOfOrder(model, r)).map(relationKey)).toEqual([]);
   return model;
 }
+/**
+ * 名前のほかが同じものが、どちらかの側に 2 つ以上あると、どれの改名かが決まらず、消えたものと増えたものとして出る。
+ * その 1 つを取り入れると、残りが 1 つずつになって、改名と決まることがある。初めに出ていた形に戻す。
+ * 手元に残ったものの中身が変わっていないことは、expectKept が見る
+ */
+function beforeSettled(plan: Plan, chosen: ReadonlySet<string>, left: readonly Difference[]): Difference[] {
+  const settled = new Map(left.map((d) => [d, settledFrom(plan, chosen, d)]));
+  const names = new Set(
+    [...settled].flatMap(([d, from]) => (from ? [`${d.object}\n${d.table}\n${d.name}`] : [])),
+  );
+  return left.flatMap((d) => {
+    // 組が決まると、リレーションの子の件数の違いも、初めて出る
+    if (d.field === "childCardinality" && names.has(`${d.object}\n${d.table}\n${d.name}`)) return [];
+    return settled.get(d) ?? [d];
+  });
+}
+function settledFrom(plan: Plan, chosen: ReadonlySet<string>, d: Difference): Difference[] | undefined {
+  if (d.op !== "rename" || !["unique", "index", "relation"].includes(d.object)) return undefined;
+  const all = [...plan.differences.values()];
+  const tableNow = (x: Difference) =>
+    all.find((y) => chosen.has(y.id) && y.object === "table" && y.op === "rename" && y.name === x.table)
+      ?.theirs ?? x.table;
+  const same = all.filter((x) => x.object === d.object && tableNow(x) === d.table);
+  const open = (op: Difference["op"], name: unknown) =>
+    same.find((x) => x.op === op && x.name === name && !chosen.has(x.id));
+  const [gone, came] = [open("remove", d.name), open("add", d.theirs)];
+  if (!gone || !came) return undefined;
+  const textOf = (x: Difference) =>
+    JSON.stringify({ ...((x.mine ?? x.theirs) as object), name: "", childCardinality: "" });
+  const settled = same.some((x) => chosen.has(x.id) && [gone, came].some((y) => textOf(x) === textOf(y)));
+  const [now, then] = [gone, came].map((x) => ({ ...x, table: d.table }) as Difference);
+  return settled && now && then ? [now, then] : undefined;
+}
 const isOutOfOrder = (m: Model, r: Relation): boolean => dialectOf(m).isOutOfOrder?.(m, r) === true;
+const withEnds = (r: Relation, { parent, child }: Relation): Relation => ({ ...r, parent, child });
+const isSamePairs = (a: Relation, b: Relation): boolean => {
+  const pairs = ({ parent, child }: Relation) =>
+    parent.columns.map((c, i) => `${c}\n${child.columns[i]}`).sort();
+  return JSON.stringify(pairs(a)) === JSON.stringify(pairs(b));
+};
+/**
+ * 元の並びに戻すと、外部キーを作れなくなるか。MySQL と MariaDB では、このときだけ、選んでいないリレーションの
+ * 並びも変える。BigQuery では、作れるかを確かめていないので、元の並びのキーがあったのに、並びが変わったときだけ
+ * そろえる。old は、取り入れる前の mine でのリレーション
+ */
+function mustReorder(m: Model, r: Relation, mine: Model, old: Relation): boolean {
+  if (m.database !== "bigquery")
+    return isOutOfOrder({ ...m, relations: m.relations.map((x) => (isSameRelation(x, r) ? r : x)) }, r);
+  const hasSame = (x: Model, { parent }: Relation) =>
+    uniqueKeys(x.tables.find((t) => t.name === parent.table) as Table).some(
+      (k) => k.join("\n") === parent.columns.join("\n"),
+    );
+  return canRefer(m, r) && hasSame(mine, old) && !hasSame(m, r);
+}
+const isSameRelation = (a: Relation, b: Relation): boolean => relationKey(a) === relationKey(b);
 const canRefer = (m: Model, r: Relation): boolean =>
   isReferable(m.tables.find((t) => t.name === r.parent.table) as Table, r.parent.columns);
 
@@ -661,6 +738,33 @@ function expectKept(plan: Plan, model: Model, chosen: readonly Difference[]): vo
     if (ds.length === 0 && !users) expect(now).toBe(d);
     if (ds.length === 0) expect(now?.comment).toBe(d.comment);
   }
+  const columnNow = (t: string, c: string) =>
+    String(
+      chosen.find((d) => d.object === "column" && d.op === "rename" && d.table === t && d.name === c)
+        ?.theirs ?? c,
+    );
+  for (const t of itemsOf(mine)) {
+    if (gone.has(t.name)) continue;
+    const kept = <T extends { name: string }>(list: readonly T[] | undefined) =>
+      (list ?? []).filter(
+        (k) =>
+          !chosen.some(
+            (d) => (d.object === "unique" || d.object === "index") && d.table === t.name && d.name === k.name,
+          ),
+      );
+    const now = items.get(nameOf(t.name)) as Item;
+    const indexes = kept(t.indexes).map((i) => ({
+      ...i,
+      columns: i.columns.map((c) => ({ ...c, name: columnNow(t.name, c.name) })),
+    }));
+    for (const i of indexes) expect(now.indexes, `${t.name}.${i.name}`).toContainEqual(i);
+    if (isView(t) || isView(now)) continue;
+    const uniques = kept(t.uniques).map((u) => ({
+      ...u,
+      columns: u.columns.map((c) => columnNow(t.name, c)),
+    }));
+    for (const u of uniques) expect(now.uniques, `${t.name}.${u.name}`).toContainEqual(u);
+  }
   const relations = new Map(model.relations.map((r) => [relationKey(r), r]));
   for (const r of mine.relations) {
     const ds = chosen.filter(
@@ -670,6 +774,16 @@ function expectKept(plan: Plan, model: Model, chosen: readonly Difference[]): vo
     const name = String(ds.find((d) => d.op === "rename")?.theirs ?? r.name);
     const now = relations.get(relationKey({ name, child: { ...r.child, table: nameOf(r.child.table) } }));
     expect(now, r.name).toBeDefined();
+    if (now && !ds.some((d) => d.field === undefined)) {
+      expect([now.onDelete, now.onUpdate], r.name).toEqual([r.onDelete, r.onUpdate]);
+      const endOf = (end: Relation["child"]) => ({
+        table: nameOf(end.table),
+        columns: end.columns.map((c) => columnNow(end.table, c)),
+      });
+      const kept = { ...now, parent: endOf(r.parent), child: endOf(r.child) };
+      if (mustReorder(model, kept, mine, r)) expect(isSamePairs(now, kept), r.name).toBe(true);
+      else expect([now.parent, now.child], r.name).toEqual([kept.parent, kept.child]);
+    }
     if (ds.some((d) => d.field === "childCardinality")) continue;
     expect(now?.childCardinality.startsWith("1"), "多重度の下限").toBe(r.childCardinality.startsWith("1"));
     const keys = chosen.some(
@@ -777,6 +891,73 @@ export async function adoptionFromDatabase(
     // ビューの SELECT 文は、DB が書き直すと、同じとは言い切れないことがある
     expect(again.differences.filter((d) => d.field !== "sql")).toEqual([]);
   });
+}
+
+/** 主キー (key) と、それを (order) の並びで参照する外部キー */
+export function compositeKey(database: Database, key: "ab" | "ba", order: "ab" | "ba"): Model {
+  const columns = (names: string) => [...names].map((name) => ({ name, type: "integer" }));
+  const x = { a: "x", b: "y" };
+  return placeAdded({
+    ...emptyModel("x", database),
+    tables: [
+      {
+        name: "p",
+        columns: columns("ab").map((c) => ({ ...c, notNull: true })),
+        primaryKey: { name: "p_key", columns: [...key] },
+      },
+      { name: "t", columns: columns("xy") },
+    ],
+    relations: [
+      {
+        name: "t_fkey",
+        parent: { table: "p", columns: [...order] },
+        child: { table: "t", columns: [...order].map((c) => x[c as "a" | "b"]) },
+        childCardinality: "0..n",
+      },
+    ],
+  });
+}
+/**
+ * 並びを問わない DB で、キーと外部キーの並びを変えた DB から、キーだけを取り入れる。
+ * リレーションは書いたままで、その DDL は DB に流せて、違いも残らない
+ */
+export async function keepsOrderFromDatabase(
+  database: Database,
+  roundTrip: (m: Model) => Promise<{ model: Model; skipped: readonly Skipped[] }>,
+): Promise<void> {
+  const mine = compositeKey(database, "ab", "ab");
+  const { model, skipped } = await roundTrip(compositeKey(database, "ba", "ba"));
+  expect(model.relations[0]?.parent.columns).toEqual(["b", "a"]);
+  const plan = planAll(mine, otherOf(model, "database", skipped), NO_RENAMES);
+  expect([...plan.differences.keys()]).toEqual(["primaryKey:p"]);
+  const adopted = expectAdopted(plan, [], everything(plan));
+  expect(adopted.relations).toEqual(mine.relations);
+  const back = await roundTrip(adopted);
+  const again = compareWith(adopted, otherOf(back.model, "database", back.skipped), NO_RENAMES);
+  expect(again.differences).toEqual([]);
+}
+
+/** ユニーク制約が、DB で、同じ名前のままインデックスに作り直されていたら、取り入れて DB と同じにする */
+export async function changesKeyKindFromDatabase(
+  database: Database,
+  roundTrip: (m: Model) => Promise<{ model: Model; skipped: readonly Skipped[] }>,
+): Promise<void> {
+  const design = (keys: Partial<Table>): Model =>
+    placeAdded({
+      ...emptyModel("x", database),
+      tables: [{ name: "t", columns: ["a", "b"].map((name) => ({ name, type: "integer" })), ...keys }],
+    });
+  const mine = design({ uniques: [{ name: "k", columns: ["a"] }] });
+  for (const unique of [false, true]) {
+    const index = { name: "k", ...(unique ? { unique } : {}), columns: [{ name: "b" }] };
+    const { model, skipped } = await roundTrip(design({ indexes: [index] }));
+    const other = otherOf(model, "database", skipped);
+    const plan = planAll(mine, other, NO_RENAMES);
+    expect([...plan.initial]).toEqual(["unique:t.k"]);
+    const adopted = expectAdopted(plan, [], everything(plan));
+    expect(compareWith(adopted, other, NO_RENAMES).differences).toEqual([]);
+    expect((await roundTrip(adopted)).model.tables).toEqual(model.tables);
+  }
 }
 
 /** 失敗したときに、同じ種で繰り返せるように、種を理由に入れる */

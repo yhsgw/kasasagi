@@ -288,17 +288,21 @@ class Adopter {
     for (const d of key) t = { ...t, primaryKey: this.primaryKey(original, theirs, d) };
     if (gone.size > 0 && t.primaryKey?.columns.some((c) => gone.has(c))) t = { ...t, primaryKey: undefined };
 
-    // 必須かどうかは、主キーや自動採番からも決まる。選んでいないカラムでは、見た目の必須を変えない
+    // 必須かどうかは、主キーや自動採番からも決まる。選んでいないカラムでは、見た目の必須を変えない。
+    // 足すカラムは、相手の主キーを取り入れなくても、相手と同じ必須にする
     const before = new Map(compared.columns.map((c) => [c.name, c]));
+    const came = new Set(added.map((c) => c.name));
     const needy = key.length > 0;
     t = {
       ...t,
       columns: t.columns.map((c) => {
         const [old, found] = [before.get(c.name), patches.get(c.name)];
-        if (!old || (!needy && !found)) return c;
+        const isNew = came.has(c.name);
+        if (!isNew && (!old || (!needy && !found))) return c;
         const decided = found?.find((d) => d.field === "notNull");
         if (decided) return { ...c, notNull: decided.theirs === true ? true : undefined };
-        const was = old.notNull === true || impliedRequired(database, compared, old);
+        const [source, from] = isNew ? [theirs, c] : [compared, old as Column];
+        const was = from.notNull === true || impliedRequired(database, source, from);
         const implied = c.notNull === true || impliedRequired(database, t, c) || isSerial(this.plan.mine, c);
         return was && !implied ? { ...c, notNull: true } : c;
       }),
@@ -409,7 +413,9 @@ class Adopter {
       if (place >= 0) at.splice(place, 1);
       if (d.op === "remove") continue;
       const theirs = this.theirsOf(d) as Unique | Index;
-      const next = isIndex(theirs) && !isIndex(old) && d.object === "unique" ? asUnique(theirs) : theirs;
+      // MySQL と MariaDB では、ユニーク制約とユニークなインデックスは同じものなので、手元と同じ形にする
+      const isSame = isMysql(this.plan.mine) && isIndex(theirs) && theirs.unique;
+      const next = isSame && !isIndex(old) ? asUnique(theirs) : theirs;
       const [list, from] = isIndex(next) ? [indexes, indexes.length] : [uniques, uniques.length];
       put({ ...next, name: old.name });
       // 並び順は変えない
@@ -507,8 +513,9 @@ class Adopter {
         }
       }
       const [old, now] = [before?.get(r.child.table), after?.get(to.child.table)];
-      if (!isOutOfOrder && touched(to.parent.table))
-        to = inTheirOrder(to, after?.get(to.parent.table), this.sides);
+      // PostgreSQL と SQLite は、並びが違っても作れる。選んでいないリレーションは変えない
+      if (mine.database === "bigquery" && touched(to.parent.table))
+        to = inTheirOrder(to, before?.get(to.parent.table), after?.get(to.parent.table), this.sides);
       if (old && now) to = this.limited(to, atMostOne(old, r.child.columns), now, r.name);
       origins.set(to, r);
       result.push(to);
@@ -631,9 +638,9 @@ const named = (key: PrimaryKey, name: string | undefined): PrimaryKey => ({
   ...(name === undefined ? {} : { name }),
   columns: key.columns,
 });
+const isMysql = ({ database }: Model): boolean => database === "mysql" || database === "mariadb";
 const isSerial = (model: Model, c: Column): boolean =>
-  (model.database === "mysql" || model.database === "mariadb") &&
-  /^serial$/i.test(resolveType(model, c).trim());
+  isMysql(model) && /^serial$/i.test(resolveType(model, c).trim());
 
 /** 論理名とコメントを、相手と同じにする */
 const describedBy = <T extends { logicalName?: string | undefined; comment?: string | undefined }>(
