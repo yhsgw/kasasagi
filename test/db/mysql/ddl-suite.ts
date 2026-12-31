@@ -7,7 +7,7 @@ import { ALIAS_NAMES, canonicalType } from "../../../src/core/dialects/mysql/typ
 import { parseModel } from "../../../src/core/file.ts";
 import { emptyModel, type Model, relationKey } from "../../../src/core/model.ts";
 import { generateModel } from "../../generate.ts";
-import { compositeReference, type ParentKeys } from "../../mysql-samples.ts";
+import { compositeReference, type ParentKeys, serialReference } from "../../mysql-samples.ts";
 import { builtinNamesModel, cyclicModel } from "../../samples.ts";
 import { checkDesign } from "../../texts.ts";
 import { withDatabase } from "./server.ts";
@@ -153,6 +153,34 @@ export function testDdl({ source, hosts, convert, tricky, rejected, accepted }: 
         }
         expect(wrong).toEqual([]);
         expect(refused).toBeGreaterThan(5);
+      });
+    });
+
+    test("ユニークにするのは serial だけで、自動採番のカラムには何も付けない", async () => {
+      const numbered = { type: "bigint unsigned", notNull: true, identity: "byDefault" } as const;
+      const plain = { indexes: [{ name: "i", columns: [{ name: "n" }] }] };
+      const isUnique = async (part: Partial<Model>) => {
+        const model = { ...emptyModel("x", source.product.database), ...part };
+        const notKey = errors(model).some((i) => /主キーでもユニークでもありません/.test(i.message));
+        const [tables] = generateDdl(model).split(/(?=^ALTER TABLE )/m);
+        return withDatabase(host, async (db) => {
+          await db.query(tables as string);
+          const [rows] = await db.query(
+            `SELECT INDEX_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE()
+             AND TABLE_NAME = 'p' GROUP BY INDEX_NAME
+             HAVING MAX(NON_UNIQUE) = 0 AND GROUP_CONCAT(COLUMN_NAME) = 'n'`,
+          );
+          return { real: (rows as unknown[]).length > 0, checked: !notKey };
+        });
+      };
+      expect(await isUnique(serialReference())).toEqual({ real: true, checked: true });
+      expect(await isUnique(serialReference(numbered, plain))).toEqual({ real: false, checked: false });
+      const both = { uniques: [{ name: "u", columns: ["n", "id"] }] };
+      expect(await isUnique(serialReference(numbered, both))).toEqual({ real: false, checked: false });
+      // キーのない自動採番は、テーブルを作れない
+      const alone = { ...emptyModel("x", source.product.database), ...serialReference(numbered) };
+      await withDatabase(host, async (db) => {
+        await expect(db.query(generateDdl(alone))).rejects.toThrow(/there can be only one auto column/);
       });
     });
 

@@ -12,7 +12,7 @@ import {
 } from "../../model.ts";
 import type { Path } from "../../place.ts";
 import { commentText } from "../comment.ts";
-import { actionField, hasRequired, isReferable, relationTables, uniqueKeys } from "../keys.ts";
+import { actionField, hasParentKey, hasRequired, parentKeys, relationTables, uniqueKeys } from "../keys.ts";
 import { checkUpdatable, checkViews } from "../view-check.ts";
 import { nowPrecision, parseDefault, relationsInOrder } from "./ddl.ts";
 import type { Product } from "./product.ts";
@@ -303,7 +303,7 @@ const startsWith = (columns: readonly string[], head: readonly string[]): boolea
 function hasSameOrder(model: Model, parent: Table, r: Relation, product: Product): boolean {
   const wanted = r.parent.columns;
   const isSame = (k: readonly string[]) => k.length === wanted.length && startsWith(k, wanted);
-  if (uniqueKeys(parent).some(isSame)) return true;
+  if (parentKeys(model, parent).some(isSame)) return true;
   if (!product.referencesAnyIndex) return false;
 
   // 値の要約で作ったユニーク制約は、参照先に使えない
@@ -339,7 +339,7 @@ function hasSameOrder(model: Model, parent: Table, r: Relation, product: Product
 /** 参照先のカラムの組はキーになっているのに、並びが違うので作れないか */
 export function isOutOfOrder(model: Model, r: Relation, product: Product): boolean {
   const { parent, child } = relationTables(model, r);
-  if (!parent || !child || !isReferable(parent, r.parent.columns)) return false;
+  if (!parent || !child || !hasParentKey(model, parent, r.parent.columns)) return false;
   if (product.refusesSelfReference && pointsToItself(parent, child, r)) return false;
   return !hasSameOrder(model, parent, r, product);
 }
@@ -371,7 +371,7 @@ function checkRelation(model: Model, r: Relation, product: Product, add: Add): v
   if (!parent || !child) return;
   const put = placing(add);
   const pointsHere = product.refusesSelfReference && pointsToItself(parent, child, r);
-  if (!isReferable(parent, r.parent.columns)) {
+  if (!hasParentKey(model, parent, r.parent.columns)) {
     add("error", message("check.notKey", { table: parent.name, columns: r.parent.columns.join(", ") }));
   } else if (isOutOfOrder(model, r, product)) {
     add("error", wrongOrder(parent, r, product));

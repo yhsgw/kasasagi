@@ -1,5 +1,5 @@
 // MySQL のモデルの見本。PostgreSQL の見本から作れるものは、型だけを置き換えて使う。
-import { type Column, emptyModel, type Model } from "../src/core/model.ts";
+import { type Column, emptyModel, type Model, type Table } from "../src/core/model.ts";
 
 const TYPES: [RegExp, string][] = [
   [/^timestamptz$/, "datetime(6)"],
@@ -247,6 +247,34 @@ export const REJECTED: [string, Partial<Model>][] = [
       ],
     ),
   ],
+  [
+    "自分自身を参照するカラムの serial",
+    {
+      tables: serialReference().tables?.slice(0, 1),
+      relations: [
+        {
+          name: "fk",
+          parent: { table: "p", columns: ["n"] },
+          child: { table: "p", columns: ["n"] },
+          childCardinality: "0..n",
+        },
+      ],
+    },
+  ],
+  [
+    "serial を含む、カラムの組への参照",
+    {
+      ...serialReference(),
+      relations: [
+        {
+          name: "fk",
+          parent: { table: "p", columns: ["id", "n"] },
+          child: { table: "t", columns: ["id", "p_n"] },
+          childCardinality: "0..n",
+        },
+      ],
+    },
+  ],
   ["主キーと並びの違う参照先", compositeReference("ba", { primary: "ab" })],
   ["ユニーク制約と並びの違う参照先", compositeReference("ba", { uniques: ["ab"] })],
   ["ユニークなインデックスと並びの違う参照先", compositeReference("ba", { uniqueIndexes: ["aB"] })],
@@ -276,6 +304,31 @@ export const ACCEPTED: [string, Partial<Model>][] = [
   ["桁数の違う decimal の参照", reference("decimal(10,2)", "decimal(12,0)")],
   ["符号の違う decimal の参照", reference("decimal(10,2) unsigned", "decimal(10,2)")],
   ["serial への参照", reference("serial", "bigint unsigned")],
+  ["主キーではない serial への参照", serialReference()],
+  ["必須も指定した、大文字の SERIAL への参照", serialReference({ type: "SERIAL", notNull: true })],
+  ["主キーのないテーブルの serial への参照", serialReference({}, { primaryKey: undefined })],
+  [
+    "ただのインデックスもある serial への参照",
+    serialReference({}, { indexes: [{ name: "i", columns: [{ name: "n" }] }] }),
+  ],
+  [
+    "型ドメインの serial への参照",
+    { ...serialReference({ type: undefined, domain: "号" }), domains: [{ name: "号", type: "serial" }] },
+  ],
+  [
+    "同じテーブルの serial への参照",
+    {
+      tables: serialReference().tables?.slice(0, 1),
+      relations: [
+        {
+          name: "fk",
+          parent: { table: "p", columns: ["n"] },
+          child: { table: "p", columns: ["other"] },
+          childCardinality: "0..n",
+        },
+      ],
+    },
+  ],
   ["boolean と tinyint の参照", reference("boolean", "tinyint")],
   ["SET DEFAULT", reference("int", "int", { onDelete: "setDefault" })],
   ...[
@@ -376,6 +429,27 @@ export function selfReference(
         parent: { table: "t", columns: parent },
         child: { table: "t", columns: child },
         childCardinality: "0..1",
+      },
+    ],
+  };
+}
+
+/** 主キーではないカラム n への参照。n は、指定がなければ serial */
+export function serialReference(n: Partial<Column> = {}, more: Partial<Table> = {}): Partial<Model> {
+  const id = { name: "id", type: "int", notNull: true };
+  const primaryKey = { columns: ["id"] };
+  const columns = [id, { name: "n", type: "serial", ...n }, { name: "other", type: "bigint unsigned" }];
+  return {
+    tables: [
+      { name: "p", columns, primaryKey, ...more },
+      { name: "t", columns: [id, { name: "p_n", type: "bigint unsigned" }], primaryKey },
+    ],
+    relations: [
+      {
+        name: "fk",
+        parent: { table: "p", columns: ["n"] },
+        child: { table: "t", columns: ["p_n"] },
+        childCardinality: "0..n",
       },
     ],
   };
