@@ -2,7 +2,7 @@
 // 番号は画面のメモリにだけ置き、ファイルには書かない。編集のたびにモデルごとの表を作るので、
 // 履歴の古い分が捨てられても、元に戻しても、その時点の番号が分かる。
 import { logRenames } from "../edit.ts";
-import { itemsOf, type Model } from "../model.ts";
+import { type Item, itemsOf, type Model } from "../model.ts";
 import type { Renames } from "./diff.ts";
 import { type Pairing, pairingsOf, renamesFrom } from "./renames.ts";
 
@@ -101,20 +101,43 @@ export function sameBetween(now: Model, before: Model, pairs: readonly Pairing[]
   return same;
 }
 
-/** before から now までの間に、名前の変わったもの。どちらも、開いている間のモデル */
+/** 番号の決まったもののうち、drop が真を返すものを除く。残りの番号は変えない */
+export function lessOf(model: Model, drop: (id: number) => boolean): Model {
+  const entries = numbersOf(model);
+  const gone = (item: string, column?: string): boolean => {
+    const entry = entries.get(item);
+    const id = column === undefined ? entry?.id : entry?.columns.get(column);
+    return id !== undefined && drop(id);
+  };
+  if (![...entries.values()].some((e) => drop(e.id) || [...e.columns.values()].some(drop))) return model;
+  const trim = <T extends Item>(items: readonly T[]): T[] =>
+    items
+      .filter((t) => !gone(t.name))
+      .map((t) => ({ ...t, columns: t.columns.filter((c) => !gone(t.name, c.name)) }));
+  const relations = model.relations.filter((r) => !gone(r.child.table));
+  const result = { ...model, tables: trim(model.tables), views: trim(model.views), relations };
+  entriesOf.set(result, number(result, entries));
+  return result;
+}
+
+/**
+ * before から now までの間に、名前の変わったもの。どちらも、開いている間のモデル。
+ * same を渡すと、組にしたものも、同じものとみなす
+ */
 export function renamesBetween(now: Model, before: Model, same?: Same): Renames {
+  const idOf = (id: number) => same?.get(id) ?? id;
   const tables = new Map<string, string>();
   const columns = new Map<string, Map<string, string>>();
   const [current, old] = [entriesOf.get(now), entriesOf.get(before)];
   if (!current || !old || current === old) return { tables, columns };
-  const byId = new Map([...old].map(([name, entry]) => [entry.id, { name, entry }]));
+  const byId = new Map([...old].map(([name, entry]) => [idOf(entry.id), { name, entry }]));
   for (const [name, entry] of current) {
-    const was = byId.get(same?.get(entry.id) ?? entry.id);
+    const was = byId.get(idOf(entry.id));
     if (!was || (was.name === name && was.entry === entry)) continue;
     if (was.name !== name) tables.set(name, was.name);
-    const names = new Map([...was.entry.columns].map(([column, id]) => [id, column]));
+    const names = new Map([...was.entry.columns].map(([column, id]) => [idOf(id), column]));
     const changed = [...entry.columns].flatMap(([column, id]): [string, string][] => {
-      const from = names.get(same?.get(id) ?? id);
+      const from = names.get(idOf(id));
       return from === undefined || from === column ? [] : [[column, from]];
     });
     if (changed.length > 0) columns.set(name, new Map(changed));

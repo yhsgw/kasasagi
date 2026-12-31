@@ -1,7 +1,7 @@
 // ほかで消えたり、名前が変わったりして、別のものとして現れたテーブルやカラムを、選んで戻す操作。
 import { describe, expect, test } from "vitest";
 import { compareWith } from "../../src/core/compare/evaluate.ts";
-import { startLineage } from "../../src/core/compare/lineage.ts";
+import { follow, sameBetween, startLineage } from "../../src/core/compare/lineage.ts";
 import { type Pairing, renamesFrom } from "../../src/core/compare/renames.ts";
 import {
   addColumn,
@@ -371,29 +371,200 @@ describe("別のものとして現れても、自分があとで書いた分は�
   });
 });
 
+describe("消えたり改名されたりする前に、自分がした編集", () => {
+  const noted: Edit = (m) => updateTable(m, "customers", { comment: "x" });
+  const mine: Edit = (m) => updateTable(m, "orders", { comment: "人の編集" });
+  /** 確認していない変更が 1 つ残っているところから始める */
+  const start = (edit: Edit) => new Screen().outside(noted).edit(edit);
+  const own = { x: 472, y: 211 };
+
+  test("自分で動かした位置に作り直されたら、位置の変化は知らせない", () => {
+    const s = start(at(own.x, own.y));
+    const before = s.present;
+    s.outside(without).outside(() => before);
+    expect(s.said).toEqual(["変更: 顧客"]);
+  });
+
+  test("自分で動かした位置のまま改名されたら、名前を戻しても、位置の変化は知らせない", () => {
+    const s = start(at(own.x, own.y)).outside(renamed).revert(name, PAIR);
+    expect(s.said).toEqual(["変更: 顧客"]);
+    expect(s.present.layout.orders).toEqual(own);
+  });
+
+  test("ほかで動いたあとに消え、同じ位置に作り直されても、位置の変化は知らせる", () => {
+    const s = new Screen().outside(at(900, 700));
+    const before = s.present;
+    s.outside(without).outside(() => before);
+    expect(s.said).toEqual(["図の位置: 1 テーブル"]);
+  });
+
+  test("改名の前に自分が書いたコメントも残す", () => {
+    const s = start(mine)
+      .outside((m) => renamed(updateTable(m, "orders", { logicalName: "受注" })))
+      .revert(description, PAIR);
+    expect(tableOf(s.present, "purchases")).toMatchObject({ logicalName: "注文", comment: "人の編集" });
+  });
+
+  test("同じ内容に戻ったら、ほかの変更に数えない。前からのほかの変更は残す", () => {
+    const s = start(mine);
+    const before = s.present;
+    s.outside(without).outside(() => before);
+    expect(s.said).toEqual(["変更: 顧客"]);
+    const both = start(mine).outside((m) => updateTable(m, "orders", { logicalName: "受注" }));
+    const later = both.present;
+    both.outside(without).outside(() => later);
+    expect(both.said).toEqual(["変更: 顧客、受注"]);
+    both.revert((id) => id === "table:orders:description");
+    expect(tableOf(both.present, "orders")).toMatchObject({ logicalName: "注文", comment: "人の編集" });
+  });
+
+  test("消えて、同じ内容に戻り、もう一度消えたら、知らせる", () => {
+    const s = new Screen().outside(noted);
+    const before = s.present;
+    s.outside(without)
+      .outside(() => before)
+      .outside(without);
+    expect(s.said).toEqual(["削除: 注文", "変更: 顧客", "リレーション 1 本"]);
+    const column = new Screen().outside(noted);
+    const whole = column.present;
+    const less: Edit = (m) => deleteColumn(m, "orders", "total");
+    column
+      .outside(less)
+      .outside(() => whole)
+      .outside(less);
+    expect(column.said).toEqual(["変更: 顧客、注文"]);
+  });
+
+  test("消えて作り直されたリレーションも、もう一度消えたら、知らせる", () => {
+    const none: Edit = (m) => ({ ...m, relations: [] });
+    const s = new Screen().outside(noted);
+    const before = s.present;
+    s.outside(none)
+      .outside(() => before)
+      .outside(none);
+    expect(s.said).toEqual(["変更: 顧客", "リレーション 1 本"]);
+  });
+});
+
+test("改名されたテーブルのキーが、消え、戻り、また消えたら、名前を戻したあとも知らせる", () => {
+  const { indexes } = tableOf(shop, "orders");
+  const s = new Screen()
+    .outside(renamed)
+    .outside(patch("purchases", { indexes: [] }))
+    .outside(patch("purchases", { indexes: indexes ?? [] }))
+    .outside(patch("purchases", { indexes: [] }))
+    .revert(name, PAIR);
+  expect(s.said).toEqual(["変更: 注文"]);
+});
+
+test("前のものが残っていれば、同じ名前のものが現れても組にしない", () => {
+  const before = startLineage({ ...shop });
+  const kept = follow(before, (m) => renameTable(m, "orders", "deals"));
+  const extra = { name: "orders", columns: [{ name: "id", type: "bigint" }] };
+  const more = follow(kept, (m) => ({ ...m, tables: [...m.tables, extra] }));
+  expect(sameBetween(more, before, []).size).toBe(0);
+  const gone = follow(more, (m) => deleteItem(m, "deals"));
+  expect(sameBetween(gone, before, []).size).toBe(2);
+});
+
+describe("組になったあとの、自分の改名", () => {
+  test("別の位置に作り直されたテーブルを改名しても、位置の知らせは残り、戻せる", () => {
+    const s = new Screen()
+      .outside(without)
+      .outside(again(at(520, 300)))
+      .edit((m) => renameTable(m, "orders", "deals"));
+    expect(s.said).toEqual(["図の位置: 1 テーブル"]);
+    // 自分の改名だと分かっているので、消えて増えたものとしては出さない
+    expect([...s.plan().differences.keys()]).toEqual(["table:deals:name"]);
+    s.edit((m) => returnMoved(m, s.remaining as Remaining));
+    expect(s.present.layout.deals).toEqual(HOME);
+    expect(s.remaining).toBeUndefined();
+  });
+
+  test("名前を戻したあとに、もう一度改名しても、位置の知らせは残る", () => {
+    const s = new Screen()
+      .outside((m) => at(900, 700, "purchases")(renamed(m)))
+      .revert(name, PAIR)
+      .edit((m) => renameTable(m, "orders", "deals"));
+    expect(s.said).toEqual(["図の位置: 1 テーブル"]);
+  });
+
+  test("自分が改名したあとに、同じ名前のものがほかで増えても、別のものとみなす", () => {
+    const extra = { name: "orders", columns: [{ name: "id", type: "bigint" }] };
+    const s = new Screen()
+      .outside((m) => updateTable(m, "customers", { comment: "x" }))
+      .edit((m) => renameTable(m, "orders", "deals"))
+      .outside((m) => ({ ...m, tables: [...m.tables, extra] }));
+    expect(s.said).toEqual(["追加: orders", "変更: 顧客"]);
+  });
+
+  test("重なっていたテーブルを、自分の改名と一緒に戻しても、前の位置に戻る", () => {
+    const start = startLineage(at(440, 100, "customers")(shop));
+    const s = new Screen(start)
+      .outside((m) => deleteItem(m, "customers"))
+      .edit((m) => renameTable(m, "orders", "deals"))
+      .revert(all);
+    expect(s.present.layout).toEqual(start.layout);
+  });
+});
+
+describe("新しい名前で先に増え、あとで古いほうが消えたとき", () => {
+  const added: Edit = (m) => {
+    const table = { ...tableOf(m, "orders"), name: "purchases", logicalName: "受注" };
+    return { ...m, tables: [...m.tables, table] };
+  };
+  const mine: Edit = (m) => updateTable(m, "purchases", { comment: "人の編集" });
+
+  test("改名として扱えば、自分の編集は残り、前の位置に戻る", () => {
+    const s = new Screen().outside(added).outside(without).edit(mine).revert(description, PAIR);
+    expect(tableOf(s.present, "purchases")).toMatchObject({ logicalName: "注文", comment: "人の編集" });
+    s.revert(name, PAIR);
+    expect(s.present.layout).toEqual(shop.layout);
+  });
+
+  test("カラムも同じ", () => {
+    const column = { name: "amount", type: "numeric(12,0)", logicalName: "金額" };
+    const s = new Screen()
+      .outside((m) => patch("orders", { columns: [...tableOf(m, "orders").columns, column] })(m))
+      .outside((m) => deleteColumn(m, "orders", "total"))
+      .edit((m) => updateColumn(m, "orders", "amount", { comment: "人の編集" }))
+      .revert((id) => id === "column:orders.amount:description", {
+        object: "column",
+        table: "orders",
+        mine: "amount",
+        theirs: "total",
+      });
+    const amount = tableOf(s.present, "orders").columns.find((c) => c.name === "amount");
+    expect(amount).toMatchObject({ logicalName: "合計金額", comment: "人の編集" });
+  });
+});
+
 // 種を理由に入れるので、失敗したら同じ種で繰り返せる
 describe("どの項目を、どちらが変えていても、ほかで変わった項目だけが戻る", () => {
   /** テーブルとカラムの名前を、ところどころ変える */
   const scatter = (model: Model, rand: () => number) => {
     const pairs: Pairing[] = [];
-    let next = model;
+    const edits: Edit[] = [];
     for (const t of model.tables) {
       const mine = rand() < 0.6 ? `${t.name}_zz` : t.name;
-      if (mine !== t.name) pairs.push({ object: "table", mine, theirs: t.name });
-      next = mine === t.name ? next : renameTable(next, t.name, mine);
+      if (mine !== t.name) {
+        pairs.push({ object: "table", mine, theirs: t.name });
+        edits.push((m) => renameTable(m, t.name, mine));
+      }
       for (const c of t.columns) {
         if (rand() > 0.3) continue;
         pairs.push({ object: "column", table: mine, mine: `${c.name}_zz`, theirs: c.name });
-        next = renameColumn(next, mine, c.name, `${c.name}_zz`);
+        edits.push((m) => renameColumn(m, mine, c.name, `${c.name}_zz`));
       }
     }
-    return { next, pairs };
+    return { pairs, move: (m: Model) => edits.reduce((x, edit) => edit(x), m) };
   };
   const run = async (base: () => Model, how: "renamed" | "again") => {
     let mixed = 0;
     await withSeeds(1, 12, (rand) => {
       const model = startLineage(placeAdded(read(base())));
-      const { next: moved, pairs } = how === "renamed" ? scatter(model, rand) : { next: model, pairs: [] };
+      const { pairs, move } = how === "renamed" ? scatter(model, rand) : { pairs: [], move: (m: Model) => m };
+      const moved = move(model);
       const rate = 0.1 + rand() * 0.4;
       const pick = (by: string) => {
         const flags = changesIn(model, by).map(() => rand() < rate);
@@ -402,20 +573,23 @@ describe("どの項目を、どちらが変えていても、ほかで変わっ�
       };
       const apply = (list: readonly Change[]) => (m: Model) => list.reduce((x, c) => c.apply(x), m);
       const [outside, mine] = [pick("x"), pick("y")];
-      const s = new Screen(model);
+      // 半分ずつ、交互に変える。インデックスは、どちらが変えても同じ値になり、あとから変えたことにならないので、
+      // ほかの変更を先にする。初めの反映では、ところどころ、位置を書かない
+      const half = (list: readonly Change[], n: 0 | 1, index?: 0 | 1) =>
+        apply(list.filter((c, i) => ((c.row.startsWith("index:") ? index : undefined) ?? i % 2) === n));
+      const hidden = moved.tables.filter(() => rand() < 0.3).map((t) => t.name);
+      // ところどころ、消えたり改名されたりする前にも、自分が編集しておく
+      const s = new Screen(model).outside((m) => ({ ...m, name: `${m.name} x` }));
+      const early = rand() < 0.5;
+      if (early) s.edit(half(mine.before, 0, 1));
+      const before = s.present;
       if (how === "again") {
         const gone = model.tables.filter(() => rand() < 0.6).map((t) => t.name);
         s.outside((m) => gone.reduce(deleteItem, m));
       }
-      // 半分ずつ、交互に変える。インデックスは、どちらが変えても同じ値になり、あとから変えたことにならないので、
-      // ほかの変更を先にする。初めの反映では、ところどころ、位置を書かない
-      const half = (list: readonly Change[], n: 0 | 1, first = "") =>
-        apply(list.filter((c, i) => (first && c.row.startsWith(first) ? 0 : i % 2) === n));
-      const hidden = moved.tables.filter(() => rand() < 0.3).map((t) => t.name);
-      s.outside(() => hidden.reduce((m, x) => unplaced(x)(m), half(outside.after, 0, "index:")(moved)))
-        .edit(half(mine.after, 0))
-        .outside(half(outside.after, 1, "index:"))
-        .edit(half(mine.after, 1));
+      s.outside(() => hidden.reduce((m, x) => unplaced(x)(m), move(half(outside.before, 0, 0)(before))));
+      if (!early) s.edit(half(mine.after, 0, 1));
+      s.outside(half(outside.after, 1, 0)).edit(half(mine.after, 1, 1));
       const clash = (list: readonly Change[], c: Change) =>
         list.some((x) => x.row === c.row && x.field === c.field);
       const kept = mine.before.filter((c) => !clash(outside.before, c));

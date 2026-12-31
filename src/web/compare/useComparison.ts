@@ -12,7 +12,7 @@ import {
   type Other,
   type Report,
 } from "../../core/compare/evaluate.ts";
-import { renamesBetween } from "../../core/compare/lineage.ts";
+import { renamesBetween, type Same } from "../../core/compare/lineage.ts";
 import { candidateKey } from "../../core/compare/listing.ts";
 import { type Pairing, pairingsOf, renamesFrom } from "../../core/compare/renames.ts";
 import type { Model } from "../../core/model.ts";
@@ -65,7 +65,8 @@ export interface ComparisonState {
 /**
  * baseline は、編集の記録から改名を求める、もとのモデル。
  * 相手がほかで保存されたファイルのときは、最後に保存した自分を渡す。
- * targetFor は、決めた組に合わせて、相手の内容の一部を変えるとき。名前は変えない
+ * joined は、消えたあとに別のものとして現れて組になったものと、決めた組に合わせて相手の内容を変える操作。
+ * 変えるのは一部の項目だけで、名前は変えない
  */
 export function useComparison(
   mine: Model,
@@ -73,7 +74,7 @@ export function useComparison(
   file: Target & { fileName: string },
   ignore: readonly Ignored[],
   baseline?: Model,
-  targetFor?: (pairings: readonly Pairing[]) => Model,
+  joined?: { same: Same; targetFor(pairings: readonly Pairing[]): Model },
 ): ComparisonState {
   const { id, place, fileName } = file;
   const target = useMemo(() => ({ id, place }), [id, place]);
@@ -112,11 +113,11 @@ export function useComparison(
     const run = async () => {
       try {
         if (other.model.database !== mine.database) throw new TextError(message("compare.databaseChanged"));
-        const known = baseline ? pairingsOf(renamesBetween(mine, baseline)) : [];
+        const known = baseline ? pairingsOf(renamesBetween(mine, baseline, joined?.same)) : [];
         const renames = isHistory(other.theirs)
           ? renamesBetween(mine, other.model)
           : renamesFrom([...known, ...pairings], mine, other.model);
-        const against = targetFor ? { ...other, model: targetFor(pairings) } : other;
+        const against = joined ? { ...other, model: joined.targetFor(pairings) } : other;
         const found = compareWith(mine, against, renames);
         const byId = new Map(records.reviewed.map((r) => [r.id, r.fingerprint]));
         const recorded = itemsIn(found).filter((i) => byId.has(i.id));
@@ -137,7 +138,7 @@ export function useComparison(
       stopped = true;
       clearTimeout(timer);
     };
-  }, [mine, other, baseline, targetFor, records, pairings]);
+  }, [mine, other, baseline, joined, records, pairings]);
 
   const report = useMemo(() => {
     if (!compared) return undefined;

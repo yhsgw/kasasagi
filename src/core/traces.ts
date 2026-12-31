@@ -2,7 +2,7 @@
 // ほかで変わった場所を覚えておき、今の違いと照らして、まだ残っているかを調べるのに使う。
 // 違いは一覧と同じ部品で求めるので、一覧に出ないものが残っているとみなすことはない。
 import { compareModels, type Difference } from "./compare/diff.ts";
-import { type Entry, numbersOf, renamesBetween, type Same, sameBetween } from "./compare/lineage.ts";
+import { type Entry, lessOf, numbersOf, renamesBetween, type Same, sameBetween } from "./compare/lineage.ts";
 import { type Part, partsBetween } from "./compare/parts.ts";
 import { type Item, itemsOf, type Model, type Relation, relationKey } from "./model.ts";
 
@@ -24,6 +24,8 @@ export interface Trace {
    * それが改名されたのか、消えて別のものが増えたのか、分からない
    */
   added?: { under: readonly Place[]; known: ReadonlySet<string> };
+  /** 丸ごと現れたか、丸ごと消えた */
+  whole?: "came" | "gone";
   /** 1 つの違いに入っている、別々の項目。places は、すべての項目の場所を合わせたもの */
   parts?: readonly (Pick<Part, "keep"> & { places: readonly Place[] })[];
 }
@@ -123,6 +125,8 @@ export function tracesOf(before: Model, after: Model, renames = renamesBetween(a
   const partsOf = partsBetween(before, after, renames, names);
   return differences.map((d) => {
     const found = trace(d);
+    if (d.op === "add") found.whole = "gone";
+    if (d.op === "remove") found.whole = "came";
     const parts = partsOf(d).map(({ field, keep }) => ({
       keep,
       places: found.places.map((place) => inside(place, field)),
@@ -149,11 +153,15 @@ function outward(place: Place): Place[] {
   return parts.map((_, i) => parts.slice(0, i + 1).join("\n"));
 }
 
-/** ほかで変わった場所と、その場所が最後にほかで変わったときの内容。古い順に並べる */
-export type Touched = ReadonlyMap<Place, Model>;
+/** ほかで変わった場所と、その変更を反映する前と後の内容 */
+export interface Touch extends Pick<Trace, "whole"> {
+  place: Place;
+  before: Model;
+  after: Model;
+}
 
 /** 番号を、同じものとみなす前の番号にする */
-function alike(place: Place, same: Same): Place {
+export function alike(place: Place, same: Same): Place {
   const parts = place.split("\n");
   const change = (i: number) => {
     const was = same.get(Number(parts[i]));
@@ -165,63 +173,91 @@ function alike(place: Place, same: Same): Place {
   return parts.join("\n");
 }
 
-/** ほかで変わった場所を足す。丸ごと消えたり増えたりしたら、その中の前の記録は使わない */
-export function touch(earlier: Touched, base: Model, before: Model, after: Model): Touched {
-  // 組になっているものは、前の番号でも覚える。消えたあとは、組にできない
-  const same = sameBetween(before, base, []);
-  const places = tracesOf(before, after).flatMap((t) => t.places);
-  const added = new Set(places.flatMap((place) => [place, alike(place, same)]));
-  const kept = [...earlier].filter(([place]) => !outward(place).some((p) => added.has(p)));
-  return new Map([...kept, ...[...added].map((place) => [place, after] as const)]);
-}
+const touchesOf = (traces: readonly Trace[], before: Model, after: Model): Touch[] =>
+  traces.flatMap(({ places, whole }) =>
+    places.map((place) => ({ place, before, after, ...(whole && { whole }) })),
+  );
 
-const settledAt = new WeakMap<Model, { base: Model; key: string; traces: Trace[] }>();
-/** 確認したときから、ほかの変更を反映したときまでの違い */
-function tracesAt(base: Model, model: Model, same: Same, key: string): Trace[] {
-  const known = settledAt.get(model);
-  if (known?.base === base && known.key === key) return known.traces;
-  const traces = tracesOf(base, model, renamesBetween(model, base, same));
-  settledAt.set(model, { base, key, traces });
-  return traces;
-}
+/** before から after までに、ほかで変わった場所 */
+export const touched = (before: Model, after: Model): Touch[] =>
+  touchesOf(tracesOf(before, after), before, after);
+
+const compared = new WeakMap<Model, WeakMap<Model, { key: string; traces: Trace[] }>>();
 
 /**
- * 消えて増えたものとして丸ごと覚えた場所を、前のものと組になっていれば、その中の変わったところに分ける。
- * 組になっていなければ、そのまま残す。paired は、今の内容で組になっているもの
+ * 丸ごと消えて、丸ごと現れたものが、同じものとして組になっていれば、消える直前と現れた直後を比べて、
+ * 変わったところに分ける。直前と比べるので、消える前に人がした編集は、ほかの変更に数えない。
+ * 組になっていなければ、そのまま残す。touches は古い順。paired は、今の内容で組になっているもの
  */
-export function settle(touched: Touched, base: Model, paired: Same): Touched {
-  const models = [...new Set(touched.values())];
-  const order = new Map(models.map((model, i) => [model, i]));
-  const same = models.reduce((known, model) => sameBetween(model, base, [], known), paired);
+export function settle(
+  touches: readonly Touch[],
+  base: Model,
+  paired: Same,
+): { touches: Touch[]; same: Same } {
+  const models = new Set(touches.flatMap((t) => [t.before, t.after]));
+  const same = [...models].reduce((known, model) => sameBetween(model, base, [], known), paired);
   const key = JSON.stringify([...same]);
-  // 組になったものは、消えたときの記録と増えたときの記録が、同じ場所になる。あとのものを使う
-  const found = new Map<Place, { at: number; model: Model; raw: Place[] }>();
-  for (const [place, model] of touched) {
-    const canon = alike(place, same);
-    const old = found.get(canon);
-    const at = order.get(model) ?? 0;
-    found.set(canon, { at, model, raw: old?.at === at ? [...old.raw, place] : [place] });
-  }
-  const changed = new Map(
-    models.map((model) => {
-      const traces = tracesAt(base, model, same, key).map(({ places }) => ({
-        places,
-        canon: places.map((p) => alike(p, same)),
-      }));
-      return [model, { traces, all: new Set(traces.flatMap((t) => t.canon)) }];
-    }),
+  const changes = (before: Model, after: Model): Trace[] => {
+    const known = compared.get(after) ?? new WeakMap<Model, { key: string; traces: Trace[] }>();
+    compared.set(after, known);
+    const found = known.get(before);
+    if (found?.key === key) return found.traces;
+    // 古いほうが消える前に新しいほうが現れていると、両方がある。組にするほうだけを比べる
+    const [b, a] = [idsIn(before), idsIn(after)];
+    const replaced = new Set([...a].flatMap((id) => same.get(id) ?? []));
+    const was = lessOf(before, (id) => b.has(same.get(id) ?? Number.NaN));
+    const now = lessOf(after, (id) => replaced.has(id));
+    const traces = tracesOf(was, now, renamesBetween(now, was, same));
+    known.set(before, { key, traces });
+    return traces;
+  };
+
+  const groups = Map.groupBy(
+    touches.filter((t) => t.whole),
+    (t) => alike(t.place, same),
   );
-  const settled: { place: Place; at: number; model: Model }[] = [];
-  for (const [place, { at, model, raw }] of found) {
-    if (outward(place).some((outer) => (found.get(outer)?.at ?? at) > at)) continue;
-    const { traces = [], all } = changed.get(model) ?? {};
-    const places = outward(place).some((p) => all?.has(p))
-      ? [place, ...raw]
-      : traces.filter((t) => t.canon.some((p) => p.startsWith(`${place}\n`))).flatMap((t) => t.places);
-    settled.push(...places.map((p) => ({ place: p, at, model })));
+  const split = new Map<Touch, Touch[]>();
+  for (const [place, group] of groups) {
+    const last = group.findLastIndex((t) => t.whole === "came");
+    const came = group[last];
+    const later = group.slice(last + 1);
+    // もう一度消えていれば、消えたことだけが残る
+    if (!came || later.some((t) => t.place === came.place)) continue;
+    const isHere = (p: Place) => p === place || p.startsWith(`${place}\n`);
+    const around = outward(place);
+    const isNew = changes(base, came.after).some(
+      (t) => t.whole && t.places.some((p) => around.includes(alike(p, same))),
+    );
+    if (isNew) continue;
+    const gone = group.findLast((t, i) => t.whole === "gone" && (i < last || t.place !== came.place));
+    const before = gone?.before ?? base;
+    const inside = changes(before, came.after).filter((t) => t.places.some((p) => isHere(alike(p, same))));
+    for (const t of group) split.set(t, []);
+    split.set(came, touchesOf(inside, before, came.after));
   }
-  return new Map(settled.sort((a, b) => a.at - b.at).map(({ place, model }) => [place, model]));
+  // 名前が変わっただけのカラムを使うキーのように、組にすると、変わっていないと分かるものもある
+  if (same.size > 0)
+    for (const t of touches) {
+      if (t.whole) continue;
+      const place = alike(t.place, same);
+      const found = changes(t.before, t.after).flatMap((x) => x.places.map((p) => alike(p, same)));
+      if (!found.some((p) => outward(place).includes(p) || p.startsWith(`${place}\n`))) split.set(t, []);
+    }
+  // 同じところは、あとのものだけを残す
+  const settled = new Map<string, Touch>();
+  for (const t of touches.flatMap((t) => split.get(t) ?? [t])) {
+    const id = `${t.whole ?? ""}\n${t.place}`;
+    settled.delete(id);
+    settled.set(id, t);
+  }
+  const result = { touches: [...settled.values()], same };
+  // 分けた中に、丸ごと消えたり現れたりしたものがあれば、それも組になっているかを見る
+  const deeper = [...split.values()].some((list) => list.some((t) => t.whole));
+  return deeper ? settle(result.touches, base, paired) : result;
 }
+
+const idsIn = (model: Model): Set<number> =>
+  new Set([...numbersOf(model).values()].flatMap(({ id, columns }) => [id, ...columns.values()]));
 
 /** 違いのうち、覚えた場所のもの。left は、覚えた場所のうち、まだ違いがあるもの */
 export function stillThere(

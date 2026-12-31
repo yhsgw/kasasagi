@@ -1,5 +1,5 @@
 // 反映したほかの変更のうち、まだ確認していないものの印と一覧。印は、一覧を閉じていても付けておく。
-import { useCallback, useEffect, useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { countItems } from "../../core/changes.ts";
 import type { Ignored, Other } from "../../core/compare/evaluate.ts";
 import { type Mark, marksOf } from "../../core/compare/listing.ts";
@@ -42,12 +42,15 @@ export function OutsideReview(props: {
   );
   const { left } = unchecked;
   // 改名と決めた組があれば、組にしたものの中でも、ほかの変更と自分の編集を分ける
-  const targetFor = useCallback(
-    (pairs: readonly Pairing[]) =>
-      pairs.length === 0 ? target : (remainingOf(left, mine, pairs)?.target ?? target),
+  const joined = useMemo(
+    () => ({
+      same: left.same,
+      targetFor: (pairs: readonly Pairing[]) =>
+        pairs.length === 0 ? target : (remainingOf(left, mine, pairs)?.target ?? target),
+    }),
     [left, mine, target],
   );
-  const state = useComparison(mine, other, doc, NOTHING_IGNORED, base, targetFor);
+  const state = useComparison(mine, other, doc, NOTHING_IGNORED, base, joined);
   const { report } = state;
   const adoption = useAdoption(state.plan, report);
 
@@ -60,7 +63,7 @@ export function OutsideReview(props: {
   const revert = (name: Message, done: Message, change: (model: Model) => Model) => {
     const renames = state.plan?.renames;
     return props.onRevert(name, done, (m) =>
-      placeReturned(change(m), base, mine, renames && { moves: left.moves, renames }),
+      placeReturned(change(m), base, mine, renames && { left, renames }),
     );
   };
   const returnPlaces = () => {

@@ -57,7 +57,7 @@ export class Screen {
     const model = (left && remainingOf(left.left, this.present, pairs)?.target) ?? base;
     const theirs = { kind: "checked", database: base.database } as const;
     const other: Other = { model, skipped: [], theirs, checked: base };
-    const known = pairingsOf(renamesBetween(this.present, base));
+    const known = pairingsOf(renamesBetween(this.present, base, left?.left.same));
     const renames = renamesFrom([...known, ...pairs], this.present, model);
     const found = compareWith(this.present, other, renames);
     const report = judge({
@@ -79,9 +79,9 @@ export class Screen {
     const ids = choose(plan, new Set(), [...plan.differences.keys()].filter(wanted));
     expect(ids.size).toBeGreaterThan(0);
     const { renames } = plan;
-    const moves = this.remaining?.left.moves ?? new Map();
+    const left = this.remaining?.left;
     return this.edit((m) =>
-      placeReturned(adopt(plan, m, ids, (x) => x).model, base, this.present, { moves, renames }),
+      placeReturned(adopt(plan, m, ids, (x) => x).model, base, this.present, left && { left, renames }),
     );
   }
 }
