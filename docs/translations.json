@@ -12,20 +12,20 @@
     "ja": "96d93331cbe524b1"
   },
   "usage": {
-    "en": "14102d7d3aff9e75",
-    "ja": "6cdf195a9cbfc4ef"
+    "en": "071115980cad1e43",
+    "ja": "bc68a040762a03d0"
   },
   "commands": {
-    "en": "e380c316d358d427",
-    "ja": "67859ee56ef9bf82"
+    "en": "077d12047b8937f2",
+    "ja": "dc86e6defbafaa51"
   },
   "agents": {
-    "en": "8f80d39663cd97ad",
-    "ja": "1b38cdefc9afe32c"
+    "en": "364346fead04e442",
+    "ja": "d2f4af640ef1c3a6"
   },
   "agent-guide": {
-    "en": "db607ffaf0fa6fb9",
-    "ja": "35cddd11c1612943"
+    "en": "a048e1d8b380d174",
+    "ja": "897d7094b9ee8304"
   },
   "issue-codes": {
     "en": "e11f9c28edc957c8",
@@ -36,8 +36,8 @@
     "ja": "653ee11ef3f729b0"
   },
   "ci": {
-    "en": "8106146bf40a283b",
-    "ja": "cc4918caa61e9c8d"
+    "en": "b0cbfb6790033f10",
+    "ja": "4fdb71b9a036dd32"
   },
   "container": {
     "en": "e591555889aad3c2",
