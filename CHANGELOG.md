@@ -4,6 +4,16 @@ What changed for users in each version. From 0.2.0 on, each version is described
 
 利用者から見て変わったことを、版ごとに書きます。`0.x` の間は、使い方が変わる変更(引数、終了コード、保存形式、対応する Node.js)で真ん中の数字を、ほかの変更で最後の数字を上げます。
 
+## 0.4.2(unreleased / 未公開)
+
+### English
+
+- Applying only a change to a key no longer changes the order of the columns in a relationship you didn't select. This happened in PostgreSQL and SQLite models when the order of the key's columns changed or the key was removed, and in BigQuery models when the key was removed. The relationship still paired the same columns, but the DDL listed them in a different order, and a difference in that relationship could come back to the list after you had marked it as reviewed.
+
+### 日本語
+
+- キーの違いだけを取り入れたとき、選んでいないリレーションのカラムの並びまで変わることがあったのを直しました。PostgreSQL と SQLite では、キーのカラムの並びが変わったときと、キーがなくなったとき、BigQuery では、キーがなくなったときに起きていました。対応するカラムの組は同じままですが、DDL に書かれるカラムの順が変わり、そのリレーションの違いを確認済みにしていると、もう一度一覧に出ることがありました。
+
 ## 0.4.1(2026-12-31)
 
 ### English

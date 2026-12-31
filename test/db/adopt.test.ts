@@ -7,13 +7,20 @@ import { type Pairing, renamesFrom } from "../../src/core/compare/renames.ts";
 import { generateDdl } from "../../src/core/dialects/index.ts";
 import { modelFromCatalog } from "../../src/core/dialects/postgresql/catalog.ts";
 import { parseModel } from "../../src/core/file.ts";
+import type { Model } from "../../src/core/model.ts";
 import { readCatalog } from "../../src/server/import/postgresql.ts";
-import { adoptionFromDatabase, expectAdopted, otherOf } from "../adopt-samples.ts";
+import { adoptionFromDatabase, expectAdopted, keepsOrderFromDatabase, otherOf } from "../adopt-samples.ts";
 import { HOSTS, withDatabase } from "./server.ts";
 
 const library = parseModel(
   readFileSync(new URL("../../examples/library.kasasagi.json", import.meta.url), "utf8"),
 );
+/** 空の DB に DDL を流して、取り込む */
+const roundTrip = (host: string) => (m: Model) =>
+  withDatabase(host, async (db, database) => {
+    await db.query(generateDdl(m));
+    return modelFromCatalog("x", await readCatalog({ host, database, user: "postgres" }, "public"));
+  });
 const COUNT = Number(process.env.ADOPT_DB_TIMES ?? 6);
 const FROM = Number(process.env.ADOPT_SEED ?? 1);
 
@@ -22,16 +29,12 @@ test.each(HOSTS.map((host, i) => [host, FROM + i * COUNT] as const))(
   { timeout: 3_600_000 },
   async (host, from) => {
     expect(COUNT).toBeGreaterThan(0);
-    await adoptionFromDatabase(
-      library,
-      (m) =>
-        withDatabase(host, async (db, database) => {
-          await db.query(generateDdl(m));
-          return modelFromCatalog("x", await readCatalog({ host, database, user: "postgres" }, "public"));
-        }),
-      { from, count: COUNT },
-    );
+    await adoptionFromDatabase(library, roundTrip(host), { from, count: COUNT });
   },
+);
+
+test.each(HOSTS)("キーの並びだけを取り入れても、選んでいないリレーションは変えず、DB に作れる: %s", (host) =>
+  keepsOrderFromDatabase("postgresql", roundTrip(host)),
 );
 
 test.each(HOSTS)(

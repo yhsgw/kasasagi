@@ -507,7 +507,8 @@ class Adopter {
         }
       }
       const [old, now] = [before?.get(r.child.table), after?.get(to.child.table)];
-      if (!isOutOfOrder && touched(to.parent.table))
+      // PostgreSQL と SQLite は、並びが違っても作れる。選んでいないリレーションは変えない
+      if (mine.database === "bigquery" && touched(to.parent.table))
         to = inTheirOrder(to, after?.get(to.parent.table), this.sides);
       if (old && now) to = this.limited(to, atMostOne(old, r.child.columns), now, r.name);
       origins.set(to, r);

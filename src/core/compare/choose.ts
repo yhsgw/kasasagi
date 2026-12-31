@@ -3,7 +3,7 @@
 import { message, TextError } from "../../i18n/message.ts";
 import { parseComment } from "../dialects/comment.ts";
 import { dialectOf } from "../dialects/index.ts";
-import { uniqueKeys } from "../dialects/keys.ts";
+import { isReferable, uniqueKeys } from "../dialects/keys.ts";
 import {
   type Column,
   type Index,
@@ -684,10 +684,10 @@ const pairsOf = ({ parent, child }: Pick<Relation, "parent" | "child">): string 
 
 /**
  * 参照先のキーの並びが変わって、同じ並びのキーがなくなったら、相手の並びにそろえる。
- * カラムの組は同じで意味は変わらないので、違いには出ていない。そのままだと、DB によっては作れなくなる
+ * カラムの組は同じで意味は変わらないので、違いには出ていない。並びが違っても作れるかを、確かめていない DB で使う
  */
 export function inTheirOrder(r: Relation, parent: Table | undefined, sides: Sides): Relation {
-  if (r.parent.columns.length < 2 || !parent) return r;
+  if (r.parent.columns.length < 2 || !parent || !isReferable(parent, r.parent.columns)) return r;
   const wanted = r.parent.columns.join("\n");
   if (uniqueKeys(parent).some((k) => k.join("\n") === wanted)) return r;
   const twin = sides.twinOf(r);

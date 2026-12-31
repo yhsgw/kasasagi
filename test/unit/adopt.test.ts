@@ -914,6 +914,86 @@ describe.each(["mysql", "mariadb"] as const)("複合キーの並び: %s", (datab
   );
 });
 
+test("中身が同じインデックスが相手に 2 つあるとき、片方を取り入れると、残りは改名として出る", () => {
+  const indexed = (...names: string[]) =>
+    model({
+      tables: [table("t", ["a"], { indexes: names.map((name) => ({ name, columns: [{ name: "a" }] })) })],
+    });
+  const [mine, theirs] = [indexed("old"), indexed("new_1", "new_2")];
+  const p = plan(mine, theirs);
+  expect(sorted(p.differences.keys())).toEqual(["index:t.new_1", "index:t.new_2", "index:t.old"]);
+  const after = adopt(p, mine, pick(p, "index:t.new_1")).model;
+  expect(after.tables).toEqual(indexed("old", "new_1").tables);
+  expect([...plan(after, theirs).differences.keys()]).toEqual(["index:t.old:name"]);
+});
+
+describe("選んでいないリレーションの、カラムの並び", () => {
+  const named = (names: string) => [...names].map((name) => column(name, { type: "INTEGER" }));
+  /** t の (x, y) が、p の (a, b) を参照する。keys は p のキー、order は書く並び */
+  const design = (
+    database: Database,
+    keys: Partial<Table>,
+    order: "ab" | "ba",
+    more: Partial<Relation> = {},
+  ): Model =>
+    model(
+      {
+        tables: [table("p", named("ab"), keys), table("t", named("xy"))],
+        relations: [
+          {
+            ...relation("f", ["t", ""], ["p", ""]),
+            child: { table: "t", columns: order === "ab" ? ["x", "y"] : ["y", "x"] },
+            parent: { table: "p", columns: [...order] },
+            ...more,
+          },
+        ],
+      },
+      database,
+    );
+  const key = (columns: string) => ({ primaryKey: { columns: [...columns] } });
+  const cascade = { onDelete: "cascade" } as const;
+
+  test.each(["postgresql", "sqlite"] as const)(
+    "並びを問わない DB では、参照先のキーの並びだけを取り入れても、変えない: %s",
+    (database) => {
+      const mine = design(database, key("ab"), "ab");
+      for (const more of [{}, cascade]) {
+        const theirs = design(database, key("ba"), "ba", more);
+        const p = plan(mine, theirs);
+        const after = adopt(p, mine, pick(p, "primaryKey:p")).model;
+        expect(after.tables).toEqual(theirs.tables);
+        expect(after.relations).toEqual(mine.relations);
+        expect(checkDesign(after).filter((i) => i.severity === "error")).toEqual([]);
+      }
+    },
+  );
+
+  test.each(["postgresql", "sqlite", "bigquery", "mysql", "mariadb"] as const)(
+    "参照先のキーがなくなるだけなら、どの DB でも、変えない: %s",
+    (database) => {
+      const mine = design(database, key("ab"), "ab");
+      const p = plan(mine, design(database, {}, "ba", cascade));
+      const after = adopt(p, mine, new Set(["primaryKey:p"])).model;
+      expect(after.relations).toEqual(mine.relations);
+    },
+  );
+
+  test("並びが合わないと作れない DB では、初めから参照先がキーでなくても、足すキーの並びに合わせる", () => {
+    const mine = design("mysql", {}, "ab");
+    const theirs = design("mysql", { uniques: [{ name: "u", columns: ["b", "a"] }] }, "ba", cascade);
+    const p = plan(mine, theirs);
+    const after = adopt(p, mine, pick(p, "unique:p.u")).model;
+    expect(after.relations).toEqual(theirs.relations.map((r) => ({ ...r, onDelete: undefined })));
+  });
+
+  test("BigQuery では、同じカラムの組のキーの並びが変わったら、これまでどおり合わせる", () => {
+    const mine = design("bigquery", key("ab"), "ab");
+    const theirs = design("bigquery", key("ba"), "ba");
+    const p = plan(mine, theirs);
+    expect(adopt(p, mine, everything(p)).model.relations).toEqual(theirs.relations);
+  });
+});
+
 test("MariaDB で、外部キーに自動で付くインデックスを頼るリレーションがあれば、一緒に選ぶ", () => {
   const ints = (names: string) => [...names].map((name) => column(name, { type: "int", notNull: true }));
   const link = (name: string, [child, from]: [string, string], [parent, to]: [string, string]): Relation => ({
