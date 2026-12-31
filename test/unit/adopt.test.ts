@@ -755,9 +755,13 @@ describe("テーブルの改名と、主キーの名前", () => {
   });
 });
 
-describe("複合キーの並び", () => {
-  /** (x, y) が (a, b) を参照する。order は、親のカラムの並び */
-  const composite = (keys: Partial<Table>, order: string): Model =>
+describe.each(["mysql", "mariadb"] as const)("複合キーの並び: %s", (database) => {
+  /** t のカラムが、p のカラムを参照する。どちらも 1 文字ずつ並べる */
+  const composite = (
+    keys: Partial<Table>,
+    ends: readonly [child: string, parent: string] | undefined,
+    db: Database = database,
+  ): Model =>
     model(
       {
         tables: [
@@ -768,24 +772,37 @@ describe("複合キーの並び", () => {
           ),
           table(
             "t",
-            ["x", "y"].map((name) => column(name, { type: "int" })),
+            ["x", "y", "z"].map((name) => column(name, { type: "int" })),
           ),
         ],
-        relations: [
-          {
-            ...relation("f", ["t", ""], ["p", ""]),
-            parent: { table: "p", columns: [...order] },
-            child: { table: "t", columns: [...order].map((c) => (c === "a" ? "x" : "y")) },
-          },
-        ],
+        relations: ends
+          ? [
+              {
+                ...relation("f", ["t", ""], ["p", ""]),
+                child: { table: "t", columns: [...ends[0]] },
+                parent: { table: "p", columns: [...ends[1]] },
+              },
+            ]
+          : [],
       },
-      "mysql",
+      db,
     );
+  const key = (columns: string) => ({ primaryKey: { columns: [...columns] } });
+  const unique = (columns: string) => ({ uniques: [{ name: "u", columns: [...columns] }] });
   const errors = (m: Model) => checkDesign(m).filter((i) => i.severity === "error");
-  const mine = composite({ primaryKey: { columns: ["a", "b"] } }, "ab");
+  const mine = composite(key("ab"), ["xy", "ab"]);
+  /** 選んだものと、一緒に選ばれたもの。取り入れたモデルに、設計のエラーがないことも確かめる */
+  const together = (here: Model, there: Model, id: string): [string[], Model] => {
+    expect([errors(here), errors(there)]).toEqual([[], []]);
+    const p = plan(here, there);
+    const chosen = pick(p, id);
+    const after = adopt(p, here, chosen).model;
+    expect(errors(after)).toEqual([]);
+    return [sorted(chosen), after];
+  };
 
   test("主キーの並びを取り入れると、それを参照するリレーションの並びも、相手と同じになる", () => {
-    const theirs = composite({ primaryKey: { columns: ["b", "a"] } }, "ba");
+    const theirs = composite(key("ba"), ["yx", "ba"]);
     const p = plan(mine, theirs);
     const { model: after } = adopt(p, mine, everything(p));
     expect(after.relations).toEqual(theirs.relations);
@@ -793,14 +810,179 @@ describe("複合キーの並び", () => {
   });
 
   test("元の並びのキーが残るなら、リレーションは変えない", () => {
-    const theirs = composite(
-      { primaryKey: { columns: ["a", "b"] }, uniques: [{ name: "u", columns: ["b", "a"] }] },
-      "ba",
-    );
-    const p = plan(mine, theirs);
+    const p = plan(mine, composite({ ...key("ab"), ...unique("ba") }, ["yx", "ba"]));
     const { model: after } = adopt(p, mine, everything(p));
     expect(after.tables[0]?.uniques).toHaveLength(1);
     expect(after.relations[0]).toBe(mine.relations[0]);
     expect(errors(after)).toEqual([]);
   });
+
+  test("キーの並びだけを選ぶと、並びの合わなくなるリレーションの違いも、一緒に選ぶ", () => {
+    const [gone, after] = together(mine, composite(key("ba"), undefined), "primaryKey:p");
+    expect(gone).toEqual(["primaryKey:p", "relation:t.f"]);
+    expect(after.relations).toEqual([]);
+
+    const other = composite(key("ba"), ["zx", "ba"]);
+    const [changed, now] = together(mine, other, "primaryKey:p");
+    expect(changed).toEqual(["primaryKey:p", "relation:t.f"]);
+    expect(now.relations).toEqual(other.relations);
+
+    const byUnique = composite(unique("ab"), ["xy", "ab"]);
+    expect(together(byUnique, composite(unique("ba"), undefined), "unique:p.u")[0]).toEqual([
+      "relation:t.f",
+      "unique:p.u",
+    ]);
+  });
+
+  test("キーの並びだけを選ぶと、リレーションが参照する別のキーも、一緒に選ぶ", () => {
+    const [chosen, after] = together(
+      mine,
+      composite({ ...key("ba"), ...unique("ab") }, ["xy", "ab"]),
+      "primaryKey:p",
+    );
+    expect(chosen).toEqual(["primaryKey:p", "unique:p.u"]);
+    expect(after.relations).toEqual(mine.relations);
+  });
+
+  test("リレーションだけを選ぶと、参照するキーの並びも、一緒に選ぶ", () => {
+    const both = ["primaryKey:p", "relation:t.f"];
+    expect(
+      together(composite(key("ab"), undefined), composite(key("ba"), ["yx", "ba"]), "relation:t.f")[0],
+    ).toEqual(both);
+    expect(together(mine, composite(key("ba"), ["zx", "ba"]), "relation:t.f")[0]).toEqual(both);
+  });
+
+  test("消えるリレーションが要るキーの並びは、初めは選ばない。リレーションを残すなら、選べない", () => {
+    const theirs = composite(key("ba"), undefined);
+    expect([...plan(mine, theirs).initial]).toEqual([]);
+    const kept = plan(mine, theirs, { reviewed: ["relation:t.f"] });
+    expect(kept.blocked.get("primaryKey:p")).toMatchObject({
+      reason: "reviewed",
+      because: { id: "relation:t.f" },
+    });
+  });
+
+  test("外部キーを支えるキーが残るなら、ほかのインデックスは 1 つだけ選べる", () => {
+    const index = (name: string, columns: string) => ({
+      name,
+      columns: [...columns].map((c) => ({ name: c })),
+    });
+    const there = composite({ ...key("ab"), indexes: [index("i", "a"), index("j", "b")] }, ["xy", "ab"]);
+    expect(together(mine, there, "index:p.i")[0]).toEqual(["index:p.i"]);
+    const here = composite({ ...key("ab"), indexes: [index("m", "a")] }, ["xy", "ab"]);
+    const other = composite({ ...key("ab"), indexes: [index("o", "ba")] }, ["xy", "ab"]);
+    expect(together(here, other, "index:p.o")[0]).toEqual(["index:p.o"]);
+    expect(together(here, other, "index:p.m")[0]).toEqual(["index:p.m"]);
+  });
+
+  test("動作だけを取り入れるなら、手元の主キーとリレーションの並びは、そのまま残す", () => {
+    const here = composite(key("ba"), ["yx", "ba"]);
+    const [f] = mine.relations;
+    const there = { ...mine, relations: [{ ...(f as Relation), onDelete: "cascade" as const }] };
+    const [chosen, after] = together(here, there, "relation:t.f");
+    expect(chosen).toEqual(["relation:t.f"]);
+    expect(after.relations).toEqual([{ ...(here.relations[0] as Relation), onDelete: "cascade" }]);
+    expect(after.tables).toEqual(here.tables);
+  });
+
+  test("並びの違いではなく、参照先のキーがなくなるだけなら、これまでどおり 1 つだけ選べる", () => {
+    const p = plan(mine, composite({ primaryKey: { columns: ["a"] } }, undefined));
+    expect([...pick(p, "primaryKey:p")]).toEqual(["primaryKey:p"]);
+  });
+
+  test("並びに関わらないものは、これまでどおり、1 つだけ選べる", () => {
+    // 主キーがほかの並びになっても、参照している並びのユニーク制約が残る
+    const here = composite({ ...key("ab"), ...unique("ba") }, ["yx", "ba"]);
+    const there = composite({ primaryKey: { columns: ["a"] }, ...unique("ba") }, undefined);
+    expect(together(here, there, "primaryKey:p")[0]).toEqual(["primaryKey:p"]);
+    // 相手のリレーションの並びは、今のキーのままで参照できる
+    expect(
+      together(composite(key("ab"), undefined), composite(key("ab"), ["xy", "ab"]), "relation:t.f")[0],
+    ).toEqual(["relation:t.f"]);
+  });
+
+  test.each(["postgresql", "sqlite", "bigquery"] as const)(
+    "並びを問わない DB では、一緒に選ばない: %s",
+    (db) => {
+      const [here, there] = [composite(key("ab"), ["xy", "ab"], db), composite(key("ba"), undefined, db)];
+      const p = plan(here, there);
+      expect([...pick(p, "primaryKey:p")]).toEqual(["primaryKey:p"]);
+      expect([...p.initial]).toEqual(["primaryKey:p"]);
+      const added = plan(composite(key("ab"), undefined, db), composite(key("ba"), ["yx", "ba"], db));
+      expect([...pick(added, "relation:t.f")]).toEqual(["relation:t.f"]);
+    },
+  );
+});
+
+test("MariaDB で、外部キーに自動で付くインデックスを頼るリレーションがあれば、一緒に選ぶ", () => {
+  const ints = (names: string) => [...names].map((name) => column(name, { type: "int", notNull: true }));
+  const link = (name: string, [child, from]: [string, string], [parent, to]: [string, string]): Relation => ({
+    ...relation(name, [child, ""], [parent, ""]),
+    child: { table: child, columns: [...from] },
+    parent: { table: parent, columns: [...to] },
+  });
+  const build = (relations: Relation[]) =>
+    model(
+      {
+        tables: [
+          table("p", ints("ab"), { primaryKey: { columns: ["a", "b"] } }),
+          table("q", ints("ba"), { primaryKey: { columns: ["b", "a"] } }),
+          table("t", ints("xyz")),
+        ],
+        relations,
+      },
+      "mariadb",
+    );
+  // f は、g のために p に自動で付くインデックス (b, a) がないと作れない
+  const here = build([link("g", ["p", "ba"], ["q", "ba"]), link("f", ["t", "yx"], ["p", "ba"])]);
+  const there = build([link("f", ["t", "xz"], ["p", "ab"])]);
+  const errors = (m: Model) => checkDesign(m).filter((i) => i.severity === "error");
+  expect([errors(here), errors(there)]).toEqual([[], []]);
+  const p = plan(here, there);
+  const chosen = pick(p, "relation:p.g");
+  expect(sorted(chosen)).toEqual(["relation:p.g", "relation:t.f"]);
+  expect(errors(adopt(p, here, chosen).model)).toEqual([]);
+  expect([...pick(p, "relation:t.f")]).toEqual(["relation:t.f"]);
+});
+
+test("MariaDB で主キーがなく、代わりに使われるキーが変わるときも、作れなくなるリレーションを一緒に選ぶ", () => {
+  const build = (first: string, linked: boolean) =>
+    model(
+      {
+        tables: [
+          table(
+            "p",
+            [..."abcd"].map((name) =>
+              column(name, { type: "int", ...(name === "d" ? {} : { notNull: true }) }),
+            ),
+            {
+              uniques: [first, "ca", "abc"].map((columns, i) => ({ name: `u${i}`, columns: [...columns] })),
+              indexes: [{ name: "i", columns: [{ name: "b" }] }],
+            },
+          ),
+          table(
+            "t",
+            [..."xyz"].map((name) => column(name, { type: "int" })),
+          ),
+        ],
+        relations: linked
+          ? [
+              {
+                ...relation("f", ["t", ""], ["p", ""]),
+                child: { table: "t", columns: [..."xyz"] },
+                parent: { table: "p", columns: [..."bca"] },
+              },
+            ]
+          : [],
+      },
+      "mariadb",
+    );
+  // インデックス (b) の後ろに、初めの必須のユニーク (c, a) が付くので、(b, c, a) を参照できる
+  const [here, there] = [build("d", true), build("ab", false)];
+  const errors = (m: Model) => checkDesign(m).filter((i) => i.severity === "error");
+  expect([errors(here), errors(there)]).toEqual([[], []]);
+  const p = plan(here, there);
+  const chosen = pick(p, "unique:p.u0");
+  expect(sorted(chosen)).toEqual(["relation:t.f", "unique:p.u0"]);
+  expect(errors(adopt(p, here, chosen).model)).toEqual([]);
 });

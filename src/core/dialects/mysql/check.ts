@@ -336,6 +336,14 @@ function hasSameOrder(model: Model, parent: Table, r: Relation, product: Product
   return automatic.some(isUsable);
 }
 
+/** 参照先のカラムの組はキーになっているのに、並びが違うので作れないか */
+export function isOutOfOrder(model: Model, r: Relation, product: Product): boolean {
+  const { parent, child } = relationTables(model, r);
+  if (!parent || !child || !isReferable(parent, r.parent.columns)) return false;
+  if (product.refusesSelfReference && pointsToItself(parent, child, r)) return false;
+  return !hasSameOrder(model, parent, r, product);
+}
+
 /** 画面で作るリレーションは、主キーかユニーク制約の並びになる。ユニークなインデックスは選べないので、並びを変えてもらう */
 function wrongOrder(parent: Table, r: Relation, product: Product): Message {
   const wanted = r.parent.columns;
@@ -365,7 +373,7 @@ function checkRelation(model: Model, r: Relation, product: Product, add: Add): v
   const pointsHere = product.refusesSelfReference && pointsToItself(parent, child, r);
   if (!isReferable(parent, r.parent.columns)) {
     add("error", message("check.notKey", { table: parent.name, columns: r.parent.columns.join(", ") }));
-  } else if (!pointsHere && !hasSameOrder(model, parent, r, product)) {
+  } else if (isOutOfOrder(model, r, product)) {
     add("error", wrongOrder(parent, r, product));
   }
   if (pointsHere) {

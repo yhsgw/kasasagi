@@ -2,7 +2,7 @@
 
 import { message } from "../../i18n/message.ts";
 import { dialectOf } from "../dialects/index.ts";
-import { atMostOne, uniqueKeys } from "../dialects/keys.ts";
+import { atMostOne } from "../dialects/keys.ts";
 import { defaultPrimaryKeyName } from "../dialects/postgresql/check.ts";
 import { EditError, renameColumn, renameTable, renameView, renameViewColumn } from "../edit.ts";
 import { integrityIssues } from "../integrity.ts";
@@ -12,6 +12,7 @@ import {
   type Domain,
   type Index,
   type Item,
+  isIndex,
   isView,
   MATERIALIZED_ONLY,
   type Model,
@@ -25,7 +26,7 @@ import {
   type View,
 } from "../model.ts";
 import { namesColumn, sourcesOf, targetFinder } from "../views.ts";
-import { columnsIn, isFromDatabase, type Plan, Sides } from "./choose.ts";
+import { columnsIn, inTheirOrder, isFromDatabase, type Plan, Sides } from "./choose.ts";
 import { type Difference, idName, impliedRequired, partitionWith } from "./diff.ts";
 import { comparedType } from "./types.ts";
 
@@ -99,6 +100,8 @@ class Adopter {
   private readonly byOwner = new Map<string, Difference[]>();
   /** 比べたときの形にした、手元のテーブル */
   private readonly compared: ReadonlyMap<string, Table>;
+  /** 消すテーブルと、消すカラム(テーブルの名前と、改行でつなぐ) */
+  private readonly gone: ReadonlySet<string>;
 
   constructor(plan: Plan, chosen: ReadonlySet<string>) {
     this.plan = plan;
@@ -106,6 +109,11 @@ class Adopter {
     this.fromDatabase = isFromDatabase(plan.other);
     this.compared = new Map(this.sides.mine.tables.map((t) => [t.name, t]));
     this.chosen = [...plan.differences.values()].filter((d) => chosen.has(d.id));
+    this.gone = new Set(
+      this.chosen
+        .filter((d) => d.op === "remove" && (d.object === "table" || d.object === "column"))
+        .map((d) => (d.object === "table" ? d.name : `${d.table}\n${d.name}`)),
+    );
     for (const d of this.chosen) {
       if (d.object === "model" || d.object === "domain" || d.object === "relation") continue;
       const owner = d.table ?? d.name;
@@ -338,8 +346,13 @@ class Adopter {
   }
   private primaryKey(mine: Table, theirs: Table, d: Difference): PrimaryKey | undefined {
     if (d.op === "remove") return undefined;
-    if (d.field === "name" && mine.primaryKey) return named(mine.primaryKey, d.theirs as string | undefined);
-    const { columns } = d.theirs as PrimaryKey;
+    if (d.field === "name" && mine.primaryKey) {
+      const isGone = mine.primaryKey.columns.some((c) => this.gone.has(`${mine.name}\n${c}`));
+      const before = isGone ? (this.sides.checkedOf(d) as PrimaryKey | undefined) : undefined;
+      const columns = before?.columns.map((c) => this.sides.columnOf(mine.name, c));
+      return named(columns ? { columns } : mine.primaryKey, d.theirs as string | undefined);
+    }
+    const { columns } = (d.op === "change" ? this.theirsOf(d) : d.theirs) as PrimaryKey;
     const known = !this.fromDatabase || ["postgresql", "sqlite"].includes(this.plan.mine.database);
     // 名前のない DB から来たものでは、手元の名前を残す
     return named(
@@ -395,7 +408,7 @@ class Adopter {
       const place = at.findIndex((k) => k.name === old.name);
       if (place >= 0) at.splice(place, 1);
       if (d.op === "remove") continue;
-      const theirs = d.theirs as Unique | Index;
+      const theirs = this.theirsOf(d) as Unique | Index;
       const next = isIndex(theirs) && !isIndex(old) && d.object === "unique" ? asUnique(theirs) : theirs;
       const [list, from] = isIndex(next) ? [indexes, indexes.length] : [uniques, uniques.length];
       put({ ...next, name: old.name });
@@ -476,7 +489,10 @@ class Adopter {
     if (found.size === 0 && ![...this.byOwner.keys()].some(touched)) return mine.relations;
     const [before, after] = [mine, next].map((m) => new Map(m.tables.map((t) => [t.name, t])));
 
+    const { isOutOfOrder } = dialectOf(mine);
     const result: Relation[] = [];
+    /** 取り入れる前の、手元のリレーション */
+    const origins = new Map<Relation, Relation>();
     for (const r of mine.relations) {
       const ds = found.get(relationKey(r)) ?? [];
       if (ds.some((d) => d.op === "remove")) continue;
@@ -485,42 +501,65 @@ class Adopter {
         if (d.op === "rename") to = { ...to, name: d.theirs as string };
         else if (d.field === "childCardinality") to = { ...to, childCardinality: d.theirs as Cardinality };
         else if (d.op === "change") {
-          const { onDelete, onUpdate } = d.theirs as Relation;
-          to = { ...to, ...this.ends(d.theirs as Relation), onDelete, onUpdate };
+          const theirs = this.theirsOf(d) as Relation;
+          const { onDelete, onUpdate } = theirs;
+          to = { ...to, ...this.sides.endsOf(theirs), onDelete, onUpdate };
         }
       }
       const [old, now] = [before?.get(r.child.table), after?.get(to.child.table)];
-      if (touched(to.parent.table)) to = this.inTheirOrder(to, after?.get(to.parent.table));
-      result.push(old && now ? this.limited(to, atMostOne(old, r.child.columns), now, r.name) : to);
+      if (!isOutOfOrder && touched(to.parent.table))
+        to = inTheirOrder(to, after?.get(to.parent.table), this.sides);
+      if (old && now) to = this.limited(to, atMostOne(old, r.child.columns), now, r.name);
+      origins.set(to, r);
+      result.push(to);
     }
     for (const d of this.chosen) {
       if (d.object !== "relation" || d.op !== "add") continue;
       const r = d.theirs as Relation;
-      const to = { ...r, ...this.ends(r) };
+      const to = { ...r, ...this.sides.endsOf(r) };
       const child = after?.get(to.child.table);
       result.push(child ? this.limited(to, !r.childCardinality.endsWith("n"), child) : to);
     }
-    return result;
-  }
-  private ends(r: Relation): Pick<Relation, "parent" | "child"> {
-    const end = ({ table, columns }: Relation["child"]) => {
-      const name = this.sides.itemOf(table);
-      return { table: name, columns: columns.map((c) => this.sides.columnOf(name, c)) };
-    };
-    return { parent: end(r.parent), child: end(r.child) };
+    return isOutOfOrder ? this.inKeyOrder(next, result, origins) : result;
   }
   /**
-   * 参照先のキーの並びが変わって、同じ並びのキーがなくなったら、相手の並びにそろえる。
-   * カラムの組は同じで意味は変わらないので、違いには出ていない。そのままだと、DB によっては作れなくなる
+   * 参照先のキーと並びが合わなければ外部キーを作れない DB で、合わなくなったものを、手元か相手の並びにする。
+   * カラムの組は同じなので、意味は変わらない。初めから合っていなかったものは、そのままにする
    */
-  private inTheirOrder(r: Relation, parent: Table | undefined): Relation {
-    if (r.parent.columns.length < 2 || !parent) return r;
-    const wanted = r.parent.columns.join("\n");
-    if (uniqueKeys(parent).some((k) => k.join("\n") === wanted)) return r;
-    const pairs = ({ parent: p, child: c }: Pick<Relation, "parent" | "child">) =>
-      JSON.stringify([p.table, c.table, p.columns.map((n, i) => `${n}\n${c.columns[i]}`).sort()]);
-    const same = this.plan.other.model.relations.map((x) => this.ends(x)).find((x) => pairs(x) === pairs(r));
-    return same ? { ...r, ...same } : r;
+  private inKeyOrder(
+    next: Model,
+    relations: Relation[],
+    origins: ReadonlyMap<Relation, Relation>,
+  ): Relation[] {
+    const { mine } = this.plan;
+    const { isOutOfOrder } = dialectOf(mine);
+    const list = [...relations];
+    for (const [i, r] of relations.entries()) {
+      const isWrong = (x: Relation) => isOutOfOrder?.({ ...next, relations: list.with(i, x) }, x) === true;
+      if (r.parent.columns.length < 2 || !isWrong(r)) continue;
+      const origin = origins.get(r);
+      if (origin && this.sides.isSameEnds(origin, r) && isOutOfOrder?.(mine, origin)) continue;
+      const ends = [...(origin && this.sides.isTwin(origin, r) ? [origin] : []), this.sides.twinOf(r)];
+      for (const end of ends) {
+        const to = end && { ...r, parent: end.parent, child: end.child };
+        if (!to || isWrong(to)) continue;
+        list[i] = to;
+        break;
+      }
+    }
+    return list;
+  }
+  /** 違いの相手側。人の編集を残した所が、一緒に消すものを使っていれば、確認したときの内容にする */
+  private theirsOf(d: Difference): unknown {
+    const { theirs } = d;
+    const isGone = (table: string, columns: readonly string[]) =>
+      this.gone.has(table) || columns.some((c) => this.gone.has(`${table}\n${c}`));
+    const nameOf = (c: string) => this.sides.columnOf(d.table as string, c);
+    const uses =
+      d.object === "relation"
+        ? Object.values(this.sides.endsOf(theirs as Relation)).some((end) => isGone(end.table, end.columns))
+        : isGone(d.table as string, columnsIn(theirs as Unique | Index).map(nameOf));
+    return uses ? (this.sides.checkedOf(d) ?? theirs) : theirs;
   }
   /** 多重度の上限を、子のカラムが重複できるかに合わせる。下限と、重複できるかが変わらないものは、そのまま */
   private limited(r: Relation, was: boolean, child: Table, tell?: string): Relation {
@@ -586,7 +625,6 @@ class Adopter {
   }
 }
 
-const isIndex = (key: Unique | Index): key is Index => typeof key.columns[0] !== "string";
 const asUnique = (i: Index): Unique | Index =>
   i.columns.some((c) => c.order === "desc") ? i : { name: i.name, columns: i.columns.map((c) => c.name) };
 const named = (key: PrimaryKey, name: string | undefined): PrimaryKey => ({

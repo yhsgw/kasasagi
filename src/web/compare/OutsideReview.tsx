@@ -31,12 +31,13 @@ export function OutsideReview(props: {
 }) {
   const t = useText();
   const { doc, unchecked, onMarks } = props;
-  const { moved } = unchecked;
+  const { moved, target } = unchecked;
   const { base } = unchecked.left;
   const mine = doc.history.present;
+  const theirs = useMemo((): Other["theirs"] => ({ kind: "checked", database: base.database }), [base]);
   const other = useMemo(
-    (): Other => ({ model: base, skipped: [], theirs: { kind: "checked", database: base.database } }),
-    [base],
+    (): Other => ({ model: target, skipped: [], theirs, checked: base }),
+    [target, theirs, base],
   );
   const state = useComparison(mine, other, doc, NOTHING_IGNORED, base);
   const { report } = state;

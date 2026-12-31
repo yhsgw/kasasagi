@@ -12,6 +12,8 @@ What changed for users in each version. From 0.2.0 on, each version is described
 - When you edit a relationship, the editor now explains what the cardinality you chose means where needed. This doesn't change the model file, the DDL, or the output of any command.
   - If you choose “Zero or one” or “Exactly one” and no constraint in the model limits each parent to one child, the editor says so. This isn't an error or a warning.
   - For “Exactly one” and “One or more”, the editor explains that the minimum of one is shown only in the diagram.
+- Reverting a change made elsewhere no longer discards your own later edit in the same row of the list. For example, if the logical name was changed elsewhere and you then wrote a comment, reverting the row also deleted your comment. Now only what was changed elsewhere is reverted. The same applies to the actions and columns of a relationship, the name and columns of a primary key, and the columns and uniqueness of an index. If you choose “Treat as a rename” for a table or column renamed elsewhere, reverting its logical name and comment still reverts yours too.
+- In MySQL and MariaDB, applying only some of the differences no longer produces a model whose foreign keys can't be created because their columns are in a different order from the key they reference. When a key and a relationship have to change together, they are now selected together. In rare cases this can still happen in MariaDB, when a foreign key relies on an index that MariaDB creates automatically. You are told about it when you generate the DDL.
 
 ### 日本語
 
@@ -19,6 +21,8 @@ What changed for users in each version. From 0.2.0 on, each version is described
 - リレーションの編集欄で、選んだ子の件数に、必要なときは説明を表示するようにしました。モデルのファイル、DDL、コマンドの結果は変わりません。
   - 「0 または 1 件」か「必ず 1 件」を選んでいて、子を 1 件までに限る制約がモデルにないとき、そのことを表示します。エラーや注意ではありません。
   - 「必ず 1 件」と「1 件以上」では、「最低 1 件」が図の上だけの情報であることを表示します。
+- ほかの変更を選んで戻すとき、一覧の同じ行に入っている、自分があとでした編集まで消えることがあったのを直しました。たとえば、ほかで論理名が変わったあとに自分がコメントを書くと、その行を戻したときに、コメントも消えていました。ほかで変わった項目だけが戻るようになります。リレーションの動作とカラム、主キーの名前とカラム、インデックスのカラムとユニークかどうかも同じです。ほかで改名されたテーブルとカラムを「改名として扱う」にしたときは、今までどおり、自分で書いた論理名とコメントも一緒に戻ります。
+- MySQL と MariaDB で、違いの一部だけを取り入れると、外部キーのカラムの並びが参照先のキーと合わなくなり、DB に作れないモデルになることがあったのを直しました。一緒に変える必要があるキーとリレーションは、一緒に選ばれます。MariaDB が自動で付けるインデックスを頼る外部キーでは、まれに、まだ起きることがあります。そのときは、DDL を作る画面で知らせます。
 
 ## 0.4.0(2026-12-31)
 
