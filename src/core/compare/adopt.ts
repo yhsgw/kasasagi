@@ -2,7 +2,7 @@
 
 import { message } from "../../i18n/message.ts";
 import { dialectOf } from "../dialects/index.ts";
-import { atMostOne, isReferable } from "../dialects/keys.ts";
+import { atMostOne, hasParentKey } from "../dialects/keys.ts";
 import { defaultPrimaryKeyName } from "../dialects/postgresql/check.ts";
 import { EditError, renameColumn, renameTable, renameView, renameViewColumn } from "../edit.ts";
 import { integrityIssues } from "../integrity.ts";
@@ -563,12 +563,17 @@ class Adopter {
   private relationOf(d: Difference, after: ReadonlyMap<string, Table> | undefined): Relation {
     const theirs = this.theirsOf(d) as Relation;
     const before = this.sides.earlierParent(d);
-    const hasKey = ({ table, columns }: Relation["parent"]) => {
-      const parent = after?.get(table);
-      return parent !== undefined && isReferable(parent, columns);
-    };
-    if (!before || hasKey(this.sides.endsOf(theirs).parent) || !hasKey(before)) return theirs;
-    return this.sides.checkedOf(d) as Relation;
+    if (!before) return theirs;
+    const { mine } = this.plan;
+    const hasKey = (parent: Table | undefined, columns: readonly string[]) =>
+      parent !== undefined && hasParentKey(mine.database, parent, columns);
+    const { table, columns } = this.sides.endsOf(theirs).parent;
+    const old = mine.tables.find((t) => t.name === table);
+    // 初めからキーでなかったのなら、人がまだ作っていないだけなので、そのまま残す
+    const loses = hasKey(old, columns) && !hasKey(after?.get(table), columns);
+    return loses && hasKey(after?.get(before.table), before.columns)
+      ? (this.sides.checkedOf(d) as Relation)
+      : theirs;
   }
   /** 違いの相手側。人の編集を残した所が、一緒に消すものを使っていれば、確認したときの内容にする */
   private theirsOf(d: Difference): unknown {

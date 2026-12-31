@@ -197,6 +197,8 @@ export const isFromDatabase = ({ theirs }: Other): boolean =>
 /** 両側のモデルを、比べたときと同じ形と対応で引く */
 export class Sides {
   readonly mine: Model;
+  /** 比べる形に直す前の、手元のモデル。取り入れても、触らないものは、この形のまま残る */
+  readonly original: Model;
   readonly theirs: Model;
   private readonly checked: Model | undefined;
   private readonly names: Names;
@@ -205,6 +207,7 @@ export class Sides {
 
   constructor(mine: Model, other: Other, names: Names) {
     const fromDatabase = isFromDatabase(other);
+    this.original = mine;
     this.mine = fromDatabase ? withoutSerial(mine) : mine;
     this.theirs = fromDatabase ? withoutSerial(other.model) : other.model;
     this.checked = other.checked === other.model ? undefined : other.checked;

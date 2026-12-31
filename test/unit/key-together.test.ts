@@ -14,15 +14,7 @@ import {
 import { compareWith, contentOf, judge, NO_RENAMES, type Other } from "../../src/core/compare/evaluate.ts";
 import { startLineage } from "../../src/core/compare/lineage.ts";
 import { type Pairing, renamesFrom } from "../../src/core/compare/renames.ts";
-import { isReferable } from "../../src/core/dialects/keys.ts";
-import {
-  type Database,
-  emptyModel,
-  type Model,
-  type Relation,
-  relationKey,
-  type Table,
-} from "../../src/core/model.ts";
+import { type Database, emptyModel, type Model, type Relation, type Table } from "../../src/core/model.ts";
 import { otherOf, withSeeds } from "../adopt-samples.ts";
 import { checkDesign } from "../texts.ts";
 import { patchTable, Screen, tableOf } from "../unchecked-screen.ts";
@@ -260,6 +252,13 @@ describe.each(UNIQUE)("ユニーク制約とインデックス: %s", (database) 
     expect(together(here, gone, PK, F)).toContain(F);
   });
 
+  test("増えるリレーションの参照先に、今のキーが使えるなら、キーの違いは選ばない。そのキーもなくすなら選ぶ", () => {
+    const there = make({ ...pk("b"), ...uniques({ u: ["a"] }) }, [fk("f", ["a"])]);
+    expect(together(make(pk("a")), there, F)).toEqual([F]);
+    expect(together(make(pk("a")), there, PK)).toEqual([PK]);
+    expect(together(make(pk("a")), there, PK, F)).toEqual([PK, F, U]);
+  });
+
   test("使えるキーが相手に 2 つあれば、1 つだけを一緒に選び、もう 1 つを選んであれば、足さない", () => {
     const there = make({ ...pk("a"), ...uniques({ u: ["a"] }) }, [fk("f", ["a"])]);
     const p = plan(make({}), there);
@@ -290,6 +289,39 @@ describe.each(UNIQUE)("ユニーク制約とインデックス: %s", (database) 
     const { chosen } = settle(p, new Map([choice(U, true), choice(F, false)] as never));
     expect(sorted(chosen)).toEqual([]);
   });
+});
+
+describe("DB ごとの、参照先になれるキー", () => {
+  test("BigQuery では、同じカラムのユニーク制約が残っても、主キーが要る", () => {
+    const make = (keys: Keys, relations: Relation[] = []) => design("bigquery", keys, relations);
+    const both = make({ ...pk("a"), ...uniques({ u: ["a"] }) }, [fk("f", ["a"])]);
+    expect(together(both, make(pk("b")), PK)).toEqual([PK, F]);
+    expect(sorted(plan(both, make(pk("b"))).initial)).toEqual([]);
+    expect(together(make(uniques({ u: ["a"] })), make(pk("a"), [fk("f", ["a"])]), F)).toEqual([PK, F]);
+    // ユニーク制約だけの違いは、リレーションと関わらない
+    expect(together(both, make(pk("a")), "unique:p.u")).toEqual(["unique:p.u"]);
+  });
+
+  test.each(["mysql", "mariadb"] as const)(
+    "モデルに書いていない、serial に付くユニーク制約は、残るキーに数えない: %s",
+    (database) => {
+      const typed = (m: Model, more: Partial<Model["tables"][number]["columns"][number]>): Model =>
+        patchTable("p", (t) => ({ columns: t.columns.map((c, i) => (i === 0 ? { ...c, ...more } : c)) }))(m);
+      const mine = typed(design(database, pk("a"), [fk("f", ["a"])]), { type: "serial" });
+      const child = (m: Model): Model => ({
+        ...m,
+        tables: m.tables.map((t) => ({
+          ...t,
+          columns: t.columns.map((c) => (c.name === "f_a" ? { ...c, type: "bigint unsigned" } : c)),
+        })),
+      });
+      const theirs = typed(design(database, { ...pk("b"), ...uniques({ a: ["a"] }) }), {
+        type: "bigint unsigned",
+        identity: "byDefault",
+      });
+      expect(together(child(mine), child(theirs), PK)).toEqual([PK, F]);
+    },
+  );
 });
 
 describe.each(UNIQUE)("ほかの変更を選んで戻すとき: %s", (database) => {
@@ -361,6 +393,26 @@ describe.each(UNIQUE)("ほかの変更を選んで戻すとき: %s", (database) 
     s.revert((id) => id === "unique:p.u");
     expect(same(s.present)).toEqual(same(start));
   });
+
+  test("動作だけを戻すとき、自分で変えた参照先がまだキーでなくても、自分の編集は残る", () => {
+    const start = startLineage(design(database, pk("a"), [fk("f", ["a"])]));
+    const s = new Screen(start)
+      .outside((m) => ({ ...m, relations: [fk("f", ["a"], { onDelete: "cascade" })] }))
+      .edit((m) => ({ ...m, relations: [fk("f", ["b"], { onDelete: "cascade" })] }))
+      .revert((id) => id === F);
+    expect(s.present.relations).toEqual([fk("f", ["b"])]);
+  });
+
+  test("確認したときの参照先のキーもほかで消えていれば、それも一緒に戻す", () => {
+    const start = startLineage(design(database, { ...pk("c"), ...uniques({ k: ["a"] }) }, [fk("f", ["a"])]));
+    const s = new Screen(start)
+      .outside(keys({ ...pk("c"), ...uniques({ k: ["a"], u: ["b"] }) }))
+      .outside((m) => ({ ...m, relations: m.relations.map((r) => ({ ...r, onDelete: "cascade" as const })) }))
+      .edit((m) => ({ ...m, relations: [fk("f", ["b"], { onDelete: "cascade" })] }))
+      .outside(keys({ ...pk("c"), ...uniques({ u: ["b"] }) }))
+      .revert((id) => id === "unique:p.u");
+    expect(same(s.present)).toEqual(same(start));
+  });
 });
 
 /** t から p への、でたらめなキーとリレーション */
@@ -368,17 +420,17 @@ function anyDesign(rand: () => number, database: Database): Model {
   const sets = [["a"], ["b"], ["a", "b"], ["b", "a"], ["b", "c"]];
   const set = () => sets[Math.floor(rand() * sets.length)] as string[];
   const some = <T>(items: T[], rate: number) => items.filter(() => rand() < rate);
-  const plain = database === "bigquery";
   const keys: Keys = {
     ...(rand() < 0.8 ? pk(...set()) : {}),
-    uniques: plain ? [] : some(["u", "v"], 0.4).map((name) => ({ name, columns: set() })),
-    indexes: plain
-      ? []
-      : some(["i"], 0.4).map((name) => ({
-          name,
-          ...(rand() < 0.7 ? { unique: true } : {}),
-          columns: set().map((c) => ({ name: c })),
-        })),
+    uniques: some(["u", "v"], 0.4).map((name) => ({ name, columns: set() })),
+    indexes:
+      database === "bigquery"
+        ? []
+        : some(["i"], 0.4).map((name) => ({
+            name,
+            ...(rand() < 0.7 ? { unique: true } : {}),
+            columns: set().map((c) => ({ name: c })),
+          })),
   };
   const cascade = (): Partial<Relation> => (rand() < 0.3 ? { onDelete: "cascade" } : {});
   return design(
@@ -390,20 +442,35 @@ function anyDesign(rand: () => number, database: Database): Model {
 const TIMES = Number(process.env.ADOPT_TIMES ?? 40) * 10;
 const FROM = Number(process.env.ADOPT_SEED ?? 1);
 
+/** 参照先がキーでないという、設計の検査のエラーがあるリレーション */
+const broken = (m: Model): string[] =>
+  errors(m)
+    .filter((i) => /主キーでもユニークでもありません|主キーではありません/.test(i.message))
+    .map((i) => i.relation as string);
+function validDesign(rand: () => number, database: Database): Model {
+  for (;;) {
+    const m = anyDesign(rand, database);
+    if (broken(m).length === 0) return m;
+  }
+}
+/** 一緒に選ばれたもののうち、それだけを外しても問題が起きないもの */
+function needless(p: Plan, asked: readonly string[], ids: ReadonlySet<string>): string[] {
+  const loose: Plan = { ...p, rules: [] };
+  return [...ids].filter((id) => {
+    if (asked.includes(id)) return false;
+    const fewer = new Set([...ids].filter((x) => x !== id));
+    if ([...fewer].some((x) => p.needs.get(x)?.includes(id))) return false;
+    return broken(adopt(loose, p.mine, fewer, (m) => m).model).length === 0;
+  });
+}
+
 test.each(DATABASES)(
   "どれを選んでも、参照先がキーでないリレーションを新しく作らない: %s",
   async (database) => {
-    const broken = (m: Model) =>
-      m.relations.filter((r) => !isReferable(m.tables[0] as Table, r.parent.columns)).map(relationKey);
     let [chosen, together, alone] = [0, 0, 0];
     await withSeeds(FROM, TIMES, (rand) => {
-      const valid = (): Model => {
-        for (;;) {
-          const m = anyDesign(rand, database);
-          if (broken(m).length === 0) return m;
-        }
-      };
-      const [mine, theirs] = [valid(), rand() < 0.8 ? valid() : anyDesign(rand, database)];
+      const mine = validDesign(rand, database);
+      const theirs = rand() < 0.8 ? validDesign(rand, database) : anyDesign(rand, database);
       const p = planAll(mine, otherOf(theirs, rand() < 0.5 ? "database" : "model"), NO_RENAMES);
       expect(p.blocked.size).toBe(0);
       const allowed = new Set(broken(theirs));
@@ -418,7 +485,9 @@ test.each(DATABASES)(
       );
       for (const x of [ids, fewer, p.initial, everything(p)]) expect(wrong(x)).toEqual([]);
       expect(everything(p).size).toBe(p.differences.size);
-      // 選んだものと初めの選択から、要らないものまで外したり選んだりしていないか
+      // MySQL と MariaDB では、キーの並びのために選ぶものもある
+      if (allowed.size === 0 && !["mysql", "mariadb"].includes(database))
+        expect(needless(p, asked, ids)).toEqual([]);
       if (allowed.size === 0 && asked.length === 1) {
         if (ids.size > 1) together++;
         else alone++;
@@ -428,5 +497,42 @@ test.each(DATABASES)(
     expect(chosen).toBeGreaterThan(TIMES / 2);
     expect(together).toBeGreaterThan(0);
     expect(alone).toBeGreaterThan(0);
+  },
+);
+
+test.each(DATABASES)(
+  "ほかの変更をどれだけ戻しても、参照先のキーがなくならず、余分に戻さない: %s",
+  async (database) => {
+    let [reverted, more] = [0, 0];
+    await withSeeds(FROM, TIMES / 2, (rand) => {
+      /** 一部だけを、別の設計のものに変える */
+      const change = (m: Model): Model => {
+        for (;;) {
+          const other = anyDesign(rand, database);
+          const [mine, theirs] = [tableOf(m, "p"), tableOf(other, "p")];
+          const next = patchTable("p", () => ({
+            primaryKey: rand() < 0.4 ? theirs.primaryKey : mine.primaryKey,
+            uniques: rand() < 0.4 ? theirs.uniques : mine.uniques,
+            indexes: rand() < 0.4 ? theirs.indexes : mine.indexes,
+          }))({ ...m, relations: rand() < 0.5 ? other.relations : m.relations });
+          if (broken(next).length === 0) return next;
+        }
+      };
+      const s = new Screen(startLineage(validDesign(rand, database)))
+        .outside(change)
+        .edit(change)
+        .outside(change);
+      if (!s.remaining) return;
+      const p = s.plan();
+      const asked = [...p.differences.keys()].filter((id) => !p.blocked.has(id) && rand() < 0.3);
+      const ids = choose(p, new Set(), asked);
+      if (ids.size === 0) return;
+      expect(broken(adopt(p, s.present, ids, (m) => m).model)).toEqual([]);
+      if (!["mysql", "mariadb"].includes(database)) expect(needless(p, asked, ids)).toEqual([]);
+      reverted++;
+      if (ids.size > asked.length) more++;
+    });
+    expect(reverted).toBeGreaterThan(TIMES / 10);
+    expect(more).toBeGreaterThan(0);
   },
 );

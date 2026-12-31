@@ -9,7 +9,7 @@ import { follow, renamesBetween, startLineage } from "../src/core/compare/lineag
 import { type Pairing, renamesFrom } from "../src/core/compare/renames.ts";
 import type { Skipped } from "../src/core/dialects/dialect.ts";
 import { dialectOf } from "../src/core/dialects/index.ts";
-import { atMostOne, isReferable, uniqueKeys } from "../src/core/dialects/keys.ts";
+import { atMostOne, hasParentKey, uniqueKeys } from "../src/core/dialects/keys.ts";
 import { defaultPrimaryKeyName } from "../src/core/dialects/postgresql/check.ts";
 import * as edit from "../src/core/edit.ts";
 import { EditError } from "../src/core/edit.ts";
@@ -681,7 +681,7 @@ function mustReorder(m: Model, r: Relation, mine: Model, old: Relation): boolean
 }
 const isSameRelation = (a: Relation, b: Relation): boolean => relationKey(a) === relationKey(b);
 const canRefer = (m: Model, r: Relation): boolean =>
-  isReferable(m.tables.find((t) => t.name === r.parent.table) as Table, r.parent.columns);
+  hasParentKey(m.database, m.tables.find((t) => t.name === r.parent.table) as Table, r.parent.columns);
 
 /**
  * MySQL と MariaDB は、外部キーのカラムに自動でインデックスを作るので、その違いは、両方に外部キーがある間は出ない。

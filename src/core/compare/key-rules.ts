@@ -2,6 +2,7 @@
 // 参照先のキーがないリレーションが新しくできないよう、一緒に取り入れるものを決める。
 // 同じカラムの組のキーは 2 つ以上あることがあり、最後の 1 つがなくなるときだけ困る。1 つの違いに要るものとしては
 // 書けないので、「これが全部選ばれたら、このうちのどれかが要る」という決まりにする。
+import { parentKeys } from "../dialects/keys.ts";
 import { type Relation, relationKey, type Table } from "../model.ts";
 import { columnsIn, type Sides } from "./choose.ts";
 import type { Difference } from "./diff.ts";
@@ -27,10 +28,12 @@ interface Keys {
 }
 
 export function keyRules(sides: Sides, differences: readonly Difference[]): KeyRule[] {
-  const { mine } = sides;
+  // 書いていないキーは、取り入れたあとの設計でも数えない。MySQL の serial に付くユニーク制約が、これに当たる
+  const mine = sides.original;
   const whole = differences.filter((d) => d.field === undefined);
   const changes = Map.groupBy(
-    whole.filter((d) => RANK.includes(d.object)),
+    // BigQuery では、主キーだけが参照先になれる
+    whole.filter((d) => (mine.database === "bigquery" ? RANK.slice(0, 1) : RANK).includes(d.object)),
     (d) => d.table as string,
   );
   const tables = new Map(mine.tables.map((t) => [t.name, t]));
@@ -54,14 +57,18 @@ export function keyRules(sides: Sides, differences: readonly Difference[]): KeyR
   const keysOf = (t: Table) => {
     const found = known.get(t.name);
     if (found) return found;
-    const ds = (changes.get(t.name) ?? []).toSorted(
-      (a, b) => RANK.indexOf(a.object) - RANK.indexOf(b.object),
-    );
+    const rank = (d: Difference) => RANK.indexOf(d.object);
+    const ds = (changes.get(t.name) ?? []).toSorted((a, b) => rank(a) - rank(b));
+    const written = new Set(["", ...[...(t.uniques ?? []), ...(t.indexes ?? [])].map((k) => k.name)]);
     const isChanged = (name: string) => ds.some((d) => d.op !== "add" && d.name === name);
-    const kept = new Set<string>();
-    if (t.primaryKey && !isChanged("")) kept.add(setOf(t.primaryKey.columns));
-    for (const u of t.uniques ?? []) if (!isChanged(u.name)) kept.add(setOf(u.columns));
-    for (const i of t.indexes ?? []) if (i.unique && !isChanged(i.name)) kept.add(setOf(columnsIn(i)));
+    const kept = new Set(
+      parentKeys(mine.database, {
+        ...t,
+        primaryKey: isChanged("") ? undefined : t.primaryKey,
+        uniques: t.uniques?.filter((k) => !isChanged(k.name)),
+        indexes: t.indexes?.filter((k) => !isChanged(k.name)),
+      }).map(setOf),
+    );
     const keys = Object.assign(new Map<string, Keys>(), { kept });
     const at = (columns: string): Keys => {
       const entry = keys.get(columns) ?? { lost: [], gained: [] };
@@ -69,7 +76,8 @@ export function keyRules(sides: Sides, differences: readonly Difference[]): KeyR
       return entry;
     };
     for (const d of ds) {
-      const [now, then] = [columnsOf(t.name, d, "mine"), columnsOf(t.name, d, "theirs")];
+      const now = written.has(d.name) ? columnsOf(t.name, d, "mine") : undefined;
+      const then = columnsOf(t.name, d, "theirs");
       if (now !== undefined && now === then) kept.add(now);
       else {
         if (now !== undefined) at(now).lost.push(d.id);
