@@ -3,12 +3,14 @@
 // 同じオブジェクトかどうかで決まるので、読み直したモデルをそのまま使うと、全部が変わったことになる。
 import { type Message, message } from "../i18n/message.ts";
 import { countItems } from "./changes.ts";
-import { numbersOf, renamesBetween } from "./compare/lineage.ts";
+import type { Renames } from "./compare/diff.ts";
+import { numbersOf, renamesBetween, type Same, sameBetween } from "./compare/lineage.ts";
+import type { Pairing } from "./compare/renames.ts";
 import { visible } from "./compare/safe-text.ts";
 import { placeAdded, placeArrived, placeBack } from "./layout.ts";
 import { type Item, itemsOf, type Model, own, type Position, relationKey } from "./model.ts";
 import { serializeModel, writeDomain, writeRelation, writeTable, writeView } from "./serialize.ts";
-import { keepingEdits, stillThere, tracesOf } from "./traces.ts";
+import { alike, keepingEdits, settle, stillThere, type Touch, touched, tracesOf } from "./traces.ts";
 
 type Layout = Model["layout"];
 
@@ -104,31 +106,54 @@ export function bring(saved: Model, present: Model, file: Model): { saved: Model
 export interface Unchecked {
   /** 最後に確認したときの内容。続けて反映しても、別の編集をしても変わらない */
   base: Model;
-  /** ほかで変わった場所。人が戻したり、違いがなくなったりしたものは除いていく */
-  touched: ReadonlySet<string>;
-  /** テーブルとビューの番号ごとの、ほかで変わった位置。確認したときの値と、最後に反映した値 */
-  moves: ReadonlyMap<number, { from: Position; to: Position }>;
+  /** ほかで変わったところ。古い順。人が戻したり、違いがなくなったりしたものは除いていく */
+  touches: readonly Touch[];
+  /** テーブルとビューの番号ごとの、最後にほかで変わった位置 */
+  moves: ReadonlyMap<number, Move>;
+  /** ほかで消えたテーブルとビューの、消える直前の位置。outside は、その位置も、ほかで変わったものか */
+  gone: ReadonlyMap<number, { at: Position; outside: boolean }>;
+  /** 消えたあとに別の番号で現れて、組になったもの。そのあとで人が改名しても、同じものだと分かる */
+  same: Same;
+}
+
+interface Move {
+  to: Position;
+  /** 別のものとして現れたとき。位置が変わったかどうかは、前のものと組になってから決まる */
+  came: boolean;
+  /** ファイルに書かれておらず、こちらで場所を決めた */
+  chosen: boolean;
 }
 
 /** 今の名前から、確認したときの名前を引く。その名前のものを人が改名していれば、別のものなので空にする */
-function earlierNames(now: Model, base: Model): (name: string) => string {
-  const renamed = renamesBetween(now, base).tables;
+function earlierNames(now: Model, base: Model, same?: Same): (name: string) => string {
+  const renamed = renamesBetween(now, base, same).tables;
   const taken = new Set(renamed.values());
   return (name) => renamed.get(name) ?? (taken.has(name) ? "" : name);
 }
 
-/** 反映した変更を足す。before は反映する前、after は反映したあとの画面の内容 */
-export function addUnchecked(earlier: Unchecked | undefined, before: Model, after: Model): Unchecked {
+/** 反映した変更を足す。before は反映する前、after は反映したあとの画面の内容、file は読んだファイルの内容 */
+export function addUnchecked(
+  earlier: Unchecked | undefined,
+  before: Model,
+  after: Model,
+  file: Model = after,
+): Unchecked {
   const base = earlier?.base ?? before;
-  const moves = new Map(earlier?.moves);
-  const earlierName = earlierNames(after, base);
-  for (const [name, { id }] of numbersOf(after)) {
-    const [was, to] = [own(before.layout, name), own(after.layout, name)];
-    const from = own(base.layout, earlierName(name));
-    if (from && was && to && !samePosition(was, to)) moves.set(id, { from, to });
+  const [moves, gone] = [new Map(earlier?.moves), new Map(earlier?.gone)];
+  const [old, now] = [numbersOf(before), numbersOf(after)];
+  const known = sameBetween(before, base, [], earlier?.same);
+  for (const [name, { id }] of old) {
+    const at = own(before.layout, name);
+    if (at && !now.has(name)) gone.set(known.get(id) ?? id, { at, outside: moves.has(id) });
   }
-  const places = tracesOf(before, after).flatMap((trace) => trace.places);
-  return { base, touched: new Set([...(earlier?.touched ?? []), ...places]), moves };
+  for (const [name, { id }] of now) {
+    const [was, to] = [own(before.layout, name), own(after.layout, name)];
+    if (to && !samePosition(was, to))
+      moves.set(id, { to, came: !old.has(name), chosen: own(file.layout, name) === undefined });
+  }
+  const same = sameBetween(after, base, [], known);
+  const { touches } = settle([...(earlier?.touches ?? []), ...touched(before, after)], base, same);
+  return { base, touches, moves, gone, same };
 }
 
 /** ほかで変わったところ。人があとで編集しただけのものは入らない */
@@ -155,25 +180,44 @@ export interface Remaining {
   moved: readonly { item: Item; from: Position }[];
 }
 
-/** ほかの変更が、もう 1 つも残っていなければ undefined。人の編集が残っているかどうかは問わない */
-export function remainingOf({ base, touched, moves }: Unchecked, present: Model): Remaining | undefined {
-  const { traces, left } = stillThere(tracesOf(base, present), touched);
+/**
+ * ほかの変更が、もう 1 つも残っていなければ undefined。人の編集が残っているかどうかは問わない。
+ * pairs は、利用者が改名と決めた組。選んで戻す相手を求めるときにだけ渡し、left は引き継がない
+ */
+export function remainingOf(
+  unchecked: Unchecked,
+  present: Model,
+  pairs: readonly Pairing[] = [],
+): Remaining | undefined {
+  const { base, moves, gone } = unchecked;
+  // 別のものとして現れたものも、同じ名前か、pairs で決めた組なら、前のものと比べる
+  const same = sameBetween(present, base, pairs, unchecked.same);
+  const settled = settle(unchecked.touches, base, same);
+  const outside = new Set(settled.touches.flatMap(({ place }) => [place, alike(place, settled.same)]));
+  const now = tracesOf(base, present, renamesBetween(present, base, same));
+  const { traces, left } = stillThere(now, outside);
+  const touches = settled.touches.filter((t) => left.has(t.place) || left.has(alike(t.place, settled.same)));
   const numbers = numbersOf(present);
-  const still = new Map<number, { from: Position; to: Position }>();
+  const earlierName = earlierNames(present, base, same);
+  const still = new Map<number, Move>();
   const moved = itemsOf(present).flatMap((item) => {
     const id = numbers.get(item.name)?.id ?? 0;
     const move = moves.get(id);
-    if (!move || samePosition(move.from, move.to)) return [];
-    if (!samePosition(own(present.layout, item.name), move.to)) return [];
+    if (!move || !samePosition(own(present.layout, item.name), move.to)) return [];
+    const from = own(base.layout, earlierName(item.name));
+    const last = move.came ? gone.get(same.get(id) ?? id) : undefined;
+    // 自分で動かした位置のまま現れたのなら、ほかで動いたのではない
+    const kept = last && !last.outside && samePosition(last.at, move.to);
+    if (from && (kept || samePosition(from, move.to))) return [];
     still.set(id, move);
-    return [{ item, from: move.from }];
+    return from ? [{ item, from }] : [];
   });
   if (traces.length + moved.length === 0) return undefined;
   const about = (what: string) => traces.some(({ places }) => places.some((p) => p.startsWith(`${what}\n`)));
   const items = traces.flatMap(({ item }) => (item ? [item] : []));
   return {
-    left: { base, touched: left, moves: still },
-    target: keepingEdits(base, traces, touched),
+    left: { base, touches, moves: still, gone, same },
+    target: keepingEdits(base, traces, outside),
     change: {
       items: new Map(
         items.map((x) => [
@@ -197,10 +241,30 @@ export function returnMoved(model: Model, { moved }: Pick<Remaining, "moved">): 
 
 /**
  * 消えたものを戻すときの置き場所。確認したときの位置に置き、ふさがっていれば、その近くに置く。
- * present は、戻す前の画面の内容。位置の分からないものは、空いた場所に置く
+ * present は、戻す前の画面の内容。位置の分からないものは、空いた場所に置く。
+ * back を渡すと、名前を戻したもののうち、こちらで場所を決めたままのものも、同じように置き直す。
+ * 人が動かしたものと、ほかで位置が書かれていたものは、動かさない
  */
-export const placeReturned = (model: Model, base: Model, present: Model): Model =>
-  placeAdded(placeBack(model, base, earlierNames(present, base)));
+export function placeReturned(
+  model: Model,
+  base: Model,
+  present: Model,
+  back?: { left: Unchecked; renames: Renames },
+): Model {
+  const names = new Set(itemsOf(model).map((t) => t.name));
+  const numbers = numbersOf(present);
+  const again = [...(back?.renames.tables ?? [])].filter(([now, was]) => {
+    const move = back?.left.moves.get(numbers.get(now)?.id ?? 0);
+    const put = move?.chosen && samePosition(own(present.layout, now), move.to);
+    return put && names.has(was) && !names.has(now) && own(base.layout, was) !== undefined;
+  });
+  const dropped = new Set(again.map(([, was]) => was));
+  const layout = Object.fromEntries(Object.entries(model.layout).filter(([name]) => !dropped.has(name)));
+  const kept = dropped.size === 0 ? model : { ...model, layout };
+  const earlier = earlierNames(present, base, back?.left.same);
+  // present にない名前は、戻したばかりのものなので、確認したときの名前と同じ
+  return placeAdded(placeBack(kept, base, (name) => (numbers.has(name) ? earlier(name) : name)));
+}
 
 const SHOWN = 5;
 

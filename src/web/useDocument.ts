@@ -76,7 +76,7 @@ type Action =
   | { type: "undo" }
   | { type: "redo" }
   | { type: "saved"; model: Model; revision: string }
-  | { type: "outside"; saved: Model; present: Model; revision: string | null }
+  | { type: "outside"; saved: Model; present: Model; file: Model; revision: string | null }
   | { type: "checked" };
 
 /** ほかの変更を続けて反映したときの、編集のまとまり。間に人の編集がなければ、まとめて 1 回で戻る */
@@ -121,10 +121,10 @@ function reduce(doc: Doc | undefined, action: Action): Doc | undefined {
     case "saved":
       return { ...doc, saved: action.model, revision: action.revision, group: undefined };
     case "outside": {
-      const { saved, present, revision } = action;
+      const { saved, present, file, revision } = action;
       const before = doc.history.present;
       if (present === before) return { ...doc, saved, revision };
-      const unchecked = addUnchecked(uncheckedIn(doc)?.left, before, present);
+      const unchecked = addUnchecked(uncheckedIn(doc)?.left, before, present, file);
       uncheckedOf.set(present, { checks: doc.checks, unchecked });
       return {
         ...doc,
@@ -407,7 +407,9 @@ export function useDocument(id: string) {
           names.set(present, message("outside.name"));
           brought.set(present, saved);
         }
-        keepingFocus(() => dispatch({ type: "outside", saved, present, revision: file.revision }));
+        keepingFocus(() =>
+          dispatch({ type: "outside", saved, present, file: file.model, revision: file.revision }),
+        );
       },
       [dispatch],
     ),
