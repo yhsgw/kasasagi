@@ -446,6 +446,8 @@ Things that exist only on the other side and differences in values are selected 
 
 Differences that your selection depends on are selected with it. For example, selecting a relationship also selects the columns it uses and the table it references, and selecting the deletion of a column also deletes the indexes and relationships that use it. Clearing a selection works in the same way. Whatever was changed along with it is shown below the list.
 
+In MySQL and MariaDB, a foreign key on several columns can only be created if its columns are in the same order as in the key it references. If applying one without the other would break that, the differences in the key and in the relationship are selected together.
+
 The following can't be applied. Select the row to see the reason.
 
 - Things that may only be hidden because of missing privileges, and things that couldn't be read from the other side and can't be compared
@@ -524,7 +526,8 @@ Click “Show changes” to go to the tables that changed and open the “Change
 
 - Deleted tables are no longer in the diagram, so check the message or the list for them. When you revert the deletion, the table comes back in its earlier position, or in a free space nearby if something else is there now.
 - Anything that a selected change depends on is selected with it. If reverting has other effects, such as deleting something from the model, you are asked to confirm first.
-- If you select a row that you edited yourself, that edit is reverted too. If you revert too much, a single “Undo” brings it back.
+- A single row can contain both a change made elsewhere and your own edit, for example when the logical name was changed elsewhere and you then wrote a comment. Reverting that row only reverts what was changed elsewhere, and your edit stays. If you both changed the same thing, it goes back to what it was before the change made elsewhere.
+- If you select a row that only you edited, your edit is reverted. If you revert too much, a single “Undo” brings it back.
 - Tables and columns renamed elsewhere look as if one was deleted and another added. Select the “Possible rename” row and click “Treat as a rename”, and you can then revert just the name.
 - If you had a comparison open, it comes back when you close the list.
 
