@@ -7,7 +7,7 @@ import { basename, dirname, join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { parseModel, serializeModel } from "../../src/core/file.ts";
 import { type Database, emptyModel, type Model } from "../../src/core/model.ts";
-import { API, exampleText, expect, holdLater, test, type Workspace } from "./fixture.ts";
+import { API, exampleText, expect, holdLater, interceptLater, test, type Workspace } from "./fixture.ts";
 
 const button = (page: Page | Locator, name: string) => page.getByRole("button", { name, exact: true });
 const field = (page: Page, name: string) => page.getByLabel(name, { exact: true });
@@ -1168,6 +1168,9 @@ test.describe("やり直せる編集だけがあって、ほかで変更され�
     await accept(page).click(PATIENT);
     await expect(bar(page)).toContainText("入力や操作が終わると、図に反映します");
     // 押したボタンは、押せない形で残る。フォーカスは失われない
+    // 待つ間に画面が何度かたずねても、変わらない
+    for (let i = 0; i < 6; i++) await page.waitForResponse(API.revision, PATIENT);
+    await workspace.settled();
     await expect(accept(page)).toBeDisabled();
     await expect(accept(page)).toBeFocused();
     // 待っている間に保存しようとしても、断られた文字の欄に戻るだけで、選んだことは残る
@@ -1291,6 +1294,36 @@ test.describe("やり直せる編集だけがあって、ほかで変更され�
     await accept(page).press("Enter");
     await reflected(workspace);
     await expect(notice(page)).toHaveCount(0);
+  });
+
+  test("反映を選んだあとにやり直したら、答えを得られなかったことは、あとから知らせない", async ({
+    workspace,
+    page,
+  }) => {
+    const reading = await interceptLater(page, "GET", API.model);
+    const asking = await holdLater(workspace, "GET", API.revision);
+    await workspace.open(exampleText);
+    await undoEdit(workspace);
+    await writeFile(workspace.path, THEIRS);
+    await expect(bar(page)).toContainText(UNDONE, PATIENT);
+    asking.start("request");
+    await asking.caught(PATIENT);
+    const freed = Promise.withResolvers<void>();
+    reading.start(async (route) => {
+      reading.stop();
+      await freed.promise;
+      await route.fulfill({ status: 400, json: { error: "読めない場所です" } });
+    });
+    await accept(page).click();
+    await reading.caught(PATIENT);
+    await redo(page).click();
+    const answer = page.waitForResponse(API.model);
+    freed.resolve();
+    await (await answer).finished();
+    await workspace.settled();
+    expect(await notice(page).filter({ hasText: "ファイルを開けませんでした" }).count()).toBe(0);
+    await expect(workspace.table("orders")).toContainText("受注");
+    await asking.release();
   });
 
   test("まだ保存していない新しいファイルなら、ほかで作られていたとき、Ctrl+S で、今までどおり尋ねる", async ({
