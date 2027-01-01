@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import type { Text } from "../../i18n/message.ts";
 import { createModel, loadStart, type Start } from "../api.ts";
+import { useIsOpen } from "../seen.ts";
 import { openTab, openTabAfter, urlOf } from "../tabs.ts";
 import { reasonOf, useText } from "../text.tsx";
 import type { Doc } from "../useDocument.ts";
@@ -55,6 +56,7 @@ export function OpenDialog(props: {
   const { start, problem } = useStart();
   const t = useText();
   const [blocked, setBlocked] = useState(props.blocked);
+  const isOpen = useIsOpen();
   return (
     <Dialog title={t("open.title")} onClose={onClose}>
       <p className="hint">{t("open.hint")}</p>
@@ -78,7 +80,7 @@ export function OpenDialog(props: {
                 async () => (await createModel(folder, name)).id,
               );
               if (made.blocked) setBlocked(made.id);
-              else onClose();
+              else if (isOpen()) onClose();
             },
           }}
         />

@@ -21,6 +21,11 @@ interface TextFieldProps {
   disabled?: boolean;
   /** 表の中での列の名前。行の移動で使う */
   cell?: string;
+  /**
+   * どの項目の欄か。行の増減で、同じ欄が別の項目のものになる所で渡す。打った文字は、項目のほうに付いていく。
+   * 画面にあるほかの項目と重ならない名前にする。省くと、欄がいつも同じ項目のものだとみなす
+   */
+  item?: string;
 }
 
 /** 日本語などの変換の途中か。Safari は、変換を確定するキーを keyCode の 229 だけで示す */
@@ -31,8 +36,9 @@ export function TextField(props: TextFieldProps) {
   const t = useText();
   const value = props.value ?? "";
   const id = useId();
-  const draft = useDraft(id, value);
-  const setDraft = (next: Draft | undefined) => putDraft(id, next);
+  const item = props.item ?? id;
+  const draft = useDraft(item, value);
+  const setDraft = (next: Draft | undefined) => putDraft(item, next);
   const problem = draft ? draft.rejected : props.problem;
   /** 打った文字を確定する。断られたら、理由と一緒に残して false を返す */
   const commit = (): boolean => {

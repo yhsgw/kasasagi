@@ -91,6 +91,7 @@ export function ConflictDialog(props: {
       <div className="actions">
         <button
           type="button"
+          disabled={props.saving}
           onClick={() => {
             setReading(true);
             void props.onReopen().then((done) => done || load());

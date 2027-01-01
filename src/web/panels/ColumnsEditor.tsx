@@ -1,9 +1,18 @@
 // カラムの表。末尾に入力用の空の行を置き、Enter と矢印キーで行を移りながら続けて入力できる。
-import { type KeyboardEvent, type PointerEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type PointerEvent,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { dialectOf } from "../../core/dialects/index.ts";
 import * as edit from "../../core/edit.ts";
 import { type Column, type Model, resolveType, type Table } from "../../core/model.ts";
 import { message } from "../../i18n/message.ts";
+import { columnItem } from "../row-items.ts";
 import { useText } from "../text.tsx";
 import type { Editing } from "../useDocument.ts";
 import { isComposing, NotNullBox, optional, TextField } from "./fields.tsx";
@@ -45,6 +54,7 @@ export function ColumnsEditor(
   if (insertAt !== undefined && insertAt < count) rows.splice(insertAt, 0, { at: insertAt, inserted: true });
   rows.push({ at: count });
   const last = rows.length - 1;
+  const itemOf = useItems(props.model, table);
 
   useLayoutEffect(() => {
     if (!target) return;
@@ -189,9 +199,13 @@ export function ColumnsEditor(
               key={i}
               {...props}
               row={row}
+              item={itemOf.row(row)}
               isLast={row.at === count - 1}
               dragging={row.column !== undefined && row.column.name === dragging}
-              onAdded={() => row.inserted && setInsertAt(row.at + 1)}
+              onAdded={() => {
+                itemOf.added(row);
+                if (row.inserted) setInsertAt(row.at + 1);
+              }}
               onInsertBelow={() => insertBelow(i)}
               onCancelInsert={() => closeInserted(i)}
               grip={{
@@ -216,10 +230,42 @@ export function ColumnsEditor(
   );
 }
 
+/**
+ * 行ごとの、どの項目のものか。空の行に残った文字は、その行がカラムになったら、そのカラムのものにし、
+ * 次の空の行には移さない
+ */
+function useItems(model: Model, table: Table) {
+  const id = useId();
+  const [blank, setBlank] = useState<{
+    count: number;
+    /** 空の行だったカラムの、そのときの見分け */
+    was: ReadonlyMap<string, string>;
+    /** カラムになったばかりの行 */
+    added?: Row;
+  }>({ count: 0, was: new Map() });
+  const ofBlank = ({ inserted }: Row) => `${id} ${inserted ? "inserted" : "last"} ${blank.count}`;
+  const ofColumn = (column: Column) => columnItem(model, table.name, column.name);
+  const column = blank.added && table.columns[blank.added.at];
+  if (blank.added && column) {
+    const was = new Map(blank.was).set(ofColumn(column), ofBlank(blank.added));
+    setBlank({ count: blank.count + 1, was });
+  }
+  return {
+    row(row: Row): string {
+      if (!row.column) return ofBlank(row);
+      const item = ofColumn(row.column);
+      return blank.was.get(item) ?? item;
+    },
+    added: (row: Row) => setBlank((b) => ({ ...b, added: row })),
+  };
+}
+
 interface RowProps extends Editing {
   model: Model;
   table: Table;
   row: Row;
+  /** どの項目の行か */
+  item: string;
   isLast: boolean;
   dragging: boolean;
   grip: Pick<
@@ -246,7 +292,7 @@ type Cell =
 
 function ColumnRow(props: RowProps) {
   const t = useText();
-  const { model, table, row, apply, attempt } = props;
+  const { model, table, row, item, apply, attempt } = props;
   const dialect = dialectOf(model);
   const c = row.column;
   const key = table.primaryKey?.columns ?? [];
@@ -289,6 +335,7 @@ function ColumnRow(props: RowProps) {
       <td>
         <TextField
           cell="name"
+          item={`${item} name`}
           label={label("physicalName")}
           value={c?.name}
           placeholder={c ? undefined : t("columns.add")}
@@ -298,6 +345,7 @@ function ColumnRow(props: RowProps) {
       <td>
         <TextField
           cell="logicalName"
+          item={`${item} logicalName`}
           label={label("logicalName")}
           value={c?.logicalName}
           onCommit={(v) => enter(patch({ logicalName: optional(v) }))}
@@ -306,6 +354,7 @@ function ColumnRow(props: RowProps) {
       <td>
         <TextField
           cell="type"
+          item={`${item} type`}
           label={label("type")}
           list="types"
           value={c && resolveType(model, c)}
@@ -327,6 +376,7 @@ function ColumnRow(props: RowProps) {
       <td>
         <TextField
           cell="default"
+          item={`${item} default`}
           label={label("default")}
           value={c?.default}
           onCommit={(v) => enter(patch({ default: optional(v) }))}
@@ -361,6 +411,7 @@ function ColumnRow(props: RowProps) {
       </td>
       <td>
         <TextField
+          item={`${item} comment`}
           label={label("comment")}
           multiline
           value={c?.comment}

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { type Change, countItems } from "../core/changes.ts";
 import type { Mark } from "../core/compare/listing.ts";
 import { visible } from "../core/compare/safe-text.ts";
@@ -47,6 +48,7 @@ import { ViewEditor } from "./panels/ViewEditor.tsx";
 import { NOTHING, type Selection } from "./selection.ts";
 import { useAnnounce, useOpenModels } from "./tabs.ts";
 import { LanguageSelect, useText } from "./text.tsx";
+import { hasRejected } from "./unsettled.ts";
 import { isTyping, useDocument } from "./useDocument.ts";
 import { useViewSettings } from "./viewSettings.ts";
 
@@ -302,6 +304,17 @@ export function App({ id }: { id: string }) {
     setEntering(true);
   }, [apply, change, open, selection.tables]);
 
+  /** 別名で保存する画面を開く。断られた文字が残っていれば、開かずに、その欄に戻る */
+  const saveAs = (draft?: { model: Model; name: string }) => {
+    if (!hasRejected()) {
+      setPopup({ type: "saveAs", ...(draft && { draft }) });
+      return;
+    }
+    // 画面を閉じてからでないと、後ろの欄にフォーカスを移せない
+    flushSync(() => setPopup(undefined));
+    document.refuseRejected();
+  };
+
   const onArrange = useCallback(() => {
     const names = selection.tables;
     apply((m) => arrange(m, names));
@@ -324,7 +337,8 @@ export function App({ id }: { id: string }) {
       const key = e.key.toLowerCase();
       if (command && key === "s") {
         e.preventDefault();
-        void save();
+        // DB の種類を選び終えるまでは、画面とファイルの種類が食い違うので、保存しない
+        if (popup?.type !== "database") void save();
       } else if (command && key === "o" && !e.shiftKey) {
         // ブラウザに任せると、選んだファイルをこのタブで開いてしまう
         e.preventDefault();
@@ -774,7 +788,7 @@ export function App({ id }: { id: string }) {
           }}
           onSaveAs={() => {
             fileButton.current?.focus();
-            setPopup({ type: "saveAs" });
+            saveAs();
           }}
           onClose={(back) => {
             if (back) fileButton.current?.focus();
@@ -851,7 +865,7 @@ export function App({ id }: { id: string }) {
         <ConvertDialog
           model={model}
           fileName={doc.fileName}
-          onSaveAs={(draft, name) => setPopup({ type: "saveAs", draft: { model: draft, name } })}
+          onSaveAs={(draft, name) => saveAs({ model: draft, name })}
           onClose={() => setPopup(undefined)}
         />
       )}
@@ -912,7 +926,7 @@ export function App({ id }: { id: string }) {
           onOverwrite={(seen) => save({ seen })}
           onSaveAs={() => {
             document.keepEditing();
-            setPopup({ type: "saveAs" });
+            saveAs();
           }}
           onClose={document.keepEditing}
         />

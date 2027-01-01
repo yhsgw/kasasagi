@@ -29,6 +29,8 @@ export const fieldState = (field: HTMLElement): FieldState | undefined => fields
 export const hasUnsettled = (): boolean =>
   [...fields.values()].some((s) => s.unfinished || s.rejected !== undefined);
 
+export const hasRejected = (): boolean => firstRejected() !== undefined;
+
 /** 断られた文字が残っている欄。いくつもあれば、画面の並びで先のもの */
 export function firstRejected(): { field: HTMLElement; reason: string } | undefined {
   let first: { field: HTMLElement; reason: string } | undefined;

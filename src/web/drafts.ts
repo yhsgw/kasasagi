@@ -10,8 +10,10 @@ export interface Draft {
   /** 断られた理由。直すか Esc で取り消すまで、打った文字と一緒に残す */
   rejected?: Text | undefined;
 }
+type Drafts = ReadonlyMap<string, Draft>;
 
-const drafts = new Map<string, Draft>();
+/** 変えるたびに作り直すので、ある時点のものを持っておける */
+let drafts: Drafts = new Map();
 /** 項目ごとの、その項目を見せている欄の数 */
 const shown = new Map<string, number>();
 const listeners = new Set<() => void>();
@@ -24,8 +26,10 @@ function subscribe(listener: () => void): () => void {
 /** 打った文字を置く。undefined なら捨てる */
 export function putDraft(item: string, draft: Draft | undefined): void {
   if (drafts.get(item) === draft) return;
-  if (draft) drafts.set(item, draft);
-  else drafts.delete(item);
+  const next = new Map(drafts);
+  if (draft) next.set(item, draft);
+  else next.delete(item);
+  drafts = next;
   for (const listener of listeners) listener();
 }
 
@@ -46,5 +50,20 @@ function show(item: string): () => void {
 export function useDraft(item: string, value: string): Draft | undefined {
   const kept = useSyncExternalStore(subscribe, () => drafts.get(item));
   useLayoutEffect(() => show(item), [item]);
-  return kept?.base === value ? kept : undefined;
+  const isOutdated = kept !== undefined && kept.base !== value;
+  // 隠すだけにすると、やり直して値が戻ったときに、捨てた文字がまた出る
+  useLayoutEffect(() => {
+    if (isOutdated) putDraft(item, undefined);
+  }, [item, isOutdated]);
+  return isOutdated ? undefined : kept;
 }
+
+/** 今ある、打ちかけの文字。あとで hasTypedSince に渡す */
+export const draftsNow = (): Drafts => drafts;
+
+/** そのときからあとに、文字を打って、まだ確定していないか。取り消した文字と、前から残っている文字は数えない */
+export const hasTypedSince = (then: Drafts): boolean =>
+  [...drafts].some(
+    ([item, { text, base, rejected }]) =>
+      (text !== base || rejected !== undefined) && then.get(item)?.text !== text,
+  );
