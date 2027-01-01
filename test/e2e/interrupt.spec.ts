@@ -280,6 +280,40 @@ test.describe("編集を捨てて読み込み直すのを待つとき", () => {
     await expect(status(page)).toHaveText("保存済み");
   });
 
+  test("図の配置だけを変えていたときに画面を閉じても、選んだとおりに、ほかの人の内容と配置になる", async ({
+    workspace,
+    page,
+  }) => {
+    const asking = await holdLater(workspace, "GET", API.revision);
+    const reading = await holdLater(workspace, "GET", API.model);
+    await workspace.open(exampleText);
+    const place = await workspace.table("orders").boundingBox();
+    await workspace.drag("orders", 60, 40);
+    await expect(status(page)).toHaveText("未保存の変更あり");
+    // 配置だけの変更なら、ほかの変更は自動で反映される。その前に、衝突の画面で捨てるほうを選ぶ
+    asking.start("request");
+    await asking.caught(PATIENT);
+    await writeFile(workspace.path, THEIRS);
+    await page.keyboard.press("ControlOrMeta+s");
+    await expect(conflict(page).getByRole("option").filter({ hasText: "連絡先" })).toHaveCount(1);
+    reading.start("request");
+    await button(conflict(page), "こちらの編集を捨てて、読み込み直す").click();
+    await reading.caught();
+    await page.keyboard.press("Escape");
+    await expect(conflict(page)).toHaveCount(0);
+    const answer = page.waitForResponse(API.revision);
+    await asking.release();
+    await (await answer).finished();
+    await workspace.settled();
+
+    await reading.release();
+    await expect(workspace.table("customers")).toContainText("連絡先");
+    await expect(status(page)).toHaveText("保存済み");
+    await expect(undo(page)).toBeDisabled();
+    expect(await workspace.table("orders").boundingBox()).toEqual(place);
+    await expect(bar(page)).toHaveCount(0);
+  });
+
   test("画面を閉じて編集を続けたら、前の編集も残り、反映していないことを知らせる", async ({
     workspace,
     page,

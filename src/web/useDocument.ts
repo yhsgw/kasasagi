@@ -196,13 +196,16 @@ export function useDocument(id: string) {
     dispatchRaw(action);
   }, []);
 
+  /** 開き直しているところか */
+  const opening = useRef(false);
   /**
    * 開くか、開き直す。保存していない編集があって読めなければ、捨てずに false を返す。
-   * 待つ間に編集したか保存したときも、そのまま残して false を返す
+   * 待つ間に編集したか、保存を終えたときも、そのまま残して false を返す
    */
   const open = useCallback(async (): Promise<boolean> => {
     setNotice(undefined);
     const before = seenIn(latest.current);
+    opening.current = true;
     try {
       const file = await openModel({ id, place: recallPlace(id) }, false);
       if (file.gone) throw new ApiError(404, message("file.gone", { file: file.fileName }));
@@ -224,6 +227,8 @@ export function useDocument(id: string) {
       setConflict(false);
       dispatch({ type: "open", doc: undefined });
       setOpenError(e as ApiError);
+    } finally {
+      opening.current = false;
     }
     return true;
   }, [dispatch, id]);
@@ -390,7 +395,8 @@ export function useDocument(id: string) {
 
   const outside = useOutside(
     latest,
-    busy,
+    // 開き直しを待つ間に反映すると、利用者が編集したのと見分けられず、開き直しをやめてしまう
+    useCallback(() => busy.current || opening.current, []),
     useCallback(
       (file) => {
         const doc = latest.current;
