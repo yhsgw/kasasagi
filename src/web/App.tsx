@@ -332,6 +332,8 @@ export function App({ id }: { id: string }) {
         diagram: within(".canvas"),
         compare: within(".compare"),
       };
+      // 編集欄から開いた画面で確かめている間に図が変わると、見せている内容が古くなる。戻すのは、画面を閉じてから
+      const checking = within(".editor-dock dialog");
       const command = (e.ctrlKey || e.metaKey) && !e.altKey;
       const back = e.key === "ArrowLeft" ? -1 : 1;
       const key = e.key.toLowerCase();
@@ -350,25 +352,24 @@ export function App({ id }: { id: string }) {
           else if (window.document.activeElement === window.document.body) diagram.current?.focus();
           setPopup({ type: "open" });
         }
-      } else if (within(".compare dialog, .editor-dock dialog")) {
-        // 確かめている間に図が変わると、見せている内容が古くなる。戻すのは、画面を閉じてから
+      } else if (within(".compare dialog")) {
         return;
       } else if (command && (key === "z" || key === "y") && !e.isComposing) {
         // 打ちかけの文字は、ブラウザの「元に戻す」に任せる
         if (isUnfinished(e.target)) return;
         e.preventDefault();
-        if (popup && popup.type !== "settings") return;
+        if (checking || (popup && popup.type !== "settings")) return;
         travel(key === "y" || e.shiftKey ? redo() : undo());
       } else if (key === "k" && (IS_MAC ? e.metaKey : e.ctrlKey) && !e.altKey && !e.isComposing) {
         // macOS の Ctrl+K は、文字の欄で行末までを消すキーなので、使わない
         e.preventDefault();
-        if (!popup && !document.conflict) setPopup({ type: "search" });
+        if (!checking && !popup && !document.conflict) setPopup({ type: "search" });
       } else if (e.altKey && !e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
         // 文字の欄では、macOS なら単語ごとの移動に使う。ほかの OS でも、ブラウザの「戻る」は起こさない
         const text = typing && !["checkbox", "select-one"].includes((e.target as HTMLInputElement).type);
         if (!(text && IS_MAC)) e.preventDefault();
-        if (!text && !popup && !document.conflict) travelVisits(back);
-      } else if (popup || document.conflict || e.isComposing) {
+        if (!text && !checking && !popup && !document.conflict) travelVisits(back);
+      } else if (checking || popup || document.conflict || e.isComposing) {
         return;
       } else if (place.compare) {
         // 一覧で押したキーで、図のテーブルを消さない

@@ -811,6 +811,23 @@ test.describe("SELECT 文から読み取ったカラムを確かめていると�
     expect(await savedView(workspace)).toEqual(OLD);
   });
 
+  test("確認の画面が開いている間も、ブラウザの「戻る」などのキーは起こさない", async ({
+    workspace,
+    page,
+  }) => {
+    await readColumns(workspace);
+    await page.evaluate(() => {
+      const passed: string[] = [];
+      Object.assign(window, { passed });
+      window.addEventListener("keydown", (e) => {
+        if (!e.defaultPrevented && !["Alt", "Control", "Meta"].includes(e.key)) passed.push(e.key);
+      });
+    });
+    for (const key of ["Alt+ArrowLeft", "Alt+ArrowRight", "Control+k"]) await page.keyboard.press(key);
+    expect(await page.evaluate(() => (window as unknown as { passed: string[] }).passed)).toEqual([]);
+    await expect(page.getByRole("dialog")).toHaveCount(1);
+  });
+
   test("確認の画面の名前の欄では、Ctrl+Z とやり直しが、打った文字だけに効く", async ({ workspace, page }) => {
     await readColumns(workspace);
     const name = page.getByRole("dialog").getByRole("textbox");
