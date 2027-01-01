@@ -150,6 +150,48 @@ test.describe("フォーカスのある行が消えたら、同じ所に来た�
     await isHarmless(workspace, "c", "a,c,d");
   });
 
+  test("移った行が、そのあとに動いても、フォーカスは外れない", async ({ workspace, page }) => {
+    await open(workspace);
+    await button(page, "b の行を上へ").press("Enter");
+    await expect.poll(() => focusedRow(page)).toBe("b");
+    await page.keyboard.press(UNDO);
+    await expect.poll(() => names(page)).toBe("a,b,c,d");
+    await isHarmless(workspace, "b", "a,b,c,d");
+  });
+
+  test("移った行が、ほかの変更で動いても、フォーカスは外れない", async ({ workspace, page }) => {
+    test.slow();
+    await open(workspace);
+    await field(page, "b の論理名").click();
+    for (const order of [
+      ["a", "c", "d"],
+      ["d", "a", "c"],
+      ["c", "d", "a"],
+    ]) {
+      await writeFile(workspace.path, textOf(order));
+      await expect.poll(() => names(page), { timeout: 15_000 }).toBe(order.join());
+      await expect.poll(() => focusedRow(page)).toBe("c");
+    }
+    await isHarmless(workspace, "c", "c,d,a");
+  });
+
+  test("移った行は枠で示し、窓を離れて戻っても、フォーカスは外れない", async ({ workspace, page }) => {
+    await open(workspace);
+    await button(page, "b の行を削除").click();
+    await button(page, "元に戻す").first().click();
+    await field(page, "b の論理名").click();
+    await page.keyboard.press(REDO);
+    await expect.poll(() => focusedRow(page)).toBe("c");
+    const row = page.locator("tr[data-column=c]");
+    await expect(row).toHaveCSS("outline-style", "solid");
+    // 窓を離れると、移る先のない blur が届く。フォーカスは、戻ったときのために、その行に残る
+    await row.evaluate((e) => {
+      e.dispatchEvent(new FocusEvent("blur"));
+      e.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    });
+    await isHarmless(workspace, "c", "a,c,d");
+  });
+
   test.describe("編集を捨てて読み込み直す", () => {
     test.beforeEach(() => test.slow());
     const reload = async (workspace: Workspace, label: string) => {

@@ -20,15 +20,25 @@ export function useLostRow(table: RefObject<HTMLElement | null>): void {
       const row = field.closest<HTMLElement>(ROW);
       used.current = row && element ? { field, row, at: rowsIn(element).indexOf(row) } : undefined;
     };
-    const leave = ({ relatedTarget: to }: FocusEvent) => {
-      // ダイアログを閉じると戻ってくるので、覚えておく
-      if (to instanceof Element && !to.closest("dialog")) used.current = undefined;
+    const leave = ({ target, relatedTarget: to }: FocusEvent) => {
+      // 行が動いたとき、窓を離れたとき、ダイアログを開いたときは、戻ってくるので、覚えておく
+      if (!(to instanceof Element) || to.closest("dialog")) return;
+      used.current = undefined;
+      if (isRest(target)) target.removeAttribute("tabindex");
+    };
+    const isRest = (target: EventTarget | null): target is HTMLElement =>
+      target instanceof HTMLElement && (target === element || target.matches(ROW));
+    // Delete は、編集欄の中でも、欄の外では選んでいるテーブルを消す。続けて打っただけでは消さない
+    const press = (e: KeyboardEvent) => {
+      if (e.key === "Delete" && isRest(e.target)) e.stopPropagation();
     };
     element?.addEventListener("focusin", enter);
     element?.addEventListener("focusout", leave);
+    element?.addEventListener("keydown", press);
     return () => {
       element?.removeEventListener("focusin", enter);
       element?.removeEventListener("focusout", leave);
+      element?.removeEventListener("keydown", press);
     };
   }, [table]);
   useLayoutEffect(() => {
@@ -44,26 +54,8 @@ export function useLostRow(table: RefObject<HTMLElement | null>): void {
     const row = isThere ? was.row : rows[Math.min(was.at, rows.length - 1)];
     const again =
       isThere || !was.field.matches(".danger") ? undefined : row?.querySelector<HTMLElement>(".danger");
-    if (again) again.focus();
-    else rest(row ?? element);
+    const to = again ?? row ?? element;
+    if (!again) to.tabIndex = -1;
+    to.focus();
   });
-}
-
-/** 入力を受けない要素に、フォーカスを置く */
-function rest(element: HTMLElement): void {
-  // Delete は、編集欄の中でも、欄の外では選んでいるテーブルを消す。続けて打っただけでは消さない
-  const stop = (e: KeyboardEvent) => {
-    if (e.target === element && e.key === "Delete") e.stopPropagation();
-  };
-  element.addEventListener("keydown", stop);
-  element.addEventListener(
-    "blur",
-    () => {
-      element.removeEventListener("keydown", stop);
-      element.removeAttribute("tabindex");
-    },
-    { once: true },
-  );
-  element.tabIndex = -1;
-  element.focus();
 }
