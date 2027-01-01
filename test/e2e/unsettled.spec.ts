@@ -39,17 +39,24 @@ test.describe("断られた文字の欄がなくなったら、保存でき、�
   // 画面がたずねる間隔を待つので、混んだ環境では時間がかかる
   test.beforeEach(() => test.slow());
 
-  const ways: [string, (workspace: Workspace, page: Page) => Promise<void>][] = [
+  /** 最後は、断られる欄。なければ email の物理名 */
+  const ways: [string, (workspace: Workspace, page: Page) => Promise<void>, string?][] = [
     ["別のテーブルを選ぶ", (workspace) => select(workspace, "orders")],
     ["行を削除する", async (_, page) => button(page, "email の行を削除").click()],
+    // 行は位置で決まるので、行が 1 つ減ってなくなるのは、末尾にある入力用の空の行の欄
+    [
+      "上の行を削除して、末尾の空の行の欄がなくなる",
+      async (_, page) => button(page, "email の行を削除").click(),
+      "新しいカラムの物理名",
+    ],
     ["テーブルを削除する", async (_, page) => button(page, "テーブルを削除").click()],
     ["編集欄を閉じる", async (_, page) => button(page, "編集欄を閉じる").click()],
   ];
-  for (const [title, leave] of ways) {
+  for (const [title, leave, label = "email の物理名"] of ways) {
     test(title, async ({ workspace, page }) => {
       await workspace.open(exampleText);
       await select(workspace, "customers");
-      await reject(page, "email の物理名", "id");
+      await reject(page, label, "id");
       await save(page);
       await expect(notice(page)).toContainText("保存していません。カラム「id」は、すでにあります");
       await leave(workspace, page);
