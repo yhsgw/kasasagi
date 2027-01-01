@@ -183,6 +183,16 @@ const saveOver = (target: Doc, model: Model, base: string | null): Promise<strin
     },
   );
 
+/** 反映を選んだのに読めなかった理由に、次にすることを添える。保存するものはない */
+function explainUnread(e: unknown): Text {
+  const code = e instanceof ApiError ? e.code : undefined;
+  const { port } = location;
+  if (code === "token") return message("outside.restarted");
+  if (code === "place") return message("outside.notAllowed", { port });
+  if (e instanceof ApiError && e.status === 0) return message("outside.offline", { port });
+  return reasonOf(e);
+}
+
 /** 保存できなかった理由に、次にすることを添える。編集はタブに残っている */
 function explain(e: unknown): Text {
   const code = e instanceof ApiError ? e.code : undefined;
@@ -399,7 +409,10 @@ export function useDocument(id: string) {
       },
       [dispatch],
     ),
-    useCallback((e) => setNotice({ text: sentences(message("open.failed"), explain(e)), error: true }), []),
+    useCallback(
+      (e) => setNotice({ text: sentences(message("open.failed"), explainUnread(e)), error: true }),
+      [],
+    ),
   );
 
   const save = useCallback(

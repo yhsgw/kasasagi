@@ -91,6 +91,12 @@ export const en: Texts = {
     "The file was changed elsewhere but can't be read, so the diagram hasn't changed: {reason}",
   "outside.unreadableAt":
     "The file was changed elsewhere but can't be read, so the diagram hasn't changed: {reason} ({path}: {issue})",
+  "outside.restarted":
+    "kasasagi was restarted. Open the URL with #token= shown in the terminal in another tab, then click “Update the diagram” again in this tab",
+  "outside.notAllowed":
+    "The kasasagi that is running now can't open this model's location. Stop it, start it again with this model or its folder and --port {port}, then click “Update the diagram” again",
+  "outside.offline":
+    "Can't reach kasasagi. If it has stopped, start it again with this model or its folder and --port {port}. Open the URL from the terminal in another tab, then click “Update the diagram” again in this tab",
   "outside.show": "Show changes",
   "outside.check": "Done reviewing",
   "outside.compare": "See the differences…",

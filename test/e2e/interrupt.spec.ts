@@ -1325,6 +1325,7 @@ test.describe("やり直せる編集だけがあって、ほかで変更され�
     await expect(notice(page)).toContainText("起動し直");
     await expect(accept(page)).toBeEnabled();
     await notReflected(workspace);
+    await expect(notice(page)).toContainText("もう一度「図に反映する」を押してください");
     // 新しい URL で開いたタブがあれば、選ぶだけで反映する
     const fresh = await page.context().newPage();
     await fresh.goto(url);
