@@ -13,10 +13,14 @@ import * as edit from "../../core/edit.ts";
 import { type Column, type Model, resolveType, type Table } from "../../core/model.ts";
 import { message } from "../../i18n/message.ts";
 import { rebaseDraft } from "../drafts.ts";
+import { type Known, type Place, placeIn, renewPlace, startPlace } from "../insert-place.ts";
 import { columnItem } from "../row-items.ts";
 import { useText } from "../text.tsx";
 import type { Editing } from "../useDocument.ts";
 import { isComposing, NotNullBox, optional, TextField } from "./fields.tsx";
+
+/** 行の中の、値を入れる欄。どの行にも、同じ順に並んでいる */
+const FIELDS = "input, select, textarea";
 
 interface Row {
   /** なければ、入力用の空の行 */
@@ -42,8 +46,8 @@ export function ColumnsEditor(
   // 日本語では、見出しだけで分かるので空にしてある
   const identityHint = t("term.identityHint") || undefined;
   const body = useRef<HTMLTableSectionElement>(null);
-  /** 途中に差し込む空の行の位置。末尾の空の行は、いつもある */
-  const [insertAt, setInsertAt] = useState<number>();
+  /** 途中に差し込む空の行の場所。末尾の空の行は、いつもある */
+  const [inserting, setInserting] = useState<Place>();
   /** 次に描いたあとで、フォーカスを移す先 */
   const [target, setTarget] = useState<{ row: number; cell: string }>();
   const [dragging, setDragging] = useState<string>();
@@ -53,21 +57,49 @@ export function ColumnsEditor(
   const leavesRow = useRef(false);
   /** 押している所。キーを打ったら忘れる */
   const pressed = useRef<EventTarget>(null);
+  /** キーで「差し込みをやめる」へ移るところか。打った文字でカラムになると、ボタンは消える */
+  const toCancel = useRef(false);
 
   const count = table.columns.length;
   const rows: Row[] = table.columns.map((column, at) => ({ column, at }));
-  /** その位置のカラムがある行。差し込む行があれば、その下は 1 つずれる */
-  const rowAt = (at: number) => (insertAt !== undefined && at >= insertAt ? at + 1 : at);
-  // 下の行を削除して末尾に来ても、打った文字を失わないよう、取り消すまで残す。
-  // 位置も縮めておく。大きいままだと、末尾の空の行がカラムになったときに、その下へずれて、打っている欄が入れ替わる
-  if (insertAt !== undefined && insertAt > count) setInsertAt(count);
-  if (insertAt !== undefined) {
-    const at = Math.min(insertAt, count);
-    rows.splice(at, 0, { at, inserted: true });
-  }
+  const known = table.columns.map(
+    ({ name }): Known => ({
+      item: columnItem(props.model, table.name, name),
+      name,
+    }),
+  );
+  const place = inserting && renewPlace(inserting, known);
+  if (place !== inserting) setInserting(place);
+  const insertAt = place && placeIn(place, known);
+  // 下の行を削除して末尾に来ても、打った文字を失わないよう、取り消すまで残す
+  if (insertAt !== undefined) rows.splice(insertAt, 0, { at: insertAt, inserted: true });
+  /** カラムを from から to へ動かしたあとの行。差し込む行があれば、その下は 1 つずれる */
+  const rowAfterMove = (from: number, to: number) => {
+    const moved = known.toSpliced(from, 1).toSpliced(to, 0, known[from] as Known);
+    return place && to >= placeIn(place, moved) ? to + 1 : to;
+  };
   rows.push({ at: count });
   const last = rows.length - 1;
   const itemOf = useItems(props.model, table);
+
+  // 欄は位置で決まるので、元に戻すなどで空の行が動くと、フォーカスは別のカラムの欄に残り、続けて打った文字で
+  // そのカラムが改名される。空の行にいたなら、付いていく。カラムになったときは、そのカラムに残す
+  const shown = useRef<{ row: number; item: string }>(undefined);
+  const insertedItem = insertAt === undefined ? undefined : itemOf.row(rows[insertAt] as Row);
+  useLayoutEffect(() => {
+    const was = shown.current;
+    shown.current =
+      insertAt === undefined || insertedItem === undefined
+        ? undefined
+        : { row: insertAt, item: insertedItem };
+    if (!was || insertAt === undefined || was.item !== insertedItem || was.row === insertAt) return;
+    const from = document.activeElement;
+    const before = body.current?.rows[was.row];
+    if (!(from instanceof HTMLElement) || !before?.contains(from)) return;
+    const index = [...before.querySelectorAll(FIELDS)].indexOf(from);
+    const fields = body.current?.rows[insertAt]?.querySelectorAll<HTMLElement>(FIELDS);
+    (fields?.[index] ?? fields?.[0])?.focus();
+  }, [insertAt, insertedItem]);
 
   useLayoutEffect(() => {
     if (!target) return;
@@ -92,13 +124,14 @@ export function ColumnsEditor(
     // 末尾の下は、いつもの空の行を使う
     if (at === count - 1) goToBlank();
     else {
-      setInsertAt(at + 1);
+      setInserting(startPlace(known, at + 1));
       setTarget({ row: at + 1, cell: "name" });
     }
   };
   const closeInserted = (row: number) => {
-    setInsertAt(undefined);
-    setTarget({ row: row - 1, cell: "name" });
+    setInserting(undefined);
+    // 先頭なら、上の行はない。空の行が消えて、同じ所に来る行へ移る
+    setTarget({ row: Math.max(0, row - 1), cell: "name" });
   };
 
   /** 同じ列の、上か下の行へ移る。空の行では、先頭の列から始める */
@@ -143,7 +176,7 @@ export function ColumnsEditor(
             (m) => edit.moveColumn(m, table.name, column.name, step),
             `move ${table.name} ${column.name}`,
           );
-          if (cell !== undefined) setTarget({ row: rowAt(at + step), cell });
+          if (cell !== undefined) setTarget({ row: rowAfterMove(at, at + step), cell });
         }
       } else if (isInput && cell !== undefined && !e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
         // 打ちかけの型では、候補を選ぶために矢印キーをブラウザに任せる(上の unfinished の条件)
@@ -214,9 +247,12 @@ export function ColumnsEditor(
             leavesRow.current = [e.relatedTarget, pressed.current].some(
               (to) => to instanceof Element && to.closest("tr") !== own,
             );
+            toCancel.current =
+              pressed.current === null && (e.relatedTarget as HTMLElement | null)?.dataset.cell === "cancel";
           }}
           onBlur={() => {
             leavesRow.current = false;
+            toCancel.current = false;
             clicked.current = null;
           }}
         >
@@ -233,7 +269,12 @@ export function ColumnsEditor(
                 itemOf.added(row);
                 // 続きの空の行を出す。ほかの行を押して離れたときは、押す間に行がずれて、
                 // 隣のカラムの欄やボタンに効いてしまうので、出さない
-                if (row.inserted) setInsertAt(leavesRow.current ? undefined : row.at + 1);
+                if (row.inserted) {
+                  // 渡す関数は次に描くときに動く。そのころには leavesRow が戻されているので、今の値を使う
+                  const leaves = leavesRow.current;
+                  setInserting((now) => (now && !leaves ? { ...now, added: row.at } : undefined));
+                }
+                if (toCancel.current) setTarget({ row: i + 1, cell: "name" });
               }}
               onInsertBelow={() => insertBelow(i)}
               onCancelInsert={() => closeInserted(i)}
@@ -472,7 +513,7 @@ function ColumnRow(props: RowProps) {
       <td className="buttons">
         {c && <RowButtons {...props} column={c} />}
         {row.inserted && (
-          <button type="button" onClick={props.onCancelInsert}>
+          <button type="button" data-cell="cancel" onClick={props.onCancelInsert}>
             {t("columns.cancelInsert")}
           </button>
         )}

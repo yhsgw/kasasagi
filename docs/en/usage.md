@@ -509,7 +509,7 @@ In the following cases, you get a message and the diagram isn't updated.
 | No longer exists | The diagram stays. Click “Choose what to do…” to save it to the same place or under another name |
 | Is now for a different kind of database | Click “Reload” to open the new contents |
 
-Your unsaved edits are never merged with changes made elsewhere, with one exception: if all you did was move tables in the diagram, the changes are shown and the tables stay where you put them. kasasagi also checks whether the file has changed when you save. If it has, you get a message and the file isn't overwritten.
+Your unsaved edits are never merged with changes made elsewhere, with one exception: if all you did was move tables in the diagram, the changes are shown and the tables stay where you put them. kasasagi also checks whether the file has changed when you save. If it has, you get a message and the file isn't overwritten. The exception is when the file differs only in ways that don't affect the diagram, such as an extra blank line, and you have no unsaved edits other than the positions of tables. In that case, the model is saved without a message.
 
 While you are looking at another tab, or the window is minimized, the diagram isn't updated. It catches up as soon as you can see it again. After you restart kasasagi, tabs that were already open don't show changes until you save or reload them.
 

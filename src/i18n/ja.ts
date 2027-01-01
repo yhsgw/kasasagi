@@ -86,6 +86,12 @@ export const ja = {
   "outside.unreadable": "ほかで変更されたファイルを読めないので、図は前のままです: {reason}",
   "outside.unreadableAt":
     "ほかで変更されたファイルを読めないので、図は前のままです: {reason}({path}: {issue})",
+  "outside.restarted":
+    "kasasagi が起動し直されています。起動した端末に出ている、#token= の付いた URL を別のタブで開いてから、このタブで、もう一度「図に反映する」を押してください",
+  "outside.notAllowed":
+    "今動いている kasasagi では、このモデルの場所を開けません。動いている kasasagi を止め、このモデルかそのフォルダを指定し、--port {port} を付けて起動してから、もう一度「図に反映する」を押してください",
+  "outside.offline":
+    "kasasagi につながりません。止まっていたら、このモデルかそのフォルダを指定し、--port {port} を付けて起動し直してください。端末に出た URL を別のタブで開いてから、このタブで、もう一度「図に反映する」を押してください",
   "outside.show": "変わった所を見る",
   "outside.check": "確認した",
   "outside.compare": "違いを見る…",

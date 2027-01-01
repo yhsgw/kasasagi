@@ -50,8 +50,25 @@ const orUnreadable = (e: unknown): Found => {
   throw e;
 };
 
+type Reason = "unsaved" | "database" | "undone" | undefined;
+/** 前に決めた理由。同じ内容の間は、たずねるたびに比べ直さない。1,000 テーブルでは、1 回に 0.1 秒ほどかかる */
+const decided = new WeakMap<OpenedFile, { doc: Doc; reason: Reason }>();
+
 /** 読めた内容を、すぐには反映しない理由。反映してよければ undefined */
-function reasonToHold({ saved, history, revision }: Doc, file: OpenedFile) {
+function reasonToHold(doc: Doc, file: OpenedFile): Reason {
+  const known = decided.get(file);
+  const isSame =
+    known !== undefined &&
+    known.doc.saved === doc.saved &&
+    known.doc.revision === doc.revision &&
+    known.doc.history === doc.history;
+  if (isSame) return known.reason;
+  const reason = findReason(doc, file);
+  decided.set(file, { doc, reason });
+  return reason;
+}
+
+function findReason({ saved, history, revision }: Doc, file: OpenedFile): Reason {
   // まだないファイルを開いていて、何も編集していなければ、できたファイルをそのまま開く
   const isNew = revision === null;
   if (history.present !== saved && (isNew || !sameDesign(saved, history.present))) return "unsaved";
@@ -61,6 +78,13 @@ function reasonToHold({ saved, history, revision }: Doc, file: OpenedFile) {
   const isSame = !isNew && bring(saved, history.present, file.model).present === history.present;
   return isSame ? undefined : "undone";
 }
+
+/** 書き方だけが変わったときなど、反映しても図が変わらず、利用者の編集も失われないか */
+export const changesNothing = (doc: Doc, file: OpenedFile): boolean =>
+  doc.revision !== null &&
+  file.revision !== null &&
+  reasonToHold(doc, file) === undefined &&
+  bring(doc.saved, doc.history.present, file.model).present === doc.history.present;
 
 /** 反映すると、入力や操作の途中のものが失われるか */
 const isOccupied = (doc: Doc) => isMidway() || (!doc.undecided && isDialogOpen());
@@ -105,6 +129,34 @@ export function useOutside(
     [isAccepted],
   );
 
+  /** 反映を選ばれて、読みに行っている数 */
+  const reading = useRef(0);
+  /**
+   * 利用者が反映を選んだので、裏でたずねるのと違い、保存と同じように読みに行く。だめなら、選んだことを取り消し、
+   * 理由を伝えて、選び直せるようにする。その間にやり直しの先が変わっていたら、もう伝えない
+   */
+  const readChosen = useCallback(
+    async (doc: Doc): Promise<boolean> => {
+      reading.current++;
+      try {
+        await openModel(doc).catch(orUnreadable);
+        return true;
+      } catch (e) {
+        const now = latest.current;
+        if (now?.revision !== doc.revision || now.history.future !== doc.history.future) return false;
+        if (isAccepted(now)) {
+          accepted.current = undefined;
+          tell(now);
+        }
+        fail.current(e);
+        return false;
+      } finally {
+        reading.current--;
+      }
+    },
+    [latest, tell, isAccepted],
+  );
+
   useEffect(() => {
     let stopped = false;
     let asking = false;
@@ -116,6 +168,12 @@ export function useOutside(
     let read: { revision: string; found: Found } | undefined;
     let troubled: number | undefined;
     let waiting: number | undefined;
+
+    /** 裏でたずねて、答えを得られなかった。反映を選ばれていたら、黙って待ち続けない */
+    const unanswered = () => {
+      const doc = latest.current;
+      if (doc && isAccepted(doc) && reading.current === 0) void readChosen(doc);
+    };
 
     /** 次にたずねるまでの長さを返す */
     const look = async (): Promise<number> => {
@@ -135,7 +193,10 @@ export function useOutside(
 
       const began = performance.now();
       const answer = await loadRevision(before).catch(orUnreadable);
-      if (!answer) return EVERY;
+      if (!answer) {
+        unanswered();
+        return EVERY;
+      }
       const took = performance.now() - began;
       // 一瞬だけ重くなったときに、反映を遅らせない。大きなファイルや遅いディスクでは、続けて遅くなる
       const next = Math.min(LONGEST, Math.max(EVERY, Math.min(took, slow) * 20));
@@ -203,7 +264,8 @@ export function useOutside(
         wait = await look();
         failures = 0;
       } catch {
-        // サーバーが止まっている、起動し直されたなど。理由は、保存するときに伝える
+        // サーバーが止まっている、起動し直されたなど。理由は、保存するか、反映を選んだときに伝える
+        unanswered();
         wait = Math.min(OFFLINE, EVERY * 2 ** ++failures);
       }
       asking = false;
@@ -222,7 +284,7 @@ export function useOutside(
       document.removeEventListener("visibilitychange", appear);
       unwatch();
     };
-  }, [latest, isBusy, isAccepted]);
+  }, [latest, isBusy, isAccepted, readChosen]);
 
   return {
     outside: told?.base === latest.current?.revision ? told?.outside : undefined,
@@ -231,24 +293,13 @@ export function useOutside(
       const doc = latest.current;
       if (!doc) return;
       // 押す直前に打ちかけの文字が確定して編集になっていたら、やり直しの先はもうない。たずねて、知らせを改める
-      if (doc.history.future.length === 0) return askNow.current?.();
-      const chosen = { base: doc.revision, future: doc.history.future };
-      accepted.current = chosen;
-      tell(doc);
-      askNow.current?.();
-      // 裏でたずねるだけでは、つながらないときや起動し直されたときに、いつまでも待つことになる。
-      // 利用者が選んだことなので、保存と同じように読みに行き、だめなら理由を伝えて、選び直せるようにする
-      try {
-        await openModel(doc).catch(orUnreadable);
-        askNow.current?.();
-      } catch (e) {
-        const now = latest.current;
-        if (accepted.current !== chosen || !now || !isAccepted(now)) return;
-        accepted.current = undefined;
-        tell(now);
-        fail.current(e);
+      if (doc.history.future.length > 0) {
+        accepted.current = { base: doc.revision, future: doc.history.future };
+        tell(doc);
       }
-    }, [latest, tell, isAccepted]),
+      askNow.current?.();
+      if (await readChosen(doc)) askNow.current?.();
+    }, [latest, tell, readChosen]),
     /**
      * ほかで変わっていて保存を断られたとき、file を反映しない理由がやり直せる編集だけで、保存するものもなければ、
      * そのことを知らせて true を返す
