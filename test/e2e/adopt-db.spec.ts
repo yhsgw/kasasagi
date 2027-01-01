@@ -5,7 +5,7 @@ import type { Page } from "@playwright/test";
 import { generateDdl } from "../../src/core/dialects/index.ts";
 import { parseModel } from "../../src/core/file.ts";
 import { HOSTS, withDatabase } from "../db/server.ts";
-import { expect, interceptLater, test } from "./fixture.ts";
+import { API, expect, holdLater, test } from "./fixture.ts";
 
 const host = HOSTS[0] as string;
 const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name, exact: true });
@@ -26,7 +26,7 @@ test("取り込みの画面から比べて取り入れ、書き出した DDL を
       comment on table reservations is '予約';
       drop view overdue_loans;
     `);
-    const reading = await interceptLater(page, "POST", /\/api\/import$/);
+    const reading = await holdLater(workspace, "POST", API.import);
     await workspace.open(text);
     await button(page, "DB から取り込む").click();
     await button(page, "今のモデルと比べて取り入れる").click();
@@ -55,19 +55,12 @@ test("取り込みの画面から比べて取り入れ、書き出した DDL を
       .dblclick();
     await expect(row(page, /^違い: books\.extra/)).toHaveAttribute("aria-checked", "true");
     await db.query("alter table books alter extra type bigint");
-    let finish = () => {};
-    const held = new Promise<void>((resolve) => {
-      finish = resolve;
-    });
-    reading.start(async (route) => {
-      await held;
-      await route.continue();
-    });
+    reading.start("request");
     const adopt = button(page, /^選んだ \d+ 件を取り入れる$/);
     await button(page, "読み直す").click();
     await reading.caught();
     await expect(adopt).toBeDisabled();
-    finish();
+    await reading.release();
     await expect(row(page, /^違い: books\.extra.*bigint/)).toHaveAttribute("aria-checked", "false");
     await expect(panel(page)).toContainText("選んだあとで内容が変わった 1 件は、外しました");
     await row(page, /^違い: books\.extra/)

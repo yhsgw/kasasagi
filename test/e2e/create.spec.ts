@@ -3,7 +3,7 @@ import { chmod, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/
 import { dirname, join } from "node:path";
 import type { Page } from "@playwright/test";
 import { PACKAGED, recentIn } from "../program.ts";
-import { exampleText, expect, interceptLater, test, type Workspace } from "./fixture.ts";
+import { API, exampleText, expect, interceptLater, test, type Workspace } from "./fixture.ts";
 
 async function home(workspace: Workspace): Promise<(name: string) => string> {
   const root = join(dirname(workspace.path), "home");
@@ -161,7 +161,7 @@ test("保存に時間がかかっても、新しいタブが止められない�
   context,
 }) => {
   const at = await home(workspace);
-  const creating = await interceptLater(page, "POST", /\/api\/create$/);
+  const creating = await interceptLater(page, "POST", API.create);
   await begin(page, workspace, at, "a/shop.kasasagi.json");
   // ブラウザが、押した操作と結び付けるのは 5 秒ほどまで
   creating.start(async (route) => {
@@ -220,7 +220,7 @@ test("名前を付けてから保存するまでに同じ名前のファイル�
   context,
 }) => {
   const at = await home(workspace);
-  const creating = await interceptLater(page, "POST", /\/api\/create$/);
+  const creating = await interceptLater(page, "POST", API.create);
   await begin(page, workspace, at, "empty");
   await nameField(page).fill("new");
   await create(page).click();

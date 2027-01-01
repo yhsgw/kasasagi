@@ -22,9 +22,16 @@ export class Workspace {
   output = "";
   /** テストがサーバーを止めたことがあるか */
   stopped = false;
+  /** 答えを待っている要求。繰り返し版をたずねるものは除く */
+  private readonly running = new Set<Request>();
 
   constructor(page: Page, path: string, port: number) {
     this.page = page;
+    page.on("request", (r) => {
+      if (/\/api\//.test(r.url()) && !API.revision.test(r.url())) this.running.add(r);
+    });
+    for (const end of ["requestfinished", "requestfailed"] as const)
+      page.on(end as "requestfinished", (r) => this.running.delete(r));
     this.path = path;
     this.port = port;
     this.targets = [path];
@@ -78,6 +85,22 @@ export class Workspace {
     const { server } = this;
     this.close();
     if (server && server.exitCode === null && server.signalCode === null) await once(server, "exit");
+  }
+
+  /**
+   * ここまでの操作で始まった要求がすべて終わり、画面がその答えを描き終えるまで待つ。
+   * 「何も変わらない」ことを、時間で待たずに確かめるときに使う。止めている要求があると、終わらない
+   */
+  async settled(): Promise<void> {
+    do {
+      await Promise.all([...this.running].map(async (r) => (await r.response())?.finished()));
+      // あとから出した要求の答えは、先に届いた答えのあとで処理される。いちばん優先度の低い仕事の番が来るのは、描き終えたあと
+      await this.page.evaluate(async () => {
+        await (await fetch("/", { cache: "no-store" })).text();
+        // requestIdleCallback は、描き直すものがない間、いつまでも呼ばれないことがある
+        await scheduler.postTask(() => {}, { priority: "background" });
+      });
+    } while (this.running.size > 0);
   }
 
   table = (name: string): Locator => this.page.locator(`.react-flow__node[data-id="${name}"]`);
@@ -136,24 +159,65 @@ export async function interceptLater(page: Page, method: string, url: RegExp) {
   };
 }
 
-/** モデルの読み書きの答えを 1 回だけ止める。ページを開く前に呼び、止めたい所で start を呼ぶ */
-export async function holdModelAnswer(page: Page, method: "GET" | "PUT") {
-  const { start, stop, caught } = await interceptLater(page, method, /\/api\/models\/[^/]+\/model$/);
-  let answer = () => {};
-  const waiting = new Promise<void>((resolve) => {
-    answer = resolve;
-  });
+/** 画面がサーバーに頼む仕事の場所 */
+export const API = {
+  model: /\/api\/models\/[^/]+\/model$/,
+  revision: /\/api\/models\/[^/]+\/revision$/,
+  create: /\/api\/create$/,
+  import: /\/api\/import(\/files)?$/,
+};
+
+/**
+ * 画面からの要求を 1 回だけ止め、間に別の操作やファイルの変更をはさんでから放す。
+ * ページを開く前に呼び、止めたい所で start を呼ぶ。続けて何度でも使える
+ */
+export async function holdLater(workspace: Workspace, method: string, url: RegExp) {
+  const { start, stop, caught } = await interceptLater(workspace.page, method, url);
+  let free = () => {};
+  let reached = Promise.resolve();
   return {
-    start: () =>
+    /**
+     * 次の 1 回を止める。request は、サーバーに届く前で止める。answer は、サーバーが処理を終え、
+     * 答えが画面に届く前で止める。reply を渡すと、サーバーには頼まず、放したときにそれを答える。
+     * ファイルを送る要求は、request で止める。answer では Playwright が送り直し、ファイルの中身が抜ける
+     */
+    start(at: "request" | "answer", reply?: object): void {
+      const { promise: freed, resolve } = Promise.withResolvers<void>();
+      free = resolve;
+      const place = Promise.withResolvers<void>();
+      reached = place.promise;
+      // 待つ前に失敗しても、caught で受け取る
+      reached.catch(() => undefined);
       start(async (route) => {
         stop();
-        // サーバーは処理を終えたが、答えがまだ画面に届いていない
-        const response = await route.fetch();
-        await waiting;
+        if (reply || at === "request") place.resolve();
+        if (reply) {
+          await freed;
+          return route.fulfill({ json: reply });
+        }
+        if (at === "request") {
+          await freed;
+          return route.continue();
+        }
+        const response = await route.fetch().catch((e) => {
+          place.reject(e);
+          throw e;
+        });
+        place.resolve();
+        await freed;
         await route.fulfill({ response });
-      }),
-    caught,
-    answer: () => answer(),
+      });
+    },
+    /** 決めた所で止まるまで待つ。answer なら、サーバーが処理を終えるまで */
+    async caught(options?: { timeout?: number }): Promise<void> {
+      await caught(options);
+      await reached;
+    },
+    /** 放し、画面が答えを受け取って、描き終えるまで待つ */
+    async release(): Promise<void> {
+      free();
+      await workspace.settled();
+    },
   };
 }
 
