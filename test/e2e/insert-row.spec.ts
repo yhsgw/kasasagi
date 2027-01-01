@@ -123,6 +123,91 @@ test.describe("差し込む空の行は、選んだ所に残る", () => {
     expect(await savedNames(workspace)).toBe("a,b,n1,c,d");
   });
 
+  test("空の行にいるまま、キーで元に戻してやり直しても、フォーカスは空の行に残る", async ({
+    workspace,
+    page,
+  }) => {
+    await begin(workspace);
+    await page.keyboard.type("n1");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect.poll(() => rows(page)).toBe("a,b,+,c,d");
+    await expect(blank(page, "物理名")).toBeFocused();
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    await expect.poll(() => rows(page)).toBe("a,b,n1,+,c,d");
+    await expect(blank(page, "物理名")).toBeFocused();
+    await page.keyboard.type("n2");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("ControlOrMeta+z");
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect.poll(() => rows(page)).toBe("a,b,+,c,d");
+    await page.keyboard.type("n3");
+    await page.keyboard.press("Enter");
+    expect(await savedNames(workspace)).toBe("a,b,n3,c,d");
+  });
+
+  test("上のカラムの削除を、空の行にいるまま元に戻しても、フォーカスは同じ欄に残る", async ({
+    workspace,
+    page,
+  }) => {
+    await begin(workspace);
+    await button(page, "a の行を削除").click();
+    await expect.poll(() => rows(page)).toBe("b,+,c,d");
+    await blank(page, "コメント").click();
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect.poll(() => rows(page)).toBe("a,b,+,c,d");
+    await expect(blank(page, "コメント")).toBeFocused();
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    await expect.poll(() => rows(page)).toBe("b,+,c,d");
+    await expect(blank(page, "コメント")).toBeFocused();
+  });
+
+  test("足したカラムの欄へ Tab で移ったときは、フォーカスはそのカラムに残る", async ({ workspace, page }) => {
+    await begin(workspace);
+    await page.keyboard.type("n1");
+    await page.keyboard.press("Tab");
+    await expect.poll(() => rows(page)).toBe("a,b,n1,+,c,d");
+    await expect(field(page, "n1 の論理名")).toBeFocused();
+  });
+
+  test("すぐ上のカラムを削除した所に足してから、2 回元に戻すと、b の下に戻る", async ({
+    workspace,
+    page,
+  }) => {
+    await begin(workspace);
+    await button(page, "b の行を削除").click();
+    await blank(page, "物理名").fill("n1");
+    await page.keyboard.press("Enter");
+    await expect.poll(() => rows(page)).toBe("a,n1,+,c,d");
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect.poll(() => rows(page)).toBe("a,+,c,d");
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect.poll(() => rows(page)).toBe("a,b,+,c,d");
+    await expect(blank(page, "物理名")).toBeFocused();
+  });
+
+  test("上のカラムがなくなったあと、下のカラムを同じ名前に変えても、先頭に残る", async ({
+    workspace,
+    page,
+  }) => {
+    await begin(workspace);
+    await button(page, "b の行を削除").click();
+    await button(page, "a の行を削除").click();
+    await field(page, "d の物理名").fill("b");
+    await page.keyboard.press("Enter");
+    await expect.poll(() => rows(page)).toBe("+,c,b");
+  });
+
+  test("ほかの変更で、すぐ上のカラムが消えて戻ったら、その下に戻る", async ({ workspace, page }) => {
+    test.slow();
+    await begin(workspace);
+    await writeFile(workspace.path, textOf(["a", "c", "d"]));
+    await expect.poll(() => rows(page), { timeout: 15_000 }).toBe("a,+,c,d");
+    await writeFile(workspace.path, textOf(["a", "b", "c", "d"]));
+    await expect.poll(() => rows(page), { timeout: 15_000 }).toBe("a,b,+,c,d");
+    await expect(blank(page, "物理名")).toBeFocused();
+  });
+
   for (const [title, now, expected] of [
     ["上に 1 つ増えて、並びも変わった", ["x", "c", "a", "b", "d"], "x,c,a,b,+,d"],
     ["すぐ上のカラムが消えた", ["a", "y", "c", "d"], "a,+,y,c,d"],
@@ -154,6 +239,13 @@ test.describe("差し込む空の行で、名前を打たずにコメントに�
     await blank(page, "コメント").fill("説明");
     await page.keyboard.press("Tab");
     await expect(field(page, "column_1 の物理名")).toHaveCount(1);
+    await expect.poll(() => rows(page)).toBe("a,b,column_1,+,c,d");
+    await expect(blank(page, "物理名")).toBeFocused();
+    // 移った先で元に戻しても、空の行に残る
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect.poll(() => rows(page)).toBe("a,b,+,c,d");
+    await expect(blank(page, "物理名")).toBeFocused();
+    await page.keyboard.press("ControlOrMeta+Shift+z");
     await expect.poll(() => rows(page)).toBe("a,b,column_1,+,c,d");
     await expect(blank(page, "物理名")).toBeFocused();
     await page.keyboard.type("next");
