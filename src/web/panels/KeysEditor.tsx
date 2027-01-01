@@ -1,18 +1,23 @@
+import { useRef } from "react";
 import * as edit from "../../core/edit.ts";
 import type { Index, IndexColumn, Item, Table, Unique } from "../../core/model.ts";
 import { inheritKey, useRowItems } from "../row-items.ts";
+import { useLostRow } from "../rows.ts";
 import { useText } from "../text.tsx";
 import type { Editing } from "../useDocument.ts";
 import { TextField } from "./fields.tsx";
 
+/** 追加のボタン */
+const ADD = ":scope > button";
 /** 描くたびに同じものを返すための、空の並び */
 const NONE: never[] = [];
 
-// 行のキーには位置を使う。改名しても入力欄を作り直さないようにするため
 export function KeysEditor({ table, apply, attempt }: Editing & { table: Table }) {
   const t = useText();
   const uniques = table.uniques ?? NONE;
   const items = useRowItems(uniques);
+  const list = useRef<HTMLElement>(null);
+  useLostRow(list, ADD);
   const first = table.columns[0]?.name;
 
   const putUnique = (at: number, value: Unique | undefined) =>
@@ -20,10 +25,10 @@ export function KeysEditor({ table, apply, attempt }: Editing & { table: Table }
 
   return (
     <div className="keys">
-      <section aria-label={t("term.uniques")}>
+      <section ref={list} aria-label={t("term.uniques")}>
         <h3>{t("term.uniques")}</h3>
         {uniques.map((u, i) => (
-          <div className="key-row" key={i}>
+          <div className="key-row" key={items[i]}>
             <TextField
               label={t("keys.uniqueName", { name: u.name })}
               item={items[i]}
@@ -77,14 +82,16 @@ export function IndexEditor({ table, apply, attempt }: Pick<Editing, "apply" | "
   const t = useText();
   const indexes = table.indexes ?? NONE;
   const items = useRowItems(indexes);
+  const list = useRef<HTMLElement>(null);
+  useLostRow(list, ADD);
   const first = table.columns[0]?.name;
   const putIndex = (at: number, value: Index | undefined) =>
     apply((m) => edit.putIndex(m, table.name, at, value));
   return (
-    <section aria-label={t("term.indexes")}>
+    <section ref={list} aria-label={t("term.indexes")}>
       <h3>{t("term.indexes")}</h3>
       {indexes.map((x, i) => (
-        <div className="key-row" key={i}>
+        <div className="key-row" key={items[i]}>
           <TextField
             label={t("keys.indexName", { name: x.name })}
             item={items[i]}

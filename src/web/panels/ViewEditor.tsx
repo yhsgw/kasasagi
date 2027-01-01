@@ -8,6 +8,7 @@ import { type ColumnPlan, planColumns } from "../../core/view-columns.ts";
 import { sourcesOf, usersOf } from "../../core/views.ts";
 import { message, type PlainKey, type Text } from "../../i18n/message.ts";
 import { columnItem } from "../row-items.ts";
+import { BLANK, useLostRow } from "../rows.ts";
 import { Rich, useText } from "../text.tsx";
 import type { Editing } from "../useDocument.ts";
 import { isComposing, Labeled, optional, TextField } from "./fields.tsx";
@@ -282,6 +283,7 @@ function ViewColumns({ model, view, apply, attempt, remove }: Props) {
   const id = useId();
   const body = useRef<HTMLTableSectionElement>(null);
   const count = view.columns.length;
+  useLostRow(body, BLANK);
 
   /** Enter と ↑↓ で、同じ列の上か下の行へ移る */
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
@@ -328,8 +330,7 @@ function ViewColumns({ model, view, apply, attempt, remove }: Props) {
             apply((m) => edit.moveViewColumn(m, view.name, c.name, by), `move ${view.name} ${c.name}`);
           const item = columnItem(model, view.name, c.name);
           return (
-            // 改名しても入力欄を作り直さないよう、位置をキーにする
-            <tr key={i} data-column={c.name}>
+            <tr key={item} data-column={c.name}>
               <td>
                 <TextField
                   cell="name"
@@ -399,7 +400,7 @@ function ViewColumns({ model, view, apply, attempt, remove }: Props) {
             </tr>
           );
         })}
-        <tr key={count}>
+        <tr key={id}>
           <td>
             <TextField
               cell="name"

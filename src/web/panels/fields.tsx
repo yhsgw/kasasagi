@@ -22,8 +22,8 @@ interface TextFieldProps {
   /** 表の中での列の名前。行の移動で使う */
   cell?: string;
   /**
-   * どの項目の欄か。行の増減で、同じ欄が別の項目のものになる所で渡す。打った文字は、項目のほうに付いていく。
-   * 画面にあるほかの項目と重ならない名前にする。省くと、欄がいつも同じ項目のものだとみなす
+   * どの項目の欄か。欄のある間は変えない(行のキーを項目の見分けにする)。画面にあるほかの項目と重ならない名前にする。
+   * 省くと、欄ごとに名前を付ける
    */
   item?: string;
 }
@@ -38,16 +38,10 @@ export function TextField(props: TextFieldProps) {
   const id = useId();
   const item = props.item ?? id;
   const draft = useDraft(item, value, props.disabled);
-  /**
-   * 利用者が、どの項目の欄として入ったか、打ったか。フォーカスのある間に、行の移動や「元に戻す」で、
-   * 欄が別の項目のものに変わることがある。そこに残っていた文字は、利用者が確かめていないので、確定しない
-   */
-  const entered = useRef<string>(undefined);
   const setDraft = (next: Draft | undefined) => putDraft(item, next);
   const problem = draft ? draft.rejected : props.problem;
   /** 打った文字を確定する。断られたら、理由と一緒に残して false を返す */
   const commit = (): boolean => {
-    if (draft !== undefined && draft.text !== value && entered.current !== item) return false;
     const text = draft?.text ?? value;
     const rejected = text === value ? undefined : props.onCommit(text);
     setDraft(rejected === undefined ? undefined : { text, base: value, rejected });
@@ -71,22 +65,8 @@ export function TextField(props: TextFieldProps) {
     "data-cell": props.cell,
     placeholder: props.placeholder,
     disabled: props.disabled,
-    onFocus: () => {
-      entered.current ??= item;
-    },
-    onPointerDown: (e: { target: EventTarget }) => {
-      // すでにフォーカスがあると onFocus は届かない。押したのなら、今の項目の欄として入ったことにする
-      if (document.activeElement === e.target) entered.current = item;
-    },
-    onChange: (e: { target: { value: string } }) => {
-      entered.current = item;
-      setDraft({ text: e.target.value, base: value });
-    },
-    onBlur: (e: { target: Element }) => {
-      commit();
-      // 別の窓に移っただけなら、戻ったときにも届くので、入り直したことにしない
-      if (document.activeElement !== e.target) entered.current = undefined;
-    },
+    onChange: (e: { target: { value: string } }) => setDraft({ text: e.target.value, base: value }),
+    onBlur: () => void commit(),
     onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
       if (isComposing(e)) return;
       if (e.key === "Enter" && !(multiline && !(e.ctrlKey || e.metaKey))) {

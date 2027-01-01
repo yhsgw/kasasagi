@@ -1,5 +1,5 @@
 // 入力欄に打った、まだ確定していない文字を、項目ごとに持つ。
-// 欄の部品に持たせると、行が増減して同じ欄が別の項目のものになったときに、文字が隣の項目に移ってしまう。
+// 欄の部品に持たせないのは、空の行がカラムになったときに引き継ぐためと、開き直したときにまとめて捨てるため。
 import { useLayoutEffect, useSyncExternalStore } from "react";
 import type { Text } from "../i18n/message.ts";
 
@@ -14,8 +14,8 @@ type Drafts = ReadonlyMap<string, Draft>;
 
 /** 変えるたびに作り直すので、ある時点のものを持っておける */
 let drafts: Drafts = new Map();
-/** 項目ごとの、その項目を見せている欄の数 */
-const shown = new Map<string, number>();
+/** 画面に欄のある項目 */
+const shown = new Set<string>();
 const listeners = new Set<() => void>();
 
 function subscribe(listener: () => void): () => void {
@@ -45,12 +45,10 @@ export function rebaseDraft(item: string, base: string): void {
 }
 
 function show(item: string): () => void {
-  shown.set(item, (shown.get(item) ?? 0) + 1);
+  shown.add(item);
   return () => {
-    const rest = (shown.get(item) ?? 0) - 1;
-    if (rest > 0) shown.set(item, rest);
-    else shown.delete(item);
-    // 行がずれて、同じ項目が別の欄に移っただけなら残す。描き終えても、どの欄にもなければ捨てる
+    shown.delete(item);
+    // 欄を作り直しただけなら残す。描き終えても、欄がなければ捨てる
     queueMicrotask(() => {
       if (!shown.has(item)) putDraft(item, undefined);
     });

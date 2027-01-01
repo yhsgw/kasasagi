@@ -16,7 +16,7 @@ import { message } from "../../i18n/message.ts";
 import { rebaseDraft } from "../drafts.ts";
 import { placeBelow, renewAbove } from "../insert-place.ts";
 import { columnItem } from "../row-items.ts";
-import { useLostRow } from "../rows.ts";
+import { BLANK, useLostRow } from "../rows.ts";
 import { useText } from "../text.tsx";
 import type { Editing } from "../useDocument.ts";
 import { isComposing, NotNullBox, optional, TextField } from "./fields.tsx";
@@ -72,7 +72,7 @@ export function ColumnsEditor(
   }
   rows.push({ at: count });
   const last = rows.length - 1;
-  useLostRow(body);
+  useLostRow(body, BLANK);
 
   useLayoutEffect(() => {
     if (!target) return;

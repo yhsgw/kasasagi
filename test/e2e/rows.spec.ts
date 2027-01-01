@@ -191,3 +191,118 @@ test.describe("行が動いても、続けて操作できる", () => {
     await expect.poll(() => names(page)).toBe("a,d,b,c");
   });
 });
+
+test.describe("ほかの表でも、打った文字は同じ項目に入る", () => {
+  const money = { type: "numeric(12,0)" };
+  const begin = async (workspace: Workspace) => {
+    await workspace.open(
+      serializeModel({
+        ...parseModel(exampleText),
+        domains: ["d1", "d2", "d3"].map((name) => ({ name, ...money })),
+        tables: [
+          {
+            name: "t",
+            columns: [{ name: "a", type: "text" }],
+            uniques: ["k1", "k2", "k3"].map((name) => ({ name, columns: ["a"] })),
+            indexes: ["x1", "x2", "x3"].map((name) => ({ name, columns: [{ name: "a" }] })),
+          },
+        ],
+        views: [{ name: "v", sql: ["SELECT 1"], columns: ["a", "b", "c"].map((name) => ({ name })) }],
+        relations: [],
+        layout: { t: { x: 80, y: 80 }, v: { x: 80, y: 400 } },
+      }),
+    );
+  };
+  const openKeys = async (workspace: Workspace) => {
+    await begin(workspace);
+    await workspace.table("t").click({ position: { x: 40, y: 10 } });
+    await workspace.page.getByRole("tab", { name: "ユニーク制約・インデックス" }).click();
+  };
+  const openView = async (workspace: Workspace) => {
+    await begin(workspace);
+    await workspace.page.getByRole("navigation").getByRole("button", { name: "v", exact: true }).click();
+  };
+  const saved = async (workspace: Workspace) => {
+    if (await button(workspace.page, "保存").isEnabled()) await workspace.save();
+    const model = parseModel(await workspace.read());
+    const join = (list: readonly { name: string }[] | undefined) => list?.map((x) => x.name).join();
+    return {
+      uniques: join(model.tables[0]?.uniques),
+      indexes: join(model.tables[0]?.indexes),
+      view: join(model.views[0]?.columns),
+    };
+  };
+  const type = async (page: Page, text: string) => {
+    await page.keyboard.press("End");
+    await page.keyboard.type(text);
+    await page.keyboard.press("Enter");
+  };
+
+  for (const [title, kind, names, expected] of [
+    ["ユニーク制約", "uniques", ["k1", "k2", "k3"], "k1,k2x,k3"],
+    ["インデックス", "indexes", ["x1", "x2", "x3"], "x1,x2x,x3"],
+  ] as const) {
+    test(`${title}: 上の行の削除を、別の行の欄で元に戻す`, async ({ workspace, page }) => {
+      await openKeys(workspace);
+      await button(page, `${names[0]} を削除`).click();
+      await field(page, `${title} ${names[1]} の名前`).click();
+      await page.keyboard.press(UNDO);
+      await expect(field(page, `${title} ${names[0]} の名前`)).toBeVisible();
+      await type(page, "x");
+      expect((await saved(workspace))[kind]).toBe(expected);
+    });
+
+    test(`${title}: 行が消えたら、追加のボタンへ移る。「削除」は続けて押せる`, async ({
+      workspace,
+      page,
+    }) => {
+      await openKeys(workspace);
+      await button(page, `${names[1]} を削除`).click();
+      await button(page, "元に戻す").first().click();
+      await field(page, `${title} ${names[1]} の名前`).click();
+      await page.keyboard.press(REDO);
+      await expect(field(page, `${title} ${names[1]} の名前`)).toHaveCount(0);
+      await expect(button(page, `${title}を追加`)).toBeFocused();
+      await button(page, `${names[0]} を削除`).press("Enter");
+      await expect(button(page, `${names[2]} を削除`)).toBeFocused();
+    });
+  }
+
+  test("ビューのカラム: 上の行の削除を、別の行と空の行の欄で元に戻す", async ({ workspace, page }) => {
+    await openView(workspace);
+    await button(page, "a の行を削除").click();
+    await field(page, "b の物理名").click();
+    await page.keyboard.press(UNDO);
+    await expect.poll(() => names(page)).toBe("a,b,c");
+    await type(page, "x");
+    await expect.poll(() => names(page)).toBe("a,bx,c");
+    await button(page, "a の行を削除").click();
+    await field(page, "新しいカラムの物理名").click();
+    await page.keyboard.press(UNDO);
+    await expect.poll(() => names(page)).toBe("a,bx,c");
+    await type(page, "n");
+    await expect(field(page, "新しいカラムの物理名")).toBeFocused();
+    expect((await saved(workspace)).view).toBe("a,bx,c,n");
+  });
+
+  test("ビューのカラム: 行が消えたら、空の行へ移る。「削除」は続けて押せる", async ({ workspace, page }) => {
+    await openView(workspace);
+    await button(page, "b の行を削除").click();
+    await button(page, "元に戻す").first().click();
+    await field(page, "b の論理名").click();
+    await page.keyboard.press(REDO);
+    await expect.poll(() => names(page)).toBe("a,c");
+    await expect(field(page, "新しいカラムの物理名")).toBeFocused();
+    await button(page, "a の行を削除").press("Enter");
+    await expect(button(page, "c の行を削除")).toBeFocused();
+  });
+
+  test("型ドメイン: 「削除」を続けて押せる", async ({ workspace, page }) => {
+    await begin(workspace);
+    await button(page, "モデルの設定").click();
+    await button(page, "型ドメイン d1 を削除").press("Enter");
+    await expect(button(page, "型ドメイン d2 を削除")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(button(page, "型ドメイン d3 を削除")).toBeFocused();
+  });
+});
