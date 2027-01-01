@@ -79,6 +79,9 @@ export const en: Texts = {
   "outside.moved": "Moved in the diagram: {what}",
   "outside.unsaved":
     "The file was changed elsewhere. You have unsaved edits, so the diagram doesn't show those changes.",
+  "outside.undoneEdits":
+    "The file was changed elsewhere. Updating the diagram would clear the edits you can still redo, so it hasn't been updated yet.",
+  "outside.accept": "Update the diagram",
   "outside.waiting":
     "The file was changed elsewhere. The diagram will update once you finish what you're doing.",
   "outside.database":

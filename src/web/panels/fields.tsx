@@ -74,6 +74,10 @@ export function TextField(props: TextFieldProps) {
     onFocus: () => {
       entered.current ??= item;
     },
+    onPointerDown: (e: { target: EventTarget }) => {
+      // すでにフォーカスがあると onFocus は届かない。押したのなら、今の項目の欄として入ったことにする
+      if (document.activeElement === e.target) entered.current = item;
+    },
     onChange: (e: { target: { value: string } }) => {
       entered.current = item;
       setDraft({ text: e.target.value, base: value });

@@ -850,7 +850,10 @@ test.describe("入力や操作の途中では反映せず、終わってから�
 });
 
 test.describe("保存していない編集があるとき", () => {
-  test("反映せずに知らせ、違いを見て選べる。元に戻せば反映する", async ({ workspace, page }) => {
+  test("反映せずに知らせ、違いを見て選べる。元に戻しても、やり直せる間は反映しない", async ({
+    workspace,
+    page,
+  }) => {
     await openOrders(workspace, page);
     await field(page, "テーブルの論理名").fill("こちらの編集");
     await page.keyboard.press("Enter");
@@ -871,8 +874,24 @@ test.describe("保存していない編集があるとき", () => {
     await page.keyboard.press("Escape");
 
     await button(page, "元に戻す").click();
-    await expect(workspace.table("orders")).toContainText("受注");
+    await expect(bar(page)).toContainText("反映すると「やり直す」が使えなくなる");
     await expect(status(page)).toHaveText("保存済み");
+    await asked(page, 2);
+    await expect(workspace.table("orders")).toContainText("注文");
+    await expect(workspace.table("customers")).toContainText("メールアドレス");
+    await button(page, "やり直す").click();
+    await expect(workspace.table("orders")).toContainText("こちらの編集");
+    await expect(bar(page)).toContainText("保存していない編集があるので");
+
+    // 戻して反映を選べば、ほかの変更が入り、そこからは、選ばなくても反映する
+    await button(page, "元に戻す").click();
+    await button(bar(page), "図に反映する").click();
+    await expect(workspace.table("orders")).toContainText("受注");
+    await expect(workspace.table("customers")).toContainText("連絡先");
+    await expect(button(page, "やり直す")).toBeDisabled();
+    await expect(status(page)).toHaveText("保存済み");
+    await writeFile(workspace.path, CHANGED.replace("連絡先", "次の変更"));
+    await expect(workspace.table("customers")).toContainText("次の変更", PATIENT);
   });
 
   test("読み込み直すか上書きすると、知らせは消える", async ({ workspace, page }) => {

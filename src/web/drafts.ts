@@ -33,6 +33,11 @@ export function putDraft(item: string, draft: Draft | undefined): void {
   for (const listener of listeners) listener();
 }
 
+/** 打ちかけの文字を、すべて捨てる */
+export function discardDrafts(): void {
+  for (const item of drafts.keys()) putDraft(item, undefined);
+}
+
 /** 空の行が項目になって、値が変わったときに、残っている文字をその値から打ち始めたものとして残す */
 export function rebaseDraft(item: string, base: string): void {
   const draft = drafts.get(item);

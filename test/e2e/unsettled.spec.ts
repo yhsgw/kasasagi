@@ -25,13 +25,18 @@ async function reject(page: Page, label: string, value: string): Promise<void> {
   await page.keyboard.press("Tab");
   await expect(rejected(page)).toHaveCount(count + 1);
 }
-/** 保存でき、そのあとにほかで変わったファイルも反映される */
-async function savesAndReflects(workspace: Workspace, page: Page): Promise<void> {
+/** 保存でき、そのあとにほかで変わったファイルも反映される。canRedo なら、反映を選べば、待たされずに反映される */
+async function savesAndReflects(workspace: Workspace, page: Page, canRedo = false): Promise<void> {
   await expect(rejected(page)).toHaveCount(0);
   await save(page);
   await expect(notice(page)).toContainText("保存しました");
   await expect(status(page)).toHaveText("保存済み");
   await writeFile(workspace.path, (await workspace.read()).replace("合計金額", "ほかの人の金額"));
+  if (canRedo) {
+    await bar(page).getByRole("button", { name: "図に反映する" }).click({ timeout: 15_000 });
+    // 断られた文字が残っていれば、ここで「入力や操作が終わると、図に反映します」に変わり、反映されない
+    await expect(bar(page)).toContainText("図に反映しました");
+  }
   await expect(workspace.table("orders")).toContainText("ほかの人の金額", { timeout: 15_000 });
   await expect(status(page)).toHaveText("保存済み");
 }
@@ -93,7 +98,7 @@ test.describe("断られた文字の欄がなくなったら、保存でき、�
     await reject(page, "mail の物理名", "id");
     await button(page, "元に戻す").click();
     await expect(field(page, "email の物理名")).toHaveValue("email");
-    await savesAndReflects(workspace, page);
+    await savesAndReflects(workspace, page, true);
   });
 });
 
@@ -605,6 +610,28 @@ test.describe("欄が別の項目のものに変わっても、そこに残っ�
     });
   }
 
+  for (const leave of ["Enter", "Tab"]) {
+    test(`元に戻したあとで、フォーカスのあるその欄を押して ${leave} を押すと、確定する`, async ({
+      workspace,
+      page,
+    }) => {
+      await begin(workspace);
+      await button(page, "b の行を上へ").click();
+      await name(page, "b").focus();
+      await page.keyboard.press("ControlOrMeta+z");
+      await expect.poll(() => names(page)).toBe("a,b,d");
+      await expect(name(page, "a")).toBeFocused();
+      // 押すまでは、確定しない
+      await page.keyboard.press("Enter");
+      await expect(name(page, "a")).toBeFocused();
+      expect(await names(page)).toBe("a,b,d");
+      await name(page, "a").click();
+      await page.keyboard.press(leave);
+      await expect.poll(() => names(page)).toBe("c,b,d");
+      await expect(rejected(page)).toHaveCount(0);
+    });
+  }
+
   test("元に戻したあとで、別の窓に移って戻る", async ({ workspace, page }) => {
     await begin(workspace);
     await button(page, "b の行を上へ").click();
@@ -850,6 +877,73 @@ test("差し込んだ行があっても、Alt+↑ と Alt+↓ で、フォーカ
   await page.keyboard.press("Tab");
   await expect(only).toHaveValue("備考");
   expect(await names()).toBe("only");
+});
+
+for (const [title, press] of [
+  ["上書きのボタン", (page: Page) => button(page, "こちらの内容で上書きする").click()],
+  ["Ctrl+S", save],
+] as const) {
+  test(`断られた文字が残っているとき、衝突の画面で${title}を押すと、上書きせずに、画面を閉じてその欄に戻る`, async ({
+    workspace,
+    page,
+  }) => {
+    test.slow();
+    await workspace.open(exampleText);
+    await select(workspace, "orders");
+    await field(page, "テーブルの論理名").fill("受注");
+    await page.keyboard.press("Enter");
+    await reject(page, "id の物理名", "total");
+    const theirs = exampleText.replace("メールアドレス", "ほかの人の変更");
+    await writeFile(workspace.path, theirs);
+    await bar(page).getByRole("button", { name: "違いを見る…" }).click({ timeout: 15_000 });
+    await expect(button(page, "こちらの内容で上書きする")).toBeEnabled();
+    await press(page);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(notice(page)).toContainText("保存していません。カラム「total」は、すでにあります");
+    await expect(field(page, "id の物理名")).toBeFocused();
+    await expect(field(page, "id の物理名")).toHaveValue("total");
+    expect(await workspace.read()).toBe(theirs);
+    // 直せば、上書きできる
+    await page.keyboard.press("Escape");
+    await expect(rejected(page)).toHaveCount(0);
+    await bar(page).getByRole("button", { name: "違いを見る…" }).click();
+    await button(page, "こちらの内容で上書きする").click();
+    await expect(status(page)).toHaveText("保存済み");
+    expect(await workspace.read()).toContain("受注");
+  });
+}
+
+test("こちらの編集を捨てて読み込み直したら、断られた文字はどの欄にも残らず、次の変更も反映する", async ({
+  workspace,
+  page,
+}) => {
+  test.slow();
+  await workspace.open(exampleText);
+  await select(workspace, "customers");
+  await field(page, "テーブルの論理名").fill("取引先");
+  await page.keyboard.press("Tab");
+  await reject(page, "テーブルの物理名", "orders");
+  await reject(page, "テーブルの論理名", "前後に空白 ");
+  await reject(page, "新しいカラムの物理名", "id");
+  await reject(page, "email の物理名", "id");
+  await button(page, "id の行の下に差し込む").click();
+  await page.keyboard.type("email");
+  await page.keyboard.press("Tab");
+  await expect(rejected(page)).toHaveCount(5);
+  const theirs = exampleText.replace("メールアドレス", "連絡先");
+  await writeFile(workspace.path, theirs);
+  await bar(page).getByRole("button", { name: "違いを見る…" }).click({ timeout: 15_000 });
+  await button(page, "こちらの編集を捨てて、読み込み直す").click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(field(page, "email の論理名")).toHaveValue("連絡先");
+  await expect(rejected(page)).toHaveCount(0);
+  await expect(field(page, "テーブルの物理名")).toHaveValue("customers");
+  await expect(field(page, "テーブルの論理名")).toHaveValue("顧客");
+  await writeFile(workspace.path, theirs.replace("連絡先", "次の変更"));
+  await expect(field(page, "email の論理名")).toHaveValue("次の変更", { timeout: 15_000 });
+  await field(page, "テーブルのコメント").fill("説明");
+  await save(page);
+  await expect(status(page)).toHaveText("保存済み");
 });
 
 test("断られた文字が残っているときは、別の DB の下書きも保存せず、その欄に戻る", async ({

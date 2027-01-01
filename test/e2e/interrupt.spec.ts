@@ -2,14 +2,12 @@
 // 編集、ほかの人の変更、見ていない内容を、黙って失ったり、上書きしたりしないことを確かめる。
 //
 // 順番は時間で待たずに作る。要求は holdLater で止め、放したあとは、画面が描き終えるまで待つ。
-// test.fail() は、まだそう動かないことの印。準備の失敗まで「失敗するはず」に数えないよう、確かめる直前に置く。
-// そう動くように直したら、印だけを外す。
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { parseModel, serializeModel } from "../../src/core/file.ts";
 import { type Database, emptyModel, type Model } from "../../src/core/model.ts";
-import { API, exampleText, expect, holdLater, test, type Workspace } from "./fixture.ts";
+import { API, exampleText, expect, holdLater, interceptLater, test, type Workspace } from "./fixture.ts";
 
 const button = (page: Page | Locator, name: string) => page.getByRole("button", { name, exact: true });
 const field = (page: Page, name: string) => page.getByLabel(name, { exact: true });
@@ -778,21 +776,71 @@ test.describe("SELECT 文から読み取ったカラムを確かめていると�
   const OLD = { sql: model.views[0]?.sql, columns: model.views[0]?.columns };
   const NEW = { sql: ["SELECT 1 AS b"], columns: [{ name: "b" }] };
 
-  test("途中で元に戻しても、戻した SELECT 文に、前に読み取ったカラムを入れない", async ({
+  test("確認の画面が開いている間は、Ctrl+Z もやり直しも図に効かず、閉じれば効く", async ({
     workspace,
     page,
   }) => {
     const accept = await readColumns(workspace);
+    const dialog = page.getByRole("dialog");
+    await expect(accept).toBeFocused();
     await page.keyboard.press("ControlOrMeta+z");
+    // 画面の中の何もない所を押して、フォーカスが欄にもボタンにもないとき
+    await dialog.getByRole("heading").click();
+    await page.keyboard.press("ControlOrMeta+z");
+    await page.keyboard.press("Delete");
     await workspace.settled();
-    // 確認の画面が閉じても、元に戻す操作を受け付けなくてもよい。文とカラムがそろっていればよい
-    if (await accept.isVisible()) await accept.click();
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-    const view = await savedView(workspace);
-    test.fail();
-    expect([OLD, NEW]).toContainEqual(view);
-    while (await undo(page).isEnabled()) await undo(page).click();
+    await expect(accept).toBeVisible();
+    await accept.click();
+    await expect(dialog).toHaveCount(0);
+    expect(await savedView(workspace)).toEqual(NEW);
+
+    // 閉じれば、どちらも効く。やり直せる所で開いたときも、画面の中からはやり直せない
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(field(page, "b の物理名")).toHaveCount(0);
+    await button(page, "SELECT 文から読み取る").click();
+    await expect(accept).toBeVisible();
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    await page.keyboard.press("ControlOrMeta+y");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(field(page, "a の物理名")).toBeVisible();
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    await expect(field(page, "b の物理名")).toBeVisible();
+    await page.keyboard.press("ControlOrMeta+z");
+    await page.keyboard.press("ControlOrMeta+z");
     expect(await savedView(workspace)).toEqual(OLD);
+  });
+
+  test("確認の画面が開いている間も、ブラウザの「戻る」などのキーは起こさない", async ({
+    workspace,
+    page,
+  }) => {
+    await readColumns(workspace);
+    await page.evaluate(() => {
+      const passed: string[] = [];
+      Object.assign(window, { passed });
+      window.addEventListener("keydown", (e) => {
+        if (!e.defaultPrevented && !["Alt", "Control", "Meta"].includes(e.key)) passed.push(e.key);
+      });
+    });
+    for (const key of ["Alt+ArrowLeft", "Alt+ArrowRight", "Control+k"]) await page.keyboard.press(key);
+    expect(await page.evaluate(() => (window as unknown as { passed: string[] }).passed)).toEqual([]);
+    await expect(page.getByRole("dialog")).toHaveCount(1);
+  });
+
+  test("確認の画面の名前の欄では、Ctrl+Z とやり直しが、打った文字だけに効く", async ({ workspace, page }) => {
+    await readColumns(workspace);
+    const name = page.getByRole("dialog").getByRole("textbox");
+    await name.press("End");
+    await page.keyboard.type("_id");
+    await expect(name).toHaveValue("b_id");
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(name).toHaveValue("b");
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    await expect(name).toHaveValue("b_id");
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(await savedView(workspace)).toEqual({ sql: NEW.sql, columns: [{ name: "b_id" }] });
   });
 
   test("入れたカラムは、消えた説明も含めて、1 回で元に戻せる", async ({ workspace, page }) => {
@@ -888,6 +936,9 @@ test("新しく作る画面を閉じたあとに開いた別の画面は、作�
   await expect(search.getByRole("combobox")).toHaveValue("customers");
 });
 
+/** やり直せる編集があるので反映していない、という知らせ */
+const UNDONE = "反映すると「やり直す」が使えなくなるので、図には反映していません";
+
 test.describe("元に戻している途中に、ほかの変更が届いたとき", () => {
   /** 2 つ編集し、ほかの変更を待たせて、times 回だけ元に戻す。その間、画面は版をたずねない */
   async function undoWhileWaiting(workspace: Workspace, times: number): Promise<void> {
@@ -926,10 +977,9 @@ test.describe("元に戻している途中に、ほかの変更が届いたと�
     page,
   }) => {
     await undoWhileWaiting(workspace, 2);
-    test.fail();
     expect(await redo(page).isEnabled()).toBe(true);
     await expect(workspace.table("customers")).toContainText("メールアドレス");
-    await expect(bar(page)).toBeVisible();
+    await expect(bar(page)).toContainText(UNDONE);
     await canRedo(workspace, 2);
   });
 
@@ -937,5 +987,356 @@ test.describe("元に戻している途中に、ほかの変更が届いたと�
     await undoWhileWaiting(workspace, 1);
     expect(await redo(page).isEnabled()).toBe(true);
     await canRedo(workspace, 1);
+  });
+});
+
+test.describe("やり直せる編集だけがあって、ほかで変更されたとき", () => {
+  const accept = (page: Page) => button(bar(page), "図に反映する");
+  const customers = (workspace: Workspace) => workspace.table("customers");
+  /** 1 つ編集して、元に戻す。保存するものはなく、やり直せる */
+  async function undoEdit(workspace: Workspace): Promise<void> {
+    const { page } = workspace;
+    await editOrders(workspace);
+    await undo(page).click();
+    await expect(status(page)).toHaveText("保存済み");
+    await expect(redo(page)).toBeEnabled();
+  }
+  async function notReflected(workspace: Workspace): Promise<void> {
+    await expect(customers(workspace)).toContainText("メールアドレス");
+    await expect(redo(workspace.page)).toBeEnabled();
+  }
+  async function reflected(workspace: Workspace): Promise<void> {
+    const { page } = workspace;
+    await expect(customers(workspace)).toContainText("連絡先", PATIENT);
+    await expect(bar(page)).toContainText("図に反映しました");
+    await expect(redo(page)).toBeDisabled();
+    await expect(status(page)).toHaveText("保存済み");
+  }
+  /** 使えない名前を打って、欄に残す。編集にはならないので、やり直しの先は残る */
+  async function reject(page: Page): Promise<void> {
+    await field(page, "id の物理名").fill("total");
+    await page.keyboard.press("Tab");
+    await expect(page.locator("[data-rejected]")).toHaveCount(1);
+  }
+
+  for (const [title, at] of [
+    ["たずねる前に", "request"],
+    ["変わる前の版を答えている途中に", "answer"],
+  ] as const) {
+    test(`知らせが出る前の、${title} Ctrl+S を押しても、どちらを残すかは尋ねず、すぐに知らせる`, async ({
+      workspace,
+      page,
+    }) => {
+      const asking = await holdLater(workspace, "GET", API.revision);
+      await workspace.open(exampleText);
+      await undoEdit(workspace);
+      asking.start(at);
+      await asking.caught(PATIENT);
+      await writeFile(workspace.path, THEIRS);
+      await page.keyboard.press("ControlOrMeta+s");
+      await expect(bar(page)).toContainText(UNDONE);
+      await workspace.settled();
+      expect(await conflict(page).count()).toBe(0);
+      expect(await notice(page).filter({ hasText: "保存" }).count()).toBe(0);
+      const answer = page.waitForResponse(API.revision);
+      await asking.release();
+      await (await answer).finished();
+      await workspace.settled();
+      // 前の答えが届いても、知らせは消えない
+      expect(await bar(page).count()).toBe(1);
+
+      // 知らせが出ているときも同じ
+      await page.keyboard.press("ControlOrMeta+s");
+      await workspace.settled();
+      expect(await conflict(page).count()).toBe(0);
+      await expect(bar(page)).toContainText(UNDONE);
+      await notReflected(workspace);
+      expect(await workspace.read()).toBe(THEIRS);
+      await redo(page).click();
+      await expect(workspace.table("orders")).toContainText("受注");
+    });
+  }
+
+  test("図の配置だけが未保存で残っていれば、Ctrl+S で、今までどおりどちらを残すかを尋ねる", async ({
+    workspace,
+    page,
+  }) => {
+    await workspace.open(exampleText);
+    await expect(customers(workspace)).toBeVisible();
+    await workspace.drag("customers", 0, 40);
+    await workspace.drag("customers", 0, 40);
+    await undo(page).click();
+    await expect(status(page)).toHaveText("未保存の変更あり");
+    await writeFile(workspace.path, THEIRS);
+    await expect(bar(page)).toContainText(UNDONE, PATIENT);
+    await page.keyboard.press("ControlOrMeta+s");
+    await expect(conflict(page)).toBeVisible();
+    expect(await workspace.read()).toBe(THEIRS);
+
+    // 反映を選べば、動かした位置は残る
+    await page.keyboard.press("Escape");
+    await accept(page).click();
+    await expect(customers(workspace)).toContainText("連絡先", PATIENT);
+    await expect(status(page)).toHaveText("未保存の変更あり");
+  });
+
+  test("保存を断られてから調べる間にやり直したら、どちらを残すかを尋ねる", async ({ workspace, page }) => {
+    const reading = await holdLater(workspace, "GET", API.model);
+    const asking = await holdLater(workspace, "GET", API.revision);
+    await workspace.open(exampleText);
+    await undoEdit(workspace);
+    asking.start("request");
+    await asking.caught(PATIENT);
+    await writeFile(workspace.path, THEIRS);
+    reading.start("answer");
+    await page.keyboard.press("ControlOrMeta+s");
+    await reading.caught(PATIENT);
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    await expect(workspace.table("orders")).toContainText("受注");
+    await reading.release();
+    await expect(conflict(page)).toBeVisible();
+    await asking.release();
+    expect(await workspace.read()).toBe(THEIRS);
+  });
+
+  test("ほかの変更がなければ、Ctrl+S で、今までどおり保存する", async ({ workspace, page }) => {
+    await workspace.open(exampleText);
+    await undoEdit(workspace);
+    await page.keyboard.press("ControlOrMeta+s");
+    await expect(notice(page)).toContainText("保存しました");
+    await expect(redo(page)).toBeEnabled();
+  });
+
+  const MYSQL = exampleText
+    .replace('"formatVersion": 1', '"formatVersion": 2')
+    .replace('"postgresql"', '"mysql"')
+    .replace(/^ {2}"schema".*\n/m, "")
+    .replaceAll("timestamptz", "datetime")
+    .replace(', "default": "now()"', "")
+    .replaceAll(', "identity": "always"', "");
+  const others: [string, string | undefined][] = [
+    ["DB の種類が変わった", MYSQL],
+    ["読めなくなった", "{"],
+    ["なくなった", undefined],
+  ];
+  for (const [title, content] of others) {
+    test(`ファイルの${title}ときは、Ctrl+S で、今までどおりどちらを残すかを尋ねる`, async ({
+      workspace,
+      page,
+    }) => {
+      await workspace.open(exampleText);
+      await undoEdit(workspace);
+      if (content === undefined) await rm(workspace.path);
+      else await writeFile(workspace.path, content);
+      await page.keyboard.press("ControlOrMeta+s");
+      await expect(conflict(page)).toBeVisible();
+      await expect(notice(page).filter({ hasText: "保存しました" })).toHaveCount(0);
+      if (content !== undefined) expect(await workspace.read()).toBe(content);
+    });
+  }
+
+  for (const at of ["request", "answer"] as const) {
+    test(`たずねている途中(${at})に「図に反映する」を押しても、押したことが分かり、答えが届いたら反映する`, async ({
+      workspace,
+      page,
+    }) => {
+      const asking = await holdLater(workspace, "GET", API.revision);
+      await workspace.open(exampleText);
+      await undoEdit(workspace);
+      await writeFile(workspace.path, THEIRS);
+      await expect(bar(page)).toContainText(UNDONE, PATIENT);
+      await expect(accept(page)).toBeEnabled();
+      asking.start(at);
+      await asking.caught(PATIENT);
+      await accept(page).click();
+      await expect(accept(page)).toBeDisabled();
+      await expect(accept(page)).toBeFocused();
+      await notReflected(workspace);
+      await asking.release();
+      await reflected(workspace);
+    });
+  }
+
+  test("断られた文字が残っているときに反映を選ぶと、待っていることを知らせ、なくなれば反映する", async ({
+    workspace,
+    page,
+  }) => {
+    await workspace.open(exampleText);
+    await undoEdit(workspace);
+    await reject(page);
+    await writeFile(workspace.path, THEIRS);
+    await accept(page).click(PATIENT);
+    await expect(bar(page)).toContainText("入力や操作が終わると、図に反映します");
+    // 押したボタンは、押せない形で残る。フォーカスは失われない
+    // 待つ間に画面が何度かたずねても、変わらない
+    for (let i = 0; i < 6; i++) await page.waitForResponse(API.revision, PATIENT);
+    await workspace.settled();
+    await expect(accept(page)).toBeDisabled();
+    await expect(accept(page)).toBeFocused();
+    // 待っている間に保存しようとしても、断られた文字の欄に戻るだけで、選んだことは残る
+    await page.keyboard.press("ControlOrMeta+s");
+    await expect(notice(page)).toContainText("保存していません。カラム「total」は、すでにあります");
+    await expect(bar(page)).toContainText("入力や操作が終わると、図に反映します");
+    await notReflected(workspace);
+    await expect(field(page, "id の物理名")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await reflected(workspace);
+  });
+
+  test("打ちかけのまま反映を選ぶと、打った文字が編集になり、反映せずに、そのことを知らせる", async ({
+    workspace,
+    page,
+  }) => {
+    await workspace.open(exampleText);
+    await undoEdit(workspace);
+    await writeFile(workspace.path, THEIRS);
+    await expect(bar(page)).toContainText(UNDONE, PATIENT);
+    await field(page, "テーブルの論理名").fill("打ちかけ");
+    await accept(page).click();
+    await expect(bar(page)).toContainText("保存していない編集があるので");
+    await expect(workspace.table("orders")).toContainText("打ちかけ");
+    await expect(customers(workspace)).toContainText("メールアドレス");
+  });
+
+  test("反映を選んでも、反映する前にやり直しの先が変わったら、また尋ねる", async ({ workspace, page }) => {
+    const asking = await holdLater(workspace, "GET", API.revision);
+    await workspace.open(exampleText);
+    await undoEdit(workspace);
+    await writeFile(workspace.path, THEIRS);
+    await expect(bar(page)).toContainText(UNDONE, PATIENT);
+    asking.start("request");
+    await asking.caught(PATIENT);
+    await accept(page).click();
+    await expect(accept(page)).toBeDisabled();
+    // 選んだあとで、やり直して別の編集をし、それを戻す。やり直しの先は、選んだときとは違う編集になる
+    await redo(page).click();
+    await editOrders(workspace, "選んだあとの編集");
+    await undo(page).click();
+    await undo(page).click();
+    await expect(status(page)).toHaveText("保存済み");
+    await asking.release();
+    await expect(accept(page)).toBeEnabled(PATIENT);
+    await expect(bar(page)).toContainText(UNDONE);
+    await notReflected(workspace);
+    await redo(page).click();
+    await redo(page).click();
+    await expect(workspace.table("orders")).toContainText("選んだあとの編集");
+    await undo(page).click();
+    await undo(page).click();
+    await accept(page).click();
+    await reflected(workspace);
+  });
+
+  test("反映を選んでも、反映する前にファイルが元に戻ったら、次に変わったときに、また尋ねる", async ({
+    workspace,
+    page,
+  }) => {
+    await workspace.open(exampleText);
+    await undoEdit(workspace);
+    await reject(page);
+    await writeFile(workspace.path, THEIRS);
+    await accept(page).click(PATIENT);
+    await expect(bar(page)).toContainText("入力や操作が終わると、図に反映します");
+    await writeFile(workspace.path, exampleText);
+    await expect(bar(page)).toHaveCount(0, PATIENT);
+    await field(page, "id の物理名").press("Escape");
+    await writeFile(workspace.path, THEIRS_LATER);
+    await expect(bar(page)).toContainText(UNDONE, PATIENT);
+    await expect(accept(page)).toBeEnabled();
+    await notReflected(workspace);
+  });
+
+  test("反映しても「やり直す」が使えるままの変更は、知らせずに受け入れる", async ({ workspace, page }) => {
+    await workspace.open(exampleText);
+    await undoEdit(workspace);
+    // 中身は同じで、書き方だけが違う
+    await writeFile(workspace.path, `${exampleText}\n`);
+    const read = page.waitForResponse(
+      (r) => API.model.test(r.url()) && r.request().method() === "GET",
+      PATIENT,
+    );
+    await (await read).finished();
+    await page.waitForResponse(API.revision, PATIENT);
+    await workspace.settled();
+    expect(await bar(page).count()).toBe(0);
+    await expect(redo(page)).toBeEnabled();
+    // 版は合っているので、そのまま保存できる
+    await redo(page).click();
+    await page.keyboard.press("ControlOrMeta+s");
+    await expect(notice(page)).toContainText("保存しました");
+    expect(await workspace.read()).toContain("受注");
+  });
+
+  test("反映を選んだとき、答えを得られなければ、理由を伝え、また選べるようにする", async ({
+    workspace,
+    page,
+  }) => {
+    await workspace.open(exampleText);
+    await undoEdit(workspace);
+    await writeFile(workspace.path, THEIRS);
+    await expect(bar(page)).toContainText(UNDONE, PATIENT);
+    await workspace.closed();
+    await accept(page).click();
+    await expect(notice(page)).toContainText("kasasagi につながりません");
+    await expect(accept(page)).toBeEnabled();
+    await notReflected(workspace);
+    // 起動し直すと、前の token は使えない
+    const url = await workspace.restart();
+    await accept(page).press("Enter");
+    await expect(notice(page)).toContainText("起動し直");
+    await expect(accept(page)).toBeEnabled();
+    await notReflected(workspace);
+    // 新しい URL で開いたタブがあれば、選ぶだけで反映する
+    const fresh = await page.context().newPage();
+    await fresh.goto(url);
+    await expect(fresh.locator('.react-flow__node[data-id="orders"]')).toBeVisible();
+    await page.bringToFront();
+    await accept(page).press("Enter");
+    await reflected(workspace);
+    await expect(notice(page)).toHaveCount(0);
+  });
+
+  test("反映を選んだあとにやり直したら、答えを得られなかったことは、あとから知らせない", async ({
+    workspace,
+    page,
+  }) => {
+    const reading = await interceptLater(page, "GET", API.model);
+    const asking = await holdLater(workspace, "GET", API.revision);
+    await workspace.open(exampleText);
+    await undoEdit(workspace);
+    await writeFile(workspace.path, THEIRS);
+    await expect(bar(page)).toContainText(UNDONE, PATIENT);
+    asking.start("request");
+    await asking.caught(PATIENT);
+    const freed = Promise.withResolvers<void>();
+    reading.start(async (route) => {
+      reading.stop();
+      await freed.promise;
+      await route.fulfill({ status: 400, json: { error: "読めない場所です" } });
+    });
+    await accept(page).click();
+    await reading.caught(PATIENT);
+    await redo(page).click();
+    const answer = page.waitForResponse(API.model);
+    freed.resolve();
+    await (await answer).finished();
+    await workspace.settled();
+    expect(await notice(page).filter({ hasText: "ファイルを開けませんでした" }).count()).toBe(0);
+    await expect(workspace.table("orders")).toContainText("受注");
+    await asking.release();
+  });
+
+  test("まだ保存していない新しいファイルなら、ほかで作られていたとき、Ctrl+S で、今までどおり尋ねる", async ({
+    workspace,
+    page,
+  }) => {
+    await workspace.open();
+    await button(page, "テーブルを追加").click();
+    await undo(page).click();
+    await expect(status(page)).toHaveText("新規(未保存)");
+    await writeFile(workspace.path, THEIRS);
+    await page.keyboard.press("ControlOrMeta+s");
+    await expect(conflict(page)).toBeVisible();
+    expect(await workspace.read()).toBe(THEIRS);
   });
 });

@@ -77,6 +77,9 @@ export const ja = {
   "outside.removed": "削除: {names}",
   "outside.moved": "図の位置: {what}",
   "outside.unsaved": "ファイルがほかで変更されました。保存していない編集があるので、図には反映していません。",
+  "outside.undoneEdits":
+    "ファイルがほかで変更されました。反映すると「やり直す」が使えなくなるので、図には反映していません。",
+  "outside.accept": "図に反映する",
   "outside.waiting": "ファイルがほかで変更されました。入力や操作が終わると、図に反映します。",
   "outside.database": "ファイルの DB の種類が変わりました。図には反映していません。",
   "outside.gone": "ファイルがなくなりました。この画面の内容は残っています。",
