@@ -13,6 +13,7 @@ import * as edit from "../../core/edit.ts";
 import { type Column, type Model, resolveType, type Table } from "../../core/model.ts";
 import { message } from "../../i18n/message.ts";
 import { rebaseDraft } from "../drafts.ts";
+import { type Known, keepAbove, placeBelow } from "../insert-place.ts";
 import { columnItem } from "../row-items.ts";
 import { useText } from "../text.tsx";
 import type { Editing } from "../useDocument.ts";
@@ -42,8 +43,11 @@ export function ColumnsEditor(
   // 日本語では、見出しだけで分かるので空にしてある
   const identityHint = t("term.identityHint") || undefined;
   const body = useRef<HTMLTableSectionElement>(null);
-  /** 途中に差し込む空の行の位置。末尾の空の行は、いつもある */
-  const [insertAt, setInsertAt] = useState<number>();
+  /**
+   * 途中に差し込む空の行。末尾の空の行は、いつもある。上にあったカラムで、場所を覚える。
+   * 数のときは、上に来るカラムの数。足したばかりのカラムは、次に描くときに分かる
+   */
+  const [inserting, setInserting] = useState<readonly Known[] | number>();
   /** 次に描いたあとで、フォーカスを移す先 */
   const [target, setTarget] = useState<{ row: number; cell: string }>();
   const [dragging, setDragging] = useState<string>();
@@ -56,15 +60,25 @@ export function ColumnsEditor(
 
   const count = table.columns.length;
   const rows: Row[] = table.columns.map((column, at) => ({ column, at }));
-  /** その位置のカラムがある行。差し込む行があれば、その下は 1 つずれる */
-  const rowAt = (at: number) => (insertAt !== undefined && at >= insertAt ? at + 1 : at);
-  // 下の行を削除して末尾に来ても、打った文字を失わないよう、取り消すまで残す。
-  // 位置も縮めておく。大きいままだと、末尾の空の行がカラムになったときに、その下へずれて、打っている欄が入れ替わる
-  if (insertAt !== undefined && insertAt > count) setInsertAt(count);
-  if (insertAt !== undefined) {
-    const at = Math.min(insertAt, count);
+  const known = table.columns.map(
+    ({ name }): Known => ({
+      item: columnItem(props.model, table.name, name),
+      name,
+    }),
+  );
+  const above =
+    typeof inserting === "number" ? known.slice(0, inserting) : inserting && keepAbove(inserting, known);
+  if (above !== inserting) setInserting(above);
+  // 下の行を削除して末尾に来ても、打った文字を失わないよう、取り消すまで残す
+  if (above) {
+    const at = placeBelow(above, known);
     rows.splice(at, 0, { at, inserted: true });
   }
+  /** カラムを from から to へ動かしたあとの行。差し込む行があれば、その下は 1 つずれる */
+  const rowAfterMove = (from: number, to: number) => {
+    const moved = known.toSpliced(from, 1).toSpliced(to, 0, known[from] as Known);
+    return above && to >= placeBelow(above, moved) ? to + 1 : to;
+  };
   rows.push({ at: count });
   const last = rows.length - 1;
   const itemOf = useItems(props.model, table);
@@ -92,13 +106,14 @@ export function ColumnsEditor(
     // 末尾の下は、いつもの空の行を使う
     if (at === count - 1) goToBlank();
     else {
-      setInsertAt(at + 1);
+      setInserting(at + 1);
       setTarget({ row: at + 1, cell: "name" });
     }
   };
   const closeInserted = (row: number) => {
-    setInsertAt(undefined);
-    setTarget({ row: row - 1, cell: "name" });
+    setInserting(undefined);
+    // 先頭なら、上の行はない。空の行が消えて、同じ所に来る行へ移る
+    setTarget({ row: Math.max(0, row - 1), cell: "name" });
   };
 
   /** 同じ列の、上か下の行へ移る。空の行では、先頭の列から始める */
@@ -143,7 +158,7 @@ export function ColumnsEditor(
             (m) => edit.moveColumn(m, table.name, column.name, step),
             `move ${table.name} ${column.name}`,
           );
-          if (cell !== undefined) setTarget({ row: rowAt(at + step), cell });
+          if (cell !== undefined) setTarget({ row: rowAfterMove(at, at + step), cell });
         }
       } else if (isInput && cell !== undefined && !e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
         // 打ちかけの型では、候補を選ぶために矢印キーをブラウザに任せる(上の unfinished の条件)
@@ -233,7 +248,7 @@ export function ColumnsEditor(
                 itemOf.added(row);
                 // 続きの空の行を出す。ほかの行を押して離れたときは、押す間に行がずれて、
                 // 隣のカラムの欄やボタンに効いてしまうので、出さない
-                if (row.inserted) setInsertAt(leavesRow.current ? undefined : row.at + 1);
+                if (row.inserted) setInserting(leavesRow.current ? undefined : row.at + 1);
               }}
               onInsertBelow={() => insertBelow(i)}
               onCancelInsert={() => closeInserted(i)}
