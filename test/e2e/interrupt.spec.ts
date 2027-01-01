@@ -317,12 +317,13 @@ test.describe("取り込みの途中", () => {
     tables: [{ name: "kept", columns: [{ name: "id", type: "integer" }] }],
     layout: { kept: { x: 0, y: 0 } },
   });
-  /** 定義を書いたファイルから取り込み、その要求を止める */
-  async function importHeld(workspace: Workspace, definition: string) {
+  /** 定義を書いたファイルから取り込み、その要求を止める。first は、開いたあと、取り込む前にすること */
+  async function importHeld(workspace: Workspace, definition: string, first?: () => Promise<void>) {
     const { page } = workspace;
     const importing = await holdLater(workspace, "POST", API.import);
     await workspace.open(before);
     await expect(workspace.table("kept")).toBeVisible();
+    await first?.();
     const path = join(dirname(workspace.path), "schema.sql");
     await writeFile(path, definition);
     await button(page, "DB から取り込む").click();
@@ -358,6 +359,31 @@ test.describe("取り込みの途中", () => {
     expect(await workspace.read()).toBe(before);
     await undo(page).click();
     await expect(workspace.table("kept")).toBeVisible();
+    await expect(status(page)).toHaveText("保存済み");
+  });
+
+  test("保存の答えより先に取り込みが終わっても、ファイルには取り込む前の編集が入り、元に戻せる", async ({
+    workspace,
+    page,
+  }) => {
+    const saving = await holdLater(workspace, "PUT", API.model);
+    const importing = await importHeld(workspace, TABLE, async () => {
+      await button(page, "テーブルを追加").click();
+      await expect(workspace.table("table_1")).toBeVisible();
+      saving.start("request");
+      await page.keyboard.press("ControlOrMeta+s");
+      await saving.caught();
+    });
+    await importing.release();
+    await expect(workspace.table("imported")).toBeVisible();
+    await expect(status(page)).toHaveText("保存中…");
+    await saving.release();
+    await expect(status(page)).toHaveText("未保存の変更あり");
+    const names = parseModel(await workspace.read()).tables.map((t) => t.name);
+    expect(names).toEqual(["kept", "table_1"]);
+    await button(page, "閉じる").click();
+    await undo(page).click();
+    await expect(workspace.table("table_1")).toBeVisible();
     await expect(status(page)).toHaveText("保存済み");
   });
 
@@ -437,8 +463,10 @@ test.describe("ほかで DB の種類が変わったファイルを開き直す�
     test.fail();
     expect(await workspace.table("table_1").count()).toBe(1);
     await expect(status(page)).toHaveText("未保存の変更あり");
-    await expect(undo(page)).toBeEnabled();
     expect(await workspace.read()).toBe(small("mysql", "theirs"));
+    await undo(page).click();
+    await expect(workspace.table("table_1")).toHaveCount(0);
+    await expect(workspace.table("ours")).toBeVisible();
   });
 
   test("読むのに失敗したら、その間にした編集は残り、元に戻せる", async ({ workspace, page }) => {

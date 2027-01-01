@@ -24,6 +24,8 @@ export class Workspace {
   stopped = false;
   /** 答えを待っている要求。繰り返し版をたずねるものは除く */
   private readonly running = new Set<Request>();
+  /** holdLater で止めていて、まだ放していない要求 */
+  readonly held = new Set<Request>();
 
   constructor(page: Page, path: string, port: number) {
     this.page = page;
@@ -89,18 +91,19 @@ export class Workspace {
 
   /**
    * ここまでの操作で始まった要求がすべて終わり、画面がその答えを描き終えるまで待つ。
-   * 「何も変わらない」ことを、時間で待たずに確かめるときに使う。止めている要求があると、終わらない
+   * 「何も変わらない」ことを、時間で待たずに確かめるときに使う。holdLater で止めている要求は待たない
    */
   async settled(): Promise<void> {
+    const waiting = () => [...this.running].filter((r) => !this.held.has(r));
     do {
-      await Promise.all([...this.running].map(async (r) => (await r.response())?.finished()));
+      await Promise.all(waiting().map(async (r) => (await r.response())?.finished()));
       // あとから出した要求の答えは、先に届いた答えのあとで処理される。いちばん優先度の低い仕事の番が来るのは、描き終えたあと
       await this.page.evaluate(async () => {
         await (await fetch("/", { cache: "no-store" })).text();
         // requestIdleCallback は、描き直すものがない間、いつまでも呼ばれないことがある
         await scheduler.postTask(() => {}, { priority: "background" });
       });
-    } while (this.running.size > 0);
+    } while (waiting().length > 0);
   }
 
   table = (name: string): Locator => this.page.locator(`.react-flow__node[data-id="${name}"]`);
@@ -173,6 +176,7 @@ export const API = {
  */
 export async function holdLater(workspace: Workspace, method: string, url: RegExp) {
   const { start, stop, caught } = await interceptLater(workspace.page, method, url);
+  const { held } = workspace;
   let free = () => {};
   let reached = Promise.resolve();
   return {
@@ -183,13 +187,21 @@ export async function holdLater(workspace: Workspace, method: string, url: RegEx
      */
     start(at: "request" | "answer", reply?: object): void {
       const { promise: freed, resolve } = Promise.withResolvers<void>();
-      free = resolve;
+      let isFree = false;
+      let request: Request | undefined;
+      free = () => {
+        isFree = true;
+        if (request) held.delete(request);
+        resolve();
+      };
       const place = Promise.withResolvers<void>();
       reached = place.promise;
       // 待つ前に失敗しても、caught で受け取る
       reached.catch(() => undefined);
       start(async (route) => {
         stop();
+        request = route.request();
+        if (!isFree) held.add(request);
         if (reply || at === "request") place.resolve();
         if (reply) {
           await freed;
