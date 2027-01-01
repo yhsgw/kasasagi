@@ -25,6 +25,7 @@ What changed for users in each version. From 0.2.0 on, each version is described
 - While you are choosing the database for a new model, `Ctrl+S` no longer saves the file. Before, the file could be saved with a different database from the one shown on screen.
 - While “Overwrite with my version” is saving, you can no longer choose “Discard my edits and reload”. Before, choosing it could leave the diagram different from the file.
 - If you close the “Open a model” dialog while it is creating a model and open another dialog, that dialog no longer closes by itself when the model is ready.
+- While you are checking the columns read from a SELECT statement, keys such as `Ctrl+Z`, `Ctrl+Shift+Z`, and `Delete` no longer change the diagram behind the dialog. Before, undoing the edit to the statement there and then accepting the columns left the view with the old statement and the new columns. To undo, close the dialog first. In the name fields of the dialog, `Ctrl+Z` still undoes what you typed.
 
 ### 日本語
 
@@ -45,6 +46,7 @@ What changed for users in each version. From 0.2.0 on, each version is described
 - 新しいモデルの DB を選んでいる途中は、`Ctrl+S` を押しても保存しないようにしました。これまでは、画面に出ている DB と、ファイルに書かれた DB が食い違うことがありました。
 - 「こちらの内容で上書きする」で保存している間は、「こちらの編集を捨てて、読み込み直す」を押せないようにしました。これまでは、押すと、図とファイルの内容が食い違うことがありました。
 - 「モデルを開く」の画面を、新しいモデルを作っている途中で閉じて別の画面を開いたとき、作り終えると、その画面まで閉じていたのを直しました。
+- SELECT 文から読み取ったカラムを確かめている間は、`Ctrl+Z`、`Ctrl+Shift+Z`、`Delete` などのキーが、後ろの図に効かないようにしました。これまでは、そこで文の編集を元に戻してからカラムを入れると、前の文に新しいカラムが入っていました。元に戻すときは、先に画面を閉じてください。画面の中の名前の欄では、`Ctrl+Z` は今までどおり、打った文字を戻します。
 
 ## 0.4.2(2027-01-01)
 

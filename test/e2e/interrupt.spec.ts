@@ -778,21 +778,54 @@ test.describe("SELECT 文から読み取ったカラムを確かめていると�
   const OLD = { sql: model.views[0]?.sql, columns: model.views[0]?.columns };
   const NEW = { sql: ["SELECT 1 AS b"], columns: [{ name: "b" }] };
 
-  test("途中で元に戻しても、戻した SELECT 文に、前に読み取ったカラムを入れない", async ({
+  test("確認の画面が開いている間は、Ctrl+Z もやり直しも図に効かず、閉じれば効く", async ({
     workspace,
     page,
   }) => {
     const accept = await readColumns(workspace);
+    const dialog = page.getByRole("dialog");
+    await expect(accept).toBeFocused();
     await page.keyboard.press("ControlOrMeta+z");
+    // 画面の中の何もない所を押して、フォーカスが欄にもボタンにもないとき
+    await dialog.getByRole("heading").click();
+    await page.keyboard.press("ControlOrMeta+z");
+    await page.keyboard.press("Delete");
     await workspace.settled();
-    // 確認の画面が閉じても、元に戻す操作を受け付けなくてもよい。文とカラムがそろっていればよい
-    if (await accept.isVisible()) await accept.click();
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-    const view = await savedView(workspace);
-    test.fail();
-    expect([OLD, NEW]).toContainEqual(view);
-    while (await undo(page).isEnabled()) await undo(page).click();
+    await expect(accept).toBeVisible();
+    await accept.click();
+    await expect(dialog).toHaveCount(0);
+    expect(await savedView(workspace)).toEqual(NEW);
+
+    // 閉じれば、どちらも効く。やり直せる所で開いたときも、画面の中からはやり直せない
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(field(page, "b の物理名")).toHaveCount(0);
+    await button(page, "SELECT 文から読み取る").click();
+    await expect(accept).toBeVisible();
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    await page.keyboard.press("ControlOrMeta+y");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(field(page, "a の物理名")).toBeVisible();
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    await expect(field(page, "b の物理名")).toBeVisible();
+    await page.keyboard.press("ControlOrMeta+z");
+    await page.keyboard.press("ControlOrMeta+z");
     expect(await savedView(workspace)).toEqual(OLD);
+  });
+
+  test("確認の画面の名前の欄では、Ctrl+Z とやり直しが、打った文字だけに効く", async ({ workspace, page }) => {
+    await readColumns(workspace);
+    const name = page.getByRole("dialog").getByRole("textbox");
+    await name.press("End");
+    await page.keyboard.type("_id");
+    await expect(name).toHaveValue("b_id");
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(name).toHaveValue("b");
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    await expect(name).toHaveValue("b_id");
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(await savedView(workspace)).toEqual({ sql: NEW.sql, columns: [{ name: "b_id" }] });
   });
 
   test("入れたカラムは、消えた説明も含めて、1 回で元に戻せる", async ({ workspace, page }) => {

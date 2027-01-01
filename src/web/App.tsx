@@ -350,7 +350,8 @@ export function App({ id }: { id: string }) {
           else if (window.document.activeElement === window.document.body) diagram.current?.focus();
           setPopup({ type: "open" });
         }
-      } else if (within(".compare dialog")) {
+      } else if (within(".compare dialog, .editor-dock dialog")) {
+        // 確かめている間に図が変わると、見せている内容が古くなる。戻すのは、画面を閉じてから
         return;
       } else if (command && (key === "z" || key === "y") && !e.isComposing) {
         // 打ちかけの文字は、ブラウザの「元に戻す」に任せる
