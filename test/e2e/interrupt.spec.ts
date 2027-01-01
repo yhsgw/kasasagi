@@ -1478,4 +1478,37 @@ test.describe("やり直せる編集だけがあって、ほかで変更され�
     expect(await workspace.read()).toBe(REWRITTEN);
     await asking.release();
   });
+
+  test("反映を選んで待つ間に kasasagi が止まったら、理由を伝え、また選べるようにする", async ({
+    workspace,
+    page,
+  }) => {
+    await workspace.open(exampleText);
+    await undoEdit(workspace);
+    await reject(page);
+    await writeFile(workspace.path, THEIRS);
+    await accept(page).click(PATIENT);
+    await expect(bar(page)).toContainText("入力や操作が終わると、図に反映します");
+    await workspace.closed();
+    await expect(notice(page)).toContainText("kasasagi につながりません", PATIENT);
+    await expect(bar(page)).toContainText(UNDONE);
+    await expect(accept(page)).toBeEnabled();
+    await notReflected(workspace);
+    // 選ばなければ、止まったままでも、繰り返し知らせない
+    await button(notice(page), "閉じる").click();
+    await page.waitForTimeout(3000);
+    await expect(notice(page)).toHaveCount(0);
+  });
+
+  test("止まったあとで、やり直してから反映を選んでも、理由を伝える", async ({ workspace, page }) => {
+    await workspace.open(exampleText);
+    await undoEdit(workspace);
+    await writeFile(workspace.path, THEIRS);
+    await expect(bar(page)).toContainText(UNDONE, PATIENT);
+    await workspace.closed();
+    await redo(page).click();
+    await accept(page).click();
+    await expect(notice(page)).toContainText("kasasagi につながりません", PATIENT);
+    await expect(workspace.table("orders")).toContainText("受注");
+  });
 });
