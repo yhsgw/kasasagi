@@ -33,6 +33,7 @@ What changed for users in each version. From 0.2.0 on, each version is described
 - If you type only a comment in a blank row between columns and press `Tab`, the cursor now moves to the next blank row. Before, it was lost, and nothing you typed next went in.
 - When you compare a SELECT statement side by side in the dialog about a file changed elsewhere, keys such as `Ctrl+Z` no longer change the diagram behind it. Before, the undo went through, but the statements on screen stayed the same.
 - If the file was rewritten elsewhere without any change to the diagram, such as an extra blank line, and you press `Ctrl+S` right away with nothing unsaved but the positions of tables, the model is now saved without asking which version to keep. If anything in the diagram was changed, you are asked as before, and nothing is overwritten.
+- With a large model, the screen no longer stops for a moment every second or so while the message about a file changed elsewhere is shown. With 1,000 tables, it used to stop for about 0.14 seconds each time.
 
 ### 日本語
 
@@ -61,6 +62,7 @@ What changed for users in each version. From 0.2.0 on, each version is described
 - カラムの間に差し込んだ空の行で、コメントだけを打って `Tab` を押したとき、次の空の行へ移るようにしました。これまでは、カーソルがどこにもなくなり、続けて打っても入りませんでした。
 - ファイルがほかで変更されたときの画面で、SELECT 文の違いを「並べて見る」で開いている間は、`Ctrl+Z` などのキーが後ろの図に効かないようにしました。これまでは、編集が元に戻っても、並べた文は前のままでした。
 - ファイルがほかで書き直されても、末尾の空行など、図の変わらない違いだけのときは、そのすぐあとに `Ctrl+S` を押しても、どちらの内容を残すかを尋ねずに保存するようにしました。保存していない編集がないときと、図の配置だけを変えていたときです。図が変わる違いがあれば、これまでどおり、上書きせずに尋ねます。
+- 大きなモデルで、ファイルがほかで変更されたという知らせが出ている間、約 1 秒ごとに画面が一瞬止まっていたのを直しました。1,000 テーブルでは、そのたびに約 0.14 秒止まっていました。
 
 ## 0.4.2(2027-01-01)
 

@@ -50,8 +50,25 @@ const orUnreadable = (e: unknown): Found => {
   throw e;
 };
 
+type Reason = "unsaved" | "database" | "undone" | undefined;
+/** 前に決めた理由。同じ内容の間は、たずねるたびに比べ直さない。1,000 テーブルでは、1 回に 0.1 秒ほどかかる */
+const decided = new WeakMap<OpenedFile, { doc: Doc; reason: Reason }>();
+
 /** 読めた内容を、すぐには反映しない理由。反映してよければ undefined */
-function reasonToHold({ saved, history, revision }: Doc, file: OpenedFile) {
+function reasonToHold(doc: Doc, file: OpenedFile): Reason {
+  const known = decided.get(file);
+  const isSame =
+    known !== undefined &&
+    known.doc.saved === doc.saved &&
+    known.doc.revision === doc.revision &&
+    known.doc.history === doc.history;
+  if (isSame) return known.reason;
+  const reason = findReason(doc, file);
+  decided.set(file, { doc, reason });
+  return reason;
+}
+
+function findReason({ saved, history, revision }: Doc, file: OpenedFile): Reason {
   // まだないファイルを開いていて、何も編集していなければ、できたファイルをそのまま開く
   const isNew = revision === null;
   if (history.present !== saved && (isNew || !sameDesign(saved, history.present))) return "unsaved";
