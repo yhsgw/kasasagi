@@ -307,6 +307,59 @@ test.describe("断られた文字は、打った項目だけに残る", () => {
     await expect.poll(() => names(page)).toEqual(["id", "customer_id", "total", "memo"]);
   });
 
+  test("差し込んだ行があって下の行が 2 つ以上減っても、末尾の空の行に続けて打った文字は、同じカラムに入る", async ({
+    workspace,
+    page,
+  }) => {
+    await workspace.open(exampleText);
+    await select(workspace, "orders");
+    const logicals = () =>
+      grid(page)
+        .getByLabel(/の論理名$/)
+        .evaluateAll((all) => all.map((e) => (e as HTMLInputElement).value));
+    /** 末尾の空の行に、名前と論理名を続けて打つ */
+    const add = async () => {
+      await field(page, "新しいカラムの物理名").last().fill("memo");
+      await page.keyboard.press("Tab");
+      await page.keyboard.type("備考");
+      await page.keyboard.press("Enter");
+    };
+    await button(page, "total の行の下に差し込む").click();
+    await button(page, "ordered_at の行を削除").click();
+    await button(page, "total の行を削除").click();
+    await add();
+    await expect.poll(() => names(page)).toEqual(["id", "customer_id", "memo"]);
+    expect(await logicals()).toEqual(["注文ID", "顧客ID", "備考"]);
+
+    // 続けて差し込んだ行を、元に戻したとき
+    for (let i = 0; i < 4; i++) await button(page, "元に戻す").click();
+    await expect.poll(() => names(page)).toEqual(["id", "customer_id", "total", "ordered_at"]);
+    await button(page, "total の行の下に差し込む").click();
+    for (const name of ["a", "b", "c"]) {
+      await page.keyboard.type(name);
+      await page.keyboard.press("Enter");
+    }
+    await expect.poll(() => names(page)).toEqual(["id", "customer_id", "total", "a", "b", "c", "ordered_at"]);
+    for (let i = 0; i < 3; i++) await button(page, "元に戻す").click();
+    await add();
+    await expect.poll(() => names(page)).toEqual(["id", "customer_id", "total", "ordered_at", "memo"]);
+    expect((await logicals()).at(-1)).toBe("備考");
+  });
+
+  test("差し込んだ行が末尾に来ても、最後のカラムで Alt+↓ を押したとき、空の行へ移らない", async ({
+    workspace,
+    page,
+  }) => {
+    await workspace.open(exampleText);
+    await select(workspace, "orders");
+    await button(page, "total の行の下に差し込む").click();
+    await button(page, "ordered_at の行を削除").click();
+    await field(page, "total の論理名").focus();
+    await page.keyboard.press("Alt+ArrowDown");
+    await expect(field(page, "total の論理名")).toBeFocused();
+    expect(await names(page)).toEqual(["id", "customer_id", "total"]);
+  });
+
   test("空の行で断られた名前と型は、ほかの欄でカラムになっても、そのカラムに残り、保存しない", async ({
     workspace,
     page,

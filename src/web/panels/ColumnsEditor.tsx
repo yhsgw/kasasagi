@@ -52,7 +52,9 @@ export function ColumnsEditor(
 
   const count = table.columns.length;
   const rows: Row[] = table.columns.map((column, at) => ({ column, at }));
-  // 下の行を削除して末尾に来ても、打った文字を失わないよう、取り消すまで残す
+  // 下の行を削除して末尾に来ても、打った文字を失わないよう、取り消すまで残す。
+  // 位置も縮めておく。大きいままだと、末尾の空の行がカラムになったときに、その下へずれて、打っている欄が入れ替わる
+  if (insertAt !== undefined && insertAt > count) setInsertAt(count);
   if (insertAt !== undefined) {
     const at = Math.min(insertAt, count);
     rows.splice(at, 0, { at, inserted: true });
