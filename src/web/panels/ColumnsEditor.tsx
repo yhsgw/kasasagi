@@ -1,9 +1,19 @@
 // カラムの表。末尾に入力用の空の行を置き、Enter と矢印キーで行を移りながら続けて入力できる。
-import { type KeyboardEvent, type PointerEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type PointerEvent,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { dialectOf } from "../../core/dialects/index.ts";
 import * as edit from "../../core/edit.ts";
 import { type Column, type Model, resolveType, type Table } from "../../core/model.ts";
 import { message } from "../../i18n/message.ts";
+import { rebaseDraft } from "../drafts.ts";
+import { columnItem } from "../row-items.ts";
 import { useText } from "../text.tsx";
 import type { Editing } from "../useDocument.ts";
 import { isComposing, NotNullBox, optional, TextField } from "./fields.tsx";
@@ -39,16 +49,31 @@ export function ColumnsEditor(
   const [dragging, setDragging] = useState<string>();
   /** クリックで型の候補を開いたかもしれない欄。候補が開いているかどうかは、ブラウザから分からない */
   const clicked = useRef<EventTarget>(null);
+  /** フォーカスが、今の行を離れて、ほかの行の欄やボタンへ移るところか */
+  const leavesRow = useRef(false);
+  /** 押している所。キーを打ったら忘れる */
+  const pressed = useRef<EventTarget>(null);
 
   const count = table.columns.length;
   const rows: Row[] = table.columns.map((column, at) => ({ column, at }));
-  if (insertAt !== undefined && insertAt < count) rows.splice(insertAt, 0, { at: insertAt, inserted: true });
+  /** その位置のカラムがある行。差し込む行があれば、その下は 1 つずれる */
+  const rowAt = (at: number) => (insertAt !== undefined && at >= insertAt ? at + 1 : at);
+  // 下の行を削除して末尾に来ても、打った文字を失わないよう、取り消すまで残す。
+  // 位置も縮めておく。大きいままだと、末尾の空の行がカラムになったときに、その下へずれて、打っている欄が入れ替わる
+  if (insertAt !== undefined && insertAt > count) setInsertAt(count);
+  if (insertAt !== undefined) {
+    const at = Math.min(insertAt, count);
+    rows.splice(at, 0, { at, inserted: true });
+  }
   rows.push({ at: count });
   const last = rows.length - 1;
+  const itemOf = useItems(props.model, table);
 
   useLayoutEffect(() => {
     if (!target) return;
     const cell = body.current?.rows[target.row]?.querySelector<HTMLElement>(`[data-cell="${target.cell}"]`);
+    // 行がずれて、すでにその欄にいるときも、入り直したことにする
+    if (cell === document.activeElement) cell?.blur();
     cell?.focus();
     if (cell instanceof HTMLInputElement && cell.type === "text") cell.select();
   }, [target]);
@@ -88,7 +113,7 @@ export function ColumnsEditor(
     const row = field.closest("tr")?.sectionRowIndex;
     const cell = field.dataset.cell;
     if (isComposing(e) || row === undefined) return;
-    const { column, inserted } = rows[row] as Row;
+    const { column, at, inserted } = rows[row] as Row;
     const multiline = field.tagName === "TEXTAREA";
     const isInput = field.tagName === "INPUT";
     const step = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0;
@@ -113,12 +138,12 @@ export function ColumnsEditor(
       if (cell === "type" && clicked.current === field && !e.altKey) return;
       if (e.altKey && !e.shiftKey && column && (isInput || field.tagName === "BUTTON")) {
         e.preventDefault();
-        if (!(step < 0 ? row === 0 : row === last - 1)) {
+        if (!(step < 0 ? at === 0 : at === count - 1)) {
           apply(
             (m) => edit.moveColumn(m, table.name, column.name, step),
             `move ${table.name} ${column.name}`,
           );
-          if (cell !== undefined) setTarget({ row: row + step, cell });
+          if (cell !== undefined) setTarget({ row: rowAt(at + step), cell });
         }
       } else if (isInput && cell !== undefined && !e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
         // 打ちかけの型では、候補を選ぶために矢印キーをブラウザに任せる(上の unfinished の条件)
@@ -176,10 +201,22 @@ export function ColumnsEditor(
         <tbody
           ref={body}
           onKeyDown={onKeyDown}
+          onKeyDownCapture={() => {
+            pressed.current = null;
+          }}
           onPointerDown={(e) => {
+            pressed.current = e.target;
             clicked.current = e.target;
           }}
+          onBlurCapture={(e) => {
+            const own = e.target.closest("tr");
+            // 押したボタンにフォーカスが移らないブラウザもあるので、押した所も見る
+            leavesRow.current = [e.relatedTarget, pressed.current].some(
+              (to) => to instanceof Element && to.closest("tr") !== own,
+            );
+          }}
           onBlur={() => {
+            leavesRow.current = false;
             clicked.current = null;
           }}
         >
@@ -189,9 +226,15 @@ export function ColumnsEditor(
               key={i}
               {...props}
               row={row}
+              item={itemOf.row(row)}
               isLast={row.at === count - 1}
               dragging={row.column !== undefined && row.column.name === dragging}
-              onAdded={() => row.inserted && setInsertAt(row.at + 1)}
+              onAdded={() => {
+                itemOf.added(row);
+                // 続きの空の行を出す。ほかの行を押して離れたときは、押す間に行がずれて、
+                // 隣のカラムの欄やボタンに効いてしまうので、出さない
+                if (row.inserted) setInsertAt(leavesRow.current ? undefined : row.at + 1);
+              }}
               onInsertBelow={() => insertBelow(i)}
               onCancelInsert={() => closeInserted(i)}
               grip={{
@@ -216,10 +259,46 @@ export function ColumnsEditor(
   );
 }
 
+/**
+ * 行ごとの、どの項目のものか。空の行に残った文字は、その行がカラムになったら、そのカラムのものにし、
+ * 次の空の行には移さない
+ */
+function useItems(model: Model, table: Table) {
+  const id = useId();
+  const [blank, setBlank] = useState<{
+    /** カラムになった空の行の数。差し込む行と末尾の行で、別々に数える */
+    inserted: number;
+    last: number;
+    /** 空の行だったカラムの、そのときの見分け */
+    was: ReadonlyMap<string, string>;
+    /** カラムになったばかりの行 */
+    added?: Row;
+  }>({ inserted: 0, last: 0, was: new Map() });
+  const kindOf = ({ inserted }: Row) => (inserted ? "inserted" : "last");
+  const ofBlank = (row: Row) => `${id} ${kindOf(row)} ${blank[kindOf(row)]}`;
+  const ofColumn = (column: Column) => columnItem(model, table.name, column.name);
+  const column = blank.added && table.columns[blank.added.at];
+  if (blank.added && column) {
+    const { added, ...rest } = blank;
+    const was = new Map(blank.was).set(ofColumn(column), ofBlank(added));
+    setBlank({ ...rest, [kindOf(added)]: blank[kindOf(added)] + 1, was });
+  }
+  return {
+    row(row: Row): string {
+      if (!row.column) return ofBlank(row);
+      const item = ofColumn(row.column);
+      return blank.was.get(item) ?? item;
+    },
+    added: (row: Row) => setBlank((b) => ({ ...b, added: row })),
+  };
+}
+
 interface RowProps extends Editing {
   model: Model;
   table: Table;
   row: Row;
+  /** どの項目の行か */
+  item: string;
   isLast: boolean;
   dragging: boolean;
   grip: Pick<
@@ -244,9 +323,18 @@ type Cell =
   | "identity"
   | "comment";
 
+/** 文字の欄に出す値。型ドメインを使うカラムの型は、欄では変えられないので入れない */
+const textsOf = (model: Model, column: Column) => ({
+  name: column.name,
+  logicalName: column.logicalName,
+  ...(column.domain === undefined && { type: resolveType(model, column) }),
+  default: column.default,
+  comment: column.comment,
+});
+
 function ColumnRow(props: RowProps) {
   const t = useText();
-  const { model, table, row, apply, attempt } = props;
+  const { model, table, row, item, apply, attempt } = props;
   const dialect = dialectOf(model);
   const c = row.column;
   const key = table.primaryKey?.columns ?? [];
@@ -258,12 +346,21 @@ function ColumnRow(props: RowProps) {
     const added = edit.addColumn(m, table.name, row.at);
     return change(added, edit.findTable(added, table.name).columns[row.at]?.name ?? "");
   };
+  /** 空の行が、変えたあとのモデルでカラムになる。断られて残っている、ほかの欄の文字は、そのカラムに残す */
+  const keepTyped = (m: Model): Model => {
+    const added = edit.findTable(m, table.name).columns[row.at];
+    if (!c && added) {
+      for (const [cell, text] of Object.entries(textsOf(m, added)))
+        rebaseDraft(`${item} ${cell}`, text ?? "");
+    }
+    return m;
+  };
   const patch = (p: edit.ColumnPatch) => on((m, name) => edit.updateColumn(m, table.name, name, p));
   const pick = (change: (m: Model) => Model) => {
-    if (apply(change) && !c) props.onAdded();
+    if (apply((m) => keepTyped(change(m))) && !c) props.onAdded();
   };
   const enter = (change: (m: Model) => Model) => {
-    const problem = attempt(change);
+    const problem = attempt((m) => keepTyped(change(m)));
     if (problem === undefined && !c) props.onAdded();
     return problem;
   };
@@ -289,6 +386,7 @@ function ColumnRow(props: RowProps) {
       <td>
         <TextField
           cell="name"
+          item={`${item} name`}
           label={label("physicalName")}
           value={c?.name}
           placeholder={c ? undefined : t("columns.add")}
@@ -298,6 +396,7 @@ function ColumnRow(props: RowProps) {
       <td>
         <TextField
           cell="logicalName"
+          item={`${item} logicalName`}
           label={label("logicalName")}
           value={c?.logicalName}
           onCommit={(v) => enter(patch({ logicalName: optional(v) }))}
@@ -306,6 +405,7 @@ function ColumnRow(props: RowProps) {
       <td>
         <TextField
           cell="type"
+          item={`${item} type`}
           label={label("type")}
           list="types"
           value={c && resolveType(model, c)}
@@ -327,6 +427,7 @@ function ColumnRow(props: RowProps) {
       <td>
         <TextField
           cell="default"
+          item={`${item} default`}
           label={label("default")}
           value={c?.default}
           onCommit={(v) => enter(patch({ default: optional(v) }))}
@@ -361,6 +462,7 @@ function ColumnRow(props: RowProps) {
       </td>
       <td>
         <TextField
+          item={`${item} comment`}
           label={label("comment")}
           multiline
           value={c?.comment}

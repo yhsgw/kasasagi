@@ -1,7 +1,8 @@
 // 編集パネルで共通に使う部品。
-import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef } from "react";
 import type { Column, Table } from "../../core/model.ts";
 import type { Text } from "../../i18n/message.ts";
+import { type Draft, putDraft, useDraft } from "../drafts.ts";
 import { useText } from "../text.tsx";
 import { reportField } from "../unsettled.ts";
 
@@ -20,29 +21,33 @@ interface TextFieldProps {
   disabled?: boolean;
   /** 表の中での列の名前。行の移動で使う */
   cell?: string;
+  /**
+   * どの項目の欄か。行の増減で、同じ欄が別の項目のものになる所で渡す。打った文字は、項目のほうに付いていく。
+   * 画面にあるほかの項目と重ならない名前にする。省くと、欄がいつも同じ項目のものだとみなす
+   */
+  item?: string;
 }
 
 /** 日本語などの変換の途中か。Safari は、変換を確定するキーを keyCode の 229 だけで示す */
 export const isComposing = (e: KeyboardEvent): boolean => e.nativeEvent.isComposing || e.keyCode === 229;
 
-interface Draft {
-  text: string;
-  /** 打ち始めたときの値。元に戻すなどで値が変わったら、打ちかけの文字は捨てる */
-  base: string;
-  /** 断られた理由。直すか Esc で取り消すまで、打った文字と一緒に残す */
-  rejected?: Text | undefined;
-}
-
 /** 確定するまで元の値を変えない入力欄。Esc で入力を取り消す */
 export function TextField(props: TextFieldProps) {
   const t = useText();
   const value = props.value ?? "";
-  const [kept, setDraft] = useState<Draft>();
-  const draft = kept?.base === value ? kept : undefined;
   const id = useId();
+  const item = props.item ?? id;
+  const draft = useDraft(item, value, props.disabled);
+  /**
+   * 利用者が、どの項目の欄として入ったか、打ったか。フォーカスのある間に、行の移動や「元に戻す」で、
+   * 欄が別の項目のものに変わることがある。そこに残っていた文字は、利用者が確かめていないので、確定しない
+   */
+  const entered = useRef<string>(undefined);
+  const setDraft = (next: Draft | undefined) => putDraft(item, next);
   const problem = draft ? draft.rejected : props.problem;
   /** 打った文字を確定する。断られたら、理由と一緒に残して false を返す */
   const commit = (): boolean => {
+    if (draft !== undefined && draft.text !== value && entered.current !== item) return false;
     const text = draft?.text ?? value;
     const rejected = text === value ? undefined : props.onCommit(text);
     setDraft(rejected === undefined ? undefined : { text, base: value, rejected });
@@ -66,8 +71,18 @@ export function TextField(props: TextFieldProps) {
     "data-cell": props.cell,
     placeholder: props.placeholder,
     disabled: props.disabled,
-    onChange: (e: { target: { value: string } }) => setDraft({ text: e.target.value, base: value }),
-    onBlur: () => void commit(),
+    onFocus: () => {
+      entered.current ??= item;
+    },
+    onChange: (e: { target: { value: string } }) => {
+      entered.current = item;
+      setDraft({ text: e.target.value, base: value });
+    },
+    onBlur: (e: { target: Element }) => {
+      commit();
+      // 別の窓に移っただけなら、戻ったときにも届くので、入り直したことにしない
+      if (document.activeElement !== e.target) entered.current = undefined;
+    },
     onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
       if (isComposing(e)) return;
       if (e.key === "Enter" && !(multiline && !(e.ctrlKey || e.metaKey))) {

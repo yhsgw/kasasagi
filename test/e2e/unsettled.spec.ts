@@ -2,6 +2,7 @@
 // 欄がなくなったあとに判断だけが残ると、保存も反映もできないままになる。
 import { writeFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
+import { parseModel, serializeModel } from "../../src/core/file.ts";
 import { translator } from "../../src/i18n/message.ts";
 import { exampleText, expect, test, type Workspace } from "./fixture.ts";
 
@@ -39,24 +40,17 @@ test.describe("断られた文字の欄がなくなったら、保存でき、�
   // 画面がたずねる間隔を待つので、混んだ環境では時間がかかる
   test.beforeEach(() => test.slow());
 
-  /** 最後は、断られる欄。なければ email の物理名 */
-  const ways: [string, (workspace: Workspace, page: Page) => Promise<void>, string?][] = [
+  const ways: [string, (workspace: Workspace, page: Page) => Promise<void>][] = [
     ["別のテーブルを選ぶ", (workspace) => select(workspace, "orders")],
     ["行を削除する", async (_, page) => button(page, "email の行を削除").click()],
-    // 行は位置で決まるので、行が 1 つ減ってなくなるのは、末尾にある入力用の空の行の欄
-    [
-      "上の行を削除して、末尾の空の行の欄がなくなる",
-      async (_, page) => button(page, "email の行を削除").click(),
-      "新しいカラムの物理名",
-    ],
     ["テーブルを削除する", async (_, page) => button(page, "テーブルを削除").click()],
     ["編集欄を閉じる", async (_, page) => button(page, "編集欄を閉じる").click()],
   ];
-  for (const [title, leave, label = "email の物理名"] of ways) {
+  for (const [title, leave] of ways) {
     test(title, async ({ workspace, page }) => {
       await workspace.open(exampleText);
       await select(workspace, "customers");
-      await reject(page, label, "id");
+      await reject(page, "email の物理名", "id");
       await save(page);
       await expect(notice(page)).toContainText("保存していません。カラム「id」は、すでにあります");
       await leave(workspace, page);
@@ -129,6 +123,749 @@ for (const [title, order] of [
     await expect(notice(page)).toContainText("保存しました");
   });
 }
+
+test.describe("断られた文字は、打った項目だけに残る", () => {
+  const TYPE = "型を入力してください";
+  const grid = (page: Page) => page.locator("tr[data-column]");
+  const names = (page: Page) =>
+    grid(page).evaluateAll((rows) => rows.map((r) => r.getAttribute("data-column")));
+  /** 断られた欄の名前と、そこに見えている文字 */
+  const left = (page: Page) =>
+    rejected(page).evaluateAll((all) =>
+      all.map((e) => [e.getAttribute("aria-label"), (e as HTMLInputElement).value]),
+    );
+
+  test("行を削除しても、次の行に移らない。元に戻しても、捨てた文字は戻らない", async ({
+    workspace,
+    page,
+  }) => {
+    await workspace.open(exampleText);
+    await select(workspace, "orders");
+    // 次の行の customer_id も、同じ bigint
+    await reject(page, "id の型", "");
+    await button(page, "id の行を削除").click();
+    await expect(field(page, "customer_id の型")).toHaveValue("bigint");
+    expect(await left(page)).toEqual([]);
+    await button(page, "元に戻す").first().click();
+    await expect(field(page, "id の型")).toHaveValue("bigint");
+    expect(await left(page)).toEqual([]);
+    await save(page);
+    await expect(notice(page)).toContainText("保存しました");
+  });
+
+  test("上の行を削除しても、行を入れ替えても、差し込んでも、その項目に残る", async ({ workspace, page }) => {
+    await workspace.open(exampleText);
+    await select(workspace, "orders");
+    await reject(page, "customer_id の型", "");
+    const kept = [["customer_id の型", ""]];
+    await button(page, "customer_id の行を上へ").click();
+    await expect.poll(() => names(page)).toEqual(["customer_id", "id", "total", "ordered_at"]);
+    expect(await left(page)).toEqual(kept);
+    await button(page, "customer_id の行を下へ").click();
+    await button(page, "id の行の下に差し込む").click();
+    await page.keyboard.type("memo");
+    await page.keyboard.press("Enter");
+    await expect.poll(() => names(page)).toEqual(["id", "memo", "customer_id", "total", "ordered_at"]);
+    expect(await left(page)).toEqual(kept);
+    await button(page, "id の行を削除").click();
+    await expect.poll(() => names(page)).toEqual(["memo", "customer_id", "total", "ordered_at"]);
+    expect(await left(page)).toEqual(kept);
+    await save(page);
+    await expect(notice(page)).toContainText(`保存していません。${TYPE}`);
+    await expect(field(page, "customer_id の型")).toBeFocused();
+    await page.keyboard.type("text");
+    await save(page);
+    await expect(status(page)).toHaveText("保存済み");
+    expect(await workspace.read()).toMatch(/"name": "customer_id", "logicalName": "顧客ID", "type": "text"/);
+  });
+
+  test("カラムとテーブルの名前を変えても、その項目に残り、続けて次の欄へ移れる", async ({
+    workspace,
+    page,
+  }) => {
+    await workspace.open(exampleText);
+    await select(workspace, "orders");
+    await reject(page, "customer_id の型", "");
+    await field(page, "customer_id の物理名").fill("buyer_id");
+    await page.keyboard.press("Tab");
+    await expect(field(page, "buyer_id の論理名")).toBeFocused();
+    expect(await left(page)).toEqual([["buyer_id の型", ""]]);
+    await field(page, "buyer_id の物理名").fill("client_id");
+    await page.keyboard.press("Enter");
+    await expect(field(page, "total の物理名")).toBeFocused();
+    expect(await left(page)).toEqual([["client_id の型", ""]]);
+    await field(page, "テーブルの物理名").fill("purchases");
+    await page.keyboard.press("Tab");
+    await expect(field(page, "テーブルの論理名")).toBeFocused();
+    await expect(field(page, "テーブルの物理名")).toHaveValue("purchases");
+    expect(await left(page)).toEqual([["client_id の型", ""]]);
+  });
+
+  test("末尾の空の行に打った文字は、上の行を削除しても残る", async ({ workspace, page }) => {
+    await workspace.open(exampleText);
+    await select(workspace, "customers");
+    await reject(page, "新しいカラムの物理名", "id");
+    await button(page, "email の行を削除").click();
+    await expect.poll(() => names(page)).toEqual(["id"]);
+    expect(await left(page)).toEqual([["新しいカラムの物理名", "id"]]);
+    await save(page);
+    await expect(field(page, "新しいカラムの物理名")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await save(page);
+    await expect(notice(page)).toContainText("保存しました");
+  });
+
+  test("空の行で断られた文字は、その行がカラムになっても、次の空の行に移らない", async ({
+    workspace,
+    page,
+  }) => {
+    await workspace.open(exampleText);
+    await select(workspace, "customers");
+    await reject(page, "新しいカラムの物理名", "id");
+    await field(page, "新しいカラムの論理名").fill("備考");
+    await page.keyboard.press("Tab");
+    await expect(grid(page)).toHaveCount(3);
+    await expect(field(page, "新しいカラムの物理名")).toHaveValue("");
+    await expect(
+      grid(page)
+        .nth(2)
+        .getByLabel(/の論理名$/),
+    ).toHaveValue("備考");
+  });
+
+  test("空の行に残った文字は、ほかの欄でその行がカラムになったら、そのカラムに残る", async ({
+    workspace,
+    page,
+  }) => {
+    await workspace.open(exampleText);
+    await select(workspace, "customers");
+    for (const [name, inserts] of [
+      ["memo", false],
+      ["note", true],
+    ] as const) {
+      if (inserts) await button(page, "id の行の下に差し込む").click();
+      const logical = field(page, "新しいカラムの論理名").first();
+      // 前後の空白は使えない
+      await logical.fill("備考 ");
+      await page.keyboard.press("Tab");
+      await field(page, "新しいカラムの物理名").first().fill(name);
+      await page.keyboard.press("Enter");
+      await expect(field(page, `${name} の論理名`)).toHaveValue("備考 ");
+      expect(await left(page)).toEqual([[`${name} の論理名`, "備考 "]]);
+      await field(page, `${name} の論理名`).fill("備考");
+      await page.keyboard.press("Tab");
+      await expect(rejected(page)).toHaveCount(0);
+    }
+    await expect.poll(() => names(page)).toEqual(["id", "note", "email", "memo"]);
+  });
+
+  for (const [typed, other] of [
+    ["差し込んだ行", "末尾の行"],
+    ["末尾の行", "差し込んだ行"],
+  ] as const) {
+    test(`空の行が 2 つあるとき、${typed}に残った文字は、${other}がカラムになっても消えない`, async ({
+      workspace,
+      page,
+    }) => {
+      await workspace.open(exampleText);
+      await select(workspace, "orders");
+      const blanks = field(page, "新しいカラムの物理名");
+      const inserts = typed === "差し込んだ行";
+      if (inserts) await button(page, "id の行の下に差し込む").click();
+      await blanks.first().fill("total");
+      await page.keyboard.press("Tab");
+      await expect(rejected(page)).toHaveCount(1);
+      if (!inserts) await button(page, "id の行の下に差し込む").click();
+      await expect(blanks).toHaveCount(2);
+      await blanks.nth(inserts ? 1 : 0).fill("memo");
+      await page.keyboard.press("Enter");
+      await expect.poll(() => names(page)).toContain("memo");
+      expect(await left(page)).toEqual([["新しいカラムの物理名", "total"]]);
+      await expect(blanks.nth(inserts ? 0 : 1)).toHaveValue("total");
+      await save(page);
+      await expect(notice(page)).toContainText("保存していません。カラム「total」は、すでにあります");
+      expect(await workspace.read()).toBe(exampleText);
+    });
+  }
+
+  test("差し込んだ行に残った文字は、下の行を削除して末尾に来ても消えない", async ({ workspace, page }) => {
+    await workspace.open(exampleText);
+    await select(workspace, "orders");
+    await button(page, "total の行の下に差し込む").click();
+    const blank = field(page, "新しいカラムの物理名").first();
+    await blank.fill("id");
+    await page.keyboard.press("Tab");
+    await expect(rejected(page)).toHaveCount(1);
+    await button(page, "ordered_at の行を削除").click();
+    await expect.poll(() => names(page)).toEqual(["id", "customer_id", "total"]);
+    expect(await left(page)).toEqual([["新しいカラムの物理名", "id"]]);
+    await save(page);
+    await expect(notice(page)).toContainText("保存していません。カラム「id」は、すでにあります");
+    await blank.fill("memo");
+    await save(page);
+    await expect(notice(page)).toContainText("保存しました");
+    await expect.poll(() => names(page)).toEqual(["id", "customer_id", "total", "memo"]);
+  });
+
+  test("差し込んだ行があって下の行が 2 つ以上減っても、末尾の空の行に続けて打った文字は、同じカラムに入る", async ({
+    workspace,
+    page,
+  }) => {
+    await workspace.open(exampleText);
+    await select(workspace, "orders");
+    const logicals = () =>
+      grid(page)
+        .getByLabel(/の論理名$/)
+        .evaluateAll((all) => all.map((e) => (e as HTMLInputElement).value));
+    /** 末尾の空の行に、名前と論理名を続けて打つ */
+    const add = async () => {
+      await field(page, "新しいカラムの物理名").last().fill("memo");
+      await page.keyboard.press("Tab");
+      await page.keyboard.type("備考");
+      await page.keyboard.press("Enter");
+    };
+    await button(page, "total の行の下に差し込む").click();
+    await button(page, "ordered_at の行を削除").click();
+    await button(page, "total の行を削除").click();
+    await add();
+    await expect.poll(() => names(page)).toEqual(["id", "customer_id", "memo"]);
+    expect(await logicals()).toEqual(["注文ID", "顧客ID", "備考"]);
+
+    // 続けて差し込んだ行を、元に戻したとき
+    for (let i = 0; i < 4; i++) await button(page, "元に戻す").click();
+    await expect.poll(() => names(page)).toEqual(["id", "customer_id", "total", "ordered_at"]);
+    await button(page, "total の行の下に差し込む").click();
+    for (const name of ["a", "b", "c"]) {
+      await page.keyboard.type(name);
+      await page.keyboard.press("Enter");
+    }
+    await expect.poll(() => names(page)).toEqual(["id", "customer_id", "total", "a", "b", "c", "ordered_at"]);
+    for (let i = 0; i < 3; i++) await button(page, "元に戻す").click();
+    await add();
+    await expect.poll(() => names(page)).toEqual(["id", "customer_id", "total", "ordered_at", "memo"]);
+    expect((await logicals()).at(-1)).toBe("備考");
+  });
+
+  test("差し込んだ行が末尾に来ても、最後のカラムで Alt+↓ を押したとき、空の行へ移らない", async ({
+    workspace,
+    page,
+  }) => {
+    await workspace.open(exampleText);
+    await select(workspace, "orders");
+    await button(page, "total の行の下に差し込む").click();
+    await button(page, "ordered_at の行を削除").click();
+    await field(page, "total の論理名").focus();
+    await page.keyboard.press("Alt+ArrowDown");
+    await expect(field(page, "total の論理名")).toBeFocused();
+    expect(await names(page)).toEqual(["id", "customer_id", "total"]);
+  });
+
+  test("空の行で断られた名前と型は、ほかの欄でカラムになっても、そのカラムに残り、保存しない", async ({
+    workspace,
+    page,
+  }) => {
+    await workspace.open(exampleText);
+    await select(workspace, "orders");
+    await reject(page, "新しいカラムの物理名", "id");
+    await reject(page, "新しいカラムの型", "a;b");
+    await field(page, "新しいカラムの論理名").fill("備考");
+    await save(page);
+    await expect(notice(page)).toContainText("保存していません。カラム「id」は、すでにあります");
+    expect(await workspace.read()).toBe(exampleText);
+    const row = grid(page).nth(4);
+    await expect(row.getByLabel(/の物理名$/)).toHaveValue("id");
+    await expect(row.getByLabel(/の物理名$/)).toBeFocused();
+    await expect(row.getByLabel(/の型$/)).toHaveValue("a;b");
+    expect((await left(page)).length).toBe(2);
+    await expect(field(page, "新しいカラムの物理名")).toHaveValue("");
+    await row.getByLabel(/の物理名$/).fill("memo");
+    await page.keyboard.press("Tab");
+    await field(page, "memo の型").fill("text");
+    await save(page);
+    await expect(notice(page)).toContainText("保存しました");
+    expect(await workspace.read()).toMatch(/"name": "memo", "logicalName": "備考", "type": "text"/);
+  });
+
+  test("カラムの名前の変更を元に戻しても、やり直しても、そのカラムのほかの欄に残る", async ({
+    workspace,
+    page,
+  }) => {
+    await workspace.open(exampleText);
+    await select(workspace, "orders");
+    await field(page, "customer_id の物理名").fill("buyer_id");
+    await page.keyboard.press("Tab");
+    await reject(page, "buyer_id の型", "");
+    await button(page, "元に戻す").click();
+    await expect.poll(() => left(page)).toEqual([["customer_id の型", ""]]);
+    await button(page, "やり直す").click();
+    await expect.poll(() => left(page)).toEqual([["buyer_id の型", ""]]);
+  });
+
+  test("ほかの変更で行がずれても、続けて打った文字と日本語の変換が、同じ項目に入る", async ({
+    workspace,
+    page,
+  }) => {
+    test.slow();
+    await workspace.open(exampleText);
+    await select(workspace, "orders");
+    const logical = field(page, "total の論理名");
+    await logical.focus();
+    const model = parseModel(exampleText);
+    const added = {
+      ...model,
+      tables: model.tables.map((t) =>
+        t.name === "orders" ? { ...t, columns: [{ name: "first", type: "text" }, ...t.columns] } : t,
+      ),
+    };
+    await writeFile(workspace.path, serializeModel(added));
+    await expect.poll(() => names(page), { timeout: 15_000 }).toContain("first");
+    await expect(logical).toBeFocused();
+    const cdp = await page.context().newCDPSession(page);
+    await logical.fill("");
+    await cdp.send("Input.imeSetComposition", { text: "ごうけい", selectionStart: 4, selectionEnd: 4 });
+    await expect(logical).toHaveValue("ごうけい");
+    await cdp.send("Input.insertText", { text: "合計" });
+    await page.keyboard.press("Enter");
+    await expect(logical).toHaveValue("合計");
+    await expect(field(page, "ordered_at の論理名")).toBeFocused();
+    await expect(field(page, "customer_id の論理名")).toHaveValue("顧客ID");
+  });
+
+  test("元に戻して捨てた文字は、やり直しても戻らない", async ({ workspace, page }) => {
+    await workspace.open(exampleText);
+    await select(workspace, "customers");
+    await field(page, "email の物理名").fill("mail");
+    await page.keyboard.press("Enter");
+    await reject(page, "mail の物理名", "id");
+    await button(page, "元に戻す").click();
+    await expect(field(page, "email の物理名")).toHaveValue("email");
+    await button(page, "やり直す").click();
+    await expect(field(page, "mail の物理名")).toHaveValue("mail");
+    expect(await left(page)).toEqual([]);
+    await save(page);
+    await expect(status(page)).toHaveText("保存済み");
+    expect(await workspace.read()).toContain('"mail"');
+  });
+
+  test("ビューのカラム、制約、インデックス、型ドメインでも、上の行を削除して、次の行に移らない", async ({
+    workspace,
+    page,
+  }) => {
+    const model = parseModel(exampleText);
+    const [customers, ...rest] = model.tables;
+    if (!customers) throw new Error("例のモデルが変わった");
+    const money = { type: "numeric(12,0)" };
+    await workspace.open(
+      serializeModel({
+        ...model,
+        domains: [
+          { name: "a", ...money },
+          { name: "b", ...money },
+          { name: "c", ...money },
+        ],
+        tables: [
+          {
+            ...customers,
+            uniques: ["k1", "k2", "k3"].map((name) => ({ name, columns: ["email"] })),
+            indexes: ["x1", "x2", "x3"].map((name) => ({ name, columns: [{ name: "email" }] })),
+          },
+          ...rest.map((t) => ({
+            ...t,
+            columns: t.columns.map(({ domain, ...c }) => (domain ? { ...c, ...money } : c)),
+          })),
+        ],
+        views: [
+          {
+            name: "v",
+            sql: ["SELECT 1 AS a, 2 AS b, 3 AS c"],
+            columns: ["a", "b", "c"].map((name) => ({ name, type: "integer" })),
+          },
+        ],
+        layout: { ...model.layout, v: { x: 80, y: 400 } },
+      }),
+    );
+    /** 真ん中の行で断られ、その上の行、その行の順に削除する */
+    const check = async (label: string, value: string, above: string, own: string, next: string) => {
+      await reject(page, label, value);
+      await button(page, above).click();
+      await expect.poll(() => left(page)).toEqual([[label, value]]);
+      await button(page, own).click();
+      await expect(field(page, next)).toBeVisible();
+      await expect.poll(() => left(page)).toEqual([]);
+    };
+    await select(workspace, "customers");
+    await page.getByRole("tab", { name: "ユニーク制約・インデックス" }).click();
+    await check("ユニーク制約 k2 の名前", "", "k1 を削除", "k2 を削除", "ユニーク制約 k3 の名前");
+    await check("インデックス x2 の名前", "", "x1 を削除", "x2 を削除", "インデックス x3 の名前");
+    await page.getByRole("navigation").getByRole("button", { name: "v", exact: true }).click();
+    await check("b の物理名", "", "a の行を削除", "b の行を削除", "c の物理名");
+    await button(page, "モデルの設定").click();
+    await check("型ドメイン b の型", "", "型ドメイン a を削除", "型ドメイン b を削除", "型ドメイン c の型");
+    // 型ドメインの名前を変えても、その項目に残る
+    await reject(page, "型ドメイン c の型", "");
+    await field(page, "型ドメイン c の名前").fill("d");
+    await page.keyboard.press("Enter");
+    await expect.poll(() => left(page)).toEqual([["型ドメイン d の型", ""]]);
+  });
+});
+
+test("断られた文字が残っているときは、衝突の画面からも別名で保存せず、その欄に戻る", async ({
+  workspace,
+  page,
+}) => {
+  test.slow();
+  await workspace.open(exampleText);
+  await select(workspace, "orders");
+  await field(page, "テーブルの論理名").fill("受注");
+  await page.keyboard.press("Enter");
+  await select(workspace, "customers");
+  await reject(page, "email の物理名", "id");
+  await writeFile(workspace.path, exampleText.replace("合計金額", "ほかの人の金額"));
+  await bar(page).getByRole("button", { name: "違いを見る…" }).click({ timeout: 15_000 });
+  await button(page, "こちらの内容を別名で保存する…").click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(notice(page)).toContainText("保存していません。カラム「id」は、すでにあります");
+  await expect(field(page, "email の物理名")).toBeFocused();
+  await expect(field(page, "email の物理名")).toHaveValue("id");
+});
+
+test.describe("欄が別の項目のものに変わっても、そこに残っていた文字を、勝手に確定しない", () => {
+  const abc = serializeModel({
+    ...parseModel(exampleText),
+    tables: [{ name: "t", columns: ["a", "b", "c"].map((name) => ({ name, type: "text" })) }],
+    relations: [],
+    layout: { t: { x: 80, y: 80 } },
+  });
+  const names = (page: Page) =>
+    page
+      .locator("tr[data-column]")
+      .evaluateAll((rows) => rows.map((r) => r.getAttribute("data-column")).join());
+  const name = (page: Page, column: string) => field(page, `${column} の物理名`);
+  const rename = async (page: Page, from: string, to: string) => {
+    await name(page, from).fill(to);
+    await page.keyboard.press("Tab");
+  };
+  /** a に断られた c を残し、そのあとで c が使えるようになった所。カラムは a、b、d */
+  const begin = async (workspace: Workspace) => {
+    const { page } = workspace;
+    await workspace.open(abc);
+    await select(workspace, "t");
+    await rename(page, "a", "c");
+    await rename(page, "c", "d");
+    await expect.poll(() => names(page)).toBe("a,b,d");
+    await expect(name(page, "a")).toHaveValue("c");
+  };
+  /** 並びが変わっても、a は a のままで、文字は残る。自分で入って離れれば、確定する */
+  const keeps = async (page: Page, order: string) => {
+    await expect.poll(() => names(page)).toBe(order);
+    await expect(name(page, "a")).toHaveValue("c");
+    await expect(rejected(page)).toHaveCount(1);
+    await field(page, "テーブルのコメント").focus();
+    expect(await names(page)).toBe(order);
+    await name(page, "a").focus();
+    await page.keyboard.press("Tab");
+    await expect.poll(() => names(page)).toBe(order.replace("a", "c"));
+    await expect(rejected(page)).toHaveCount(0);
+  };
+
+  test("Alt+↑ で行を動かす", async ({ workspace, page }) => {
+    await begin(workspace);
+    await name(page, "b").focus();
+    await page.keyboard.press("Alt+ArrowUp");
+    await expect(name(page, "b")).toBeFocused();
+    await keeps(page, "b,a,d");
+  });
+
+  test("Alt+↓ で行を動かす", async ({ workspace, page }) => {
+    await begin(workspace);
+    await button(page, "b の行を上へ").click();
+    await name(page, "b").focus();
+    await page.keyboard.press("Alt+ArrowDown");
+    await expect(name(page, "b")).toBeFocused();
+    await keeps(page, "a,b,d");
+  });
+
+  for (const leave of ["Tab", "Enter"]) {
+    test(`並べ替えを元に戻し、やり直して、${leave} を押す`, async ({ workspace, page }) => {
+      await begin(workspace);
+      await button(page, "b の行を上へ").click();
+      await expect.poll(() => names(page)).toBe("b,a,d");
+      // 欄は位置で決まるので、元に戻すと、フォーカスのある欄が a のものになる
+      await name(page, "b").focus();
+      await page.keyboard.press("ControlOrMeta+z");
+      await expect.poll(() => names(page)).toBe("a,b,d");
+      await page.keyboard.press(leave);
+      expect(await names(page)).toBe("a,b,d");
+      await expect(name(page, "a")).toHaveValue("c");
+      await name(page, "b").focus();
+      await page.keyboard.press("ControlOrMeta+Shift+z");
+      await expect.poll(() => names(page)).toBe("b,a,d");
+      await page.keyboard.press(leave);
+      await keeps(page, "b,a,d");
+    });
+  }
+
+  test("元に戻したあとで、別の窓に移って戻る", async ({ workspace, page }) => {
+    await begin(workspace);
+    await button(page, "b の行を上へ").click();
+    await name(page, "b").focus();
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect.poll(() => names(page)).toBe("a,b,d");
+    // 窓を離れて戻ると、フォーカスのある欄は変わらないまま、離れたことと入ったことが届く
+    await name(page, "a").evaluate((e) => {
+      if (document.activeElement !== e) throw new Error("フォーカスが a にない");
+      for (const type of ["focusout", "focusin"]) e.dispatchEvent(new FocusEvent(type, { bubbles: true }));
+    });
+    await page.keyboard.press("Tab");
+    await keeps(page, "a,b,d");
+  });
+
+  test("元に戻したあとで保存する", async ({ workspace, page }) => {
+    await begin(workspace);
+    await button(page, "b の行を上へ").click();
+    await name(page, "b").focus();
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect.poll(() => names(page)).toBe("a,b,d");
+    await save(page);
+    await expect(notice(page)).toContainText("保存していません。");
+    expect(await names(page)).toBe("a,b,d");
+    expect(await workspace.read()).toBe(abc);
+  });
+
+  for (const close of ["Escape", "Enter"]) {
+    test(`上に差し込んだ空の行を、${close} で閉じる`, async ({ workspace, page }) => {
+      await begin(workspace);
+      await button(page, "b の行を上へ").click();
+      await button(page, "b の行の下に差し込む").click();
+      await expect(field(page, "新しいカラムの物理名").first()).toBeFocused();
+      await page.keyboard.press(close);
+      await expect(name(page, "b")).toBeFocused();
+      await keeps(page, "b,a,d");
+    });
+  }
+
+  test("差し込んだ行に打ってから、下の行の欄を押す", async ({ workspace, page }) => {
+    await begin(workspace);
+    await button(page, "b の行を上へ").click();
+    await button(page, "b の行の下に差し込む").click();
+    await page.keyboard.type("memo");
+    await name(page, "d").click();
+    await expect.poll(() => names(page)).toBe("b,memo,a,d");
+    await expect(name(page, "d")).toBeFocused();
+    await page.keyboard.press("Tab");
+    await keeps(page, "b,memo,a,d");
+  });
+
+  test("断られた文字の残る空の行を、別の位置へ移す", async ({ workspace, page }) => {
+    await workspace.open(abc);
+    await select(workspace, "t");
+    await button(page, "a の行の下に差し込む").click();
+    await page.keyboard.type("c");
+    await page.keyboard.press("Tab");
+    await expect(rejected(page)).toHaveCount(1);
+    await rename(page, "c", "d");
+    await expect.poll(() => names(page)).toBe("a,b,d");
+    // 空の行が b の下へ移り、フォーカスのあった欄が、空の行のものになる
+    await name(page, "b").focus();
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await expect(field(page, "新しいカラムの物理名").first()).toBeFocused();
+    expect(await names(page)).toBe("a,b,d");
+    await expect(field(page, "新しいカラムの物理名").first()).toHaveValue("c");
+    // 自分で移った欄なので、そのまま確定できる
+    await page.keyboard.press("Enter");
+    await expect.poll(() => names(page)).toBe("a,b,c,d");
+  });
+});
+
+test.describe("差し込んだ行に打ってから、ほかの行を押しても、押した行のものに効く", () => {
+  const start = async (workspace: Workspace) => {
+    const { page } = workspace;
+    await workspace.open(exampleText);
+    await select(workspace, "orders");
+    await button(page, "id の行の下に差し込む").click();
+    await page.keyboard.type("memo");
+  };
+  const names = (page: Page) =>
+    page
+      .locator("tr[data-column]")
+      .evaluateAll((rows) => rows.map((r) => r.getAttribute("data-column")).join());
+
+  test("削除のボタン", async ({ workspace, page }) => {
+    await start(workspace);
+    await button(page, "ordered_at の行を削除").click();
+    await expect.poll(() => names(page)).toBe("id,memo,customer_id,total");
+  });
+
+  test("主キーのチェック", async ({ workspace, page }) => {
+    await start(workspace);
+    await field(page, "ordered_at の主キー").click();
+    await expect.poll(() => names(page)).toBe("id,memo,customer_id,total,ordered_at");
+    await expect(field(page, "ordered_at の主キー")).toBeChecked();
+    await expect(field(page, "total の主キー")).not.toBeChecked();
+  });
+
+  test("文字の欄", async ({ workspace, page }) => {
+    await start(workspace);
+    await field(page, "customer_id の論理名").click();
+    await page.keyboard.type("の番号");
+    await page.keyboard.press("Tab");
+    await expect(field(page, "customer_id の論理名")).toHaveValue(/の番号/);
+    expect(await names(page)).toBe("id,memo,customer_id,total,ordered_at");
+  });
+
+  test("同じ行の中で移ったときは、続けて差し込める", async ({ workspace, page }) => {
+    await start(workspace);
+    await page.keyboard.press("Tab");
+    await page.keyboard.type("メモ");
+    await page.keyboard.press("Enter");
+    await expect(field(page, "新しいカラムの物理名").first()).toBeFocused();
+    await page.keyboard.type("note");
+    await page.keyboard.press("Enter");
+    await expect.poll(() => names(page)).toBe("id,memo,note,customer_id,total,ordered_at");
+  });
+});
+
+test("型ドメインの断られた文字は、ほかの変更を元に戻して別の型ドメインになったら、そこに移らない", async ({
+  workspace,
+  page,
+}) => {
+  test.slow();
+  const withDomain = (name: string) =>
+    serializeModel({
+      ...parseModel(exampleText),
+      domains: [{ name, type: "text" }],
+      tables: [{ name: "t", columns: [{ name: "id", type: "bigint" }] }],
+      relations: [],
+      layout: { t: { x: 80, y: 80 } },
+    });
+  await workspace.open(withDomain("da"));
+  await expect(workspace.table("t")).toBeVisible();
+  await writeFile(workspace.path, withDomain("db"));
+  await expect(bar(page)).toContainText("図に反映しました。", { timeout: 15_000 });
+  await button(page, "モデルの設定").click();
+  await reject(page, "型ドメイン db の型", "");
+  await field(page, "モデルの名前").focus();
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(field(page, "型ドメイン da の型")).toHaveValue("text");
+  await expect(rejected(page)).toHaveCount(0);
+});
+
+test("型ドメインの断られた文字は、名前の変更を、画面を開き直して元に戻しても残る", async ({
+  workspace,
+  page,
+}) => {
+  await workspace.open(exampleText);
+  await button(page, "モデルの設定").click();
+  await field(page, "型ドメイン 金額 の名前").fill("価格");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await button(page, "モデルの設定").click();
+  await reject(page, "型ドメイン 価格 の型", "");
+  await field(page, "モデルの名前").focus();
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(field(page, "型ドメイン 金額 の型")).toHaveValue("");
+  await expect(rejected(page)).toHaveCount(1);
+});
+
+test.describe("押せなくなった型の欄に、断られた文字を残さない", () => {
+  const saved = async (page: Page) => {
+    await expect(rejected(page)).toHaveCount(0);
+    await save(page);
+    await expect(notice(page)).toContainText("保存しました");
+  };
+
+  test("カラムと、空の行だったカラムで、同じ型の型ドメインを選ぶ", async ({ workspace, page }) => {
+    await workspace.open(
+      exampleText
+        .replace('"domain": "金額"', '"type": "numeric(12,0)"')
+        .replace('"type": "numeric(12,0)" }', '"type": "text" }'),
+    );
+    const domain = (column: string) => page.locator(`tr[data-column="${column}"] select`).first();
+    await select(workspace, "orders");
+    // 空の行のカラムは、型が text になる
+    await reject(page, "新しいカラムの型", "a;b");
+    await field(page, "新しいカラムの物理名").fill("memo");
+    await page.keyboard.press("Tab");
+    await expect(field(page, "memo の型")).toHaveValue("a;b");
+    await domain("memo").selectOption("金額");
+    await expect(field(page, "memo の型")).toHaveValue("text");
+    await saved(page);
+    await domain("memo").selectOption("");
+    await expect(field(page, "memo の型")).toHaveValue("text");
+    await reject(page, "memo の型", "");
+    await domain("memo").selectOption("金額");
+    await saved(page);
+  });
+
+  test("型ドメインを外したのを、元に戻す", async ({ workspace, page }) => {
+    await workspace.open(exampleText);
+    await select(workspace, "orders");
+    const domain = page.locator('tr[data-column="total"] select').first();
+    await domain.selectOption("");
+    await reject(page, "total の型", "");
+    await button(page, "元に戻す").click();
+    await expect(field(page, "total の型")).toBeDisabled();
+    await expect(field(page, "total の型")).toHaveValue("numeric(12,0)");
+    await expect(rejected(page)).toHaveCount(0);
+    await button(page, "やり直す").click();
+    await saved(page);
+  });
+});
+
+test("差し込んだ行があっても、Alt+↑ と Alt+↓ で、フォーカスは動かしたカラムに付いていく", async ({
+  workspace,
+  page,
+}) => {
+  await workspace.open(exampleText);
+  await select(workspace, "orders");
+  const names = () =>
+    page
+      .locator("tr[data-column]")
+      .evaluateAll((rows) => rows.map((r) => r.getAttribute("data-column")).join());
+  const total = field(page, "total の論理名");
+  // 途中にあるとき
+  await button(page, "customer_id の行の下に差し込む").click();
+  await total.focus();
+  await page.keyboard.press("Alt+ArrowUp");
+  await expect.poll(names).toBe("id,total,customer_id,ordered_at");
+  await expect(total).toBeFocused();
+  await page.keyboard.press("Alt+ArrowDown");
+  await expect.poll(names).toBe("id,customer_id,total,ordered_at");
+  await expect(total).toBeFocused();
+  // 先頭に来たとき
+  await button(page, "id の行の下に差し込む").click();
+  for (const column of ["id", "customer_id", "total", "ordered_at"])
+    await button(page, `${column} の行を削除`).click();
+  await field(page, "新しいカラムの物理名").last().fill("only");
+  await page.keyboard.press("Tab");
+  await expect.poll(names).toBe("only");
+  const only = field(page, "only の論理名");
+  await only.focus();
+  for (const key of ["Alt+ArrowUp", "Alt+ArrowDown"]) {
+    await page.keyboard.press(key);
+    await expect(only).toBeFocused();
+  }
+  await page.keyboard.type("備考");
+  await page.keyboard.press("Tab");
+  await expect(only).toHaveValue("備考");
+  expect(await names()).toBe("only");
+});
+
+test("断られた文字が残っているときは、別の DB の下書きも保存せず、その欄に戻る", async ({
+  workspace,
+  page,
+}) => {
+  await workspace.open(exampleText);
+  await select(workspace, "customers");
+  await reject(page, "email の物理名", "id");
+  await button(page, "モデルの設定").click();
+  await button(page, "別の DB の下書きを作る…").click();
+  await page.getByRole("button", { name: /の下書きを保存して開く…$/ }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(notice(page)).toContainText("保存していません。カラム「id」は、すでにあります");
+  await expect(field(page, "email の物理名")).toBeFocused();
+});
 
 test("断られた理由は、保存したときに選んでいる言語で出る", async ({ workspace, page }) => {
   await workspace.open(exampleText);

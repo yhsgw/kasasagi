@@ -1,5 +1,5 @@
 // ビューの編集欄。SELECT 文と、そのビューが出力するカラムを並べて直す。
-import { type KeyboardEvent, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, useId, useMemo, useRef, useState } from "react";
 import { dialectOf } from "../../core/dialects/index.ts";
 import * as edit from "../../core/edit.ts";
 import { placed } from "../../core/issue.ts";
@@ -7,6 +7,7 @@ import type { Model, View } from "../../core/model.ts";
 import { type ColumnPlan, planColumns } from "../../core/view-columns.ts";
 import { sourcesOf, usersOf } from "../../core/views.ts";
 import { message, type PlainKey, type Text } from "../../i18n/message.ts";
+import { columnItem } from "../row-items.ts";
 import { Rich, useText } from "../text.tsx";
 import type { Editing } from "../useDocument.ts";
 import { isComposing, Labeled, optional, TextField } from "./fields.tsx";
@@ -276,8 +277,9 @@ function Definition(props: Props) {
 }
 
 /** カラムの表。型は表示だけに使い、DDL には書かない */
-function ViewColumns({ view, apply, attempt, remove }: Omit<Props, "model">) {
+function ViewColumns({ model, view, apply, attempt, remove }: Props) {
   const t = useText();
+  const id = useId();
   const body = useRef<HTMLTableSectionElement>(null);
   const count = view.columns.length;
 
@@ -324,6 +326,7 @@ function ViewColumns({ view, apply, attempt, remove }: Omit<Props, "model">) {
             attempt((m) => edit.updateViewColumn(m, view.name, c.name, patch));
           const move = (by: number) =>
             apply((m) => edit.moveViewColumn(m, view.name, c.name, by), `move ${view.name} ${c.name}`);
+          const item = columnItem(model, view.name, c.name);
           return (
             // 改名しても入力欄を作り直さないよう、位置をキーにする
             <tr key={i} data-column={c.name}>
@@ -331,6 +334,7 @@ function ViewColumns({ view, apply, attempt, remove }: Omit<Props, "model">) {
                 <TextField
                   cell="name"
                   label={t("columns.of.physicalName", { column: c.name })}
+                  item={`${item} name`}
                   value={c.name}
                   onCommit={(v) => attempt((m) => edit.renameViewColumn(m, view.name, c.name, v))}
                 />
@@ -339,6 +343,7 @@ function ViewColumns({ view, apply, attempt, remove }: Omit<Props, "model">) {
                 <TextField
                   cell="logicalName"
                   label={t("columns.of.logicalName", { column: c.name })}
+                  item={`${item} logicalName`}
                   value={c.logicalName}
                   onCommit={(v) => update({ logicalName: optional(v) })}
                 />
@@ -347,6 +352,7 @@ function ViewColumns({ view, apply, attempt, remove }: Omit<Props, "model">) {
                 <TextField
                   cell="type"
                   label={t("columns.of.type", { column: c.name })}
+                  item={`${item} type`}
                   value={c.type}
                   onCommit={(v) => update({ type: optional(v) })}
                 />
@@ -355,6 +361,7 @@ function ViewColumns({ view, apply, attempt, remove }: Omit<Props, "model">) {
                 <TextField
                   label={t("columns.of.comment", { column: c.name })}
                   multiline
+                  item={`${item} comment`}
                   value={c.comment}
                   onCommit={(v) => update({ comment: optional(v) })}
                 />
@@ -396,6 +403,7 @@ function ViewColumns({ view, apply, attempt, remove }: Omit<Props, "model">) {
           <td>
             <TextField
               cell="name"
+              item={`${id} new`}
               label={t("columns.new.physicalName")}
               value=""
               placeholder={t("columns.add")}

@@ -13,6 +13,18 @@ What changed for users in each version. From 0.2.0 on, each version is described
 - If you close the import dialog while it is still reading, the diagram is no longer replaced when the reading finishes.
 - If you edit the diagram while the file is being reloaded, your edits are no longer lost. The reload is canceled, and a message above the diagram tells you that the file was changed elsewhere. This also applies if you choose “Discard my edits and reload”, and then close the dialog and continue editing before the file has loaded.
 - If you close the “Save as” dialog while it is saving and open another dialog, that dialog no longer closes by itself when the saving finishes.
+- Text that you have typed in the editor but not confirmed yet is now protected in these cases. This includes text that couldn't be accepted, such as a name that is already in use:
+  - Your browser now asks for confirmation before you reload or close the tab. Before, it asked only if you had unsaved edits. It doesn't ask if you have put the original text back.
+  - If you type in a field while the file is being reloaded after a change made elsewhere, the reload is canceled and your text stays. Before, it could disappear when the reload finished.
+- If you type a name or value that can't be used and save right away, the model is no longer saved with the old value. You now see the reason, and the cursor returns to the field. “Save as” does the same while such text remains.
+- Text that couldn't be accepted now stays with the item you typed it for. Before, if you deleted a row, the text could move to the same field in the next row, and you couldn't save until you canceled it there. It also stays with its item when you reorder or insert rows. Text that was discarded by “Undo” no longer comes back with “Redo”.
+- A name that couldn't be used is no longer applied later without your knowledge. Before, if the name had become available in the meantime, moving a column with `Alt+↑` or `Alt+↓`, “Undo”, or “Redo” could rename a column that you hadn't touched. The text now stays in its field until the cursor is back in that field.
+- If you choose a domain for a column whose type couldn't be accepted, the text left in the “Type” field is now discarded. Before, if the domain had the same type as the column, the text stayed in a field that you could no longer edit, and you couldn't save.
+- When a blank row is open between columns, moving a column with `Alt+↑` or `Alt+↓` now keeps the cursor in that column. Before, it could move to the blank row, and what you typed next became a new column.
+- If you type a name in a blank row between columns and then click something in a row below it, the click now affects the row you clicked. Before, the rows moved down by one at that moment, so the click affected the row above. For example, “Delete” could delete the wrong column. To keep adding columns in the same place, press `Enter` as before.
+- While you are choosing the database for a new model, `Ctrl+S` no longer saves the file. Before, the file could be saved with a different database from the one shown on screen.
+- While “Overwrite with my version” is saving, you can no longer choose “Discard my edits and reload”. Before, choosing it could leave the diagram different from the file.
+- If you close the “Open a model” dialog while it is creating a model and open another dialog, that dialog no longer closes by itself when the model is ready.
 
 ### 日本語
 
@@ -21,6 +33,18 @@ What changed for users in each version. From 0.2.0 on, each version is described
 - 取り込みの画面を、読んでいる途中で閉じたら、読み終えても図を置き換えないようにしました。
 - ファイルを開き直している間に図を編集しても、その編集が消えないようにしました。開き直すのをやめ、ファイルがほかで変更されていることを、図の上で知らせます。「こちらの編集を捨てて、読み込み直す」を選んだあと、読み終える前に画面を閉じて編集を続けたときも同じです。
 - 「別名で保存」の画面を、保存している途中で閉じて別の画面を開いたとき、保存が終わると、その画面まで閉じていたのを直しました。
+- 編集欄に打って、まだ確定していない文字が、次の場合に消えないようにしました。すでにある名前など、使えなくて断られた文字も含みます。
+  - タブを読み直すときや閉じるときに、先にブラウザの確認が出るようにしました。これまでは、保存していない編集があるときだけでした。元と同じ文字に戻したときは出ません。
+  - ほかで変更されたファイルを開き直している間に文字を打ったら、開き直すのをやめて、文字を残すようにしました。これまでは、読み終えたときに消えることがありました。
+- 使えない名前や値を打ってすぐに保存したとき、古い値のまま保存していたのを直しました。保存せずに理由を示し、その欄に戻ります。断られた文字が残っている間は、「別名で保存」でも同じです。
+- 断られた文字は、打った項目だけに残るようにしました。これまでは、行を削除すると次の行の同じ欄に移り、そこで取り消すまで保存できないことがありました。行を並べ替えたときや、差し込んだときも、打った項目に残ります。「元に戻す」で消えた文字は、「やり直す」でも戻りません。
+- 使えなくて断られた名前が、あとから知らないうちに確定しないようにしました。これまでは、その名前が使えるようになったあとで、`Alt+↑` や `Alt+↓` で行を動かしたり、「元に戻す」や「やり直す」を使ったりすると、触っていないカラムの名前が変わることがありました。文字は、カーソルがその欄に戻るまで、そのまま残ります。
+- 型を断られたカラムに型ドメインを選んだら、型の欄に残った文字を捨てるようにしました。これまでは、型ドメインの型がカラムの型と同じだと、変えられなくなった欄に文字が残り、保存できませんでした。
+- カラムの間に空の行を差し込んでいるとき、`Alt+↑` や `Alt+↓` で行を動かしても、カーソルがそのカラムに残るようにしました。これまでは、空の行に移り、続けて打った文字が新しいカラムになることがありました。
+- カラムの間に差し込んだ空の行に名前を打ち、そのまま下の行を押したとき、押した行に効くようにしました。これまでは、その瞬間に行が 1 つずつ下にずれ、1 つ上の行に効いていました。たとえば「削除」を押すと、違うカラムが消えることがありました。同じ所に続けて足すときは、これまでどおり `Enter` を押してください。
+- 新しいモデルの DB を選んでいる途中は、`Ctrl+S` を押しても保存しないようにしました。これまでは、画面に出ている DB と、ファイルに書かれた DB が食い違うことがありました。
+- 「こちらの内容で上書きする」で保存している間は、「こちらの編集を捨てて、読み込み直す」を押せないようにしました。これまでは、押すと、図とファイルの内容が食い違うことがありました。
+- 「モデルを開く」の画面を、新しいモデルを作っている途中で閉じて別の画面を開いたとき、作り終えると、その画面まで閉じていたのを直しました。
 
 ## 0.4.2(2027-01-01)
 

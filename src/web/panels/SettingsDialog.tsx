@@ -2,6 +2,7 @@ import { useState } from "react";
 import { choiceLabel, dialectOf } from "../../core/dialects/index.ts";
 import * as edit from "../../core/edit.ts";
 import { DATABASES, type Database, type Model } from "../../core/model.ts";
+import { inheritKey, useRowItems } from "../row-items.ts";
 import { useText } from "../text.tsx";
 import type { Editing } from "../useDocument.ts";
 import { Dialog, Labeled, optional, TextField } from "./fields.tsx";
@@ -12,6 +13,7 @@ export function SettingsDialog(props: Editing & { model: Model; onConvert(): voi
   const [name, setName] = useState("");
   const [type, setType] = useState("");
   const { typeError, schema, domainExample } = dialectOf(model);
+  const items = useRowItems(model.domains);
   const uses = (domain: string) =>
     model.tables.reduce((n, t) => n + t.columns.filter((c) => c.domain === domain).length, 0);
   return (
@@ -71,12 +73,17 @@ export function SettingsDialog(props: Editing & { model: Model; onConvert(): voi
         <tbody>
           {model.domains.map((d, i) => {
             const update = (patch: Partial<typeof d>) =>
-              attempt((m) => edit.updateDomain(m, d.name, { ...d, ...patch }));
+              attempt((m) => {
+                const next = edit.updateDomain(m, d.name, { ...d, ...patch });
+                inheritKey(d, next.domains[i]);
+                return next;
+              });
             return (
               <tr key={i}>
                 <td>
                   <TextField
                     label={t("settings.nameOf", { name: d.name })}
+                    item={`${items[i]} name`}
                     value={d.name}
                     onCommit={(v) => update({ name: v })}
                   />
@@ -84,6 +91,7 @@ export function SettingsDialog(props: Editing & { model: Model; onConvert(): voi
                 <td>
                   <TextField
                     label={t("settings.typeOf", { name: d.name })}
+                    item={`${items[i]} type`}
                     value={d.type}
                     problem={typeError(d.type)}
                     onCommit={(v) => update({ type: v })}
@@ -92,6 +100,7 @@ export function SettingsDialog(props: Editing & { model: Model; onConvert(): voi
                 <td>
                   <TextField
                     label={t("settings.commentOf", { name: d.name })}
+                    item={`${items[i]} comment`}
                     value={d.comment}
                     onCommit={(v) => update({ comment: optional(v) })}
                   />

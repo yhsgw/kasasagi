@@ -1,13 +1,18 @@
 import * as edit from "../../core/edit.ts";
 import type { Index, IndexColumn, Item, Table, Unique } from "../../core/model.ts";
+import { inheritKey, useRowItems } from "../row-items.ts";
 import { useText } from "../text.tsx";
 import type { Editing } from "../useDocument.ts";
 import { TextField } from "./fields.tsx";
 
+/** 描くたびに同じものを返すための、空の並び */
+const NONE: never[] = [];
+
 // 行のキーには位置を使う。改名しても入力欄を作り直さないようにするため
 export function KeysEditor({ table, apply, attempt }: Editing & { table: Table }) {
   const t = useText();
-  const uniques = table.uniques ?? [];
+  const uniques = table.uniques ?? NONE;
+  const items = useRowItems(uniques);
   const first = table.columns[0]?.name;
 
   const putUnique = (at: number, value: Unique | undefined) =>
@@ -21,8 +26,15 @@ export function KeysEditor({ table, apply, attempt }: Editing & { table: Table }
           <div className="key-row" key={i}>
             <TextField
               label={t("keys.uniqueName", { name: u.name })}
+              item={items[i]}
               value={u.name}
-              onCommit={(name) => attempt((m) => edit.putUnique(m, table.name, i, { ...u, name }))}
+              onCommit={(name) =>
+                attempt((m) => {
+                  const next = edit.putUnique(m, table.name, i, { ...u, name });
+                  inheritKey(u, edit.findTable(next, table.name).uniques?.[i]);
+                  return next;
+                })
+              }
             />
             <ColumnPicker
               label={u.name}
@@ -63,7 +75,8 @@ export function KeysEditor({ table, apply, attempt }: Editing & { table: Table }
 /** テーブルかマテリアライズドビューの、インデックス */
 export function IndexEditor({ table, apply, attempt }: Pick<Editing, "apply" | "attempt"> & { table: Item }) {
   const t = useText();
-  const indexes = table.indexes ?? [];
+  const indexes = table.indexes ?? NONE;
+  const items = useRowItems(indexes);
   const first = table.columns[0]?.name;
   const putIndex = (at: number, value: Index | undefined) =>
     apply((m) => edit.putIndex(m, table.name, at, value));
@@ -74,8 +87,15 @@ export function IndexEditor({ table, apply, attempt }: Pick<Editing, "apply" | "
         <div className="key-row" key={i}>
           <TextField
             label={t("keys.indexName", { name: x.name })}
+            item={items[i]}
             value={x.name}
-            onCommit={(name) => attempt((m) => edit.putIndex(m, table.name, i, { ...x, name }))}
+            onCommit={(name) =>
+              attempt((m) => {
+                const next = edit.putIndex(m, table.name, i, { ...x, name });
+                inheritKey(x, edit.findItem(next, table.name).indexes?.[i]);
+                return next;
+              })
+            }
           />
           <label className="check">
             <input

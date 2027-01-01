@@ -1,5 +1,6 @@
 // 開いているファイルの状態。読み込み、編集の履歴、保存、他での変更の検出を受け持つ。
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { type Change, describeChange, describeImpact, lostByRemoval } from "../core/changes.ts";
 import { follow, startLineage } from "../core/compare/lineage.ts";
 import { visible } from "../core/compare/safe-text.ts";
@@ -18,11 +19,12 @@ import {
   rememberPlace,
   saveModel,
 } from "./api.ts";
+import { draftsNow, hasTypedSince } from "./drafts.ts";
 import { keepingFocus } from "./hands.ts";
 import { hasChanged, type Seen, seenIn } from "./seen.ts";
 import { nameTab, urlOf } from "./tabs.ts";
 import { reasonOf } from "./text.tsx";
-import { firstRejected } from "./unsettled.ts";
+import { firstRejected, hasUnsettled } from "./unsettled.ts";
 import { useOutside } from "./useOutside.ts";
 
 export interface Doc {
@@ -205,11 +207,13 @@ export function useDocument(id: string) {
   const open = useCallback(async (): Promise<boolean> => {
     setNotice(undefined);
     const before = seenIn(latest.current);
+    const typed = draftsNow();
     opening.current = true;
     try {
       const file = await openModel({ id, place: recallPlace(id) }, false);
       if (file.gone) throw new ApiError(404, message("file.gone", { file: file.fileName }));
-      if (hasChanged(before, seenIn(latest.current), "revision", "content")) return false;
+      const isEdited = hasChanged(before, seenIn(latest.current), "revision", "content");
+      if (isEdited || hasTypedSince(typed)) return false;
       // 同じファイルの番号は 1 つ。違う番号で開いたら、URL も合わせる
       history.replaceState(null, "", urlOf(file.id));
       nameTab(file.id);
@@ -220,7 +224,7 @@ export function useDocument(id: string) {
       dispatch({ type: "open", doc });
     } catch (e) {
       const now = latest.current;
-      if (now && now.history.present !== now.saved) {
+      if (now && (now.history.present !== now.saved || hasUnsettled())) {
         setNotice({ text: sentences(message("open.failed"), explain(e)), error: true });
         return false;
       }
@@ -343,25 +347,28 @@ export function useDocument(id: string) {
     [dispatch],
   );
 
+  /** 見えている値と違うものを保存しないよう、断られた値があれば、その欄に戻って直してもらう */
+  const refuseRejected = useCallback((): boolean => {
+    const rejected = firstRejected();
+    if (!rejected) return false;
+    rejected.field.focus();
+    setNotice({ text: message("file.notSaved", { reason: rejected.reason }), error: true });
+    return true;
+  }, []);
+
   const busy = useRef(false);
   const save = useCallback(
     async (over?: { seen: Seen | undefined }): Promise<Saved> => {
       // 入力中の内容を確定させてから、最新のモデルを保存する
       const field = document.activeElement;
       if (isTyping(field)) {
-        // 打ちかけの文字を確定し、続けて入力できるようフォーカスは戻す
-        (field as HTMLElement).blur();
+        // 打ちかけの文字を確定し、続けて入力できるようフォーカスは戻す。断られたことは描き直すと分かるので、すぐに描く
+        flushSync(() => (field as HTMLElement).blur());
         (field as HTMLElement).focus();
       }
       const current = latest.current;
       if (!current || busy.current) return "failed";
-      // 見えている値と違うものを保存しないよう、断られた値を先に直してもらう
-      const rejected = firstRejected();
-      if (rejected) {
-        rejected.field.focus();
-        setNotice({ text: message("file.notSaved", { reason: rejected.reason }), error: true });
-        return "failed";
-      }
+      if (refuseRejected()) return "failed";
       busy.current = true;
       setSaving(true);
       try {
@@ -390,7 +397,7 @@ export function useDocument(id: string) {
         setSaving(false);
       }
     },
-    [dispatch],
+    [dispatch, refuseRejected],
   );
 
   const outside = useOutside(
@@ -436,11 +443,15 @@ export function useDocument(id: string) {
 
   useEffect(() => {
     document.title = doc ? `${dirty ? "● " : ""}${visible(doc.fileName)} - kasasagi` : "kasasagi";
-    if (!dirty) return;
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+  }, [doc, dirty]);
+  useEffect(() => {
+    // 打ちかけの文字は、上の表示には出ないが、読み直すと失われる
+    const warn = (e: BeforeUnloadEvent) => {
+      if (dirty || hasUnsettled()) e.preventDefault();
+    };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [doc, dirty]);
+  }, [dirty]);
 
   return {
     doc,
@@ -452,6 +463,7 @@ export function useDocument(id: string) {
     adopt,
     remove,
     save,
+    refuseRejected,
     saving,
     dirty,
     notice,
