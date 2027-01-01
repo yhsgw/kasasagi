@@ -534,7 +534,7 @@ test("断られた文字が残っているときは、衝突の画面からも�
   await expect(field(page, "email の物理名")).toHaveValue("id");
 });
 
-test.describe("欄が別の項目のものに変わっても、そこに残っていた文字を、勝手に確定しない", () => {
+test.describe("行が動いても、ほかの行に残っている文字を、勝手に確定しない", () => {
   const abc = serializeModel({
     ...parseModel(exampleText),
     tables: [{ name: "t", columns: ["a", "b", "c"].map((name) => ({ name, type: "text" })) }],
@@ -590,28 +590,23 @@ test.describe("欄が別の項目のものに変わっても、そこに残っ�
     await keeps(page, "a,b,d");
   });
 
-  for (const leave of ["Tab", "Enter"]) {
-    test(`並べ替えを元に戻し、やり直して、${leave} を押す`, async ({ workspace, page }) => {
-      await begin(workspace);
-      await button(page, "b の行を上へ").click();
-      await expect.poll(() => names(page)).toBe("b,a,d");
-      // 欄は位置で決まるので、元に戻すと、フォーカスのある欄が a のものになる
-      await name(page, "b").focus();
-      await page.keyboard.press("ControlOrMeta+z");
-      await expect.poll(() => names(page)).toBe("a,b,d");
-      await page.keyboard.press(leave);
-      expect(await names(page)).toBe("a,b,d");
-      await expect(name(page, "a")).toHaveValue("c");
-      await name(page, "b").focus();
-      await page.keyboard.press("ControlOrMeta+Shift+z");
-      await expect.poll(() => names(page)).toBe("b,a,d");
-      await page.keyboard.press(leave);
-      await keeps(page, "b,a,d");
-    });
-  }
+  test("並べ替えを元に戻し、やり直しても、フォーカスは同じカラムに残る", async ({ workspace, page }) => {
+    await begin(workspace);
+    await button(page, "b の行を上へ").click();
+    await expect.poll(() => names(page)).toBe("b,a,d");
+    await name(page, "b").focus();
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect.poll(() => names(page)).toBe("a,b,d");
+    await expect(name(page, "b")).toBeFocused();
+    await expect(name(page, "a")).toHaveValue("c");
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    await expect.poll(() => names(page)).toBe("b,a,d");
+    await expect(name(page, "b")).toBeFocused();
+    await keeps(page, "b,a,d");
+  });
 
   for (const leave of ["Enter", "Tab"]) {
-    test(`元に戻したあとで、フォーカスのあるその欄を押して ${leave} を押すと、確定する`, async ({
+    test(`元に戻したあとで、断られた文字の欄を押して ${leave} を押すと、確定する`, async ({
       workspace,
       page,
     }) => {
@@ -620,11 +615,7 @@ test.describe("欄が別の項目のものに変わっても、そこに残っ�
       await name(page, "b").focus();
       await page.keyboard.press("ControlOrMeta+z");
       await expect.poll(() => names(page)).toBe("a,b,d");
-      await expect(name(page, "a")).toBeFocused();
-      // 押すまでは、確定しない
-      await page.keyboard.press("Enter");
-      await expect(name(page, "a")).toBeFocused();
-      expect(await names(page)).toBe("a,b,d");
+      await expect(name(page, "b")).toBeFocused();
       await name(page, "a").click();
       await page.keyboard.press(leave);
       await expect.poll(() => names(page)).toBe("c,b,d");
@@ -639,8 +630,8 @@ test.describe("欄が別の項目のものに変わっても、そこに残っ�
     await page.keyboard.press("ControlOrMeta+z");
     await expect.poll(() => names(page)).toBe("a,b,d");
     // 窓を離れて戻ると、フォーカスのある欄は変わらないまま、離れたことと入ったことが届く
-    await name(page, "a").evaluate((e) => {
-      if (document.activeElement !== e) throw new Error("フォーカスが a にない");
+    await name(page, "b").evaluate((e) => {
+      if (document.activeElement !== e) throw new Error("フォーカスが b にない");
       for (const type of ["focusout", "focusin"]) e.dispatchEvent(new FocusEvent(type, { bubbles: true }));
     });
     await page.keyboard.press("Tab");
@@ -692,7 +683,7 @@ test.describe("欄が別の項目のものに変わっても、そこに残っ�
     await expect(rejected(page)).toHaveCount(1);
     await rename(page, "c", "d");
     await expect.poll(() => names(page)).toBe("a,b,d");
-    // 空の行が b の下へ移り、フォーカスのあった欄が、空の行のものになる
+    // 空の行が b の下へ移る
     await name(page, "b").focus();
     await page.keyboard.press("ControlOrMeta+Enter");
     await expect(field(page, "新しいカラムの物理名").first()).toBeFocused();

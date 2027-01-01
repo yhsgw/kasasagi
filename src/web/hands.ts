@@ -51,31 +51,12 @@ export const isMidway = (): boolean =>
 export const isDialogOpen = (): boolean => document.querySelector("dialog[open]") !== null;
 
 /**
- * update の間、使っている欄を変えない。編集欄の行は位置で決まるので、上の行が増えたり減ったりすると、
- * 同じ欄が別のカラムのものになり、続けて打った文字がそこに入ってしまう。名前で探し直してフォーカスを移す。
- * 欄がなくなっていれば、図に移る
+ * ほかの変更を反映する。使っている欄は、行が増減しても変わらない(行のキーが項目の見分けなので)。
+ * 欄がなくなったら、図に移る
  */
 export function keepingFocus(update: () => void): void {
   const from = document.activeElement;
-  const dock = from?.closest(".editor-dock");
-  const label = dock && from?.getAttribute("aria-label");
-  const named = (): HTMLElement[] =>
-    [...document.querySelectorAll<HTMLElement>(".editor-dock [aria-label]")].filter(
-      (e) => e.getAttribute("aria-label") === label,
-    );
-  const at = label ? named().indexOf(from as HTMLElement) : -1;
-  const chosen = selectionIn(from);
   flushSync(update);
-  if (!(from instanceof HTMLElement) || from === document.body) return;
-  if (from.isConnected && (at < 0 || from.getAttribute("aria-label") === label)) return;
-  const found = at < 0 ? undefined : (named()[at] ?? named()[0]);
-  (found ?? document.querySelector<HTMLElement>(".canvas .react-flow"))?.focus({ preventScroll: true });
-  if (found && chosen) (found as HTMLInputElement).setSelectionRange(...chosen);
-}
-
-/** 文字の欄で選んでいる範囲。Tab で入った欄は全体が選ばれていて、次に打つ文字で置き換わる */
-function selectionIn(field: Element | null): [number, number] | undefined {
-  if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) return undefined;
-  const { selectionStart, selectionEnd } = field;
-  return selectionStart === null || selectionEnd === null ? undefined : [selectionStart, selectionEnd];
+  if (from && !from.isConnected)
+    document.querySelector<HTMLElement>(".canvas .react-flow")?.focus({ preventScroll: true });
 }
