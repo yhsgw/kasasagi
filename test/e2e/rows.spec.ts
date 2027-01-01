@@ -265,6 +265,40 @@ test.describe("行が動いても、続けて操作できる", () => {
     await expect.poll(() => names(page)).toBe("a,b,c,d");
   });
 
+  test("指でつまんでいる間は、別の指の動きで並びが変わらない", async ({ workspace, page }) => {
+    await open(workspace);
+    const box = async (column: string) => {
+      const found = await page.locator(`tr[data-column=${column}] .grip`).boundingBox();
+      if (!found) throw new Error(`${column} のつまみがない`);
+      return { x: Math.round(found.x + 8), y: Math.round(found.y + found.height / 2) };
+    };
+    const [a, b, d] = [await box("a"), await box("b"), await box("d")];
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", ...touchPoints: { x: number; y: number }[]) =>
+      cdp.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints: touchPoints.map((p, id) => ({ ...p, id: id + 1 })),
+      });
+    const held = page.locator("tr.dragging");
+    await touch("touchStart", a);
+    await expect(held).toHaveAttribute("data-column", "a");
+    // 2 本目の指で、別のつまみを押して、表をなぞる
+    await touch("touchStart", a, d);
+    await touch("touchMove", a, { ...d, y: d.y - 4 });
+    await touch("touchMove", a, b);
+    await expect(held).toHaveAttribute("data-column", "a");
+    expect(await names(page)).toBe("a,b,c,d");
+    // 2 本目を離しても、1 本目ではつまんだまま
+    await touch("touchEnd", a);
+    await expect(held).toHaveAttribute("data-column", "a");
+    await touch("touchMove", { ...a, y: b.y + 8 });
+    await expect.poll(() => names(page)).toBe("b,a,c,d");
+    await touch("touchEnd");
+    await expect(held).toHaveCount(0);
+    await button(page, "元に戻す").click();
+    await expect.poll(() => names(page)).toBe("a,b,c,d");
+  });
+
   test("Alt+↓ で見えない所まで動かしても、その行が見えるように送る", async ({ workspace, page }) => {
     await open(
       workspace,
