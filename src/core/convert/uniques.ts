@@ -1,4 +1,5 @@
 // DB が自動で付けるユニーク制約を、変換した先に書き足す。書かないと、変換した先では付かない。
+// ユニーク制約のない DB では、書いてあるユニーク制約と同じように、落としたことを知らせる。
 import { message } from "../../i18n/message.ts";
 import { dialectOf } from "../dialects/index.ts";
 import { isUniqueType, uniqueKeys } from "../dialects/keys.ts";
@@ -10,11 +11,12 @@ import type { Note } from "./index.ts";
 /** draft は、source を変換したもの。テーブルとカラムの名前は同じ */
 export function addAutomaticUniques(source: Model, draft: Model, note: Note): Model {
   const dialect = dialectOf(draft);
-  // MySQL と MariaDB の間では、型が残るので、変換した先でも付く。BigQuery には、ユニーク制約がない
-  if (isSibling(source.database, draft.database) || dialect.noIndexes) return draft;
+  // MySQL と MariaDB の間では、型が残るので、変換した先でも付く
+  if (isSibling(source.database, draft.database)) return draft;
   const missing = source.tables
     .flatMap((t) => {
-      const keys = uniqueKeys(t);
+      // ユニーク制約のない DB では、インデックスを落としたことは、ユニーク制約とは別に知らせている
+      const keys = uniqueKeys(dialect.noIndexes ? { ...t, indexes: undefined } : t);
       return t.columns
         .filter((c) => isUniqueType(source.database, resolveType(source, c)))
         .filter((c) => !keys.some((key) => key.length === 1 && key[0] === c.name))
@@ -23,6 +25,10 @@ export function addAutomaticUniques(source: Model, draft: Model, note: Note): Mo
     // 名前が重なったときに付ける番号を、テーブルの並びによらず同じにする
     .sort((a, b) => compare(a.table, b.table) || compare(a.column, b.column));
   if (missing.length === 0) return draft;
+  if (dialect.noIndexes) {
+    for (const { table, column } of missing) note("dropped", `${table}.${column}`, message("term.uniques"));
+    return draft;
+  }
 
   const freeName = nameChooser(draft);
   const added = new Map<string, Unique[]>();

@@ -104,15 +104,73 @@ test("MySQL と MariaDB の間では、serial のまま残り、書き足さな�
     }
 });
 
-test("BigQuery には、ユニーク制約がないので、書き足さず、書き足したとも知らせない", () => {
-  for (const from of FAMILY) {
-    const { model, notes } = convertModel({ ...mysqlModel([numbered("p")]), database: from }, "bigquery");
-    expect(table(model, "p")?.uniques, from).toBeUndefined();
-    expect(
-      notes.map((n) => n.message),
-      from,
-    ).not.toContain(NOTE(from));
-  }
+describe.each(FAMILY)("%s → bigquery", (from) => {
+  const convert = (m: Model) => convertModel({ ...m, database: from }, "bigquery");
+  const dropped = (m: Model) =>
+    convert(m)
+      .notes.filter((n) => n.message === "ユニーク制約")
+      .map((n) => [n.status, n.target]);
+
+  test.each(ADDED)("serial のユニーク制約を、落としたものに出す: %s", (_title, source, parent, column) => {
+    const written = source.tables.flatMap((t) => (t.uniques ?? []).map((u) => `${t.name}.${u.name}`));
+    const targets = [...written, `${parent}.${column}`].sort();
+    expect(dropped(source)).toEqual(targets.map((target) => ["dropped", target]));
+    const { model, notes } = convert(source);
+    expect(model.tables.every((t) => t.uniques === undefined)).toBe(true);
+    expect(notes.map((n) => n.message)).not.toContain(NOTE(from));
+  });
+
+  test("そのカラムだけの主キーかユニーク制約が書いてあれば、二重に出さない", () => {
+    expect(dropped(mysqlModel([numbered("p", { primaryKey: { columns: ["no"] } })]))).toEqual([]);
+    const unique = { uniques: [{ name: "u", columns: ["no"] }] };
+    expect(dropped(mysqlModel([numbered("p", unique)]))).toEqual([["dropped", "p.u"]]);
+  });
+
+  test("ユニークなインデックスだけなら、インデックスと、serial のユニーク制約の両方を出す", () => {
+    const index = { indexes: [{ name: "i", unique: true, columns: [{ name: "no" }] }] };
+    const source = mysqlModel([numbered("p", index)]);
+    expect(dropped(source)).toEqual([["dropped", "p.no"]]);
+    expect(convert(source).notes).toContainEqual({
+      status: "dropped",
+      target: "p.i",
+      message: "インデックス",
+    });
+  });
+
+  test("自動採番のカラムのユニーク制約は、出さない", () => {
+    const columns: Column[] = [{ name: "no", type: "bigint unsigned", notNull: true, identity: "byDefault" }];
+    expect(dropped(mysqlModel([numbered("p", { columns, primaryKey: undefined })]))).toEqual([]);
+  });
+});
+
+describe.each(FAMILY)("%s → sqlite", (from) => {
+  const convert = (m: Model) => convertModel({ ...m, database: from }, "sqlite");
+
+  test.each(ADDED)("serial のカラムの「必須」を残す: %s", (_title, source, parent, column) => {
+    const { model, notes } = convert(source);
+    const c = table(model, parent)?.columns.find((x) => x.name === column);
+    expect([c?.notNull, c?.identity]).toEqual([true, undefined]);
+    expect(notes).toContainEqual({
+      status: "dropped",
+      target: `${parent}.${column}`,
+      message: "自動採番。SQLite では、1 つのカラムだけの主キーにしか付けられません",
+    });
+  });
+
+  test("serial ではないカラムの「必須」は、変えない", () => {
+    const columns: Column[] = [
+      { name: "id", type: "bigint", notNull: true },
+      { name: "no", type: "bigint unsigned", identity: "byDefault" },
+      { name: "memo", type: "text" },
+    ];
+    const { model } = convert(mysqlModel([numbered("p", { columns })]));
+    expect(table(model, "p")?.columns.map((c) => c.notNull)).toEqual([true, undefined, undefined]);
+  });
+});
+
+test("PostgreSQL の serial は、SQLite への変換の結果が変わらない", () => {
+  const source: Model = { ...mysqlModel([numbered("p")]), database: "postgresql" };
+  expect(convertModel(source, "sqlite").model.tables[0]?.columns[1]).toEqual({ name: "no", type: "integer" });
 });
 
 test("PostgreSQL の serial は、ユニーク制約が付かないので、書き足さない", () => {

@@ -5,7 +5,7 @@ import { describe, expect, test } from "vitest";
 import { MISSING_FUNCTIONS } from "../../src/core/convert/functions.ts";
 import { dialectOf, generateDdl } from "../../src/core/dialects/index.ts";
 import { parseModel } from "../../src/core/file.ts";
-import { DATABASES, type Database, emptyModel, type Model } from "../../src/core/model.ts";
+import { DATABASES, type Database, emptyModel, type Model, type Relation } from "../../src/core/model.ts";
 import { ADDED, KEPT, LONG_NAMES } from "../convert-serial-samples.ts";
 import { checkDesign, convertModel } from "../texts.ts";
 import { MARIADB_HOSTS as MARIADB, HOSTS as MYSQL, withDatabase as withMysql } from "./mysql/server.ts";
@@ -114,6 +114,15 @@ describe.each(ON_MYSQL)("%s → sqlite", (from) => {
         expect(() => db.exec(sql), sql).toThrow(
           error === "duplicate" ? /UNIQUE constraint failed/ : /FOREIGN KEY constraint failed/,
         );
+    }
+    // 番号は自動では入らない。主キーでなければ、値を省いた行と NULL を断る
+    const { table: name, columns } = (model.relations[0] as Relation).parent;
+    const column = columns[0] as string;
+    const keys = model.tables.find((t) => t.name === name)?.primaryKey?.columns ?? [];
+    if (keys.join() !== column) {
+      const refused = new RegExp(`NOT NULL constraint failed: ${name}\\.${column}$`);
+      expect(() => db.exec(`INSERT INTO "${name}" (id) VALUES (91)`)).toThrow(refused);
+      expect(() => db.exec(`INSERT INTO "${name}" (id, "${column}") VALUES (92, NULL)`)).toThrow(refused);
     }
     db.close();
   });
