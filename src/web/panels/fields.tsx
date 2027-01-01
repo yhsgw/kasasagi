@@ -163,6 +163,8 @@ export function Dialog(props: { title: string; onClose(): void; wide?: boolean; 
       className={`dialog${props.wide ? " wide" : ""}`}
       aria-labelledby={id}
       onCancel={(e) => {
+        // 中で開いた画面の Esc も、React がここへ届ける
+        if (e.target !== e.currentTarget) return;
         e.preventDefault();
         props.onClose();
       }}
