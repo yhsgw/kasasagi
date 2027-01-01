@@ -12,6 +12,7 @@ import { dialectOf } from "../../core/dialects/index.ts";
 import * as edit from "../../core/edit.ts";
 import { type Column, type Model, resolveType, type Table } from "../../core/model.ts";
 import { message } from "../../i18n/message.ts";
+import { rebaseDraft } from "../drafts.ts";
 import { columnItem } from "../row-items.ts";
 import { useText } from "../text.tsx";
 import type { Editing } from "../useDocument.ts";
@@ -51,7 +52,11 @@ export function ColumnsEditor(
 
   const count = table.columns.length;
   const rows: Row[] = table.columns.map((column, at) => ({ column, at }));
-  if (insertAt !== undefined && insertAt < count) rows.splice(insertAt, 0, { at: insertAt, inserted: true });
+  // 下の行を削除して末尾に来ても、打った文字を失わないよう、取り消すまで残す
+  if (insertAt !== undefined) {
+    const at = Math.min(insertAt, count);
+    rows.splice(at, 0, { at, inserted: true });
+  }
   rows.push({ at: count });
   const last = rows.length - 1;
   const itemOf = useItems(props.model, table);
@@ -98,7 +103,7 @@ export function ColumnsEditor(
     const row = field.closest("tr")?.sectionRowIndex;
     const cell = field.dataset.cell;
     if (isComposing(e) || row === undefined) return;
-    const { column, inserted } = rows[row] as Row;
+    const { column, at, inserted } = rows[row] as Row;
     const multiline = field.tagName === "TEXTAREA";
     const isInput = field.tagName === "INPUT";
     const step = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0;
@@ -123,7 +128,7 @@ export function ColumnsEditor(
       if (cell === "type" && clicked.current === field && !e.altKey) return;
       if (e.altKey && !e.shiftKey && column && (isInput || field.tagName === "BUTTON")) {
         e.preventDefault();
-        if (!(step < 0 ? row === 0 : row === last - 1)) {
+        if (!(step < 0 ? row === 0 : at === count - 1)) {
           apply(
             (m) => edit.moveColumn(m, table.name, column.name, step),
             `move ${table.name} ${column.name}`,
@@ -237,18 +242,22 @@ export function ColumnsEditor(
 function useItems(model: Model, table: Table) {
   const id = useId();
   const [blank, setBlank] = useState<{
-    count: number;
+    /** カラムになった空の行の数。差し込む行と末尾の行で、別々に数える */
+    inserted: number;
+    last: number;
     /** 空の行だったカラムの、そのときの見分け */
     was: ReadonlyMap<string, string>;
     /** カラムになったばかりの行 */
     added?: Row;
-  }>({ count: 0, was: new Map() });
-  const ofBlank = ({ inserted }: Row) => `${id} ${inserted ? "inserted" : "last"} ${blank.count}`;
+  }>({ inserted: 0, last: 0, was: new Map() });
+  const kindOf = ({ inserted }: Row) => (inserted ? "inserted" : "last");
+  const ofBlank = (row: Row) => `${id} ${kindOf(row)} ${blank[kindOf(row)]}`;
   const ofColumn = (column: Column) => columnItem(model, table.name, column.name);
   const column = blank.added && table.columns[blank.added.at];
   if (blank.added && column) {
-    const was = new Map(blank.was).set(ofColumn(column), ofBlank(blank.added));
-    setBlank({ count: blank.count + 1, was });
+    const { added, ...rest } = blank;
+    const was = new Map(blank.was).set(ofColumn(column), ofBlank(added));
+    setBlank({ ...rest, [kindOf(added)]: blank[kindOf(added)] + 1, was });
   }
   return {
     row(row: Row): string {
@@ -290,6 +299,15 @@ type Cell =
   | "identity"
   | "comment";
 
+/** 文字の欄に出す値。型ドメインを使うカラムの型は、欄では変えられないので入れない */
+const textsOf = (model: Model, column: Column) => ({
+  name: column.name,
+  logicalName: column.logicalName,
+  ...(column.domain === undefined && { type: resolveType(model, column) }),
+  default: column.default,
+  comment: column.comment,
+});
+
 function ColumnRow(props: RowProps) {
   const t = useText();
   const { model, table, row, item, apply, attempt } = props;
@@ -304,12 +322,21 @@ function ColumnRow(props: RowProps) {
     const added = edit.addColumn(m, table.name, row.at);
     return change(added, edit.findTable(added, table.name).columns[row.at]?.name ?? "");
   };
+  /** 空の行が、変えたあとのモデルでカラムになる。断られて残っている、ほかの欄の文字は、そのカラムに残す */
+  const keepTyped = (m: Model): Model => {
+    const added = edit.findTable(m, table.name).columns[row.at];
+    if (!c && added) {
+      for (const [cell, text] of Object.entries(textsOf(m, added)))
+        rebaseDraft(`${item} ${cell}`, text ?? "");
+    }
+    return m;
+  };
   const patch = (p: edit.ColumnPatch) => on((m, name) => edit.updateColumn(m, table.name, name, p));
   const pick = (change: (m: Model) => Model) => {
-    if (apply(change) && !c) props.onAdded();
+    if (apply((m) => keepTyped(change(m))) && !c) props.onAdded();
   };
   const enter = (change: (m: Model) => Model) => {
-    const problem = attempt(change);
+    const problem = attempt((m) => keepTyped(change(m)));
     if (problem === undefined && !c) props.onAdded();
     return problem;
   };

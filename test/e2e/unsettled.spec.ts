@@ -259,6 +259,80 @@ test.describe("断られた文字は、打った項目だけに残る", () => {
     await expect.poll(() => names(page)).toEqual(["id", "note", "email", "memo"]);
   });
 
+  for (const [typed, other] of [
+    ["差し込んだ行", "末尾の行"],
+    ["末尾の行", "差し込んだ行"],
+  ] as const) {
+    test(`空の行が 2 つあるとき、${typed}に残った文字は、${other}がカラムになっても消えない`, async ({
+      workspace,
+      page,
+    }) => {
+      await workspace.open(exampleText);
+      await select(workspace, "orders");
+      const blanks = field(page, "新しいカラムの物理名");
+      const inserts = typed === "差し込んだ行";
+      if (inserts) await button(page, "id の行の下に差し込む").click();
+      await blanks.first().fill("total");
+      await page.keyboard.press("Tab");
+      await expect(rejected(page)).toHaveCount(1);
+      if (!inserts) await button(page, "id の行の下に差し込む").click();
+      await expect(blanks).toHaveCount(2);
+      await blanks.nth(inserts ? 1 : 0).fill("memo");
+      await page.keyboard.press("Enter");
+      await expect.poll(() => names(page)).toContain("memo");
+      expect(await left(page)).toEqual([["新しいカラムの物理名", "total"]]);
+      await expect(blanks.nth(inserts ? 0 : 1)).toHaveValue("total");
+      await save(page);
+      await expect(notice(page)).toContainText("保存していません。カラム「total」は、すでにあります");
+      expect(await workspace.read()).toBe(exampleText);
+    });
+  }
+
+  test("差し込んだ行に残った文字は、下の行を削除して末尾に来ても消えない", async ({ workspace, page }) => {
+    await workspace.open(exampleText);
+    await select(workspace, "orders");
+    await button(page, "total の行の下に差し込む").click();
+    const blank = field(page, "新しいカラムの物理名").first();
+    await blank.fill("id");
+    await page.keyboard.press("Tab");
+    await expect(rejected(page)).toHaveCount(1);
+    await button(page, "ordered_at の行を削除").click();
+    await expect.poll(() => names(page)).toEqual(["id", "customer_id", "total"]);
+    expect(await left(page)).toEqual([["新しいカラムの物理名", "id"]]);
+    await save(page);
+    await expect(notice(page)).toContainText("保存していません。カラム「id」は、すでにあります");
+    await blank.fill("memo");
+    await save(page);
+    await expect(notice(page)).toContainText("保存しました");
+    await expect.poll(() => names(page)).toEqual(["id", "customer_id", "total", "memo"]);
+  });
+
+  test("空の行で断られた名前と型は、ほかの欄でカラムになっても、そのカラムに残り、保存しない", async ({
+    workspace,
+    page,
+  }) => {
+    await workspace.open(exampleText);
+    await select(workspace, "orders");
+    await reject(page, "新しいカラムの物理名", "id");
+    await reject(page, "新しいカラムの型", "a;b");
+    await field(page, "新しいカラムの論理名").fill("備考");
+    await save(page);
+    await expect(notice(page)).toContainText("保存していません。カラム「id」は、すでにあります");
+    expect(await workspace.read()).toBe(exampleText);
+    const row = grid(page).nth(4);
+    await expect(row.getByLabel(/の物理名$/)).toHaveValue("id");
+    await expect(row.getByLabel(/の物理名$/)).toBeFocused();
+    await expect(row.getByLabel(/の型$/)).toHaveValue("a;b");
+    expect((await left(page)).length).toBe(2);
+    await expect(field(page, "新しいカラムの物理名")).toHaveValue("");
+    await row.getByLabel(/の物理名$/).fill("memo");
+    await page.keyboard.press("Tab");
+    await field(page, "memo の型").fill("text");
+    await save(page);
+    await expect(notice(page)).toContainText("保存しました");
+    expect(await workspace.read()).toMatch(/"name": "memo", "logicalName": "備考", "type": "text"/);
+  });
+
   test("カラムの名前の変更を元に戻しても、やり直しても、そのカラムのほかの欄に残る", async ({
     workspace,
     page,
@@ -400,6 +474,21 @@ test("断られた文字が残っているときは、衝突の画面からも�
   await expect(notice(page)).toContainText("保存していません。カラム「id」は、すでにあります");
   await expect(field(page, "email の物理名")).toBeFocused();
   await expect(field(page, "email の物理名")).toHaveValue("id");
+});
+
+test("断られた文字が残っているときは、別の DB の下書きも保存せず、その欄に戻る", async ({
+  workspace,
+  page,
+}) => {
+  await workspace.open(exampleText);
+  await select(workspace, "customers");
+  await reject(page, "email の物理名", "id");
+  await button(page, "モデルの設定").click();
+  await button(page, "別の DB の下書きを作る…").click();
+  await page.getByRole("button", { name: /の下書きを保存して開く…$/ }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(notice(page)).toContainText("保存していません。カラム「id」は、すでにあります");
+  await expect(field(page, "email の物理名")).toBeFocused();
 });
 
 test("断られた理由は、保存したときに選んでいる言語で出る", async ({ workspace, page }) => {

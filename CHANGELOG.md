@@ -13,9 +13,9 @@ What changed for users in each version. From 0.2.0 on, each version is described
 - If you close the import dialog while it is still reading, the diagram is no longer replaced when the reading finishes.
 - If you edit the diagram while the file is being reloaded, your edits are no longer lost. The reload is canceled, and a message above the diagram tells you that the file was changed elsewhere. This also applies if you choose “Discard my edits and reload”, and then close the dialog and continue editing before the file has loaded.
 - If you close the “Save as” dialog while it is saving and open another dialog, that dialog no longer closes by itself when the saving finishes.
-- Reloading no longer discards text that you have typed in the editor but not confirmed yet without asking. This includes text that couldn't be accepted, such as a name that is already in use:
+- Text that you have typed in the editor but not confirmed yet is now protected in these cases. This includes text that couldn't be accepted, such as a name that is already in use:
   - Your browser now asks for confirmation before you reload or close the tab. Before, it asked only if you had unsaved edits. It doesn't ask if you have put the original text back.
-  - If you type in a field while the file is being reloaded, the reload is canceled and your text stays. Before, it could disappear when the reload finished.
+  - If you type in a field while the file is being reloaded after a change made elsewhere, the reload is canceled and your text stays. Before, it could disappear when the reload finished.
 - If you type a name or value that can't be used and save right away, the model is no longer saved with the old value. You now see the reason, and the cursor returns to the field. “Save as” does the same while such text remains.
 - Text that couldn't be accepted now stays with the item you typed it for. Before, if you deleted a row, the text could move to the same field in the next row, and you couldn't save until you canceled it there. It also stays with its item when you reorder or insert rows. Text that was discarded by “Undo” no longer comes back with “Redo”.
 - While you are choosing the database for a new model, `Ctrl+S` no longer saves the file. Before, the file could be saved with a different database from the one shown on screen.
@@ -29,9 +29,9 @@ What changed for users in each version. From 0.2.0 on, each version is described
 - 取り込みの画面を、読んでいる途中で閉じたら、読み終えても図を置き換えないようにしました。
 - ファイルを開き直している間に図を編集しても、その編集が消えないようにしました。開き直すのをやめ、ファイルがほかで変更されていることを、図の上で知らせます。「こちらの編集を捨てて、読み込み直す」を選んだあと、読み終える前に画面を閉じて編集を続けたときも同じです。
 - 「別名で保存」の画面を、保存している途中で閉じて別の画面を開いたとき、保存が終わると、その画面まで閉じていたのを直しました。
-- 編集欄に打って、まだ確定していない文字が、読み直しや開き直しで、確認なしに消えないようにしました。すでにある名前など、使えなくて断られた文字も含みます。
-  - タブを読み直すときや閉じるときに、ブラウザの確認が出るようにしました。これまでは、保存していない編集があるときだけでした。元と同じ文字に戻したときは出ません。
-  - ファイルを開き直している間に文字を打ったら、開き直すのをやめて、文字を残すようにしました。これまでは、読み終えたときに消えることがありました。
+- 編集欄に打って、まだ確定していない文字が、次の場合に消えないようにしました。すでにある名前など、使えなくて断られた文字も含みます。
+  - タブを読み直すときや閉じるときに、先にブラウザの確認が出るようにしました。これまでは、保存していない編集があるときだけでした。元と同じ文字に戻したときは出ません。
+  - ほかで変更されたファイルを開き直している間に文字を打ったら、開き直すのをやめて、文字を残すようにしました。これまでは、読み終えたときに消えることがありました。
 - 使えない名前や値を打ってすぐに保存したとき、古い値のまま保存していたのを直しました。保存せずに理由を示し、その欄に戻ります。断られた文字が残っている間は、「別名で保存」でも同じです。
 - 断られた文字は、打った項目だけに残るようにしました。これまでは、行を削除すると次の行の同じ欄に移り、そこで取り消すまで保存できないことがありました。行を並べ替えたときや、差し込んだときも、打った項目に残ります。「元に戻す」で消えた文字は、「やり直す」でも戻りません。
 - 新しいモデルの DB を選んでいる途中は、`Ctrl+S` を押しても保存しないようにしました。これまでは、画面に出ている DB と、ファイルに書かれた DB が食い違うことがありました。

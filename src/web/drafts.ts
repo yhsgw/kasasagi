@@ -33,6 +33,12 @@ export function putDraft(item: string, draft: Draft | undefined): void {
   for (const listener of listeners) listener();
 }
 
+/** 空の行が項目になって、値が変わったときに、残っている文字をその値から打ち始めたものとして残す */
+export function rebaseDraft(item: string, base: string): void {
+  const draft = drafts.get(item);
+  if (draft && draft.base !== base) putDraft(item, { ...draft, base });
+}
+
 function show(item: string): () => void {
   shown.set(item, (shown.get(item) ?? 0) + 1);
   return () => {
