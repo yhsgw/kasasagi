@@ -19,6 +19,7 @@ import {
   saveModel,
 } from "./api.ts";
 import { keepingFocus } from "./hands.ts";
+import { hasChanged, type Seen, seenIn } from "./seen.ts";
 import { nameTab, urlOf } from "./tabs.ts";
 import { reasonOf } from "./text.tsx";
 import { firstRejected } from "./unsettled.ts";
@@ -195,12 +196,20 @@ export function useDocument(id: string) {
     dispatchRaw(action);
   }, []);
 
-  /** 開くか、開き直す。保存していない編集があるときは、読めるまで捨てずに false を返す */
+  /** 開き直しているところか */
+  const opening = useRef(false);
+  /**
+   * 開くか、開き直す。保存していない編集があって読めなければ、捨てずに false を返す。
+   * 待つ間に編集したか、保存を終えたときも、そのまま残して false を返す
+   */
   const open = useCallback(async (): Promise<boolean> => {
     setNotice(undefined);
+    const before = seenIn(latest.current);
+    opening.current = true;
     try {
       const file = await openModel({ id, place: recallPlace(id) }, false);
       if (file.gone) throw new ApiError(404, message("file.gone", { file: file.fileName }));
+      if (hasChanged(before, seenIn(latest.current), "revision", "content")) return false;
       // 同じファイルの番号は 1 つ。違う番号で開いたら、URL も合わせる
       history.replaceState(null, "", urlOf(file.id));
       nameTab(file.id);
@@ -218,6 +227,8 @@ export function useDocument(id: string) {
       setConflict(false);
       dispatch({ type: "open", doc: undefined });
       setOpenError(e as ApiError);
+    } finally {
+      opening.current = false;
     }
     return true;
   }, [dispatch, id]);
@@ -334,7 +345,7 @@ export function useDocument(id: string) {
 
   const busy = useRef(false);
   const save = useCallback(
-    async (over?: { seen: string | null | undefined }): Promise<Saved> => {
+    async (over?: { seen: Seen | undefined }): Promise<Saved> => {
       // 入力中の内容を確定させてから、最新のモデルを保存する
       const field = document.activeElement;
       if (isTyping(field)) {
@@ -354,14 +365,15 @@ export function useDocument(id: string) {
       busy.current = true;
       setSaving(true);
       try {
-        // 上書きは、利用者が違いを見た版にだけ行う。違いを出せなかったときは、今の版を取り直す
-        const base = !over
-          ? current.revision
-          : over.seen !== undefined
-            ? over.seen
-            : (await openModel(current)).revision;
+        // 上書きは、利用者が違いを見た版にだけ行う
+        const seen = over ? over.seen : seenIn(current);
+        if (!seen) {
+          // 読めなくて、違いを出せなかったファイル。今は読めるなら、上書きせずに、違いを見てもらう
+          await openModel(current);
+          return "changed";
+        }
         const model = current.history.present;
-        const { revision } = await saveModel(current, model, base);
+        const { revision } = await saveModel(current, model, seen.revision);
         dispatch({ type: "saved", model, revision });
         setConflict(false);
         setNotice({ text: message("file.saved"), error: false });
@@ -383,7 +395,8 @@ export function useDocument(id: string) {
 
   const outside = useOutside(
     latest,
-    busy,
+    // 開き直しを待つ間に反映すると、利用者が編集したのと見分けられず、開き直しをやめてしまう
+    useCallback(() => busy.current || opening.current, []),
     useCallback(
       (file) => {
         const doc = latest.current;

@@ -43,6 +43,8 @@ export interface ComparisonState {
   problem: Text | undefined;
   /** 編集や読み直しのあとで、まだ比べ直していない。report は前のもの */
   stale: boolean;
+  /** report か problem が、今の自分と相手を比べたものか */
+  settled: boolean;
   /** 選んで取り入れるための表。取り入れられない相手なら undefined */
   plan: Plan | undefined;
   pairings: readonly Pairing[];
@@ -83,7 +85,7 @@ export function useComparison(
   const [reviews, setReviews] = useState<Reviews>();
   const [reviewProblem, setReviewProblem] = useState<Text>();
   const [compared, setCompared] = useState<Compared>();
-  const [problem, setProblem] = useState<Text>();
+  const [failed, setFailed] = useState<{ mine: Model; asked: Other; reason: Text }>();
   const kind = other?.theirs.kind;
   const recording = kind === "database" || kind === "file" || kind === "model";
 
@@ -125,12 +127,12 @@ export function useComparison(
         if (stopped) return;
         const matched = new Set(recorded.filter((_, i) => same[i]).map((i) => i.id));
         setCompared({ mine, other: against, asked: other, renames, found, reviews: records, matched });
-        setProblem(undefined);
+        setFailed(undefined);
         last.current = { mine, other };
       } catch (e) {
         if (stopped) return;
         setCompared(undefined);
-        setProblem(reasonOf(e));
+        setFailed({ mine, asked: other, reason: reasonOf(e) });
       }
     };
     const timer = setTimeout(() => void run(), editing ? WAIT : 0);
@@ -199,10 +201,12 @@ export function useComparison(
     [target, reviews],
   );
 
+  const answer = compared ?? failed;
   return {
     report,
-    problem,
+    problem: failed?.reason,
     stale: compared !== undefined && (compared.mine !== mine || compared.asked !== other),
+    settled: answer !== undefined && answer.mine === mine && answer.asked === other,
     plan,
     pairings,
     renamed,

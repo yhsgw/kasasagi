@@ -5,6 +5,7 @@ import { sameDesign } from "../core/outside.ts";
 import type { Text } from "../i18n/message.ts";
 import { ApiError, loadRevision, type OpenedFile, openModel } from "./api.ts";
 import { isDialogOpen, isMidway, watchHands } from "./hands.ts";
+import { hasChanged, seenIn } from "./seen.ts";
 import type { Doc } from "./useDocument.ts";
 
 /** 反映していない変更。直るか、読み込み直すか、保存すると消える */
@@ -49,8 +50,8 @@ const orUnreadable = (e: unknown): Found => {
 
 export function useOutside(
   latest: { readonly current: Doc | undefined },
-  /** 保存しているところか */
-  saving: { readonly current: boolean },
+  /** 保存しているか、開き直しているところか。終わると版が変わるので、その間は反映しない */
+  isBusy: () => boolean,
   /** 読めた内容を反映する */
   onChange: (file: OpenedFile) => void,
 ) {
@@ -74,9 +75,9 @@ export function useOutside(
     /** 次にたずねるまでの長さを返す */
     const look = async (): Promise<number> => {
       const before = latest.current;
-      if (!before || saving.current) return SOON;
+      if (!before || isBusy()) return SOON;
       /** 答えを待つ間に、保存か読み込み直しをしていたら、その答えは古い */
-      const isStale = () => latest.current?.revision !== before.revision || saving.current;
+      const isStale = () => hasChanged(seenIn(before), seenIn(latest.current), "revision") || isBusy();
       const show = (outside: Outside | undefined) => {
         const next = outside && { base: before.revision, outside };
         // 同じ知らせのままなら、描き直さない
@@ -174,7 +175,7 @@ export function useOutside(
       document.removeEventListener("visibilitychange", appear);
       unwatch();
     };
-  }, [latest, saving]);
+  }, [latest, isBusy]);
 
   return told?.base === latest.current?.revision ? told?.outside : undefined;
 }

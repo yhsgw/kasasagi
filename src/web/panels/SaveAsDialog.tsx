@@ -2,6 +2,7 @@
 import { useState } from "react";
 import type { Model } from "../../core/model.ts";
 import { saveNew } from "../api.ts";
+import { useIsOpen } from "../seen.ts";
 import { openTabAfter } from "../tabs.ts";
 import { useText } from "../text.tsx";
 import type { Doc } from "../useDocument.ts";
@@ -22,6 +23,8 @@ export function SaveAsDialog(props: {
   const { current, model, onClose, onSaved } = props;
   const { start, problem } = useStart();
   const t = useText();
+  /** 待つ間に閉じたら、あとから開いた別の画面を閉じない */
+  const isOpen = useIsOpen();
   /** 保存はできたが、ブラウザが新しいタブを止めたモデル */
   const [blocked, setBlocked] = useState<{ id: string; fileName: string }>();
   return (
@@ -53,7 +56,7 @@ export function SaveAsDialog(props: {
                   });
                   onSaved(fileName);
                   if (opened.blocked) setBlocked({ id: opened.id, fileName });
-                  else onClose();
+                  else if (isOpen()) onClose();
                 },
               }}
             />

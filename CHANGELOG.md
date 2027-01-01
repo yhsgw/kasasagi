@@ -9,10 +9,18 @@ What changed for users in each version. From 0.2.0 on, each version is described
 ### English
 
 - When you create a SQLite draft from a PostgreSQL, MySQL, or MariaDB model, auto-numbered columns that aren't the primary key now stay “Not null”. This covers identity columns, `AUTO_INCREMENT` columns, and PostgreSQL `smallserial`, `serial`, and `bigserial` columns. These databases make such columns `NOT NULL` even if the model doesn't say so. Before, if “Not null” wasn't set in the model, the column became nullable in the draft without any notice, so the database would have accepted rows without a value. SQLite can't number such a column automatically, so rows need an explicit value.
+- When a file was changed elsewhere, “Overwrite with my version” now replaces only a version whose differences you have been shown. Before, someone else's changes could be overwritten without ever being shown to you. This could happen if the file couldn't be read when the dialog opened and was fixed afterwards, or if the file changed again and you clicked before the new list appeared. Now, if the file has become readable, you see the differences first, and the button can't be clicked while the file is being read or compared. If the versions can't be compared because the database type changed, you can still overwrite after seeing that message, as before.
+- If you close the import dialog while it is still reading, the diagram is no longer replaced when the reading finishes.
+- If you edit the diagram while the file is being reloaded, your edits are no longer lost. The reload is canceled, and a message above the diagram tells you that the file was changed elsewhere. This also applies if you choose “Discard my edits and reload”, and then close the dialog and continue editing before the file has loaded.
+- If you close the “Save as” dialog while it is saving and open another dialog, that dialog no longer closes by itself when the saving finishes.
 
 ### 日本語
 
 - PostgreSQL、MySQL、MariaDB のモデルから SQLite の下書きを作るとき、主キーではない自動採番のカラムを「必須」のままにしました。identity 列、`AUTO_INCREMENT` のカラムと、PostgreSQL の `smallserial`、`serial`、`bigserial` が対象です。これらのカラムは、モデルで「必須」にしていなくても、元の DB では `NOT NULL` になります。これまでは、モデルで「必須」にしていないと、下書きでは知らせなしに必須ではなくなり、値のない行も入るようになっていました。SQLite ではこのカラムに番号が自動で入らないので、行を足すときに値の指定が要ります。
+- ファイルがほかで変更されていたとき、「こちらの内容で上書きする」で上書きするのは、違いを見せた版だけにしました。これまでは、ほかの人の変更を、一度も見せないまま上書きしてしまうことがありました。画面を開いたときに読めなかったファイルが、そのあとで直っていた場合と、ファイルがもう一度変更され、新しい一覧が出る前に押した場合です。これからは、読めるようになっていれば、先に違いを見せます。ファイルを読んでいる間と比べている間は、ボタンを押せません。DB の種類が変わって比べられないときは、これまでどおり、そのことを見たあとで上書きできます。
+- 取り込みの画面を、読んでいる途中で閉じたら、読み終えても図を置き換えないようにしました。
+- ファイルを開き直している間に図を編集しても、その編集が消えないようにしました。開き直すのをやめ、ファイルがほかで変更されていることを、図の上で知らせます。「こちらの編集を捨てて、読み込み直す」を選んだあと、読み終える前に画面を閉じて編集を続けたときも同じです。
+- 「別名で保存」の画面を、保存している途中で閉じて別の画面を開いたとき、保存が終わると、その画面まで閉じていたのを直しました。
 
 ## 0.4.2(2027-01-01)
 

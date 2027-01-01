@@ -4,6 +4,7 @@ import { detailText, NOTE_NAMES, targetText } from "../../core/dialects/note-tex
 import type { Model } from "../../core/model.ts";
 import { message, type Text } from "../../i18n/message.ts";
 import { type Imported, importFiles, importModel } from "../api.ts";
+import { useIsOpen } from "../seen.ts";
 import { reasonOf, useText } from "../text.tsx";
 import { Dialog } from "./fields.tsx";
 import { ConnectionFields, FileFields, WayToRead } from "./SourceFields.tsx";
@@ -26,6 +27,8 @@ export function ImportDialog(props: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Text>();
   const [result, setResult] = useState<Imported>();
+  /** 読んでいる間に閉じたら、取り込まない */
+  const isOpen = useIsOpen();
 
   if (result)
     return (
@@ -37,6 +40,7 @@ export function ImportDialog(props: {
     setError(undefined);
     try {
       const { model, skipped } = await load();
+      if (!isOpen()) return;
       props.onImported(model);
       setResult({ model, skipped });
     } catch (e) {
