@@ -51,10 +51,10 @@ textarea {
 button {
   cursor: pointer;
 }
-button:hover:not(:disabled) {
+button:hover:not(:disabled, [aria-disabled="true"]) {
   border-color: var(--accent);
 }
-button:disabled {
+button:is(:disabled, [aria-disabled="true"]) {
   opacity: 0.45;
   cursor: default;
 }

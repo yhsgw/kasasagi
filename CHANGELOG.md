@@ -28,6 +28,7 @@ What changed for users in each version. From 0.2.0 on, each version is described
 - While you are checking the columns read from a SELECT statement, keys such as `Ctrl+Z`, `Ctrl+Shift+Z`, and `Delete` no longer change the diagram behind the dialog. Before, undoing the edit to the statement there and then accepting the columns left the view with the old statement and the new columns. To undo, close the dialog first. In the name fields of the dialog, `Ctrl+Z` still undoes what you typed.
 - If text that couldn't be accepted remains in a field, “Overwrite with my version” now closes the dialog and returns you to that field, as “Save as” does. Before, the overwrite was refused but the dialog stayed open in front of the field.
 - “Discard my edits and reload” now also discards all text that hasn't been confirmed. Before, text that couldn't be accepted could stay in the editor, and you couldn't save or see later changes to the file until you canceled it.
+- When the file changes elsewhere while there are edits you can still redo, the diagram no longer updates by itself. You get a message instead. Before, if you undid your way back to the saved state, the changes came in a moment later and you could no longer redo your edits. To bring the changes in, click “Update the diagram” in the message. If you have nothing to save at that point, `Ctrl+S` shows the same message and no longer asks which version to keep.
 
 ### 日本語
 
@@ -51,6 +52,7 @@ What changed for users in each version. From 0.2.0 on, each version is described
 - SELECT 文から読み取ったカラムを確かめている間は、`Ctrl+Z`、`Ctrl+Shift+Z`、`Delete` などのキーが、後ろの図に効かないようにしました。これまでは、そこで文の編集を元に戻してからカラムを入れると、前の文に新しいカラムが入っていました。元に戻すときは、先に画面を閉じてください。画面の中の名前の欄では、`Ctrl+Z` は今までどおり、打った文字を戻します。
 - 断られた文字が欄に残っているときに「こちらの内容で上書きする」を押すと、「別名で保存」と同じように、画面を閉じてその欄に戻るようにしました。これまでは、上書きを断っても画面が開いたままで、直す欄に戻れませんでした。
 - 「こちらの編集を捨てて、読み込み直す」を選んだら、まだ確定していない文字もすべて捨てるようにしました。これまでは、断られた文字が編集欄に残り、取り消すまで、保存も、そのあとのほかの変更の反映もできないことがありました。
+- 「やり直す」で戻せる編集がある間は、ファイルがほかで変わっても、図に自動では反映せずに知らせるようにしました。これまでは、保存したときの内容まで元に戻すと、すぐにほかの変更が入り、自分の編集をやり直せなくなっていました。ほかの変更を入れるときは、知らせの「図に反映する」を押してください。このとき保存するものがなければ、`Ctrl+S` を押しても、どちらの内容を残すかは尋ねず、同じ知らせを出します。
 
 ## 0.4.2(2027-01-01)
 

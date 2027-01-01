@@ -496,7 +496,6 @@ There is no autosave. If “Unsaved changes” is shown at the top, save before 
 
 If something else changes the open file, such as `git pull`, another editor, an AI agent, or another kasasagi tab, the diagram shows the changes within about a second. The changed tables are labeled, and their names appear at the top right of the diagram. The part of the diagram you are looking at and your selection stay as they are.
 
-- Edits that you had undone before the changes came in can no longer be redone.
 - If a new table has no position in the file, it goes in a free space near the tables it is connected to, for example by a relationship. Tables already in the diagram don't move. The position is written to the file the next time you save ([how positions are chosen](file-format.md#when-positions-are-missing)).
 - While you are typing, dragging something such as a table, or have a dialog open, the diagram waits until you finish.
 
@@ -505,11 +504,12 @@ In the following cases, you get a message and the diagram isn't updated.
 | The file | What you can do |
 |---|---|
 | Has changed, but you have unsaved edits | Click “See the differences…” and check the list. Then reload the file, overwrite it, or [save under another name](#saving-under-another-name) |
+| Has changed, but there are edits you can still redo | Updating the diagram means you can no longer redo them. If that's fine, click “Update the diagram”. If you redo them or make another edit, you have unsaved edits, as in the row above |
 | Can't be read, because it is only partly written or contains errors | Check the reason and fix the file. The diagram then updates by itself |
 | No longer exists | The diagram stays. Click “Choose what to do…” to save it to the same place or under another name |
 | Is now for a different kind of database | Click “Reload” to open the new contents |
 
-Your unsaved edits are never merged with changes made elsewhere, with one exception: if all you did was move tables in the diagram, the changes are shown and the tables stay where you put them. kasasagi also checks whether the file has changed when you save.
+Your unsaved edits are never merged with changes made elsewhere, with one exception: if all you did was move tables in the diagram, the changes are shown and the tables stay where you put them. kasasagi also checks whether the file has changed when you save. If it has, you get a message and the file isn't overwritten.
 
 While you are looking at another tab, or the window is minimized, the diagram isn't updated. It catches up as soon as you can see it again. After you restart kasasagi, tabs that were already open don't show changes until you save or reload them.
 

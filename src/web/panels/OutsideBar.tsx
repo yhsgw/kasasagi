@@ -9,6 +9,8 @@ function textOf(outside: Outside): Message {
   switch (outside.kind) {
     case "unsaved":
       return message("outside.unsaved");
+    case "undone":
+      return message("outside.undoneEdits");
     case "waiting":
       return message("outside.waiting");
     case "database":
@@ -37,12 +39,15 @@ export function OutsideBar(props: {
   /** 違いを見て、どちらを残すかを選ぶ */
   onSettle(): void;
   onReopen(): void;
+  /** やり直せる編集をあきらめて、反映する */
+  onAccept(): void;
 }) {
   const t = useText();
   const { outside, unchecked } = props;
   if (!outside && !unchecked) return null;
-  const button = (label: string, onClick: () => void) => (
-    <button type="button" onClick={onClick}>
+  /** waits は、押したことを受け付けて、答えを待っているところ。disabled にすると、フォーカスが失われる */
+  const button = (label: string, onClick: () => void, waits = false) => (
+    <button type="button" aria-disabled={waits || undefined} onClick={waits ? undefined : onClick}>
       {label}
     </button>
   );
@@ -52,6 +57,7 @@ export function OutsideBar(props: {
         <div role="status">
           <p>{t.say(textOf(outside))}</p>
           {outside.kind === "unsaved" && button(t("outside.compare"), props.onSettle)}
+          {outside.kind === "undone" && button(t("outside.accept"), props.onAccept, outside.accepted)}
           {outside.kind === "gone" && button(t("outside.choose"), props.onSettle)}
           {outside.kind === "database" && button(t("outside.reopen"), props.onReopen)}
         </div>

@@ -25,13 +25,18 @@ async function reject(page: Page, label: string, value: string): Promise<void> {
   await page.keyboard.press("Tab");
   await expect(rejected(page)).toHaveCount(count + 1);
 }
-/** 保存でき、そのあとにほかで変わったファイルも反映される */
-async function savesAndReflects(workspace: Workspace, page: Page): Promise<void> {
+/** 保存でき、そのあとにほかで変わったファイルも反映される。canRedo なら、反映を選べば、待たされずに反映される */
+async function savesAndReflects(workspace: Workspace, page: Page, canRedo = false): Promise<void> {
   await expect(rejected(page)).toHaveCount(0);
   await save(page);
   await expect(notice(page)).toContainText("保存しました");
   await expect(status(page)).toHaveText("保存済み");
   await writeFile(workspace.path, (await workspace.read()).replace("合計金額", "ほかの人の金額"));
+  if (canRedo) {
+    await bar(page).getByRole("button", { name: "図に反映する" }).click({ timeout: 15_000 });
+    // 断られた文字が残っていれば、ここで「入力や操作が終わると、図に反映します」に変わり、反映されない
+    await expect(bar(page)).toContainText("図に反映しました");
+  }
   await expect(workspace.table("orders")).toContainText("ほかの人の金額", { timeout: 15_000 });
   await expect(status(page)).toHaveText("保存済み");
 }
@@ -93,7 +98,7 @@ test.describe("断られた文字の欄がなくなったら、保存でき、�
     await reject(page, "mail の物理名", "id");
     await button(page, "元に戻す").click();
     await expect(field(page, "email の物理名")).toHaveValue("email");
-    await savesAndReflects(workspace, page);
+    await savesAndReflects(workspace, page, true);
   });
 });
 

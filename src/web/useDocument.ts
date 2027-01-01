@@ -361,6 +361,36 @@ export function useDocument(id: string) {
   }, []);
 
   const busy = useRef(false);
+  const { outside, accept, tellUndone } = useOutside(
+    latest,
+    // 開き直しを待つ間に反映すると、利用者が編集したのと見分けられず、開き直しをやめてしまう
+    useCallback(() => busy.current || opening.current, []),
+    useCallback(
+      (file) => {
+        const doc = latest.current;
+        if (!doc) return;
+        if (doc.revision === null) {
+          dispatch({ type: "open", doc: { ...docOf(file), appeared: true } });
+          setNotice({ text: message("outside.appeared"), error: false });
+          return;
+        }
+        const before = doc.history.present;
+        const next = bring(doc.saved, before, file.model);
+        // 改名しても同じものだと分かるように付けた番号を、同じ名前のものに引き継ぐ
+        const saved = next.saved === doc.saved ? doc.saved : follow(before, () => next.saved);
+        const present = next.present === before ? before : follow(saved, () => next.present);
+        if (present !== before) {
+          names.set(present, message("outside.name"));
+          brought.set(present, saved);
+        }
+        keepingFocus(() =>
+          dispatch({ type: "outside", saved, present, file: file.model, revision: file.revision }),
+        );
+      },
+      [dispatch],
+    ),
+  );
+
   const save = useCallback(
     async (over?: { seen: Seen | undefined }): Promise<Saved> => {
       // 入力中の内容を確定させてから、最新のモデルを保存する
@@ -391,7 +421,9 @@ export function useDocument(id: string) {
         return "saved";
       } catch (e) {
         if (e instanceof ApiError && e.status === 409) {
-          setConflict(true);
+          // 保存するものがなく、やり直せる編集を守っているだけなら、どちらを残すかは尋ねない
+          const isOnlyUndone = !over && (await openModel(current).then(tellUndone, () => false));
+          if (!isOnlyUndone) setConflict(true);
           return "changed";
         }
         setNotice({ text: message("file.saveFailed", { reason: explain(e) }), error: true });
@@ -401,38 +433,9 @@ export function useDocument(id: string) {
         setSaving(false);
       }
     },
-    [dispatch, refuseRejected],
+    [dispatch, refuseRejected, tellUndone],
   );
 
-  const outside = useOutside(
-    latest,
-    // 開き直しを待つ間に反映すると、利用者が編集したのと見分けられず、開き直しをやめてしまう
-    useCallback(() => busy.current || opening.current, []),
-    useCallback(
-      (file) => {
-        const doc = latest.current;
-        if (!doc) return;
-        if (doc.revision === null) {
-          dispatch({ type: "open", doc: { ...docOf(file), appeared: true } });
-          setNotice({ text: message("outside.appeared"), error: false });
-          return;
-        }
-        const before = doc.history.present;
-        const next = bring(doc.saved, before, file.model);
-        // 改名しても同じものだと分かるように付けた番号を、同じ名前のものに引き継ぐ
-        const saved = next.saved === doc.saved ? doc.saved : follow(before, () => next.saved);
-        const present = next.present === before ? before : follow(saved, () => next.present);
-        if (present !== before) {
-          names.set(present, message("outside.name"));
-          brought.set(present, saved);
-        }
-        keepingFocus(() =>
-          dispatch({ type: "outside", saved, present, file: file.model, revision: file.revision }),
-        );
-      },
-      [dispatch],
-    ),
-  );
   /** 反映していない変更とこちらの編集の違いを見せ、どちらを残すかを選んでもらう */
   const settle = useCallback(() => setConflict(true), []);
 
@@ -474,6 +477,7 @@ export function useDocument(id: string) {
     setNotice,
     conflict,
     outside,
+    accept,
     settle,
     /** 反映したほかの変更のうち、まだ確認していないもの。自分の編集だけが残っていれば undefined */
     unchecked,

@@ -678,6 +678,7 @@ export function App({ id }: { id: string }) {
             diagram.current?.focus(selection.tables[0]);
           }}
           onSettle={document.settle}
+          onAccept={document.accept}
           onReopen={() => {
             // 図の配置に、保存していない変更が残っていることがある
             if (dirty) document.settle();

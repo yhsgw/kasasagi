@@ -1,6 +1,6 @@
 // 開いているファイルがほかで変わったかを繰り返したずね、変わっていれば反映するか、知らせる。
 // ファイルの変更の通知は使わない。置き換えて保存されると届かなくなり、コンテナの共有フォルダでも当てにならない。
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { sameDesign } from "../core/outside.ts";
 import type { Text } from "../i18n/message.ts";
 import { ApiError, loadRevision, type OpenedFile, openModel } from "./api.ts";
@@ -12,6 +12,8 @@ import type { Doc } from "./useDocument.ts";
 export type Outside =
   /** 保存していない編集があるので、反映しない */
   | { kind: "unsaved" }
+  /** やり直せる編集がある。反映すると、やり直せなくなる。accepted は、利用者が反映を選び、答えを待っているとき */
+  | { kind: "undone"; accepted?: true }
   /** 入力や操作が終わるのを待っている */
   | { kind: "waiting" }
   /** DB の種類が変わった */
@@ -48,6 +50,18 @@ const orUnreadable = (e: unknown): Found => {
   throw e;
 };
 
+/** 読めた内容を、すぐには反映しない理由。反映してよければ undefined */
+function reasonToHold({ saved, history, revision }: Doc, file: OpenedFile) {
+  // まだないファイルを開いていて、何も編集していなければ、できたファイルをそのまま開く
+  const isNew = revision === null;
+  if (history.present !== saved && (isNew || !sameDesign(saved, history.present))) return "unsaved";
+  if (!isNew && file.model.database !== saved.database) return "database";
+  return history.future.length > 0 ? "undone" : undefined;
+}
+
+/** 反映すると、入力や操作の途中のものが失われるか */
+const isOccupied = (doc: Doc) => isMidway() || (!doc.undecided && isDialogOpen());
+
 export function useOutside(
   latest: { readonly current: Doc | undefined },
   /** 保存しているか、開き直しているところか。終わると版が変わるので、その間は反映しない */
@@ -57,8 +71,32 @@ export function useOutside(
 ) {
   /** base は、画面の内容の元になった版。保存か読み込み直しで変われば、知らせも古くなる */
   const [told, setTold] = useState<{ base: string | null; outside: Outside }>();
+  /** 利用者が反映を選んだときの、版とやり直しの先。どちらかが変わったら、選び直してもらう */
+  const accepted = useRef<{ base: string | null; future: Doc["history"]["future"] }>(undefined);
+  const askNow = useRef<() => void>(undefined);
+  /** たずねるほかに、知らせを出した回数。それより前にたずねた答えで、知らせを消さない */
+  const tellings = useRef(0);
   const change = useRef(onChange);
   change.current = onChange;
+
+  const isAccepted = useCallback(
+    ({ revision, history }: Doc) =>
+      accepted.current?.base === revision && accepted.current.future === history.future,
+    [],
+  );
+  /** やり直せる編集があることを、次にたずねるのを待たずに知らせる */
+  const tell = useCallback(
+    (doc: Doc) => {
+      const outside: Outside = !isAccepted(doc)
+        ? { kind: "undone" }
+        : isOccupied(doc)
+          ? { kind: "waiting" }
+          : { kind: "undone", accepted: true };
+      tellings.current++;
+      setTold({ base: doc.revision, outside });
+    },
+    [isAccepted],
+  );
 
   useEffect(() => {
     let stopped = false;
@@ -77,7 +115,11 @@ export function useOutside(
       const before = latest.current;
       if (!before || isBusy()) return SOON;
       /** 答えを待つ間に、保存か読み込み直しをしていたら、その答えは古い */
-      const isStale = () => hasChanged(seenIn(before), seenIn(latest.current), "revision") || isBusy();
+      const told = tellings.current;
+      const isStale = () =>
+        hasChanged(seenIn(before), seenIn(latest.current), "revision") ||
+        isBusy() ||
+        told !== tellings.current;
       const show = (outside: Outside | undefined) => {
         const next = outside && { base: before.revision, outside };
         // 同じ知らせのままなら、描き直さない
@@ -98,7 +140,7 @@ export function useOutside(
       else {
         const { revision } = answer;
         if (revision === before.revision) {
-          read = troubled = waiting = undefined;
+          read = troubled = waiting = accepted.current = undefined;
           show(undefined);
           return next;
         }
@@ -124,13 +166,9 @@ export function useOutside(
 
       const { file } = found;
       const doc = latest.current as Doc;
-      const { saved, history } = doc;
-      const clean = history.present === saved;
-      // まだないファイルを開いていて、何も編集していなければ、できたファイルをそのまま開く
-      const isNew = doc.revision === null;
-      if (!clean && (isNew || !sameDesign(saved, history.present))) show({ kind: "unsaved" });
-      else if (!isNew && file.model.database !== saved.database) show({ kind: "database" });
-      else if (isMidway() || (!doc.undecided && isDialogOpen())) {
+      const reason = reasonToHold(doc, file);
+      if (reason !== undefined && !(reason === "undone" && isAccepted(doc))) show({ kind: reason });
+      else if (isOccupied(doc)) {
         waiting ??= now;
         // クリックや短い操作のたびに、知らせが出ては消えないようにする
         if (now - waiting >= EVERY) show({ kind: "waiting" });
@@ -166,6 +204,7 @@ export function useOutside(
     const appear = () => {
       if (document.visibilityState !== "hidden") again(0);
     };
+    askNow.current = () => again(0);
     const unwatch = watchHands();
     document.addEventListener("visibilitychange", appear);
     again(EVERY);
@@ -175,7 +214,34 @@ export function useOutside(
       document.removeEventListener("visibilitychange", appear);
       unwatch();
     };
-  }, [latest, isBusy]);
+  }, [latest, isBusy, isAccepted]);
 
-  return told?.base === latest.current?.revision ? told?.outside : undefined;
+  return {
+    outside: told?.base === latest.current?.revision ? told?.outside : undefined,
+    /** やり直せる編集をあきらめて、反映する */
+    accept: useCallback(() => {
+      const doc = latest.current;
+      if (!doc) return;
+      // 押す直前に打ちかけの文字が確定して編集になっていたら、やり直しの先はもうない。たずねて、知らせを改める
+      if (doc.history.future.length > 0) {
+        accepted.current = { base: doc.revision, future: doc.history.future };
+        tell(doc);
+      }
+      askNow.current?.();
+    }, [latest, tell]),
+    /**
+     * ほかで変わっていて保存を断られたとき、file を反映しない理由がやり直せる編集だけで、保存するものもなければ、
+     * そのことを知らせて true を返す
+     */
+    tellUndone: useCallback(
+      (file: OpenedFile): boolean => {
+        const doc = latest.current;
+        if (!doc || file.revision === null || file.revision === doc.revision) return false;
+        if (doc.history.present !== doc.saved || reasonToHold(doc, file) !== "undone") return false;
+        tell(doc);
+        return true;
+      },
+      [latest, tell],
+    ),
+  };
 }
