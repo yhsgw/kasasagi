@@ -1293,6 +1293,8 @@ export const en: Texts = {
   "conversion.identityAdded": "Made this an identity column, because SQLite assigns its values automatically",
   "conversion.identityDropped": "Identity. SQLite allows AUTOINCREMENT only on a single-column primary key",
   "conversion.identityByDefault": "The identity column will also accept explicit values on insert",
+  "conversion.uniqueAdded":
+    "Added a unique constraint, because {database} creates one automatically for a serial column",
   "conversion.duplicateUnique": "Duplicate unique constraint name → {name}",
   "conversion.duplicateIndex": "Duplicate index name → {name}",
   "conversion.duplicateForeignKey": "Duplicate foreign key name → {name}",

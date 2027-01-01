@@ -32,12 +32,15 @@ const MAX_IDENTIFIER = 63;
 const encoder = new TextEncoder();
 export const byteLength = (text: string): number => encoder.encode(text).length;
 
-/** PostgreSQL が、名前のない主キーに付ける名前 */
-export function defaultPrimaryKeyName(table: string): string {
-  let head = table;
-  while (byteLength(head) > MAX_IDENTIFIER - "_pkey".length) head = [...head].slice(0, -1).join("");
-  return `${head}_pkey`;
+/** 末尾に suffix を付けた名前。上限を超えるなら、head の後ろを切って収める */
+export function fittedName(head: string, suffix: string): string {
+  let fitted = head;
+  while (byteLength(fitted) > MAX_IDENTIFIER - byteLength(suffix)) fitted = [...fitted].slice(0, -1).join("");
+  return `${fitted}${suffix}`;
 }
+
+/** PostgreSQL が、名前のない主キーに付ける名前 */
+export const defaultPrimaryKeyName = (table: string): string => fittedName(table, "_pkey");
 
 export function checkDesign(model: Model): FoundIssue[] {
   const issues: FoundIssue[] = [];

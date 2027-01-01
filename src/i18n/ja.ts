@@ -1182,6 +1182,8 @@ export const ja = {
   "conversion.identityAdded": "SQLite では番号が自動で入るので、自動採番を付けました",
   "conversion.identityDropped": "自動採番。SQLite では、1 つのカラムだけの主キーにしか付けられません",
   "conversion.identityByDefault": "自動採番は、値を指定した追加も受け付けるようになります",
+  "conversion.uniqueAdded":
+    "serial のカラムには {database} が自動でユニーク制約を付けるので、下書きに書き足しました",
   "conversion.duplicateUnique": "重複するユニーク制約の名前 → {name}",
   "conversion.duplicateIndex": "重複するインデックスの名前 → {name}",
   "conversion.duplicateForeignKey": "重複する外部キーの名前 → {name}",

@@ -484,7 +484,7 @@ The SELECT statements of views aren't converted. They are copied as they are. In
 | Couldn't convert | Types (`inet`, `enum`, `STRUCT`, and so on) and functions (such as `gen_random_uuid()` in SQLite) that have no equivalent in the target database, and designs whose DDL will fail |
 | Dropped | Settings the target database doesn't have, such as unique constraints and indexes in BigQuery, or view security in SQLite |
 | Needs checking | The SELECT statements of all views, types whose meaning or range changes, and defaults other than well-known expressions such as `now()` |
-| Rewritten | Type names, defaults such as `now()`, and duplicate names |
+| Rewritten | Type names, defaults such as `now()`, duplicate names, and the unique constraint that MySQL and MariaDB create automatically for a `serial` column (added to PostgreSQL and SQLite drafts) |
 
 Automated tests confirm that the DDL of drafts created from the example models runs in PostgreSQL, MySQL, MariaDB, and SQLite. It hasn't been tested in BigQuery. kasasagi doesn't migrate data.
 

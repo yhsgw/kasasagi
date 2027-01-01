@@ -1,10 +1,12 @@
 // 別の DB の下書きから作った DDL が、本物の PostgreSQL、MySQL、MariaDB で通ることを確かめる。
 import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { describe, expect, test } from "vitest";
 import { MISSING_FUNCTIONS } from "../../src/core/convert/functions.ts";
 import { dialectOf, generateDdl } from "../../src/core/dialects/index.ts";
 import { parseModel } from "../../src/core/file.ts";
 import { DATABASES, type Database, emptyModel, type Model } from "../../src/core/model.ts";
+import { ADDED, KEPT, LONG_NAMES } from "../convert-serial-samples.ts";
 import { checkDesign, convertModel } from "../texts.ts";
 import { MARIADB_HOSTS as MARIADB, HOSTS as MYSQL, withDatabase as withMysql } from "./mysql/server.ts";
 import { HOSTS as POSTGRESQL, withDatabase as withPostgresql } from "./server.ts";
@@ -51,6 +53,69 @@ describe.each(POSTGRESQL)("%s", (host) => {
   test.each(SOURCES("postgresql"))("下書きの DDL が通る: %s", async (_title, model) => {
     expect(errors(model)).toEqual([]);
     await withPostgresql(host, (db) => db.query(generateDdl(model)));
+  });
+});
+
+const SERIALS: [string, Model][] = [...ADDED, ...KEPT, ...LONG_NAMES].map(([title, model]) => [title, model]);
+
+/** serial を参照する外部キーに、順に入れる行。error は、断られる理由 */
+function serialRows(model: Model): { sql: string; error?: "duplicate" | "missing" }[] {
+  const [relation] = model.relations;
+  if (!relation) throw new Error("外部キーがありません");
+  const { parent, child } = relation;
+  const quote = (name: string) => `"${name}"`;
+  const insert = (table: string, values: Record<string, number>) =>
+    `INSERT INTO ${quote(table)} (${Object.keys(values).map(quote)}) VALUES (${Object.values(values)})`;
+  const own = (id: number, no: number) => ({ id, [parent.columns[0] as string]: no });
+  const self = (id: number) => (child.table === parent.table ? own(id, id) : { id });
+  return [
+    { sql: insert(parent.table, own(1, 7)) },
+    { sql: insert(parent.table, own(2, 7)), error: "duplicate" },
+    { sql: insert(parent.table, own(2, 8)) },
+    { sql: insert(child.table, { ...self(3), parent_no: 7 }) },
+    { sql: insert(child.table, { ...self(4), parent_no: 9 }), error: "missing" },
+  ];
+}
+const ON_MYSQL = ["mysql", "mariadb"] as const;
+
+describe.each(ON_MYSQL.flatMap((from) => POSTGRESQL.map((host) => [from, host] as const)))(
+  "%s → %s",
+  (from, host) => {
+    test.each(SERIALS)("serial のカラムは、重複を断り、外部キーで参照できる: %s", async (_title, source) => {
+      const { model } = convertModel({ ...source, database: from }, "postgresql");
+      await withPostgresql(host, async (db) => {
+        await db.query(generateDdl(model));
+        // 名前が切られず、設計のとおりに付いている
+        const { rows } = await db.query(
+          "SELECT relname, conname FROM pg_constraint JOIN pg_class t ON t.oid = conrelid WHERE contype = 'u' AND connamespace = 'public'::regnamespace",
+        );
+        const names = model.tables.flatMap((t) => (t.uniques ?? []).map((u) => `${t.name} ${u.name}`));
+        expect(rows.map((r) => `${r.relname} ${r.conname}`).sort()).toEqual(names.sort());
+        for (const { sql, error } of serialRows(model)) {
+          const code = await db.query(sql).then(
+            () => undefined,
+            (e: { code: string }) => e.code,
+          );
+          expect(code, sql).toBe(error && { duplicate: "23505", missing: "23503" }[error]);
+        }
+      });
+    });
+  },
+);
+
+describe.each(ON_MYSQL)("%s → sqlite", (from) => {
+  test.each(SERIALS)("serial のカラムは、重複を断り、外部キーで参照できる: %s", (_title, source) => {
+    const { model } = convertModel({ ...source, database: from }, "sqlite");
+    const db = new DatabaseSync(":memory:", { enableForeignKeyConstraints: true });
+    db.exec(generateDdl(model));
+    for (const { sql, error } of serialRows(model)) {
+      if (error === undefined) db.exec(sql);
+      else
+        expect(() => db.exec(sql), sql).toThrow(
+          error === "duplicate" ? /UNIQUE constraint failed/ : /FOREIGN KEY constraint failed/,
+        );
+    }
+    db.close();
   });
 });
 
