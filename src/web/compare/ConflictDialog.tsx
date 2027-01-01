@@ -15,7 +15,7 @@ const NOTHING_IGNORED: readonly Ignored[] = [];
 export function ConflictDialog(props: {
   doc: Doc;
   saving: boolean;
-  /** 読めなければ、こちらの編集を残して false を返す */
+  /** 読めないか、待つ間に編集したら、こちらの編集を残して false を返す */
   onReopen(): Promise<boolean>;
   /** seen は、一覧に出したもの。ファイルを読めなかったときは undefined */
   onOverwrite(seen: Seen | undefined): Promise<Saved>;
@@ -29,15 +29,20 @@ export function ConflictDialog(props: {
   const { id, place } = doc;
   const [file, setFile] = useState<OpenedFile>();
   const [problem, setProblem] = useState<Message>();
+  /** ファイルを読んでいるところか */
+  const [reading, setReading] = useState(true);
   const [changed, setChanged] = useState(false);
   const [ignore, setIgnore] = useState(NOTHING_IGNORED);
   const load = useCallback(() => {
+    setReading(true);
     openModel({ id, place }).then(
       (found) => {
+        setReading(false);
         setFile(found);
         setProblem(found.revision === null ? message("conflict.gone") : undefined);
       },
       (e) => {
+        setReading(false);
         setFile(undefined);
         const [issue] = e instanceof ApiError ? e.issues : [];
         const reason = reasonOf(e);
@@ -59,6 +64,8 @@ export function ConflictDialog(props: {
     [file],
   );
   const state = useComparison(mine, other, doc, ignore, doc.saved);
+  /** 上書きするのは、違いか、違いを出せない理由を見せた版だけ。読む間と比べる間は、まだ見せていない */
+  const isShown = !reading && (other === undefined || state.settled);
   const problems = [problem, state.problem].filter((x) => x !== undefined);
   return (
     <Dialog title={t("conflict.title")} onClose={props.onClose} wide>
@@ -82,7 +89,13 @@ export function ConflictDialog(props: {
         problems.length === 0 && <p className="hint">{t("compare.running")}</p>
       )}
       <div className="actions">
-        <button type="button" onClick={() => void props.onReopen().then((done) => done || load())}>
+        <button
+          type="button"
+          onClick={() => {
+            setReading(true);
+            void props.onReopen().then((done) => done || load());
+          }}
+        >
           {t("conflict.reopen")}
         </button>
         <button type="button" disabled={props.saving} onClick={props.onSaveAs}>
@@ -91,7 +104,7 @@ export function ConflictDialog(props: {
         <button
           type="button"
           className="danger"
-          disabled={props.saving || (!file && problem === undefined)}
+          disabled={props.saving || !isShown}
           onClick={() =>
             void props.onOverwrite(file && { revision: file.revision, content: mine }).then((result) => {
               if (result !== "changed") return;

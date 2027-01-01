@@ -110,7 +110,6 @@ test.describe("保存しようとしたら、ほかで変更されていたと�
     await pressNow(overwrite(page));
     await reading.caught(PATIENT);
     await reading.release();
-    test.fail();
     expect(await workspace.read()).toBe(THEIRS);
     await seeThenOverwrite(workspace, THEIRS);
   });
@@ -136,10 +135,64 @@ test.describe("保存しようとしたら、ほかで変更されていたと�
     await pressNow(overwrite(page));
     await workspace.settled();
     await comparing.release();
-    test.fail();
     expect(await workspace.read()).toBe(THEIRS_LATER);
     await expect(conflict(page)).toContainText("あとの連絡先");
     await seeThenOverwrite(workspace, THEIRS_LATER);
+  });
+
+  test("違いを出せない理由を見たあとなら上書きできる。見たあとに変わったら、次の理由が出るまでは、上書きしない", async ({
+    workspace,
+    page,
+  }) => {
+    /** DB の種類が違うので、読めるが、比べられない */
+    const other = (name: string) =>
+      serializeModel({
+        ...emptyModel(name, "mysql"),
+        tables: [{ name, columns: [{ name: "id", type: "bigint" }] }],
+        layout: { [name]: { x: 0, y: 0 } },
+      });
+    const comparing = await holdComparing(page);
+    await workspace.open(exampleText);
+    await editOrders(workspace);
+    await writeFile(workspace.path, other("first"));
+    await page.keyboard.press("ControlOrMeta+s");
+    const reason = conflict(page)
+      .getByRole("alert")
+      .filter({ hasText: "DB の種類が変わったので、比べられません" });
+    await expect(reason).toBeVisible();
+
+    await writeFile(workspace.path, other("second"));
+    await comparing.start();
+    await overwrite(page).click();
+    await comparing.caught();
+    await expect(overwrite(page)).toBeDisabled();
+    expect(await workspace.read()).toBe(other("second"));
+    await comparing.release();
+    await expect(reason).toBeVisible();
+    await overwrite(page).click();
+    await expect(status(page)).toHaveText("保存済み");
+    expect(await workspace.read()).toBe(exampleText.replace('"注文"', '"受注"'));
+  });
+
+  test("見たあとに変わっていたら、読み直して比べ終えるまでは、上書きを押せない", async ({
+    workspace,
+    page,
+  }) => {
+    const reading = await holdLater(workspace, "GET", API.model);
+    await workspace.open(exampleText);
+    await editOrders(workspace);
+    await writeFile(workspace.path, THEIRS);
+    await page.keyboard.press("ControlOrMeta+s");
+    await expect(conflict(page).getByRole("option")).toHaveCount(2);
+    await writeFile(workspace.path, THEIRS_LATER);
+    reading.start("request");
+    await overwrite(page).click();
+    await reading.caught(PATIENT);
+    await expect(overwrite(page)).toBeDisabled();
+    await reading.release();
+    await expect(conflict(page)).toContainText("あとの連絡先");
+    await expect(overwrite(page)).toBeEnabled();
+    expect(await workspace.read()).toBe(THEIRS_LATER);
   });
 
   test("違いを読み終えるまでは、上書きを押せない", async ({ workspace, page }) => {
@@ -182,6 +235,82 @@ test.describe("保存しようとしたら、ほかで変更されていたと�
     await expect(conflict(page)).toHaveCount(0);
     await expect(status(page)).toHaveText("保存済み");
     expect(await workspace.read()).toBe(exampleText.replace('"注文"', '"受注"'));
+  });
+});
+
+test.describe("編集を捨てて読み込み直すのを待つとき", () => {
+  /** 衝突の画面で、編集を捨てて読み込み直すほうを選び、その答えを止める */
+  async function discardHeld(workspace: Workspace) {
+    const { page } = workspace;
+    const reading = await holdLater(workspace, "GET", API.model);
+    await workspace.open(exampleText);
+    await editOrders(workspace);
+    await writeFile(workspace.path, THEIRS);
+    await page.keyboard.press("ControlOrMeta+s");
+    await expect(conflict(page).getByRole("option")).toHaveCount(2);
+    // 図の側も新しい内容を読み終えるまで待つ。その要求を、読み込み直しと取り違えて止めないため
+    await expect(bar(page)).toContainText("保存していない編集があるので", PATIENT);
+    reading.start("request");
+    await button(conflict(page), "こちらの編集を捨てて、読み込み直す").click();
+    await reading.caught();
+    return reading;
+  }
+
+  test("何もしなければ、編集を捨てて、ほかの人の内容になる。待つ間は、上書きを押せない", async ({
+    workspace,
+    page,
+  }) => {
+    const reading = await discardHeld(workspace);
+    await expect(overwrite(page)).toBeDisabled();
+    await reading.release();
+    await expect(conflict(page)).toHaveCount(0);
+    await expect(workspace.table("customers")).toContainText("連絡先");
+    await expect(workspace.table("orders")).toContainText("注文");
+    await expect(status(page)).toHaveText("保存済み");
+    await expect(bar(page)).toHaveCount(0);
+    expect(await workspace.read()).toBe(THEIRS);
+  });
+
+  test("画面を閉じただけなら、選んだとおりに、ほかの人の内容になる", async ({ workspace, page }) => {
+    const reading = await discardHeld(workspace);
+    await page.keyboard.press("Escape");
+    await expect(conflict(page)).toHaveCount(0);
+    await reading.release();
+    await expect(workspace.table("customers")).toContainText("連絡先");
+    await expect(status(page)).toHaveText("保存済み");
+  });
+
+  test("画面を閉じて編集を続けたら、前の編集も残り、反映していないことを知らせる", async ({
+    workspace,
+    page,
+  }) => {
+    const reading = await discardHeld(workspace);
+    await page.keyboard.press("Escape");
+    await button(page, "テーブルを追加").click();
+    await expect(workspace.table("table_1")).toBeVisible();
+    await reading.release();
+    await expect(workspace.table("table_1")).toBeVisible();
+    await expect(workspace.table("orders")).toContainText("受注");
+    await expect(status(page)).toHaveText("未保存の変更あり");
+    await expect(bar(page)).toContainText("保存していない編集があるので");
+    expect(await workspace.read()).toBe(THEIRS);
+    await undo(page).click();
+    await undo(page).click();
+    await expect(workspace.table("orders")).toContainText("注文");
+  });
+
+  test("画面を開いたまま元に戻したら、読み込み直さずに、もう一度選べる", async ({ workspace, page }) => {
+    const reading = await discardHeld(workspace);
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(workspace.table("orders")).toContainText("注文");
+    await reading.release();
+    await expect(conflict(page).getByRole("option")).toHaveCount(1);
+    await expect(redo(page)).toBeEnabled();
+    await expect(workspace.table("customers")).toContainText("メールアドレス");
+    await button(conflict(page), "こちらの編集を捨てて、読み込み直す").click();
+    await expect(conflict(page)).toHaveCount(0);
+    await expect(workspace.table("customers")).toContainText("連絡先");
+    await expect(status(page)).toHaveText("保存済み");
   });
 });
 
@@ -341,12 +470,23 @@ test.describe("取り込みの途中", () => {
     await button(page, "閉じる").click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await importing.release();
-    test.fail();
     expect(await workspace.table("imported").count()).toBe(0);
     await expect(workspace.table("kept")).toBeVisible();
     await expect(status(page)).toHaveText("保存済み");
     await expect(undo(page)).toBeDisabled();
     expect(await workspace.read()).toBe(before);
+  });
+
+  test("置き換えずに比べるほうへ移ったら、読み終えても、図を置き換えない", async ({ workspace, page }) => {
+    const importing = await importHeld(workspace, TABLE);
+    await button(page, "今のモデルと比べて取り入れる").click();
+    const dialog = page.getByRole("dialog", { name: "比べる" });
+    await expect(dialog).toBeVisible();
+    await importing.release();
+    await expect(dialog).toBeVisible();
+    await expect(workspace.table("kept")).toBeVisible();
+    await expect(workspace.table("imported")).toHaveCount(0);
+    await expect(status(page)).toHaveText("保存済み");
   });
 
   test("画面を開いたまま待つと置き換わり、1 回で元に戻せる", async ({ workspace, page }) => {
@@ -460,7 +600,6 @@ test.describe("ほかで DB の種類が変わったファイルを開き直す�
   test("読んでいる間にした編集は、読み終えても失われない", async ({ workspace, page }) => {
     const reading = await addWhileReopening(workspace);
     await reading.release();
-    test.fail();
     expect(await workspace.table("table_1").count()).toBe(1);
     await expect(status(page)).toHaveText("未保存の変更あり");
     expect(await workspace.read()).toBe(small("mysql", "theirs"));
@@ -582,7 +721,6 @@ test.describe("別名で保存する途中", () => {
     await creating.release();
     await expect(notice(page)).toContainText("shop-2.kasasagi.json に保存し");
     await workspace.settled();
-    test.fail();
     expect(await search.count()).toBe(1);
     await expect(search.getByRole("combobox")).toHaveValue("customers");
     await page.keyboard.press("Escape");
