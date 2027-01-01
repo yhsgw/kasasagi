@@ -52,6 +52,8 @@ export function ColumnsEditor(
 
   const count = table.columns.length;
   const rows: Row[] = table.columns.map((column, at) => ({ column, at }));
+  /** その位置のカラムがある行。差し込む行があれば、その下は 1 つずれる */
+  const rowAt = (at: number) => (insertAt !== undefined && at >= insertAt ? at + 1 : at);
   // 下の行を削除して末尾に来ても、打った文字を失わないよう、取り消すまで残す。
   // 位置も縮めておく。大きいままだと、末尾の空の行がカラムになったときに、その下へずれて、打っている欄が入れ替わる
   if (insertAt !== undefined && insertAt > count) setInsertAt(count);
@@ -66,6 +68,8 @@ export function ColumnsEditor(
   useLayoutEffect(() => {
     if (!target) return;
     const cell = body.current?.rows[target.row]?.querySelector<HTMLElement>(`[data-cell="${target.cell}"]`);
+    // 行がずれて、すでにその欄にいるときも、入り直したことにする
+    if (cell === document.activeElement) cell?.blur();
     cell?.focus();
     if (cell instanceof HTMLInputElement && cell.type === "text") cell.select();
   }, [target]);
@@ -130,12 +134,12 @@ export function ColumnsEditor(
       if (cell === "type" && clicked.current === field && !e.altKey) return;
       if (e.altKey && !e.shiftKey && column && (isInput || field.tagName === "BUTTON")) {
         e.preventDefault();
-        if (!(step < 0 ? row === 0 : at === count - 1)) {
+        if (!(step < 0 ? at === 0 : at === count - 1)) {
           apply(
             (m) => edit.moveColumn(m, table.name, column.name, step),
             `move ${table.name} ${column.name}`,
           );
-          if (cell !== undefined) setTarget({ row: row + step, cell });
+          if (cell !== undefined) setTarget({ row: rowAt(at + step), cell });
         }
       } else if (isInput && cell !== undefined && !e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
         // 打ちかけの型では、候補を選ぶために矢印キーをブラウザに任せる(上の unfinished の条件)

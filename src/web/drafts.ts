@@ -52,13 +52,16 @@ function show(item: string): () => void {
   };
 }
 
-/** その項目に打った文字。item は、画面にあるほかの項目と重ならない名前 */
-export function useDraft(item: string, value: string): Draft | undefined {
+/**
+ * その項目に打った文字。item は、画面にあるほかの項目と重ならない名前。
+ * isFixed は、欄を変えられないか。直すことも取り消すこともできないので、文字を残さない
+ */
+export function useDraft(item: string, value: string, isFixed = false): Draft | undefined {
   const read = () => drafts.get(item);
   // 画面のない所でも描けるよう、同じ読み方を 2 つとも渡す
   const kept = useSyncExternalStore(subscribe, read, read);
   useLayoutEffect(() => show(item), [item]);
-  const isOutdated = kept !== undefined && kept.base !== value;
+  const isOutdated = kept !== undefined && (isFixed || kept.base !== value);
   // 隠すだけにすると、やり直して値が戻ったときに、捨てた文字がまた出る
   useLayoutEffect(() => {
     if (isOutdated) putDraft(item, undefined);
