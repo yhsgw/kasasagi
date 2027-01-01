@@ -1,6 +1,7 @@
 // 利用者の手がふさがっているか。入力や操作の途中でほかの変更を反映すると、打ちかけの文字や、
 // つかんでいるテーブルの行き先が失われる。ここに挙げたどれかの間は、反映を待つ。
 import { flushSync } from "react-dom";
+import { hasUnsettled } from "./unsettled.ts";
 
 let pressing = false;
 let composing: EventTarget | null = null;
@@ -45,7 +46,7 @@ export const isMidway = (): boolean =>
   pressing ||
   // 変換中の欄が消えると、終わりの知らせが届かない
   (composing !== null && composing === document.activeElement) ||
-  document.querySelector('[data-unfinished="true"], [data-rejected]') !== null;
+  hasUnsettled();
 
 export const isDialogOpen = (): boolean => document.querySelector("dialog[open]") !== null;
 

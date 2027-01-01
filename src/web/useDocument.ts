@@ -21,6 +21,7 @@ import {
 import { keepingFocus } from "./hands.ts";
 import { nameTab, urlOf } from "./tabs.ts";
 import { reasonOf } from "./text.tsx";
+import { firstRejected } from "./unsettled.ts";
 import { useOutside } from "./useOutside.ts";
 
 export interface Doc {
@@ -144,9 +145,6 @@ export const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLInputElement ||
   target instanceof HTMLTextAreaElement ||
   target instanceof HTMLSelectElement;
-
-/** 断られた値が残っている入力欄 */
-const rejectedField = () => document.querySelector<HTMLElement>("[data-rejected]");
 
 /** changed は、ほかで変わっていたので保存しなかったとき */
 export type Saved = "saved" | "changed" | "failed";
@@ -347,13 +345,10 @@ export function useDocument(id: string) {
       const current = latest.current;
       if (!current || busy.current) return "failed";
       // 見えている値と違うものを保存しないよう、断られた値を先に直してもらう
-      const rejected = rejectedField();
+      const rejected = firstRejected();
       if (rejected) {
-        rejected.focus();
-        setNotice({
-          text: message("file.notSaved", { reason: rejected.dataset.rejected ?? "" }),
-          error: true,
-        });
+        rejected.field.focus();
+        setNotice({ text: message("file.notSaved", { reason: rejected.reason }), error: true });
         return "failed";
       }
       busy.current = true;
