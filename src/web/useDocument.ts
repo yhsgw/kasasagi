@@ -25,7 +25,7 @@ import { hasChanged, type Seen, seenIn } from "./seen.ts";
 import { nameTab, urlOf } from "./tabs.ts";
 import { reasonOf } from "./text.tsx";
 import { firstRejected, hasUnsettled } from "./unsettled.ts";
-import { useOutside } from "./useOutside.ts";
+import { changesNothing, useOutside } from "./useOutside.ts";
 
 export interface Doc {
   /** サーバーがファイルの場所から決めた番号。開いてから閉じるまで変わらない */
@@ -172,6 +172,16 @@ function docOf(file: OpenedFile): Doc {
     checks: 0,
   };
 }
+
+/** base の版のファイルにだけ上書きし、新しい版を返す。ほかで変わっていたら、書かずに undefined を返す */
+const saveOver = (target: Doc, model: Model, base: string | null): Promise<string | undefined> =>
+  saveModel(target, model, base).then(
+    ({ revision }) => revision,
+    (e) => {
+      if (e instanceof ApiError && e.status === 409) return undefined;
+      throw e;
+    },
+  );
 
 /** 保存できなかった理由に、次にすることを添える。編集はタブに残っている */
 function explain(e: unknown): Text {
@@ -415,18 +425,30 @@ export function useDocument(id: string) {
           return "changed";
         }
         const model = current.history.present;
-        const { revision } = await saveModel(current, model, seen.revision);
+        const first = await saveOver(current, model, seen.revision);
+        // 一覧を見て上書きを選んだときは、見せていない版には書かない
+        const file = first || over ? undefined : await openModel(current).catch(() => undefined);
+        const now = latest.current;
+        // 書き方だけが変わっていて、失われるものがなければ、その版に合わせて 1 回だけ保存し直す。
+        // また変わっていれば断られるので、ほかの変更を上書きすることはない
+        const isHarmless =
+          file &&
+          now?.history.present === model &&
+          now.revision === current.revision &&
+          changesNothing(now, file);
+        const second = isHarmless ? await saveOver(current, model, file.revision) : undefined;
+        const revision = first ?? second;
+        if (revision === undefined) {
+          const latestFile = isHarmless ? await openModel(current).catch(() => undefined) : file;
+          // 保存するものがなく、やり直せる編集を守っているだけなら、どちらを残すかは尋ねない
+          if (!latestFile || !tellUndone(latestFile)) setConflict(true);
+          return "changed";
+        }
         dispatch({ type: "saved", model, revision });
         setConflict(false);
         setNotice({ text: message("file.saved"), error: false });
         return "saved";
       } catch (e) {
-        if (e instanceof ApiError && e.status === 409) {
-          // 保存するものがなく、やり直せる編集を守っているだけなら、どちらを残すかは尋ねない
-          const isOnlyUndone = !over && (await openModel(current).then(tellUndone, () => false));
-          if (!isOnlyUndone) setConflict(true);
-          return "changed";
-        }
         setNotice({ text: message("file.saveFailed", { reason: explain(e) }), error: true });
         return "failed";
       } finally {

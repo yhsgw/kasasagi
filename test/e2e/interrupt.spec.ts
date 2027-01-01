@@ -1378,4 +1378,104 @@ test.describe("やり直せる編集だけがあって、ほかで変更され�
     await expect(conflict(page)).toBeVisible();
     expect(await workspace.read()).toBe(THEIRS);
   });
+
+  /** 図の変わらない、書き方だけの変更 */
+  const REWRITTEN = `${exampleText}\n`;
+
+  test("図の変わらない変更のすぐあとに Ctrl+S を押すと、尋ねずに、新しい版に合わせて保存する", async ({
+    workspace,
+    page,
+  }) => {
+    const asking = await holdLater(workspace, "GET", API.revision);
+    await workspace.open(exampleText);
+    await undoEdit(workspace);
+    asking.start("request");
+    await asking.caught(PATIENT);
+    await writeFile(workspace.path, REWRITTEN);
+    await page.keyboard.press("ControlOrMeta+s");
+    await expect(notice(page)).toContainText("保存しました");
+    expect(await conflict(page).count()).toBe(0);
+    expect(await workspace.read()).toBe(exampleText);
+    await asking.release();
+    // やり直せるまま残り、そのまま保存もできる
+    await redo(page).click();
+    await page.keyboard.press("ControlOrMeta+s");
+    await expect(status(page)).toHaveText("保存済み");
+    expect(await workspace.read()).toContain("受注");
+  });
+
+  for (const [title, at] of [
+    ["ファイルを読んだあとに", "read"],
+    ["2 回目の保存が届く前に", "save"],
+  ] as const) {
+    test(`図の変わらない変更に合わせて保存し直す途中、${title}図の変更が届いたら、上書きしない`, async ({
+      workspace,
+      page,
+    }) => {
+      const asking = await holdLater(workspace, "GET", API.revision);
+      const reading = await holdLater(workspace, "GET", API.model);
+      const saving = await holdLater(workspace, "PUT", API.model);
+      await workspace.open(exampleText);
+      await undoEdit(workspace);
+      asking.start("request");
+      await asking.caught(PATIENT);
+      await writeFile(workspace.path, REWRITTEN);
+      reading.start("answer");
+      await page.keyboard.press("ControlOrMeta+s");
+      await reading.caught(PATIENT);
+      if (at === "read") await writeFile(workspace.path, THEIRS);
+      else saving.start("request");
+      await reading.release();
+      if (at === "save") {
+        await saving.caught(PATIENT);
+        await writeFile(workspace.path, THEIRS);
+        await saving.release();
+      }
+      await expect(bar(page)).toContainText(UNDONE);
+      await workspace.settled();
+      expect(await workspace.read()).toBe(THEIRS);
+      expect(await notice(page).filter({ hasText: "保存しました" }).count()).toBe(0);
+      await notReflected(workspace);
+      await asking.release();
+    });
+  }
+
+  test("保存し直すのは 1 回だけで、書き方がまた変わっていたら、今までどおり尋ねる", async ({
+    workspace,
+    page,
+  }) => {
+    const asking = await holdLater(workspace, "GET", API.revision);
+    const reading = await holdLater(workspace, "GET", API.model);
+    await workspace.open(exampleText);
+    await undoEdit(workspace);
+    asking.start("request");
+    await asking.caught(PATIENT);
+    await writeFile(workspace.path, REWRITTEN);
+    reading.start("answer");
+    await page.keyboard.press("ControlOrMeta+s");
+    await reading.caught(PATIENT);
+    await writeFile(workspace.path, `${REWRITTEN}\n`);
+    await reading.release();
+    await expect(conflict(page)).toBeVisible();
+    expect(await workspace.read()).toBe(`${REWRITTEN}\n`);
+    await asking.release();
+  });
+
+  test("保存し直す途中にやり直したら、その編集を保存せずに、尋ねる", async ({ workspace, page }) => {
+    const reading = await holdLater(workspace, "GET", API.model);
+    const asking = await holdLater(workspace, "GET", API.revision);
+    await workspace.open(exampleText);
+    await undoEdit(workspace);
+    asking.start("request");
+    await asking.caught(PATIENT);
+    await writeFile(workspace.path, REWRITTEN);
+    reading.start("answer");
+    await page.keyboard.press("ControlOrMeta+s");
+    await reading.caught(PATIENT);
+    await redo(page).click();
+    await reading.release();
+    await expect(conflict(page)).toBeVisible();
+    expect(await workspace.read()).toBe(REWRITTEN);
+    await asking.release();
+  });
 });

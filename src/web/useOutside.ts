@@ -62,6 +62,13 @@ function reasonToHold({ saved, history, revision }: Doc, file: OpenedFile) {
   return isSame ? undefined : "undone";
 }
 
+/** 書き方だけが変わったときなど、反映しても図が変わらず、利用者の編集も失われないか */
+export const changesNothing = (doc: Doc, file: OpenedFile): boolean =>
+  doc.revision !== null &&
+  file.revision !== null &&
+  reasonToHold(doc, file) === undefined &&
+  bring(doc.saved, doc.history.present, file.model).present === doc.history.present;
+
 /** 反映すると、入力や操作の途中のものが失われるか */
 const isOccupied = (doc: Doc) => isMidway() || (!doc.undecided && isDialogOpen());
 
