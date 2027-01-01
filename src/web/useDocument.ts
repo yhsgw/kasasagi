@@ -19,6 +19,7 @@ import {
   saveModel,
 } from "./api.ts";
 import { keepingFocus } from "./hands.ts";
+import { type Seen, seenIn } from "./seen.ts";
 import { nameTab, urlOf } from "./tabs.ts";
 import { reasonOf } from "./text.tsx";
 import { firstRejected } from "./unsettled.ts";
@@ -334,7 +335,7 @@ export function useDocument(id: string) {
 
   const busy = useRef(false);
   const save = useCallback(
-    async (over?: { seen: string | null | undefined }): Promise<Saved> => {
+    async (over?: { seen: Seen | undefined }): Promise<Saved> => {
       // 入力中の内容を確定させてから、最新のモデルを保存する
       const field = document.activeElement;
       if (isTyping(field)) {
@@ -355,11 +356,8 @@ export function useDocument(id: string) {
       setSaving(true);
       try {
         // 上書きは、利用者が違いを見た版にだけ行う。違いを出せなかったときは、今の版を取り直す
-        const base = !over
-          ? current.revision
-          : over.seen !== undefined
-            ? over.seen
-            : (await openModel(current)).revision;
+        const seen = over ? over.seen : seenIn(current);
+        const base = seen ? seen.revision : (await openModel(current)).revision;
         const model = current.history.present;
         const { revision } = await saveModel(current, model, base);
         dispatch({ type: "saved", model, revision });

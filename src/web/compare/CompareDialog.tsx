@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { type Other, refusal } from "../../core/compare/evaluate.ts";
 import { dialectOf } from "../../core/dialects/index.ts";
 import type { Model } from "../../core/model.ts";
@@ -6,6 +6,7 @@ import { type Text, TextError } from "../../i18n/message.ts";
 import { ApiError, importModel, readOther } from "../api.ts";
 import { Dialog } from "../panels/fields.tsx";
 import { ConnectionFields, FileFields, WayToRead } from "../panels/SourceFields.tsx";
+import { useIsOpen } from "../seen.ts";
 import { reasonOf, useText } from "../text.tsx";
 import type { Source } from "./source.ts";
 
@@ -27,20 +28,14 @@ export function CompareDialog(props: {
   const [error, setError] = useState<{ text: Text; issues: ApiError["issues"] }>();
 
   /** 読んでいる間に閉じたら、比べない */
-  const open = useRef(true);
-  useEffect(() => {
-    open.current = true;
-    return () => {
-      open.current = false;
-    };
-  }, []);
+  const isOpen = useIsOpen();
 
   const load = async (kind: "database" | "file", read: () => Promise<Other>) => {
     setBusy(true);
     setError(undefined);
     try {
       const other = await read();
-      if (!open.current) return;
+      if (!isOpen()) return;
       const refused = refusal(other);
       if (refused !== undefined) throw new TextError(refused);
       props.onCompare({

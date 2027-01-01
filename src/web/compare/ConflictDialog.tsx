@@ -4,6 +4,7 @@ import type { Ignored, Other } from "../../core/compare/evaluate.ts";
 import { type Message, message } from "../../i18n/message.ts";
 import { ApiError, type OpenedFile, openModel } from "../api.ts";
 import { Dialog } from "../panels/fields.tsx";
+import type { Seen } from "../seen.ts";
 import { reasonOf, useText } from "../text.tsx";
 import type { Doc, Saved } from "../useDocument.ts";
 import { CompareResult } from "./CompareResult.tsx";
@@ -16,8 +17,8 @@ export function ConflictDialog(props: {
   saving: boolean;
   /** 読めなければ、こちらの編集を残して false を返す */
   onReopen(): Promise<boolean>;
-  /** seen は、一覧に出したファイルの版。読めなかったときは undefined */
-  onOverwrite(seen: string | null | undefined): Promise<Saved>;
+  /** seen は、一覧に出したもの。ファイルを読めなかったときは undefined */
+  onOverwrite(seen: Seen | undefined): Promise<Saved>;
   /** どちらも失わずに、こちらの内容を別のファイルに残す */
   onSaveAs(): void;
   onClose(): void;
@@ -92,7 +93,7 @@ export function ConflictDialog(props: {
           className="danger"
           disabled={props.saving || (!file && problem === undefined)}
           onClick={() =>
-            void props.onOverwrite(file?.revision).then((result) => {
+            void props.onOverwrite(file && { revision: file.revision, content: mine }).then((result) => {
               if (result !== "changed") return;
               setChanged(true);
               load();

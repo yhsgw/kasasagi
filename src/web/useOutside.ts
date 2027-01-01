@@ -5,6 +5,7 @@ import { sameDesign } from "../core/outside.ts";
 import type { Text } from "../i18n/message.ts";
 import { ApiError, loadRevision, type OpenedFile, openModel } from "./api.ts";
 import { isDialogOpen, isMidway, watchHands } from "./hands.ts";
+import { hasChanged, seenIn } from "./seen.ts";
 import type { Doc } from "./useDocument.ts";
 
 /** 反映していない変更。直るか、読み込み直すか、保存すると消える */
@@ -76,7 +77,7 @@ export function useOutside(
       const before = latest.current;
       if (!before || saving.current) return SOON;
       /** 答えを待つ間に、保存か読み込み直しをしていたら、その答えは古い */
-      const isStale = () => latest.current?.revision !== before.revision || saving.current;
+      const isStale = () => hasChanged(seenIn(before), seenIn(latest.current), "revision") || saving.current;
       const show = (outside: Outside | undefined) => {
         const next = outside && { base: before.revision, outside };
         // 同じ知らせのままなら、描き直さない
