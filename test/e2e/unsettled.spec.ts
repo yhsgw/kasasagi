@@ -605,6 +605,28 @@ test.describe("欄が別の項目のものに変わっても、そこに残っ�
     });
   }
 
+  for (const leave of ["Enter", "Tab"]) {
+    test(`元に戻したあとで、フォーカスのあるその欄を押して ${leave} を押すと、確定する`, async ({
+      workspace,
+      page,
+    }) => {
+      await begin(workspace);
+      await button(page, "b の行を上へ").click();
+      await name(page, "b").focus();
+      await page.keyboard.press("ControlOrMeta+z");
+      await expect.poll(() => names(page)).toBe("a,b,d");
+      await expect(name(page, "a")).toBeFocused();
+      // 押すまでは、確定しない
+      await page.keyboard.press("Enter");
+      await expect(name(page, "a")).toBeFocused();
+      expect(await names(page)).toBe("a,b,d");
+      await name(page, "a").click();
+      await page.keyboard.press(leave);
+      await expect.poll(() => names(page)).toBe("c,b,d");
+      await expect(rejected(page)).toHaveCount(0);
+    });
+  }
+
   test("元に戻したあとで、別の窓に移って戻る", async ({ workspace, page }) => {
     await begin(workspace);
     await button(page, "b の行を上へ").click();
