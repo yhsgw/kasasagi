@@ -644,6 +644,18 @@ test.describe("欄が別の項目のものに変わっても、そこに残っ�
     });
   }
 
+  test("差し込んだ行に打ってから、下の行の欄を押す", async ({ workspace, page }) => {
+    await begin(workspace);
+    await button(page, "b の行を上へ").click();
+    await button(page, "b の行の下に差し込む").click();
+    await page.keyboard.type("memo");
+    await name(page, "d").click();
+    await expect.poll(() => names(page)).toBe("b,memo,a,d");
+    await expect(name(page, "d")).toBeFocused();
+    await page.keyboard.press("Tab");
+    await keeps(page, "b,memo,a,d");
+  });
+
   test("断られた文字の残る空の行を、別の位置へ移す", async ({ workspace, page }) => {
     await workspace.open(abc);
     await select(workspace, "t");
@@ -663,6 +675,97 @@ test.describe("欄が別の項目のものに変わっても、そこに残っ�
     await page.keyboard.press("Enter");
     await expect.poll(() => names(page)).toBe("a,b,c,d");
   });
+});
+
+test.describe("差し込んだ行に打ってから、ほかの行を押しても、押した行のものに効く", () => {
+  const start = async (workspace: Workspace) => {
+    const { page } = workspace;
+    await workspace.open(exampleText);
+    await select(workspace, "orders");
+    await button(page, "id の行の下に差し込む").click();
+    await page.keyboard.type("memo");
+  };
+  const names = (page: Page) =>
+    page
+      .locator("tr[data-column]")
+      .evaluateAll((rows) => rows.map((r) => r.getAttribute("data-column")).join());
+
+  test("削除のボタン", async ({ workspace, page }) => {
+    await start(workspace);
+    await button(page, "ordered_at の行を削除").click();
+    await expect.poll(() => names(page)).toBe("id,memo,customer_id,total");
+  });
+
+  test("主キーのチェック", async ({ workspace, page }) => {
+    await start(workspace);
+    await field(page, "ordered_at の主キー").click();
+    await expect.poll(() => names(page)).toBe("id,memo,customer_id,total,ordered_at");
+    await expect(field(page, "ordered_at の主キー")).toBeChecked();
+    await expect(field(page, "total の主キー")).not.toBeChecked();
+  });
+
+  test("文字の欄", async ({ workspace, page }) => {
+    await start(workspace);
+    await field(page, "customer_id の論理名").click();
+    await page.keyboard.type("の番号");
+    await page.keyboard.press("Tab");
+    await expect(field(page, "customer_id の論理名")).toHaveValue(/の番号/);
+    expect(await names(page)).toBe("id,memo,customer_id,total,ordered_at");
+  });
+
+  test("同じ行の中で移ったときは、続けて差し込める", async ({ workspace, page }) => {
+    await start(workspace);
+    await page.keyboard.press("Tab");
+    await page.keyboard.type("メモ");
+    await page.keyboard.press("Enter");
+    await expect(field(page, "新しいカラムの物理名").first()).toBeFocused();
+    await page.keyboard.type("note");
+    await page.keyboard.press("Enter");
+    await expect.poll(() => names(page)).toBe("id,memo,note,customer_id,total,ordered_at");
+  });
+});
+
+test("型ドメインの断られた文字は、ほかの変更を元に戻して別の型ドメインになったら、そこに移らない", async ({
+  workspace,
+  page,
+}) => {
+  test.slow();
+  const withDomain = (name: string) =>
+    serializeModel({
+      ...parseModel(exampleText),
+      domains: [{ name, type: "text" }],
+      tables: [{ name: "t", columns: [{ name: "id", type: "bigint" }] }],
+      relations: [],
+      layout: { t: { x: 80, y: 80 } },
+    });
+  await workspace.open(withDomain("da"));
+  await expect(workspace.table("t")).toBeVisible();
+  await writeFile(workspace.path, withDomain("db"));
+  await expect(bar(page)).toContainText("図に反映しました。", { timeout: 15_000 });
+  await button(page, "モデルの設定").click();
+  await reject(page, "型ドメイン db の型", "");
+  await field(page, "モデルの名前").focus();
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(field(page, "型ドメイン da の型")).toHaveValue("text");
+  await expect(rejected(page)).toHaveCount(0);
+});
+
+test("型ドメインの断られた文字は、名前の変更を、画面を開き直して元に戻しても残る", async ({
+  workspace,
+  page,
+}) => {
+  await workspace.open(exampleText);
+  await button(page, "モデルの設定").click();
+  await field(page, "型ドメイン 金額 の名前").fill("価格");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await button(page, "モデルの設定").click();
+  await reject(page, "型ドメイン 価格 の型", "");
+  await field(page, "モデルの名前").focus();
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(field(page, "型ドメイン 金額 の型")).toHaveValue("");
+  await expect(rejected(page)).toHaveCount(1);
 });
 
 test.describe("押せなくなった型の欄に、断られた文字を残さない", () => {

@@ -1,6 +1,6 @@
 import * as edit from "../../core/edit.ts";
 import type { Index, IndexColumn, Item, Table, Unique } from "../../core/model.ts";
-import { useRowItems } from "../row-items.ts";
+import { inheritKey, useRowItems } from "../row-items.ts";
 import { useText } from "../text.tsx";
 import type { Editing } from "../useDocument.ts";
 import { TextField } from "./fields.tsx";
@@ -28,7 +28,13 @@ export function KeysEditor({ table, apply, attempt }: Editing & { table: Table }
               label={t("keys.uniqueName", { name: u.name })}
               item={items[i]}
               value={u.name}
-              onCommit={(name) => attempt((m) => edit.putUnique(m, table.name, i, { ...u, name }))}
+              onCommit={(name) =>
+                attempt((m) => {
+                  const next = edit.putUnique(m, table.name, i, { ...u, name });
+                  inheritKey(u, edit.findTable(next, table.name).uniques?.[i]);
+                  return next;
+                })
+              }
             />
             <ColumnPicker
               label={u.name}
@@ -83,7 +89,13 @@ export function IndexEditor({ table, apply, attempt }: Pick<Editing, "apply" | "
             label={t("keys.indexName", { name: x.name })}
             item={items[i]}
             value={x.name}
-            onCommit={(name) => attempt((m) => edit.putIndex(m, table.name, i, { ...x, name }))}
+            onCommit={(name) =>
+              attempt((m) => {
+                const next = edit.putIndex(m, table.name, i, { ...x, name });
+                inheritKey(x, edit.findItem(next, table.name).indexes?.[i]);
+                return next;
+              })
+            }
           />
           <label className="check">
             <input

@@ -1,6 +1,6 @@
 // 表の行が、どの項目のものか。欄に打った文字を、行の位置ではなく項目に付けるために使う。
 // テーブルとビューのカラムには、開いている間の番号がある。ここでは、番号のないものに名前を付ける。
-import { useId, useState } from "react";
+import { useState } from "react";
 import { numbersOf } from "../core/compare/lineage.ts";
 import type { Model } from "../core/model.ts";
 
@@ -16,40 +16,52 @@ export interface Keyed {
   readonly key: string;
 }
 
+/** 見せたことのあるものの見分け。元に戻すと前のものに戻るので、同じ見分けになる */
+const keys = new WeakMap<Named, string>();
+let count = 0;
+
+/** 改名したものに、前のものの見分けを引き継ぐ */
+export function inheritKey(from: Named, to: Named | undefined): void {
+  const key = keys.get(from);
+  if (key !== undefined && to) keys.set(to, key);
+}
+
 /**
- * 前の並びから、見分けを引き継ぐ。1 回の編集で変わるのは、どれか 1 つの追加、削除、改名なので、
- * 変わっていないもの、同じ名前のもの、同じ位置で名前だけが変わったもの、の順に探す
+ * 前に見せた並びから、見分けを引き継ぐ。変わっていないもの、同じ名前のもの、見せたことのあるもの、の順に探す。
+ * どれでもなければ別のもの。同じ位置にあるだけでは、同じものとみなさない
  */
-export function carryKeys(before: readonly Keyed[], now: readonly Named[], create: () => string): Keyed[] {
+export function carryKeys(before: readonly Keyed[], now: readonly Named[]): Keyed[] {
   const free = new Set(before);
-  const keys = new Map<number, string>();
-  const match = (find: (one: Named, at: number) => Keyed | undefined) => {
+  const found = new Map<number, string>();
+  const match = (isSame: (b: Keyed, one: Named) => boolean) => {
     for (const [at, one] of now.entries()) {
-      const found = keys.has(at) ? undefined : find(one, at);
-      if (!found || !free.delete(found)) continue;
-      keys.set(at, found.key);
+      const was = found.has(at) ? undefined : before.find((b) => free.has(b) && isSame(b, one));
+      if (!was) continue;
+      free.delete(was);
+      found.set(at, was.key);
     }
   };
-  match((one) => before.find((b) => free.has(b) && b.of === one));
-  match((one) => before.find((b) => free.has(b) && b.of.name === one.name));
-  if (before.length === now.length) match((_, at) => before[at]);
-  return now.map((of, at) => ({ of, key: keys.get(at) ?? create() }));
+  match((b, one) => b.of === one);
+  match((b, one) => b.of.name === one.name);
+  const used = new Set(found.values());
+  return now.map((of, at) => {
+    const known = keys.get(of);
+    const key = found.get(at) ?? (known !== undefined && !used.has(known) ? known : `row ${++count}`);
+    used.add(key);
+    keys.set(of, key);
+    return { of, key };
+  });
 }
+
+const NONE: readonly Keyed[] = [];
 
 /** 番号のない並び(制約、インデックス、型ドメイン)の、行ごとの見分け */
 export function useRowItems(list: readonly Named[]): string[] {
-  const id = useId();
-  const [state, setState] = useState<{ list: readonly Named[]; keyed: Keyed[]; count: number }>({
-    list: [],
-    keyed: [],
-    count: 0,
-  });
-  let current = state;
-  if (state.list !== list && (list.length > 0 || state.list.length > 0)) {
-    let { count } = state;
-    const keyed = carryKeys(state.keyed, list, () => `${id} ${++count}`);
-    current = { list, keyed, count };
-    setState(current);
+  const [state, setState] = useState<{ list?: readonly Named[]; keyed: readonly Keyed[] }>({ keyed: NONE });
+  let { keyed } = state;
+  if (state.list !== list) {
+    keyed = carryKeys(keyed, list);
+    setState({ list, keyed });
   }
-  return current.keyed.map(({ key }) => key);
+  return keyed.map(({ key }) => key);
 }

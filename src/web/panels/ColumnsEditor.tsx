@@ -49,6 +49,10 @@ export function ColumnsEditor(
   const [dragging, setDragging] = useState<string>();
   /** クリックで型の候補を開いたかもしれない欄。候補が開いているかどうかは、ブラウザから分からない */
   const clicked = useRef<EventTarget>(null);
+  /** フォーカスが、今の行を離れて、ほかの行の欄やボタンへ移るところか */
+  const leavesRow = useRef(false);
+  /** 押している所。キーを打ったら忘れる */
+  const pressed = useRef<EventTarget>(null);
 
   const count = table.columns.length;
   const rows: Row[] = table.columns.map((column, at) => ({ column, at }));
@@ -197,10 +201,22 @@ export function ColumnsEditor(
         <tbody
           ref={body}
           onKeyDown={onKeyDown}
+          onKeyDownCapture={() => {
+            pressed.current = null;
+          }}
           onPointerDown={(e) => {
+            pressed.current = e.target;
             clicked.current = e.target;
           }}
+          onBlurCapture={(e) => {
+            const own = e.target.closest("tr");
+            // 押したボタンにフォーカスが移らないブラウザもあるので、押した所も見る
+            leavesRow.current = [e.relatedTarget, pressed.current].some(
+              (to) => to instanceof Element && to.closest("tr") !== own,
+            );
+          }}
           onBlur={() => {
+            leavesRow.current = false;
             clicked.current = null;
           }}
         >
@@ -215,7 +231,9 @@ export function ColumnsEditor(
               dragging={row.column !== undefined && row.column.name === dragging}
               onAdded={() => {
                 itemOf.added(row);
-                if (row.inserted) setInsertAt(row.at + 1);
+                // 続きの空の行を出す。ほかの行を押して離れたときは、押す間に行がずれて、
+                // 隣のカラムの欄やボタンに効いてしまうので、出さない
+                if (row.inserted) setInsertAt(leavesRow.current ? undefined : row.at + 1);
               }}
               onInsertBelow={() => insertBelow(i)}
               onCancelInsert={() => closeInserted(i)}

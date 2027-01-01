@@ -2,7 +2,7 @@ import { useState } from "react";
 import { choiceLabel, dialectOf } from "../../core/dialects/index.ts";
 import * as edit from "../../core/edit.ts";
 import { DATABASES, type Database, type Model } from "../../core/model.ts";
-import { useRowItems } from "../row-items.ts";
+import { inheritKey, useRowItems } from "../row-items.ts";
 import { useText } from "../text.tsx";
 import type { Editing } from "../useDocument.ts";
 import { Dialog, Labeled, optional, TextField } from "./fields.tsx";
@@ -73,7 +73,11 @@ export function SettingsDialog(props: Editing & { model: Model; onConvert(): voi
         <tbody>
           {model.domains.map((d, i) => {
             const update = (patch: Partial<typeof d>) =>
-              attempt((m) => edit.updateDomain(m, d.name, { ...d, ...patch }));
+              attempt((m) => {
+                const next = edit.updateDomain(m, d.name, { ...d, ...patch });
+                inheritKey(d, next.domains[i]);
+                return next;
+              });
             return (
               <tr key={i}>
                 <td>
