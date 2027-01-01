@@ -19,7 +19,7 @@ import {
   rememberPlace,
   saveModel,
 } from "./api.ts";
-import { draftsNow, hasTypedSince } from "./drafts.ts";
+import { discardDrafts, draftsNow, hasTypedSince } from "./drafts.ts";
 import { keepingFocus } from "./hands.ts";
 import { hasChanged, type Seen, seenIn } from "./seen.ts";
 import { nameTab, urlOf } from "./tabs.ts";
@@ -221,6 +221,8 @@ export function useDocument(id: string) {
       const doc = docOf(file);
       setOpenError(undefined);
       setConflict(false);
+      // 編集欄は開いたまま新しい内容になるので、捨てると選んだ文字が残らないようにする
+      discardDrafts();
       dispatch({ type: "open", doc });
     } catch (e) {
       const now = latest.current;

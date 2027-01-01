@@ -27,6 +27,7 @@ What changed for users in each version. From 0.2.0 on, each version is described
 - If you close the “Open a model” dialog while it is creating a model and open another dialog, that dialog no longer closes by itself when the model is ready.
 - While you are checking the columns read from a SELECT statement, keys such as `Ctrl+Z`, `Ctrl+Shift+Z`, and `Delete` no longer change the diagram behind the dialog. Before, undoing the edit to the statement there and then accepting the columns left the view with the old statement and the new columns. To undo, close the dialog first. In the name fields of the dialog, `Ctrl+Z` still undoes what you typed.
 - If text that couldn't be accepted remains in a field, “Overwrite with my version” now closes the dialog and returns you to that field, as “Save as” does. Before, the overwrite was refused but the dialog stayed open in front of the field.
+- “Discard my edits and reload” now also discards all text that hasn't been confirmed. Before, text that couldn't be accepted could stay in the editor, and you couldn't save or see later changes to the file until you canceled it.
 
 ### 日本語
 
@@ -49,6 +50,7 @@ What changed for users in each version. From 0.2.0 on, each version is described
 - 「モデルを開く」の画面を、新しいモデルを作っている途中で閉じて別の画面を開いたとき、作り終えると、その画面まで閉じていたのを直しました。
 - SELECT 文から読み取ったカラムを確かめている間は、`Ctrl+Z`、`Ctrl+Shift+Z`、`Delete` などのキーが、後ろの図に効かないようにしました。これまでは、そこで文の編集を元に戻してからカラムを入れると、前の文に新しいカラムが入っていました。元に戻すときは、先に画面を閉じてください。画面の中の名前の欄では、`Ctrl+Z` は今までどおり、打った文字を戻します。
 - 断られた文字が欄に残っているときに「こちらの内容で上書きする」を押すと、「別名で保存」と同じように、画面を閉じてその欄に戻るようにしました。これまでは、上書きを断っても画面が開いたままで、直す欄に戻れませんでした。
+- 「こちらの編集を捨てて、読み込み直す」を選んだら、まだ確定していない文字もすべて捨てるようにしました。これまでは、断られた文字が編集欄に残り、取り消すまで、保存も、そのあとのほかの変更の反映もできないことがありました。
 
 ## 0.4.2(2027-01-01)
 

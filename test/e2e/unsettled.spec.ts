@@ -886,6 +886,39 @@ for (const [title, press] of [
   });
 }
 
+test("こちらの編集を捨てて読み込み直したら、断られた文字はどの欄にも残らず、次の変更も反映する", async ({
+  workspace,
+  page,
+}) => {
+  test.slow();
+  await workspace.open(exampleText);
+  await select(workspace, "customers");
+  await field(page, "テーブルの論理名").fill("取引先");
+  await page.keyboard.press("Tab");
+  await reject(page, "テーブルの物理名", "orders");
+  await reject(page, "テーブルの論理名", "前後に空白 ");
+  await reject(page, "新しいカラムの物理名", "id");
+  await reject(page, "email の物理名", "id");
+  await button(page, "id の行の下に差し込む").click();
+  await page.keyboard.type("email");
+  await page.keyboard.press("Tab");
+  await expect(rejected(page)).toHaveCount(5);
+  const theirs = exampleText.replace("メールアドレス", "連絡先");
+  await writeFile(workspace.path, theirs);
+  await bar(page).getByRole("button", { name: "違いを見る…" }).click({ timeout: 15_000 });
+  await button(page, "こちらの編集を捨てて、読み込み直す").click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(field(page, "email の論理名")).toHaveValue("連絡先");
+  await expect(rejected(page)).toHaveCount(0);
+  await expect(field(page, "テーブルの物理名")).toHaveValue("customers");
+  await expect(field(page, "テーブルの論理名")).toHaveValue("顧客");
+  await writeFile(workspace.path, theirs.replace("連絡先", "次の変更"));
+  await expect(field(page, "email の論理名")).toHaveValue("次の変更", { timeout: 15_000 });
+  await field(page, "テーブルのコメント").fill("説明");
+  await save(page);
+  await expect(status(page)).toHaveText("保存済み");
+});
+
 test("断られた文字が残っているときは、別の DB の下書きも保存せず、その欄に戻る", async ({
   workspace,
   page,
