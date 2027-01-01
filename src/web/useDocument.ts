@@ -351,6 +351,8 @@ export function useDocument(id: string) {
   const refuseRejected = useCallback((): boolean => {
     const rejected = firstRejected();
     if (!rejected) return false;
+    // 衝突の画面を閉じてからでないと、後ろの欄にフォーカスを移せない
+    flushSync(() => setConflict(false));
     rejected.field.focus();
     setNotice({ text: message("file.notSaved", { reason: rejected.reason }), error: true });
     return true;

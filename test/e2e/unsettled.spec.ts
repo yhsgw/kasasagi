@@ -852,6 +852,40 @@ test("差し込んだ行があっても、Alt+↑ と Alt+↓ で、フォーカ
   expect(await names()).toBe("only");
 });
 
+for (const [title, press] of [
+  ["上書きのボタン", (page: Page) => button(page, "こちらの内容で上書きする").click()],
+  ["Ctrl+S", save],
+] as const) {
+  test(`断られた文字が残っているとき、衝突の画面で${title}を押すと、上書きせずに、画面を閉じてその欄に戻る`, async ({
+    workspace,
+    page,
+  }) => {
+    test.slow();
+    await workspace.open(exampleText);
+    await select(workspace, "orders");
+    await field(page, "テーブルの論理名").fill("受注");
+    await page.keyboard.press("Enter");
+    await reject(page, "id の物理名", "total");
+    const theirs = exampleText.replace("メールアドレス", "ほかの人の変更");
+    await writeFile(workspace.path, theirs);
+    await bar(page).getByRole("button", { name: "違いを見る…" }).click({ timeout: 15_000 });
+    await expect(button(page, "こちらの内容で上書きする")).toBeEnabled();
+    await press(page);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(notice(page)).toContainText("保存していません。カラム「total」は、すでにあります");
+    await expect(field(page, "id の物理名")).toBeFocused();
+    await expect(field(page, "id の物理名")).toHaveValue("total");
+    expect(await workspace.read()).toBe(theirs);
+    // 直せば、上書きできる
+    await page.keyboard.press("Escape");
+    await expect(rejected(page)).toHaveCount(0);
+    await bar(page).getByRole("button", { name: "違いを見る…" }).click();
+    await button(page, "こちらの内容で上書きする").click();
+    await expect(status(page)).toHaveText("保存済み");
+    expect(await workspace.read()).toContain("受注");
+  });
+}
+
 test("断られた文字が残っているときは、別の DB の下書きも保存せず、その欄に戻る", async ({
   workspace,
   page,
