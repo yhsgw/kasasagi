@@ -939,6 +939,45 @@ test("新しく作る画面を閉じたあとに開いた別の画面は、作�
 /** やり直せる編集があるので反映していない、という知らせ */
 const UNDONE = "反映すると「やり直す」が使えなくなるので、図には反映していません";
 
+test("衝突の画面の「並べて見る」が開いている間は、Ctrl+Z もやり直しも図に効かず、閉じれば効く", async ({
+  workspace,
+  page,
+}) => {
+  const model = parseModel(exampleText);
+  const text = serializeModel({
+    ...model,
+    views: [{ name: "v", sql: ["SELECT 1 AS a"], columns: [] }],
+    layout: { ...model.layout, v: { x: 80, y: 400 } },
+  });
+  await workspace.open(text);
+  await page.getByRole("navigation").getByRole("button", { name: "v", exact: true }).click();
+  const sql = field(page, "SELECT 文");
+  await sql.fill("SELECT 2 AS mine");
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(status(page)).toHaveText("未保存の変更あり");
+  await writeFile(workspace.path, text.replace("SELECT 1 AS a", "SELECT 3 AS theirs"));
+  await button(bar(page), "違いを見る…").click(PATIENT);
+  await conflict(page).getByRole("option").first().click();
+  await button(conflict(page), "並べて見る").click();
+  const inside = page.getByRole("dialog", { name: "v の SELECT 文" });
+  await expect(inside).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+z");
+  await workspace.settled();
+  await expect(sql).toHaveValue("SELECT 2 AS mine");
+  for (const key of ["ControlOrMeta+Shift+z", "ControlOrMeta+y", "Delete"]) await page.keyboard.press(key);
+  await inside.getByRole("textbox").first().click();
+  await page.keyboard.press("ControlOrMeta+z");
+  await workspace.settled();
+  await expect(inside).toBeVisible();
+  await expect(sql).toHaveValue("SELECT 2 AS mine");
+  await button(inside, "閉じる").click();
+  await expect(inside).toHaveCount(0);
+  await expect(conflict(page)).toBeVisible();
+  // 衝突の画面そのものでは、今までどおり効く。一覧は新しい内容と比べ直す
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(sql).toHaveValue("SELECT 1 AS a");
+});
+
 test.describe("元に戻している途中に、ほかの変更が届いたとき", () => {
   /** 2 つ編集し、ほかの変更を待たせて、times 回だけ元に戻す。その間、画面は版をたずねない */
   async function undoWhileWaiting(workspace: Workspace, times: number): Promise<void> {

@@ -332,8 +332,8 @@ export function App({ id }: { id: string }) {
         diagram: within(".canvas"),
         compare: within(".compare"),
       };
-      // 編集欄から開いた画面で確かめている間に図が変わると、見せている内容が古くなる。戻すのは、画面を閉じてから
-      const checking = within(".editor-dock dialog");
+      // 編集欄や衝突の画面から開いた画面で確かめている間に図が変わると、見せている内容が古くなる。戻すのは、画面を閉じてから
+      const checking = within(".editor-dock dialog, .conflict dialog");
       const command = (e.ctrlKey || e.metaKey) && !e.altKey;
       const back = e.key === "ArrowLeft" ? -1 : 1;
       const key = e.key.toLowerCase();

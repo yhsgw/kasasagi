@@ -31,6 +31,7 @@ What changed for users in each version. From 0.2.0 on, each version is described
 - When the file changes elsewhere while there are edits you can still redo, the diagram no longer updates by itself. You get a message instead. Before, if you undid your way back to the saved state, the changes came in a moment later and you could no longer redo your edits. To bring the changes in, click “Update the diagram” in the message. If you have nothing to save at that point, `Ctrl+S` shows the same message and no longer asks which version to keep.
 - A blank row between columns now stays where you put it. Before, if a column above it was deleted or added, by you, by “Undo”, or by a change made elsewhere, the row could end up below a different column, and the new column went there. If the column just above the row is deleted, the row stays in the same place. If you move that column, the row moves with it.
 - If you type only a comment in a blank row between columns and press `Tab`, the cursor now moves to the next blank row. Before, it was lost, and nothing you typed next went in.
+- When you compare a SELECT statement side by side in the dialog about a file changed elsewhere, keys such as `Ctrl+Z` no longer change the diagram behind it. Before, the undo went through, but the statements on screen stayed the same.
 
 ### 日本語
 
@@ -57,6 +58,7 @@ What changed for users in each version. From 0.2.0 on, each version is described
 - 「やり直す」で戻せる編集がある間は、ファイルがほかで変わっても、図に自動では反映せずに知らせるようにしました。これまでは、保存したときの内容まで元に戻すと、すぐにほかの変更が入り、自分の編集をやり直せなくなっていました。ほかの変更を入れるときは、知らせの「図に反映する」を押してください。このとき保存するものがなければ、`Ctrl+S` を押しても、どちらの内容を残すかは尋ねず、同じ知らせを出します。
 - カラムの間に差し込んだ空の行が、選んだ所に残るようにしました。これまでは、上のカラムが増えたり減ったりすると、自分で削除したときも、「元に戻す」やほかの変更の反映によるときも、別のカラムの下にずれ、そこに新しいカラムが入ることがありました。すぐ上のカラムを削除しても、空の行は同じ所に残ります。すぐ上のカラムを動かすと、空の行も付いていきます。
 - カラムの間に差し込んだ空の行で、コメントだけを打って `Tab` を押したとき、次の空の行へ移るようにしました。これまでは、カーソルがどこにもなくなり、続けて打っても入りませんでした。
+- ファイルがほかで変更されたときの画面で、SELECT 文の違いを「並べて見る」で開いている間は、`Ctrl+Z` などのキーが後ろの図に効かないようにしました。これまでは、編集が元に戻っても、並べた文は前のままでした。
 
 ## 0.4.2(2027-01-01)
 
