@@ -54,7 +54,9 @@ function show(item: string): () => void {
 
 /** その項目に打った文字。item は、画面にあるほかの項目と重ならない名前 */
 export function useDraft(item: string, value: string): Draft | undefined {
-  const kept = useSyncExternalStore(subscribe, () => drafts.get(item));
+  const read = () => drafts.get(item);
+  // 画面のない所でも描けるよう、同じ読み方を 2 つとも渡す
+  const kept = useSyncExternalStore(subscribe, read, read);
   useLayoutEffect(() => show(item), [item]);
   const isOutdated = kept !== undefined && kept.base !== value;
   // 隠すだけにすると、やり直して値が戻ったときに、捨てた文字がまた出る
