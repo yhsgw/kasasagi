@@ -2,9 +2,9 @@
 
 **English** | [日本語](../agent-guide.md)
 
-These are the rules for AI agents and others that edit `*.kasasagi.json` files (database designs, called models below) directly. This guide is for `kasasagi@0.4.1`, which supports `formatVersion` up to 3.
+These are the rules for AI agents and others that edit `*.kasasagi.json` files (database designs, called models below) directly. This guide is for `kasasagi@0.4.2`, which supports `formatVersion` up to 3.
 
-Commands are written here as `kasasagi`. Run them the same way you ran this guide. If you used `npx --yes kasasagi@0.4.1 guide`, run `npx --yes kasasagi@0.4.1 check …`, and so on.
+Commands are written here as `kasasagi`. Run them the same way you ran this guide. If you used `npx --yes kasasagi@0.4.2 guide`, run `npx --yes kasasagi@0.4.2 check …`, and so on.
 
 ## Steps
 
