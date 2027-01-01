@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { choiceLabel, dialectOf } from "../../core/dialects/index.ts";
 import * as edit from "../../core/edit.ts";
 import { DATABASES, type Database, type Model } from "../../core/model.ts";
 import { inheritKey, useRowItems } from "../row-items.ts";
+import { useLostRow } from "../rows.ts";
 import { useText } from "../text.tsx";
 import type { Editing } from "../useDocument.ts";
 import { Dialog, Labeled, optional, TextField } from "./fields.tsx";
@@ -14,6 +15,8 @@ export function SettingsDialog(props: Editing & { model: Model; onConvert(): voi
   const [type, setType] = useState("");
   const { typeError, schema, domainExample } = dialectOf(model);
   const items = useRowItems(model.domains);
+  const body = useRef<HTMLTableSectionElement>(null);
+  useLostRow(body);
   const uses = (domain: string) =>
     model.tables.reduce((n, t) => n + t.columns.filter((c) => c.domain === domain).length, 0);
   return (
@@ -70,7 +73,7 @@ export function SettingsDialog(props: Editing & { model: Model; onConvert(): voi
             <th>{t("term.actions")}</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody ref={body}>
           {model.domains.map((d, i) => {
             const update = (patch: Partial<typeof d>) =>
               attempt((m) => {
@@ -79,7 +82,7 @@ export function SettingsDialog(props: Editing & { model: Model; onConvert(): voi
                 return next;
               });
             return (
-              <tr key={i}>
+              <tr key={items[i]}>
                 <td>
                   <TextField
                     label={t("settings.nameOf", { name: d.name })}

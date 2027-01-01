@@ -198,13 +198,14 @@ test.describe("差し込む空の行は、選んだ所に残る", () => {
     await expect.poll(() => rows(page)).toBe("+,c,b");
   });
 
-  test("ほかの変更で、すぐ上のカラムが消えて戻ったら、その下に戻る", async ({ workspace, page }) => {
+  test("ほかの変更で、すぐ上のカラムが消えて戻っても、離れた所へは動かない", async ({ workspace, page }) => {
     test.slow();
     await begin(workspace);
     await writeFile(workspace.path, textOf(["a", "c", "d"]));
     await expect.poll(() => rows(page), { timeout: 15_000 }).toBe("a,+,c,d");
     await writeFile(workspace.path, textOf(["a", "b", "c", "d"]));
-    await expect.poll(() => rows(page), { timeout: 15_000 }).toBe("a,b,+,c,d");
+    // 戻ってきた b は、前の b と同じものだとは分からないので、1 つ上に残る
+    await expect.poll(() => rows(page), { timeout: 15_000 }).toBe("a,+,b,c,d");
     await expect(blank(page, "物理名")).toBeFocused();
   });
 
@@ -221,7 +222,7 @@ test.describe("差し込む空の行は、選んだ所に残る", () => {
     });
   }
 
-  test("編集を捨てて読み込み直しても、b の下にある", async ({ workspace, page }) => {
+  test("編集を捨てて読み込み直したら、差し込む空の行は閉じる", async ({ workspace, page }) => {
     test.slow();
     await begin(workspace);
     await field(page, "d の論理名").fill("編集");
@@ -229,7 +230,7 @@ test.describe("差し込む空の行は、選んだ所に残る", () => {
     await writeFile(workspace.path, textOf(["x", "a", "b", "c", "d"]));
     await button(page, "違いを見る…").click({ timeout: 15_000 });
     await button(page, "こちらの編集を捨てて、読み込み直す").click();
-    await expect.poll(() => rows(page)).toBe("x,a,b,+,c,d");
+    await expect.poll(() => rows(page)).toBe("x,a,b,c,d");
   });
 });
 

@@ -112,7 +112,8 @@ test("行がずれても、使っている欄は同じカラムのまま。カ�
   await field(page, "customer_id の論理名").focus();
   await writeFile(workspace.path, withColumns(columns.filter((c) => c.name !== "customer_id")));
   await expect(field(page, "customer_id の論理名")).toHaveCount(0);
-  await expect(page.locator(".canvas .react-flow")).toBeFocused();
+  // 図へ移ると、続けて打った文字が、テーブルを足すなどの図のキーになる
+  await expect(page.locator("tr[data-column]:focus")).toHaveCount(1);
 });
 
 test("選んでいたテーブルが消えても、次に選んだテーブルを編集できる", async ({ workspace, page }) => {

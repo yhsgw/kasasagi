@@ -973,6 +973,12 @@ test("衝突の画面の「並べて見る」が開いている間は、Ctrl+Z �
   await button(inside, "閉じる").click();
   await expect(inside).toHaveCount(0);
   await expect(conflict(page)).toBeVisible();
+  // Esc は、内側の画面だけを閉じる
+  await button(conflict(page), "並べて見る").click();
+  await expect(inside).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(inside).toHaveCount(0);
+  await expect(conflict(page)).toBeVisible();
   // 衝突の画面そのものでは、今までどおり効く。一覧は新しい内容と比べ直す
   await page.keyboard.press("ControlOrMeta+z");
   await expect(sql).toHaveValue("SELECT 1 AS a");

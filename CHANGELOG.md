@@ -29,11 +29,14 @@ What changed for users in each version. From 0.2.0 on, each version is described
 - If text that couldn't be accepted remains in a field, “Overwrite with my version” now closes the dialog and returns you to that field, as “Save as” does. Before, the overwrite was refused but the dialog stayed open in front of the field.
 - “Discard my edits and reload” now also discards all text that hasn't been confirmed. Before, text that couldn't be accepted could stay in the editor, and you couldn't save or see later changes to the file until you canceled it.
 - When the file changes elsewhere while there are edits you can still redo, the diagram no longer updates by itself. You get a message instead. Before, if you undid your way back to the saved state, the changes came in a moment later and you could no longer redo your edits. To bring the changes in, click “Update the diagram” in the message. If you have nothing to save at that point, `Ctrl+S` shows the same message and no longer asks which version to keep.
-- A blank row between columns now stays where you put it. Before, if a column above it was deleted or added, by you, by “Undo”, or by a change made elsewhere, the row could end up below a different column, and the new column went there. If the column just above the row is deleted, the row stays in the same place. If you move that column, the row moves with it.
+- A blank row between columns now stays where you put it. Before, if a column above it was deleted or added, by you, by “Undo”, or by a change made elsewhere, the row could end up below a different column, and the new column went there. If the column just above the row is deleted, the row stays in the same place. If you move that column, the row moves with it. If you reload the file, the blank row closes.
 - If you type only a comment in a blank row between columns and press `Tab`, the cursor now moves to the next blank row. Before, it was lost, and nothing you typed next went in.
 - When you compare a SELECT statement side by side in the dialog about a file changed elsewhere, keys such as `Ctrl+Z` no longer change the diagram behind it. Before, the undo went through, but the statements on screen stayed the same.
 - If the file was rewritten elsewhere without any change to the diagram, such as an extra blank line, and you press `Ctrl+S` right away with nothing unsaved but the positions of tables, the model is now saved without asking which version to keep. If anything in the diagram was changed, you are asked as before, and nothing is overwritten.
 - With a large model, the screen no longer stops for a moment every second or so while the message about a file changed elsewhere is shown. With 1,000 tables, it used to stop for about 0.14 seconds each time.
+- When you compare a SELECT statement side by side in the dialog about a file changed elsewhere, pressing `Esc` now closes only that comparison. Before, it also closed the dialog behind it.
+- After “Undo” or “Redo” adds or removes rows, what you type next now goes into the row you were in. Before, the cursor could end up in the row above or below, so the text you typed renamed a different column or changed its value without any notice. This also happened with unique constraints, indexes, and the columns of views. If the row you were in is itself removed, the cursor moves to the row that takes its place, shown with an outline. Typing there changes nothing, and `Tab` takes you to its fields.
+- When you press “↑” or “↓” for a column, the cursor now stays on that column's button, so you can press `Enter` repeatedly to move it to the top or bottom. Before, the cursor stayed in the same place in the table, and the next press moved a different column.
 
 ### 日本語
 
@@ -58,11 +61,14 @@ What changed for users in each version. From 0.2.0 on, each version is described
 - 断られた文字が欄に残っているときに「こちらの内容で上書きする」を押すと、「別名で保存」と同じように、画面を閉じてその欄に戻るようにしました。これまでは、上書きを断っても画面が開いたままで、直す欄に戻れませんでした。
 - 「こちらの編集を捨てて、読み込み直す」を選んだら、まだ確定していない文字もすべて捨てるようにしました。これまでは、断られた文字が編集欄に残り、取り消すまで、保存も、そのあとのほかの変更の反映もできないことがありました。
 - 「やり直す」で戻せる編集がある間は、ファイルがほかで変わっても、図に自動では反映せずに知らせるようにしました。これまでは、保存したときの内容まで元に戻すと、すぐにほかの変更が入り、自分の編集をやり直せなくなっていました。ほかの変更を入れるときは、知らせの「図に反映する」を押してください。このとき保存するものがなければ、`Ctrl+S` を押しても、どちらの内容を残すかは尋ねず、同じ知らせを出します。
-- カラムの間に差し込んだ空の行が、選んだ所に残るようにしました。これまでは、上のカラムが増えたり減ったりすると、自分で削除したときも、「元に戻す」やほかの変更の反映によるときも、別のカラムの下にずれ、そこに新しいカラムが入ることがありました。すぐ上のカラムを削除しても、空の行は同じ所に残ります。すぐ上のカラムを動かすと、空の行も付いていきます。
+- カラムの間に差し込んだ空の行が、選んだ所に残るようにしました。これまでは、上のカラムが増えたり減ったりすると、自分で削除したときも、「元に戻す」やほかの変更の反映によるときも、別のカラムの下にずれ、そこに新しいカラムが入ることがありました。すぐ上のカラムを削除しても、空の行は同じ所に残ります。すぐ上のカラムを動かすと、空の行も付いていきます。ファイルを読み込み直すと、空の行は閉じます。
 - カラムの間に差し込んだ空の行で、コメントだけを打って `Tab` を押したとき、次の空の行へ移るようにしました。これまでは、カーソルがどこにもなくなり、続けて打っても入りませんでした。
 - ファイルがほかで変更されたときの画面で、SELECT 文の違いを「並べて見る」で開いている間は、`Ctrl+Z` などのキーが後ろの図に効かないようにしました。これまでは、編集が元に戻っても、並べた文は前のままでした。
 - ファイルがほかで書き直されても、末尾の空行など、図の変わらない違いだけのときは、そのすぐあとに `Ctrl+S` を押しても、どちらの内容を残すかを尋ねずに保存するようにしました。保存していない編集がないときと、図の配置だけを変えていたときです。図が変わる違いがあれば、これまでどおり、上書きせずに尋ねます。
 - 大きなモデルで、ファイルがほかで変更されたという知らせが出ている間、約 1 秒ごとに画面が一瞬止まっていたのを直しました。1,000 テーブルでは、そのたびに約 0.14 秒止まっていました。
+- ファイルがほかで変更されたときの画面で、SELECT 文の違いを「並べて見る」で開いているとき、`Esc` を押すと、その画面だけを閉じるようにしました。これまでは、後ろの画面も一緒に閉じていました。
+- 「元に戻す」や「やり直す」で行が増えたり減ったりしても、続けて打った文字が、カーソルのあった行に入るようにしました。これまでは、カーソルが上か下の行に移り、続けて打った文字で、知らないうちに別のカラムの名前や値が変わることがありました。ユニーク制約、インデックス、ビューのカラムでも同じです。カーソルのあった行そのものが消えたときは、同じ所に来た行が枠で示されます。そのまま打っても何も変わらず、`Tab` を押すと、その行の欄に入れます。
+- カラムの「↑」や「↓」のボタンを押したとき、カーソルがそのカラムのボタンに付いていくようにしました。`Enter` を続けて押すと、同じカラムを端まで動かせます。これまでは、カーソルが表の同じ所に残り、次に押すと別のカラムが動いていました。
 
 ## 0.4.2(2027-01-01)
 
