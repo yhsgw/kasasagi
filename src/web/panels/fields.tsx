@@ -1,7 +1,8 @@
 // 編集パネルで共通に使う部品。
-import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef } from "react";
 import type { Column, Table } from "../../core/model.ts";
 import type { Text } from "../../i18n/message.ts";
+import { type Draft, putDraft, useDraft } from "../drafts.ts";
 import { useText } from "../text.tsx";
 import { reportField } from "../unsettled.ts";
 
@@ -25,21 +26,13 @@ interface TextFieldProps {
 /** 日本語などの変換の途中か。Safari は、変換を確定するキーを keyCode の 229 だけで示す */
 export const isComposing = (e: KeyboardEvent): boolean => e.nativeEvent.isComposing || e.keyCode === 229;
 
-interface Draft {
-  text: string;
-  /** 打ち始めたときの値。元に戻すなどで値が変わったら、打ちかけの文字は捨てる */
-  base: string;
-  /** 断られた理由。直すか Esc で取り消すまで、打った文字と一緒に残す */
-  rejected?: Text | undefined;
-}
-
 /** 確定するまで元の値を変えない入力欄。Esc で入力を取り消す */
 export function TextField(props: TextFieldProps) {
   const t = useText();
   const value = props.value ?? "";
-  const [kept, setDraft] = useState<Draft>();
-  const draft = kept?.base === value ? kept : undefined;
   const id = useId();
+  const draft = useDraft(id, value);
+  const setDraft = (next: Draft | undefined) => putDraft(id, next);
   const problem = draft ? draft.rejected : props.problem;
   /** 打った文字を確定する。断られたら、理由と一緒に残して false を返す */
   const commit = (): boolean => {
