@@ -8,7 +8,7 @@ import { parseModel, serializeModel } from "../../src/core/file.ts";
 import { autoLayout } from "../../src/core/layout.ts";
 import { emptyModel, type Model } from "../../src/core/model.ts";
 import { generateModel } from "../generate.ts";
-import { exampleText, expect, interceptLater, test, type Workspace } from "./fixture.ts";
+import { API, exampleText, expect, holdLater, interceptLater, test, type Workspace } from "./fixture.ts";
 
 const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name, exact: true });
 const panel = (page: Page) => page.getByRole("complementary", { name: "比べた結果" });
@@ -493,7 +493,7 @@ test("ほかで保存されたときは、違いを見てから選べる。見�
 });
 
 test("上書きできなかっただけのときは、ほかで変更されたとは言わない", async ({ workspace, page }) => {
-  const saving = await interceptLater(page, "PUT", /\/api\/models\/[^/]+\/model$/);
+  const saving = await interceptLater(page, "PUT", API.model);
   await workspace.open(exampleText);
   await rename(page, workspace, "orders", "purchases");
   await writeFile(workspace.path, exampleText.replace("注文日時", "受注日時"));
@@ -508,42 +508,30 @@ test("上書きできなかっただけのときは、ほかで変更された�
 });
 
 test("読んでいる途中で閉じたら、読み終えても開かない", async ({ workspace, page }) => {
-  let answer = () => {};
-  const hold = () =>
-    new Promise<void>((resolve) => {
-      answer = resolve;
-    });
-  let waiting = hold();
-  await page.route("**/api/import", async (route) => {
-    await waiting;
-    await route.fulfill({ json: { model: parseModel(exampleText), skipped: [] } });
-  });
-  // 仕掛けがすぐに効くよう、開く前に仕掛ける
+  const reading = await holdLater(workspace, "POST", API.import);
   await workspace.open(exampleText);
+  const same = { model: parseModel(exampleText), skipped: [] };
   const choose = async () => {
     await button(page, "比べる").click();
     await page.getByRole("radio", { name: /^DB/ }).check();
+    reading.start("answer", same);
     await page.getByRole("dialog").getByRole("button", { name: "比べる" }).click();
-  };
-  const finish = async () => {
-    const done = page.waitForResponse("**/api/import");
-    answer();
-    await done;
-    await page.waitForTimeout(300);
+    await reading.caught();
   };
   await choose();
   await page.keyboard.press("Escape");
-  await finish();
+  await reading.release();
   await expect(panel(page)).toHaveCount(0);
 
-  waiting = Promise.resolve();
   await choose();
+  await reading.release();
   await expect(panel(page)).toContainText("違い 0");
-  waiting = hold();
+  reading.start("answer", same);
   await button(page, "読み直す").click();
+  await reading.caught();
   await expect(button(page, "読んでいます…")).toBeDisabled();
   await button(page, "比べた結果を閉じる").click();
-  await finish();
+  await reading.release();
   await expect(panel(page)).toHaveCount(0);
 });
 

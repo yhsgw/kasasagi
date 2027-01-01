@@ -4,7 +4,7 @@ import type { Locator, Page } from "@playwright/test";
 import { deleteItem, renameTable } from "../../src/core/edit.ts";
 import { parseModel, serializeModel } from "../../src/core/file.ts";
 import type { Model, Table } from "../../src/core/model.ts";
-import { exampleText, expect, holdModelAnswer, test, type Workspace } from "./fixture.ts";
+import { API, exampleText, expect, holdLater, test, type Workspace } from "./fixture.ts";
 
 const button = (page: Page | Locator, name: string) => page.getByRole("button", { name, exact: true });
 const field = (page: Page, name: string) => page.getByLabel(name, { exact: true });
@@ -788,7 +788,7 @@ test.describe("入力や操作の途中では反映せず、終わってから�
   });
 
   test("保存している間は、自分の保存をほかの変更と取り違えない", async ({ workspace, page }) => {
-    const saving = await holdModelAnswer(page, "PUT");
+    const saving = await holdLater(workspace, "PUT", API.model);
     await openOrders(workspace, page);
     await field(page, "テーブルの論理名").fill("受注");
     await page.keyboard.press("Enter");
@@ -796,7 +796,7 @@ test.describe("入力や操作の途中では反映せず、終わってから�
     page.on("request", (r) => {
       if (r.url().endsWith("/revision")) count++;
     });
-    saving.start();
+    saving.start("answer");
     await page.keyboard.press("ControlOrMeta+s");
     await saving.caught();
     await expect.poll(() => workspace.read()).toContain("受注");
@@ -805,7 +805,7 @@ test.describe("入力や操作の途中では反映せず、終わってから�
     await page.waitForTimeout(2500);
     expect(count).toBeLessThanOrEqual(1);
     await expect(bar(page)).toHaveCount(0);
-    saving.answer();
+    await saving.release();
     await expect(status(page)).toHaveText("保存済み");
     await asked(page, 2);
     await expect(bar(page)).toHaveCount(0);
@@ -814,24 +814,24 @@ test.describe("入力や操作の途中では反映せず、終わってから�
   });
 
   test("読んでいる間に始めた編集", async ({ workspace, page }) => {
-    const reading = await holdModelAnswer(page, "GET");
+    const reading = await holdLater(workspace, "GET", API.model);
     await openOrders(workspace, page);
-    reading.start();
+    reading.start("answer");
     await writeFile(workspace.path, CHANGED);
     await reading.caught(PATIENT);
     const name = field(page, "テーブルの論理名");
     await name.fill("こちらの編集");
     await page.keyboard.press("Enter");
-    reading.answer();
+    await reading.release();
     await expect(bar(page)).toContainText("保存していない編集があるので");
     await expect(name).toHaveValue("こちらの編集");
     await expect(workspace.table("customers")).toContainText("メールアドレス");
   });
 
   test("読んでいる間にした保存", async ({ workspace, page }) => {
-    const reading = await holdModelAnswer(page, "GET");
+    const reading = await holdLater(workspace, "GET", API.model);
     await openOrders(workspace, page);
-    reading.start();
+    reading.start("answer");
     await writeFile(workspace.path, CHANGED);
     await reading.caught(PATIENT);
     await field(page, "テーブルの論理名").fill("こちらの編集");
@@ -841,7 +841,7 @@ test.describe("入力や操作の途中では反映せず、終わってから�
     await button(page, "こちらの内容で上書きする").click();
     await expect(status(page)).toHaveText("保存済み");
     // 上書きする前の内容が、今になって届く
-    reading.answer();
+    await reading.release();
     await asked(page, 2);
     await expect(field(page, "テーブルの論理名")).toHaveValue("こちらの編集");
     await expect(bar(page)).toHaveCount(0);
