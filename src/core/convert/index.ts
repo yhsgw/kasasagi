@@ -2,7 +2,6 @@
 // 変換だけで移行が終わることはないので、直したものと直せなかったものを、必ず一緒に返す。
 import { message, sentences, type Text, translator } from "../../i18n/message.ts";
 import { dialectOf, findIssues } from "../dialects/index.ts";
-import { isUniqueType } from "../dialects/keys.ts";
 import { isPlainDefault } from "../dialects/mysql/ddl.ts";
 import { placed } from "../issue.ts";
 import {
@@ -216,8 +215,8 @@ function convertColumn(
   }
 
   next.identity = convertIdentity(source, t, c, common, to, note);
-  // serial のカラムは、書かなくても必須。SQLite で自動採番を落としても、必須は残す
-  const required = to === "sqlite" && isUniqueType(from, original);
+  // SQLite で自動採番を落としても、必須は残す
+  const required = to === "sqlite" && isAlwaysRequired(from, c, common);
   if (next.identity !== undefined || required) next.notNull = true;
   if (c.default !== undefined && !(isSibling(from, to) && isPlainDefault(c.default))) {
     const changed = convertDefault(c.default, common, from, to);
@@ -236,6 +235,15 @@ function convertColumn(
   return next;
 }
 
+const isSerial = (type: Common | undefined): boolean => type?.kind === "integer" && type.serial === true;
+
+/**
+ * 設計に書かなくても、DB が NOT NULL にするカラムか。PostgreSQL、MySQL、MariaDB の serial と自動採番が当たる。
+ * BigQuery の自動採番は、NULL が入らないとは言い切れないので、含めない。
+ */
+const isAlwaysRequired = (from: Database, c: Column, type: Common | undefined): boolean =>
+  (from === "postgresql" || isMysqlFamily(from)) && (c.identity !== undefined || isSerial(type));
+
 function convertIdentity(
   source: Model,
   t: Table,
@@ -247,8 +255,7 @@ function convertIdentity(
   if (isSibling(source.database, to)) return c.identity;
   const target = place(t, c);
   const only = t.primaryKey?.columns.length === 1 && t.primaryKey.columns[0] === c.name;
-  const serial = common?.kind === "integer" && common.serial === true;
-  let identity = c.identity ?? (serial ? "byDefault" : undefined);
+  let identity = c.identity ?? (isSerial(common) ? "byDefault" : undefined);
   if (identity === undefined) {
     // SQLite では、integer だけの主キーに、指定がなくても番号が入る
     const child = source.relations.some((r) => r.child.table === t.name && r.child.columns.includes(c.name));

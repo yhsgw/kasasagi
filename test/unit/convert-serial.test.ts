@@ -160,17 +160,12 @@ describe.each(FAMILY)("%s → sqlite", (from) => {
   test("serial ではないカラムの「必須」は、変えない", () => {
     const columns: Column[] = [
       { name: "id", type: "bigint", notNull: true },
-      { name: "no", type: "bigint unsigned", identity: "byDefault" },
+      { name: "no", type: "bigint unsigned" },
       { name: "memo", type: "text" },
     ];
     const { model } = convert(mysqlModel([numbered("p", { columns })]));
     expect(table(model, "p")?.columns.map((c) => c.notNull)).toEqual([true, undefined, undefined]);
   });
-});
-
-test("PostgreSQL の serial は、SQLite への変換の結果が変わらない", () => {
-  const source: Model = { ...mysqlModel([numbered("p")]), database: "postgresql" };
-  expect(convertModel(source, "sqlite").model.tables[0]?.columns[1]).toEqual({ name: "no", type: "integer" });
 });
 
 test("PostgreSQL の serial は、ユニーク制約が付かないので、書き足さない", () => {
