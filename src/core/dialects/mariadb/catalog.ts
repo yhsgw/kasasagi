@@ -59,6 +59,30 @@ function isJson(c: Column, checks: Definition["checks"]): boolean {
 const isJsonCheck = (check: Definition["checks"][number]): boolean =>
   check.level === "Column" && check.clause === `json_valid(${quoted(check.name)})`;
 
+/** 値まで知らせてよい指定。圧縮と暗号化の、決まった値だけを取るもの */
+const SHOWN_OPTIONS = new Set([
+  "page_compressed",
+  "page_compression_level",
+  "encrypted",
+  "encryption_key_id",
+]);
+const PLAIN_VALUE = /^(?:\d+|yes|no|on|off|default)$/i;
+
+/**
+ * ストレージエンジンごとの指定。引用符で囲まれた名前で返る。
+ * ほかの指定の値には、接続の情報のように、人に見せてはいけないものがあり得るので、名前だけにする
+ */
+function engineOptions(text: string): string[] {
+  // 閉じない引用符は、長さの上限で切れたもの。終わりまでを値とみなす。
+  // 指定の区切りからだけ読み始める。途中からも試すと、長い文字で極端に遅くなる
+  const found = text.matchAll(/(?<!\S)(`((?:[^`]|``)+)`)=(?:'((?:[^'\\]|''|\\.)*)(?:'|\\?$)|(\S*))/gs);
+  return [...found].map(([whole, quotedName, name = "", inQuotes, bare = ""]) =>
+    SHOWN_OPTIONS.has(name.toLowerCase()) && PLAIN_VALUE.test(inQuotes ?? bare)
+      ? whole
+      : (quotedName as string),
+  );
+}
+
 /** 普通のテーブルと外部キーの形にそろえる。表せないものは skip で知らせる */
 function prepare(
   found: Definition,
@@ -75,7 +99,7 @@ function prepare(
 
   const tables = found.tables.map((t) => {
     // MariaDB だけの指定は、引用符で囲まれて返る
-    for (const option of t.options?.match(/`[^`]+`=\S+/g) ?? []) skip("tableOption", t.name, option);
+    for (const option of engineOptions(t.options ?? "")) skip("tableOption", t.name, option);
     if (t.type !== "SYSTEM VERSIONED") return t;
     skip("tableOption", t.name, "WITH SYSTEM VERSIONING");
     return { ...t, type: "BASE TABLE" };
