@@ -57,6 +57,8 @@ export function ColumnsEditor(
   const leavesRow = useRef(false);
   /** 押している所。キーを打ったら忘れる */
   const pressed = useRef<EventTarget>(null);
+  /** キーで「差し込みをやめる」へ移るところか。打った文字でカラムになると、ボタンは消える */
+  const toCancel = useRef(false);
 
   const count = table.columns.length;
   const rows: Row[] = table.columns.map((column, at) => ({ column, at }));
@@ -229,9 +231,12 @@ export function ColumnsEditor(
             leavesRow.current = [e.relatedTarget, pressed.current].some(
               (to) => to instanceof Element && to.closest("tr") !== own,
             );
+            toCancel.current =
+              pressed.current === null && (e.relatedTarget as HTMLElement | null)?.dataset.cell === "cancel";
           }}
           onBlur={() => {
             leavesRow.current = false;
+            toCancel.current = false;
             clicked.current = null;
           }}
         >
@@ -249,6 +254,7 @@ export function ColumnsEditor(
                 // 続きの空の行を出す。ほかの行を押して離れたときは、押す間に行がずれて、
                 // 隣のカラムの欄やボタンに効いてしまうので、出さない
                 if (row.inserted) setInserting(leavesRow.current ? undefined : row.at + 1);
+                if (toCancel.current) setTarget({ row: i + 1, cell: "name" });
               }}
               onInsertBelow={() => insertBelow(i)}
               onCancelInsert={() => closeInserted(i)}
@@ -487,7 +493,7 @@ function ColumnRow(props: RowProps) {
       <td className="buttons">
         {c && <RowButtons {...props} column={c} />}
         {row.inserted && (
-          <button type="button" onClick={props.onCancelInsert}>
+          <button type="button" data-cell="cancel" onClick={props.onCancelInsert}>
             {t("columns.cancelInsert")}
           </button>
         )}

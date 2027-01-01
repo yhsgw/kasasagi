@@ -7,6 +7,7 @@ import { exampleText, expect, test, type Workspace } from "./fixture.ts";
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const field = (page: Page, name: string) => page.getByLabel(name, { exact: true });
 const blank = (page: Page, cell: "物理名" | "コメント") => page.getByLabel(`新しいカラムの${cell}`).first();
+const cancel = (page: Page) => button(page, "差し込みをやめる");
 
 const shop = parseModel(exampleText);
 const textOf = (names: readonly string[]) =>
@@ -144,5 +145,30 @@ test.describe("差し込む空の行は、選んだ所に残る", () => {
     await button(page, "違いを見る…").click({ timeout: 15_000 });
     await button(page, "こちらの編集を捨てて、読み込み直す").click();
     await expect.poll(() => rows(page)).toBe("x,a,b,+,c,d");
+  });
+});
+
+test.describe("差し込む空の行で、名前を打たずにコメントに打ったとき", () => {
+  test("Tab で、次の空の行へ移り、続けて打てる", async ({ workspace, page }) => {
+    await begin(workspace);
+    await blank(page, "コメント").fill("説明");
+    await page.keyboard.press("Tab");
+    await expect(field(page, "column_1 の物理名")).toHaveCount(1);
+    await expect.poll(() => rows(page)).toBe("a,b,column_1,+,c,d");
+    await expect(blank(page, "物理名")).toBeFocused();
+    await page.keyboard.type("next");
+    await page.keyboard.press("Tab");
+    expect(await savedNames(workspace)).toBe("a,b,column_1,next,c,d");
+    expect(parseModel(await workspace.read()).tables[0]?.columns[2]?.comment).toBe("説明");
+  });
+
+  test("何も打っていなければ、Tab で「差し込みをやめる」へ移る", async ({ workspace, page }) => {
+    await begin(workspace);
+    await blank(page, "コメント").focus();
+    await page.keyboard.press("Tab");
+    await expect(cancel(page)).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect.poll(() => rows(page)).toBe("a,b,c,d");
+    await expect(field(page, "b の物理名")).toBeFocused();
   });
 });
