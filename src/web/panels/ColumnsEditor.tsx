@@ -14,7 +14,7 @@ import * as edit from "../../core/edit.ts";
 import { type Column, type Model, resolveType, type Table } from "../../core/model.ts";
 import { message } from "../../i18n/message.ts";
 import { rebaseDraft } from "../drafts.ts";
-import { type Known, type Place, placeIn, renewPlace, startPlace } from "../insert-place.ts";
+import { placeBelow, renewAbove } from "../insert-place.ts";
 import { columnItem } from "../row-items.ts";
 import { useLostRow } from "../rows.ts";
 import { useText } from "../text.tsx";
@@ -45,8 +45,8 @@ export function ColumnsEditor(
   // 日本語では、見出しだけで分かるので空にしてある
   const identityHint = t("term.identityHint") || undefined;
   const body = useRef<HTMLTableSectionElement>(null);
-  /** 途中に差し込む空の行の場所。末尾の空の行は、いつもある */
-  const [inserting, setInserting] = useState<Place>();
+  /** 途中に差し込む空の行の、上にあるカラムの見分け。末尾の空の行は、いつもある */
+  const [inserting, setInserting] = useState<readonly string[]>();
   /** 次に描いたあとで、フォーカスを移す先 */
   const [target, setTarget] = useState<{ row: number; cell: string }>();
   const [dragging, setDragging] = useState<string>();
@@ -62,14 +62,12 @@ export function ColumnsEditor(
   const count = table.columns.length;
   const rows: Row[] = table.columns.map((column, at) => ({ column, at }));
   const itemOf = useItems(props.model, table);
-  const known = rows.map(
-    (row, at): Known => ({ item: itemOf.row(row), name: table.columns[at]?.name ?? "" }),
-  );
-  const place = inserting && renewPlace(inserting, known);
-  if (place !== inserting) setInserting(place);
+  const items = rows.map(itemOf.row);
+  const above = inserting && renewAbove(inserting, items);
+  if (above !== inserting) setInserting(above);
   // 下の行を削除して末尾に来ても、打った文字を失わないよう、取り消すまで残す
-  if (place) {
-    const at = placeIn(place, known);
+  if (above) {
+    const at = placeBelow(above, items);
     rows.splice(at, 0, { at, inserted: true });
   }
   rows.push({ at: count });
@@ -97,7 +95,7 @@ export function ColumnsEditor(
     // 末尾の下は、いつもの空の行を使う
     if (at === count - 1) goToBlank();
     else {
-      setInserting(startPlace(known, at + 1));
+      setInserting(items.slice(0, at + 1));
       setTarget({ row: at + 1, cell: "name" });
     }
   };
@@ -256,7 +254,7 @@ export function ColumnsEditor(
                 if (row.inserted) {
                   // 渡す関数は次に描くときに動く。そのころには leavesRow が戻されているので、今の値を使う
                   const leaves = leavesRow.current;
-                  setInserting((now) => (now && !leaves ? { ...now, added: row.at } : undefined));
+                  setInserting((now) => (now && !leaves ? [...now, itemOf.row(row)] : undefined));
                 }
                 if (toCancel.current) setTarget({ row: i + 1, cell: "name" });
               }}

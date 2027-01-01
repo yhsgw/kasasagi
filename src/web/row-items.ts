@@ -8,6 +8,9 @@ import type { Model } from "../core/model.ts";
 export const columnItem = (model: Model, owner: string, column: string): string =>
   `column ${numbersOf(model).get(owner)?.columns.get(column)}`;
 
+/** テーブルの見分け。ファイルを開き直したときだけ変わる */
+export const tableItem = (model: Model, table: string): string => `table ${numbersOf(model).get(table)?.id}`;
+
 interface Named {
   readonly name: string;
 }
