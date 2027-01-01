@@ -104,6 +104,17 @@ test("MySQL と MariaDB の間では、serial のまま残り、書き足さな�
     }
 });
 
+test("BigQuery には、ユニーク制約がないので、書き足さず、書き足したとも知らせない", () => {
+  for (const from of FAMILY) {
+    const { model, notes } = convertModel({ ...mysqlModel([numbered("p")]), database: from }, "bigquery");
+    expect(table(model, "p")?.uniques, from).toBeUndefined();
+    expect(
+      notes.map((n) => n.message),
+      from,
+    ).not.toContain(NOTE(from));
+  }
+});
+
 test("PostgreSQL の serial は、ユニーク制約が付かないので、書き足さない", () => {
   const source: Model = { ...mysqlModel([numbered("p")]), database: "postgresql" };
   for (const to of ["mysql", "mariadb", "sqlite"] as const)

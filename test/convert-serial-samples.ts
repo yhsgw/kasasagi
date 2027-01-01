@@ -134,6 +134,17 @@ export const LONG_NAMES: [title: string, model: Model, added: [table: string, na
     ],
   ],
   [
+    "上限より長いインデックスの名前が、切ると同じになる",
+    mysqlModel(
+      [
+        numbered(LONG),
+        { ...referring("c"), indexes: [{ name: `${"b".repeat(59)}_key_long`, columns: [{ name: "id" }] }] },
+      ],
+      [toSerial("c", LONG)],
+    ),
+    [[LONG, `${"b".repeat(57)}_key_2`]],
+  ],
+  [
     "1 文字が 3 バイトの名前",
     mysqlModel([numbered("注".repeat(20)), referring("c")], [toSerial("c", "注".repeat(20))]),
     [["注".repeat(20), `${"注".repeat(19)}_key`]],
