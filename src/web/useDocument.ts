@@ -389,6 +389,7 @@ export function useDocument(id: string) {
       },
       [dispatch],
     ),
+    useCallback((e) => setNotice({ text: sentences(message("open.failed"), explain(e)), error: true }), []),
   );
 
   const save = useCallback(
@@ -477,7 +478,11 @@ export function useDocument(id: string) {
     setNotice,
     conflict,
     outside,
-    accept,
+    /** やり直せる編集をあきらめて、ほかの変更を反映する */
+    accept: useCallback(() => {
+      setNotice(undefined);
+      void accept();
+    }, [accept]),
     settle,
     /** 反映したほかの変更のうち、まだ確認していないもの。自分の編集だけが残っていれば undefined */
     unchecked,

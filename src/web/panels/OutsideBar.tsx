@@ -57,7 +57,8 @@ export function OutsideBar(props: {
         <div role="status">
           <p>{t.say(textOf(outside))}</p>
           {outside.kind === "unsaved" && button(t("outside.compare"), props.onSettle)}
-          {outside.kind === "undone" && button(t("outside.accept"), props.onAccept, outside.accepted)}
+          {(outside.kind === "undone" || (outside.kind === "waiting" && outside.accepted)) &&
+            button(t("outside.accept"), props.onAccept, outside.accepted)}
           {outside.kind === "gone" && button(t("outside.choose"), props.onSettle)}
           {outside.kind === "database" && button(t("outside.reopen"), props.onReopen)}
         </div>

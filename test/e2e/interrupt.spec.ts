@@ -1167,6 +1167,9 @@ test.describe("やり直せる編集だけがあって、ほかで変更され�
     await writeFile(workspace.path, THEIRS);
     await accept(page).click(PATIENT);
     await expect(bar(page)).toContainText("入力や操作が終わると、図に反映します");
+    // 押したボタンは、押せない形で残る。フォーカスは失われない
+    await expect(accept(page)).toBeDisabled();
+    await expect(accept(page)).toBeFocused();
     // 待っている間に保存しようとしても、断られた文字の欄に戻るだけで、選んだことは残る
     await page.keyboard.press("ControlOrMeta+s");
     await expect(notice(page)).toContainText("保存していません。カラム「total」は、すでにあります");
@@ -1238,5 +1241,69 @@ test.describe("やり直せる編集だけがあって、ほかで変更され�
     await expect(bar(page)).toContainText(UNDONE, PATIENT);
     await expect(accept(page)).toBeEnabled();
     await notReflected(workspace);
+  });
+
+  test("反映しても「やり直す」が使えるままの変更は、知らせずに受け入れる", async ({ workspace, page }) => {
+    await workspace.open(exampleText);
+    await undoEdit(workspace);
+    // 中身は同じで、書き方だけが違う
+    await writeFile(workspace.path, `${exampleText}\n`);
+    const read = page.waitForResponse(
+      (r) => API.model.test(r.url()) && r.request().method() === "GET",
+      PATIENT,
+    );
+    await (await read).finished();
+    await page.waitForResponse(API.revision, PATIENT);
+    await workspace.settled();
+    expect(await bar(page).count()).toBe(0);
+    await expect(redo(page)).toBeEnabled();
+    // 版は合っているので、そのまま保存できる
+    await redo(page).click();
+    await page.keyboard.press("ControlOrMeta+s");
+    await expect(notice(page)).toContainText("保存しました");
+    expect(await workspace.read()).toContain("受注");
+  });
+
+  test("反映を選んだとき、答えを得られなければ、理由を伝え、また選べるようにする", async ({
+    workspace,
+    page,
+  }) => {
+    await workspace.open(exampleText);
+    await undoEdit(workspace);
+    await writeFile(workspace.path, THEIRS);
+    await expect(bar(page)).toContainText(UNDONE, PATIENT);
+    await workspace.closed();
+    await accept(page).click();
+    await expect(notice(page)).toContainText("kasasagi につながりません");
+    await expect(accept(page)).toBeEnabled();
+    await notReflected(workspace);
+    // 起動し直すと、前の token は使えない
+    const url = await workspace.restart();
+    await accept(page).press("Enter");
+    await expect(notice(page)).toContainText("起動し直");
+    await expect(accept(page)).toBeEnabled();
+    await notReflected(workspace);
+    // 新しい URL で開いたタブがあれば、選ぶだけで反映する
+    const fresh = await page.context().newPage();
+    await fresh.goto(url);
+    await expect(fresh.locator('.react-flow__node[data-id="orders"]')).toBeVisible();
+    await page.bringToFront();
+    await accept(page).press("Enter");
+    await reflected(workspace);
+    await expect(notice(page)).toHaveCount(0);
+  });
+
+  test("まだ保存していない新しいファイルなら、ほかで作られていたとき、Ctrl+S で、今までどおり尋ねる", async ({
+    workspace,
+    page,
+  }) => {
+    await workspace.open();
+    await button(page, "テーブルを追加").click();
+    await undo(page).click();
+    await expect(status(page)).toHaveText("新規(未保存)");
+    await writeFile(workspace.path, THEIRS);
+    await page.keyboard.press("ControlOrMeta+s");
+    await expect(conflict(page)).toBeVisible();
+    expect(await workspace.read()).toBe(THEIRS);
   });
 });
