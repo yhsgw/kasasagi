@@ -15,8 +15,8 @@ import { type Column, type Model, resolveType, type Table } from "../../core/mod
 import { message } from "../../i18n/message.ts";
 import { rebaseDraft } from "../drafts.ts";
 import { placeBelow, renewAbove } from "../insert-place.ts";
-import { columnItem } from "../row-items.ts";
-import { BLANK, useLostRow } from "../rows.ts";
+import { columnItem, tableItem } from "../row-items.ts";
+import { useLostRow } from "../rows.ts";
 import { useText } from "../text.tsx";
 import type { Editing } from "../useDocument.ts";
 import { isComposing, NotNullBox, optional, TextField } from "./fields.tsx";
@@ -47,6 +47,13 @@ export function ColumnsEditor(
   const body = useRef<HTMLTableSectionElement>(null);
   /** 途中に差し込む空の行の、上にあるカラムの見分け。末尾の空の行は、いつもある */
   const [inserting, setInserting] = useState<readonly string[]>();
+  // 開き直すと、カラムの見分けがすべて変わる。差し込む空の行は、置く所が分からないので閉じる
+  const opened = tableItem(props.model, table.name);
+  const [before, setBefore] = useState(opened);
+  if (before !== opened) {
+    setBefore(opened);
+    setInserting(undefined);
+  }
   /** 次に描いたあとで、フォーカスを移す先 */
   const [target, setTarget] = useState<{ row: number; cell: string }>();
   const [dragging, setDragging] = useState<string>();
@@ -72,7 +79,7 @@ export function ColumnsEditor(
   }
   rows.push({ at: count });
   const last = rows.length - 1;
-  useLostRow(body, BLANK);
+  useLostRow(body);
 
   useLayoutEffect(() => {
     if (!target) return;

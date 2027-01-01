@@ -7,8 +7,6 @@ import { useText } from "../text.tsx";
 import type { Editing } from "../useDocument.ts";
 import { TextField } from "./fields.tsx";
 
-/** 追加のボタン */
-const ADD = ":scope > button";
 /** 描くたびに同じものを返すための、空の並び */
 const NONE: never[] = [];
 
@@ -17,7 +15,7 @@ export function KeysEditor({ table, apply, attempt }: Editing & { table: Table }
   const uniques = table.uniques ?? NONE;
   const items = useRowItems(uniques);
   const list = useRef<HTMLElement>(null);
-  useLostRow(list, ADD);
+  useLostRow(list);
   const first = table.columns[0]?.name;
 
   const putUnique = (at: number, value: Unique | undefined) =>
@@ -83,7 +81,7 @@ export function IndexEditor({ table, apply, attempt }: Pick<Editing, "apply" | "
   const indexes = table.indexes ?? NONE;
   const items = useRowItems(indexes);
   const list = useRef<HTMLElement>(null);
-  useLostRow(list, ADD);
+  useLostRow(list);
   const first = table.columns[0]?.name;
   const putIndex = (at: number, value: Index | undefined) =>
     apply((m) => edit.putIndex(m, table.name, at, value));

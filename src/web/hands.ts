@@ -51,12 +51,12 @@ export const isMidway = (): boolean =>
 export const isDialogOpen = (): boolean => document.querySelector("dialog[open]") !== null;
 
 /**
- * ほかの変更を反映する。使っている欄は、行が増減しても変わらない(行のキーが項目の見分けなので)。
- * 欄がなくなったら、図に移る
+ * ほかの変更を反映する。表の行が増減しても、使っている欄は変わらない(rows.ts)。
+ * 編集欄ごとなくなったら、図に移る
  */
 export function keepingFocus(update: () => void): void {
   const from = document.activeElement;
   flushSync(update);
-  if (from && !from.isConnected)
+  if (from && !from.isConnected && document.activeElement === document.body)
     document.querySelector<HTMLElement>(".canvas .react-flow")?.focus({ preventScroll: true });
 }

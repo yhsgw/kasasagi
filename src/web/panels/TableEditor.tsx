@@ -4,7 +4,6 @@ import * as edit from "../../core/edit.ts";
 import { type Model, type Relation, relationKey, type Table } from "../../core/model.ts";
 import { usersOf } from "../../core/views.ts";
 import { message, type PlainKey } from "../../i18n/message.ts";
-import { tableItem } from "../row-items.ts";
 import { useText } from "../text.tsx";
 import type { Editing } from "../useDocument.ts";
 import { ColumnsEditor } from "./ColumnsEditor.tsx";
@@ -104,13 +103,7 @@ export function TableEditor(
       </div>
       <div className="editor-body" role="tabpanel">
         {tab === "columns" && (
-          <ColumnsEditor
-            // 開き直すと、カラムの見分けがすべて変わる。差し込む空の行は、置く所が分からないので閉じる
-            key={tableItem(model, table.name)}
-            {...props}
-            toBlank={toBlank}
-            onArrived={() => setToBlank(false)}
-          />
+          <ColumnsEditor {...props} toBlank={toBlank} onArrived={() => setToBlank(false)} />
         )}
         {tab === "keys" && <KeysEditor {...props} />}
         {tab === "storage" && <StorageEditor {...props} />}

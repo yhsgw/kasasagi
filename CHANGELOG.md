@@ -35,8 +35,8 @@ What changed for users in each version. From 0.2.0 on, each version is described
 - If the file was rewritten elsewhere without any change to the diagram, such as an extra blank line, and you press `Ctrl+S` right away with nothing unsaved but the positions of tables, the model is now saved without asking which version to keep. If anything in the diagram was changed, you are asked as before, and nothing is overwritten.
 - With a large model, the screen no longer stops for a moment every second or so while the message about a file changed elsewhere is shown. With 1,000 tables, it used to stop for about 0.14 seconds each time.
 - When you compare a SELECT statement side by side in the dialog about a file changed elsewhere, pressing `Esc` now closes only that comparison. Before, it also closed the dialog behind it.
-- After “Undo” or “Redo” adds or removes rows, what you type next now goes into the row you were in. Before, the cursor could end up in the row above or below, so the text you typed renamed a different column or changed its value without any notice. This also happened with unique constraints, indexes, and the columns of views. If the row you were in is itself removed, the cursor moves to the blank row, or to the “Add” button for unique constraints and indexes.
-- When you press “↑” or “↓” for a column, the cursor now stays on that column's button, so you can press `Enter` repeatedly to keep moving it. Before, the cursor stayed in the same place in the table, and the next press moved a different column.
+- After “Undo” or “Redo” adds or removes rows, what you type next now goes into the row you were in. Before, the cursor could end up in the row above or below, so the text you typed renamed a different column or changed its value without any notice. This also happened with unique constraints, indexes, and the columns of views. If the row you were in is itself removed, the row that takes its place is selected instead. Typing there changes nothing, and `Tab` takes you to its fields.
+- When you press “↑” or “↓” for a column, the cursor now stays on that column's button, so you can press `Enter` repeatedly to move it to the top or bottom. Before, the cursor stayed in the same place in the table, and the next press moved a different column.
 
 ### 日本語
 
@@ -67,8 +67,8 @@ What changed for users in each version. From 0.2.0 on, each version is described
 - ファイルがほかで書き直されても、末尾の空行など、図の変わらない違いだけのときは、そのすぐあとに `Ctrl+S` を押しても、どちらの内容を残すかを尋ねずに保存するようにしました。保存していない編集がないときと、図の配置だけを変えていたときです。図が変わる違いがあれば、これまでどおり、上書きせずに尋ねます。
 - 大きなモデルで、ファイルがほかで変更されたという知らせが出ている間、約 1 秒ごとに画面が一瞬止まっていたのを直しました。1,000 テーブルでは、そのたびに約 0.14 秒止まっていました。
 - ファイルがほかで変更されたときの画面で、SELECT 文の違いを「並べて見る」で開いているとき、`Esc` を押すと、その画面だけを閉じるようにしました。これまでは、後ろの画面も一緒に閉じていました。
-- 「元に戻す」や「やり直す」で行が増えたり減ったりしても、続けて打った文字が、カーソルのあった行に入るようにしました。これまでは、カーソルが上か下の行に移り、続けて打った文字で、知らないうちに別のカラムの名前や値が変わることがありました。ユニーク制約、インデックス、ビューのカラムでも同じです。カーソルのあった行そのものが消えたときは、空の行へ移ります。ユニーク制約とインデックスでは、「追加」のボタンへ移ります。
-- カラムの「↑」や「↓」のボタンを押したとき、カーソルがそのカラムのボタンに付いていくようにしました。`Enter` を続けて押すと、同じカラムを動かし続けられます。これまでは、カーソルが表の同じ所に残り、次に押すと別のカラムが動いていました。
+- 「元に戻す」や「やり直す」で行が増えたり減ったりしても、続けて打った文字が、カーソルのあった行に入るようにしました。これまでは、カーソルが上か下の行に移り、続けて打った文字で、知らないうちに別のカラムの名前や値が変わることがありました。ユニーク制約、インデックス、ビューのカラムでも同じです。カーソルのあった行そのものが消えたときは、同じ所に来た行が枠で示されます。そのまま打っても何も変わらず、`Tab` を押すと、その行の欄に入れます。
+- カラムの「↑」や「↓」のボタンを押したとき、カーソルがそのカラムのボタンに付いていくようにしました。`Enter` を続けて押すと、同じカラムを端まで動かせます。これまでは、カーソルが表の同じ所に残り、次に押すと別のカラムが動いていました。
 
 ## 0.4.2(2027-01-01)
 

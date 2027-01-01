@@ -8,7 +8,7 @@ import { type ColumnPlan, planColumns } from "../../core/view-columns.ts";
 import { sourcesOf, usersOf } from "../../core/views.ts";
 import { message, type PlainKey, type Text } from "../../i18n/message.ts";
 import { columnItem } from "../row-items.ts";
-import { BLANK, useLostRow } from "../rows.ts";
+import { useLostRow } from "../rows.ts";
 import { Rich, useText } from "../text.tsx";
 import type { Editing } from "../useDocument.ts";
 import { isComposing, Labeled, optional, TextField } from "./fields.tsx";
@@ -283,7 +283,7 @@ function ViewColumns({ model, view, apply, attempt, remove }: Props) {
   const id = useId();
   const body = useRef<HTMLTableSectionElement>(null);
   const count = view.columns.length;
-  useLostRow(body, BLANK);
+  useLostRow(body);
 
   /** Enter と ↑↓ で、同じ列の上か下の行へ移る */
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
