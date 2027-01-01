@@ -2,6 +2,7 @@
 // 変換だけで移行が終わることはないので、直したものと直せなかったものを、必ず一緒に返す。
 import { message, sentences, type Text, translator } from "../../i18n/message.ts";
 import { dialectOf, findIssues } from "../dialects/index.ts";
+import { isUniqueType } from "../dialects/keys.ts";
 import { isPlainDefault } from "../dialects/mysql/ddl.ts";
 import { placed } from "../issue.ts";
 import {
@@ -23,6 +24,7 @@ import { convertDefault } from "./defaults.ts";
 import { isMysqlFamily, isSibling } from "./family.ts";
 import { defaultProblem } from "./functions.ts";
 import { type Common, leaveType, readType, writeType } from "./types.ts";
+import { addAutomaticUniques } from "./uniques.ts";
 import { convertViews } from "./views.ts";
 
 export interface ConversionNote {
@@ -73,7 +75,7 @@ export function convertModel(source: Model, to: Database): Conversion {
   const stuck = new Set<string>();
   const tables = source.tables.map((t) => convertTable(source, t, to, keyed, names, note, stuck));
   const relations = convertRelations(source, to, note);
-  const model: Model = {
+  const draft: Model = {
     ...emptyModel(source.name, to),
     domains,
     tables,
@@ -86,6 +88,7 @@ export function convertModel(source: Model, to: Database): Conversion {
     relations,
     layout: source.layout,
   };
+  const model = addAutomaticUniques(source, draft, note);
   addProblems(model, notes, stuck);
   return { model, notes: inOrder(notes) };
 }
@@ -213,7 +216,9 @@ function convertColumn(
   }
 
   next.identity = convertIdentity(source, t, c, common, to, note);
-  if (next.identity !== undefined) next.notNull = true;
+  // serial のカラムは、書かなくても必須。SQLite で自動採番を落としても、必須は残す
+  const required = to === "sqlite" && isUniqueType(from, original);
+  if (next.identity !== undefined || required) next.notNull = true;
   if (c.default !== undefined && !(isSibling(from, to) && isPlainDefault(c.default))) {
     const changed = convertDefault(c.default, common, from, to);
     if (changed === undefined) {
