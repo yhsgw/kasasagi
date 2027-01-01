@@ -269,8 +269,11 @@ export function ColumnsEditor(
                 itemOf.added(row);
                 // 続きの空の行を出す。ほかの行を押して離れたときは、押す間に行がずれて、
                 // 隣のカラムの欄やボタンに効いてしまうので、出さない
-                if (row.inserted)
-                  setInserting((now) => (now && !leavesRow.current ? { ...now, added: row.at } : undefined));
+                if (row.inserted) {
+                  // 渡す関数は次に描くときに動く。そのころには leavesRow が戻されているので、今の値を使う
+                  const leaves = leavesRow.current;
+                  setInserting((now) => (now && !leaves ? { ...now, added: row.at } : undefined));
+                }
                 if (toCancel.current) setTarget({ row: i + 1, cell: "name" });
               }}
               onInsertBelow={() => insertBelow(i)}
