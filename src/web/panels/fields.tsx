@@ -3,6 +3,7 @@ import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState 
 import type { Column, Table } from "../../core/model.ts";
 import type { Text } from "../../i18n/message.ts";
 import { useText } from "../text.tsx";
+import { reportField } from "../unsettled.ts";
 
 interface TextFieldProps {
   label: string;
@@ -50,13 +51,18 @@ export function TextField(props: TextFieldProps) {
   // 改行を含む値を 1 行の入力欄に入れると改行が消えるので、複数行の欄に切り替える
   const multiline = props.multiline === true || props.code === true || value.includes("\n");
 
+  const unfinished = draft !== undefined && draft.text !== value;
+  const rejected = draft?.rejected === undefined ? undefined : t.say(draft.rejected);
+
   const shared = {
+    // 描くたびに、要素の属性と同じ時点で届け直す。欄がなくなると、React が取り消す
+    ref: (field: HTMLElement | null) => (field ? reportField(field, { unfinished, rejected }) : undefined),
     "aria-label": props.label,
     value: draft?.text ?? value,
     "aria-invalid": problem !== undefined,
     "aria-describedby": problem === undefined ? undefined : id,
-    "data-unfinished": draft !== undefined && draft.text !== value,
-    "data-rejected": draft?.rejected === undefined ? undefined : t.say(draft.rejected),
+    "data-unfinished": unfinished,
+    "data-rejected": rejected,
     "data-cell": props.cell,
     placeholder: props.placeholder,
     disabled: props.disabled,
