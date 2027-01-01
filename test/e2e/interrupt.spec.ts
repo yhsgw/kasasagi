@@ -1441,6 +1441,35 @@ test.describe("やり直せる編集だけがあって、ほかで変更され�
     });
   }
 
+  for (const [title, edit, asks] of [
+    ["図の配置だけを変えていれば、動かした位置を保存する", "layout", false],
+    ["設計を編集していれば、今までどおり尋ねる", "design", true],
+  ] as const) {
+    test(`図の変わらない変更のすぐあとの Ctrl+S は、${title}`, async ({ workspace, page }) => {
+      const asking = await holdLater(workspace, "GET", API.revision);
+      await workspace.open(exampleText);
+      await expect(customers(workspace)).toBeVisible();
+      if (edit === "layout") await workspace.drag("customers", 0, 40);
+      else await editOrders(workspace);
+      await expect(status(page)).toHaveText("未保存の変更あり");
+      asking.start("request");
+      await asking.caught(PATIENT);
+      await writeFile(workspace.path, REWRITTEN);
+      await page.keyboard.press("ControlOrMeta+s");
+      if (asks) {
+        await expect(conflict(page)).toBeVisible();
+        expect(await workspace.read()).toBe(REWRITTEN);
+      } else {
+        await expect(notice(page)).toContainText("保存しました");
+        expect(await conflict(page).count()).toBe(0);
+        const before = parseModel(exampleText).layout.customers;
+        const after = parseModel(await workspace.read()).layout.customers;
+        expect(after?.y).toBeGreaterThan(before?.y as number);
+      }
+      await asking.release();
+    });
+  }
+
   test("保存し直すのは 1 回だけで、書き方がまた変わっていたら、今までどおり尋ねる", async ({
     workspace,
     page,
