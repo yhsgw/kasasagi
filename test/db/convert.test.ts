@@ -6,6 +6,7 @@ import { MISSING_FUNCTIONS } from "../../src/core/convert/functions.ts";
 import { dialectOf, generateDdl } from "../../src/core/dialects/index.ts";
 import { parseModel } from "../../src/core/file.ts";
 import { DATABASES, type Database, emptyModel, type Model, type Relation } from "../../src/core/model.ts";
+import { NUMBERED_SOURCES, numberedSamples } from "../automatic-required-samples.ts";
 import { ADDED, KEPT, LONG_NAMES } from "../convert-serial-samples.ts";
 import { checkDesign, convertModel } from "../texts.ts";
 import { MARIADB_HOSTS as MARIADB, HOSTS as MYSQL, withDatabase as withMysql } from "./mysql/server.ts";
@@ -164,5 +165,59 @@ describe.each([
   test.each(SOURCES(database))("下書きの DDL が通る: %s", async (_title, model) => {
     expect(errors(model)).toEqual([]);
     await withMysql(host, (db) => db.query(generateDdl(model)));
+  });
+});
+
+// ---- 「必須」と書いていない、番号のカラム ----
+
+/** 番号のカラム no と、ただのカラム memo に、DB が NULL を許すか */
+const NULLABLE =
+  "SELECT column_name AS name, is_nullable AS nullable FROM information_schema.columns WHERE table_name = 't' AND table_schema = ? AND column_name IN ('no', 'memo') ORDER BY column_name";
+const REQUIRED = [
+  ["memo", "YES"],
+  ["no", "NO"],
+];
+
+describe.each(POSTGRESQL)("%s", (host) => {
+  test.each(numberedSamples("postgresql"))(
+    "「必須」と書かなくても、DB が NOT NULL にする: %s",
+    async (_title, model) => {
+      await withPostgresql(host, async (db) => {
+        await db.query(generateDdl(model));
+        const { rows } = await db.query(NULLABLE.replace("?", "$1"), ["public"]);
+        expect(rows.map((r) => [r.name, r.nullable])).toEqual(REQUIRED);
+      });
+    },
+  );
+});
+
+describe.each([
+  ...MYSQL.map((host) => ["mysql", host] as const),
+  ...MARIADB.map((host) => ["mariadb", host] as const),
+])("%s %s", (database, host) => {
+  test.each(numberedSamples(database))(
+    "「必須」と書かなくても、DB が NOT NULL にする: %s",
+    async (_title, model) => {
+      await withMysql(host, async (db, name) => {
+        await db.query(generateDdl(model));
+        const [rows] = await db.query(NULLABLE, [name]);
+        expect((rows as { name: string; nullable: string }[]).map((r) => [r.name, r.nullable])).toEqual(
+          REQUIRED,
+        );
+      });
+    },
+  );
+});
+
+describe.each(NUMBERED_SOURCES)("%s → sqlite", (from) => {
+  test.each(numberedSamples(from))("番号のカラムは、値を省いた行と NULL を断る: %s", (_title, source) => {
+    const db = new DatabaseSync(":memory:");
+    db.exec(generateDdl(convertModel(source, "sqlite").model));
+    const refused = /NOT NULL constraint failed: t\.no$/;
+    expect(() => db.exec("INSERT INTO t (id) VALUES (1)")).toThrow(refused);
+    expect(() => db.exec("INSERT INTO t (id, no) VALUES (2, NULL)")).toThrow(refused);
+    db.exec("INSERT INTO t (id, no) VALUES (3, 7)");
+    expect(db.prepare("SELECT id, no, memo FROM t").all()).toEqual([{ id: 3, no: 7, memo: null }]);
+    db.close();
   });
 });
