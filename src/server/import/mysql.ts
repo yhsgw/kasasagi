@@ -171,7 +171,12 @@ const LINKED_TABLE_ERRORS = new Set([1044, 1045, 1049, 1130, 1429, 1430, 1431, 1
 
 function explain(error: unknown, host: string, label: string): Message {
   // 名前から複数のアドレスが見つかったときは、まとめたエラーになる
-  const e = (error instanceof AggregateError ? error.errors[0] : error) as Error & { code?: string };
+  const e = (error instanceof AggregateError ? error.errors[0] : error) as Error & {
+    code?: string;
+    errno?: number;
+  };
+  // 問い合わせの時間の上限に達した。MariaDB と MySQL
+  if (e.errno === 1969 || e.errno === 3024) return message("source.timeout");
   const known: Record<string, Message> = {
     ECONNREFUSED: message("source.refused", { product: label }),
     ER_ACCESS_DENIED_ERROR: message("source.wrongPassword"),

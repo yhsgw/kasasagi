@@ -294,6 +294,37 @@ describe.each(TARGETS)("%s", (host, source) => {
     });
   });
 
+  test("除いて読み直しても、先に決めてある上限に達したら、時間内に終わらなかったと断る", async () => {
+    await withDatabase(host, async (db, database) => {
+      await db.query(BASE);
+      await withUser(db, async (user, password) => {
+        await db.query(`GRANT ALL ON ${database}.* TO ${user}`);
+        const [name, short] = kind === "mysql" ? ["max_execution_time", 500] : ["max_statement_time", 0.5];
+        // ほかのテストの利用者には、上限を付けない
+        await db.query("SET GLOBAL init_connect = ?", [
+          `SET SESSION ${name} = IF(CURRENT_USER() LIKE '${user}@%', ${short}, 0)`,
+        ]);
+        try {
+          const read = (plainQuery: string) =>
+            readDefinition(
+              { ...source, query: "SELECT nothing", plainQuery },
+              { host, database, user, password },
+            );
+          await expect(read(source.plainQuery)).resolves.toBeDefined();
+          // MySQL は、SLEEP の途中で止めると値を返し、行を読む途中で止めるとエラーを返す
+          const many = ["a", "b", "c", "d"].map((t) => `information_schema.COLLATIONS ${t}`).join(", ");
+          for (const slow of [
+            "SELECT SLEEP(3)",
+            `SELECT COUNT(*) FROM ${many} WHERE a.ID + b.ID + c.ID + d.ID < 0`,
+          ])
+            await expect(read(slow), slow).rejects.toMatchObject({ text: { key: "source.timeout" } });
+        } finally {
+          await db.query("SET GLOBAL init_connect = ''");
+        }
+      });
+    });
+  });
+
   test("前の SQL で書き出したファイルの「調べていない」は、調べられる利用者で取り込み直すまで残る", async () => {
     await withDatabase(host, async (db, database) => {
       await db.query(BASE);
