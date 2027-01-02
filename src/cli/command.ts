@@ -716,11 +716,13 @@ async function importCommand(args: string[], terminal: Terminal): Promise<ExitCo
   };
   let cleaned = () => {};
   if (named !== undefined) {
+    // 置いてから登録すると、その間に止められたとき、記録だけが残る
+    cleaned = onExit(removeRecord);
     await new ModelStore(recordPath).write(recorded, null).catch(async (e) => {
+      cleaned();
       if (e instanceof ConflictError || (await isRecordTaken())) taken();
       whyNotCreated(file, e);
     });
-    cleaned = onExit(removeRecord);
   }
   try {
     await writeNew(file, text);

@@ -449,6 +449,7 @@ describe("途中で失敗しても、何も残さない", () => {
   const AT = {
     placing: "fsp.link = stop;",
     second: "let n = 0; const { link } = fsp; fsp.link = (...a) => (++n === 1 ? link(...a) : stop());",
+    recorded: 'fsp.rm = (path, ...more) => (String(path).endsWith(".tmp") ? stop() : rm(path, ...more));',
     // ハードリンクを使えないディスク
     replacing: "fsp.link = refuse; fsp.rename = stop;",
     created: `fsp.link = stop; ${slowOpen(true)}`,
@@ -466,6 +467,7 @@ describe("途中で失敗しても、何も残さない", () => {
     ["SIGINT", "一時ファイルができた直後", "created", 1],
     ["SIGINT", "名前を取った直後", "taken", 2],
     ["SIGINT", "ほかで作られた空のファイルは消さない", "others", 2],
+    ["SIGINT", "記録を置いた直後", "recorded", 2],
     ["SIGINT", "記録を置いたあと、モデルを置く直前", "second", 2],
   ] as const)("%s で止められた: %s", async (signal, _, where, expected) => {
     const env: NodeJS.ProcessEnv = { ...process.env, TMPDIR: at("tmp") };
@@ -476,7 +478,7 @@ describe("途中で失敗しても、何も残さない", () => {
       writeFileSync(at("hang.mjs"), hang(AT[where]));
       env.NODE_OPTIONS = `--import=${at("hang.mjs")}`;
     }
-    if (where === "second") writeFileSync(at("app.sql"), CHECKED);
+    if (where === "second" || where === "recorded") writeFileSync(at("app.sql"), CHECKED);
     const [program, ...first] = CLI;
     const args = [...first, "import", at(NEW), "--database", "sqlite", "--from", at("app.sql")];
     const child = spawn(program, args, { env, stdio: "ignore" });
