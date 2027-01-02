@@ -1,13 +1,13 @@
 // 取り込めなかった定義の記録。モデルの隣のファイルに残し、DDL に含まれないものとして知らせる。
 // 接続先、利用者の名前、日時、取り込んだ人は書かない。
-import { type Message, message, translator } from "../i18n/message.ts";
+import { type Message, message, type Text, translator } from "../i18n/message.ts";
 import { isRecord } from "../i18n/received.ts";
 import { notesFrom } from "./compare/diff.ts";
 import { noteText } from "./compare/report.ts";
 import { safeLine, visible } from "./compare/safe-text.ts";
 import type { Skipped } from "./dialects/dialect.ts";
 import { dialectOf } from "./dialects/index.ts";
-import { isNoteCode, readDetail } from "./dialects/note-text.ts";
+import { isNoteCode, readDetail, targetText } from "./dialects/note-text.ts";
 import type { Detail, NoteCode } from "./dialects/notes.ts";
 import {
   jsonErrorPosition,
@@ -304,13 +304,14 @@ export const ownersOf = (items: readonly NotImportedItem[]): string[] =>
   [...new Set(items.flatMap((i) => i.table ?? []))].sort(compare);
 
 /** 出す名前。取り込んだあとで持ち主を改名していれば、今の持ち主と、取り込んだときの名前を出す */
-export function placeOf(item: NotImportedItem, database: Database): { name: string; imported?: string } {
+export function placeOf(item: NotImportedItem, database: Database): { name: Text; imported?: string } {
   const { code, name, table } = item;
   // SQLite は、大文字と小文字が違っても同じ名前とみなす
   const fold = (s: string) => (database === "sqlite" ? s.toLowerCase() : s);
-  if (table === undefined || name === table || fold(name).startsWith(`${fold(table)}.`)) return { name };
+  if (table === undefined || name === table || fold(name).startsWith(`${fold(table)}.`))
+    return { name: targetText(item) };
   // PostgreSQL では、次のものの名前に、テーブルの名前が付いていない
-  if (database === "postgresql" && ["index", "indexOption", "statistics"].includes(code))
+  if (database === "postgresql" && ["index", "indexOption", "indexCollation", "statistics"].includes(code))
     return { name: `${table}.${name}` };
   return { name: table, imported: name };
 }
@@ -352,7 +353,7 @@ export function noticeLines(found: NotImported | Unread | undefined, model: Mode
       const was = imported === undefined ? "" : ` (imported as ${imported})`;
       const details = describeItem(item).map(say);
       const body = details.length === 0 ? "" : `: ${details.join("; ")}`;
-      lines.push(`  ${say(noteText({ ...item, review: true }).kind)} ${name}${was}${body}`);
+      lines.push(`  ${say(noteText({ ...item, review: true }).kind)} ${say(name)}${was}${body}`);
     }
   }
   if (elsewhere.length > 0)

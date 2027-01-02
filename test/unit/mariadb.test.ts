@@ -75,6 +75,7 @@ describe("取り込み", () => {
       JSON.stringify({
         ...{ format: "kasasagi-mariadb-1", version: "12.3.4-MariaDB", database: "d", indexes: null },
         ...{ foreignKeys: null, checks: null, triggers: null, routines: null, events: null },
+        ...{ databaseCollation: "utf8mb4_bin", serverCollation: "utf8mb4_bin", grantedTables: 0 },
         tables: [{ name: "t", type: "BASE TABLE", engine: "InnoDB", options: "", comment: "" }],
         columns: [
           {

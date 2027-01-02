@@ -224,7 +224,8 @@ export function testImport({ source, hosts, convert, tricky, unsupported }: Targ
           }
           // 見えると言い切れれば、なくなったものは除く
           await as(`GRANT ALL ON ${database}.* TO ${user}`);
-          expect((await look()).unsure).toBeUndefined();
+          // ほかの利用者に付いた権限だけは、すべてのデータベースを読める利用者にしか見えない
+          expect((await look()).unsure).toEqual(["privileges"]);
           await as(`GRANT TRIGGER ON ${database}.* TO ${user}`);
           await db.query("DROP TRIGGER items_trigger");
           const found = await look();

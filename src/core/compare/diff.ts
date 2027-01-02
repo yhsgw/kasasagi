@@ -4,7 +4,7 @@ import { message, TextError } from "../../i18n/message.ts";
 import { commentText } from "../dialects/comment.ts";
 import type { Skipped } from "../dialects/dialect.ts";
 import { dialectOf } from "../dialects/index.ts";
-import type { Detail, NoteCode } from "../dialects/notes.ts";
+import { type Detail, type NoteCode, TOLD_ONLY } from "../dialects/notes.ts";
 import { defaultPrimaryKeyName } from "../dialects/postgresql/check.ts";
 import {
   type Column,
@@ -129,7 +129,13 @@ export function idFor(d: Pick<Difference, "object" | "table" | "name" | "field">
 }
 
 /** 知らせるだけのもの。作成者は接続した人の名前と同じことがあるので、名前を持たない */
-const INFORMATION: readonly NoteCode[] = ["databaseVersion", "definer", "partition"];
+const INFORMATION: readonly NoteCode[] = [
+  "databaseVersion",
+  "definer",
+  "partition",
+  "notChecked",
+  ...TOLD_ONLY,
+];
 
 /** 確認済みの記録に入るので、変えない */
 const WAL_ID = "note:wal:反映前の変更";

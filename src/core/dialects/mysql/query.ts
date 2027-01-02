@@ -29,18 +29,35 @@ export const COLUMNS_FROM = `COLUMNS c JOIN information_schema.TABLES t
 /** 'user'@'host' と user@host を比べる */
 const OWN = "REPLACE(GRANTEE, '''', '') = REPLACE(CURRENT_USER(), '''', '')";
 
+const TABLES = {
+  name: "TABLE_NAME",
+  type: "TABLE_TYPE",
+  engine: "ENGINE",
+  options: "CREATE_OPTIONS",
+  comment: "TABLE_COMMENT",
+};
+const TABLES_FROM = "TABLES WHERE TABLE_SCHEMA = DATABASE()";
+/**
+ * 権限は、付いているテーブルとビューを数えるだけで、相手の名前は出さない。消したテーブルの権限も残るので、除く。
+ * 接続した利用者の分は、読むために付けたものなので数えない
+ */
+const GRANTED = (from: string) =>
+  `SELECT TABLE_NAME FROM information_schema.${from} WHERE TABLE_SCHEMA = DATABASE() AND NOT ${OWN}`;
+/** 知らせるだけの定義。断られたときは、これを除いた問い合わせで読む */
+export const TOLD_SECTIONS = {
+  tables: list({ ...TABLES, collation: "TABLE_COLLATION" }, TABLES_FROM),
+  databaseCollation: `(SELECT DEFAULT_COLLATION_NAME
+     FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = DATABASE())`,
+  serverCollation: "@@GLOBAL.collation_server",
+  grantedTables: `(SELECT COUNT(*)
+     FROM information_schema.${TABLES_FROM}
+      AND TABLE_NAME IN (${GRANTED("TABLE_PRIVILEGES")}
+       UNION ${GRANTED("COLUMN_PRIVILEGES")}))`,
+};
+
 /** 項目の名前と、その値を作る式。並び順のまま出力する */
 export const SECTIONS = {
-  tables: list(
-    {
-      name: "TABLE_NAME",
-      type: "TABLE_TYPE",
-      engine: "ENGINE",
-      options: "CREATE_OPTIONS",
-      comment: "TABLE_COMMENT",
-    },
-    "TABLES WHERE TABLE_SCHEMA = DATABASE()",
-  ),
+  tables: list(TABLES, TABLES_FROM),
   columns: list(COLUMNS, COLUMNS_FROM),
   indexes: list(
     {
@@ -119,8 +136,14 @@ ${Object.entries(sections)
 ) AS definition;
 `;
 
-export const QUERY = definitionQuery(RESULT_MARK, {
+const MYSQL_SECTIONS = {
   ...SECTIONS,
   // 有効なら、全体への権限があっても、一部のデータベースだけ取り消されていることがある
   partialRevokes: "@@partial_revokes",
+};
+export const QUERY = definitionQuery(RESULT_MARK, {
+  ...MYSQL_SECTIONS,
+  ...TOLD_SECTIONS,
+  columns: list({ ...COLUMNS, srid: "c.SRS_ID" }, COLUMNS_FROM),
 });
+export const PLAIN_QUERY = definitionQuery(RESULT_MARK, MYSQL_SECTIONS);

@@ -317,6 +317,7 @@ describe("書き出したファイルからの取り込み", () => {
     JSON.stringify({
       ...{ format: "kasasagi-mysql-1", version: "9.7.4", database: "shop", tables: null, columns: null },
       ...{ indexes: null, foreignKeys: null, checks: null, triggers: null, routines: null, events: null },
+      ...{ databaseCollation: "utf8mb4_bin", serverCollation: "utf8mb4_bin", grantedTables: 0 },
       ...more,
     });
 
@@ -355,6 +356,17 @@ describe("書き出したファイルからの取り込み", () => {
     const res = await send(database, ...contents);
     expect(res.status).toBe(status);
     expect(received((await res.json()) as { error: unknown }).error).toMatch(message);
+  });
+  test("前の版の問い合わせの結果も読み、調べていないことを知らせる", async () => {
+    const res = await send("mysql", definition({ databaseCollation: undefined }));
+    expect(res.status).toBe(200);
+    const { skipped } = (await res.json()) as Imported;
+    expect(written(skipped).map((s) => `${s.kind}: ${s.name}`)).toEqual([
+      "調べていないもの: データベースの既定の照合順序",
+      "調べていないもの: 権限",
+      "調べていないもの: SRID",
+      "調べていないもの: テーブルの照合順序",
+    ]);
   });
   test("確かめていない版は、続けて知らせる", async () => {
     const res = await send("mysql", definition({ version: "9.8.0" }));

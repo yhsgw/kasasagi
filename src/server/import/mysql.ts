@@ -80,12 +80,23 @@ async function query(
       }),
     );
   }
-  const [text] = await one(source.query).catch((e) => {
+  const refuse = (e: unknown) => {
     throw fromLinkedTable(e) ? new ImportError(message("source.linkedTable")) : e;
-  });
+  };
+  let isPlain = false;
+  const [text] = await one(source.query)
+    .catch((e) => {
+      // 知らせるだけの定義の項目を断る DB でも、取り込みは続ける。切れた接続では、やり直さない
+      if (fromLinkedTable(e) || typeof e.errno !== "number" || e.sqlState === undefined) throw e;
+      isPlain = true;
+      return one(source.plainQuery).catch((again) => {
+        throw fromLinkedTable(again) ? again : e;
+      });
+    })
+    .catch(refuse);
   const definition = parseDefinition(String(text));
   if (!definition) throw new ImportError(message("source.unreadable"));
-  return definition;
+  return isPlain ? { ...definition, isPlain } : definition;
 }
 
 /**

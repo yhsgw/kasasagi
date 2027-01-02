@@ -78,7 +78,11 @@ export function fitTo(
   const isSeen = new Set(names.values());
   const isAsked = ({ table }: NotImportedItem) => !owners || (table !== undefined && owners.has(table));
   const before = found?.notImported ?? [];
-  const items = identify(itemsIn(other, names).filter(isAsked), before);
+  // 記録は、前に調べて作ったもの。調べられない相手と比べたからといって、調べていないことにはしない
+  const isKnown = (i: NotImportedItem) =>
+    i.code !== "notChecked" || !found || before.some((b) => b.code === i.code && b.name === i.name);
+  const theirItems = itemsIn(other, names).filter((i) => isAsked(i) && isKnown(i));
+  const items = identify(theirItems, before);
   const ids = new Set(items.map((i) => i.id));
   const byId = new Map(before.map((i) => [i.id, i]));
   // 持ち主のないものは、持ち主がこちらの図にないだけで、相手にはあるかもしれない

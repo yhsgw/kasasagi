@@ -1,5 +1,5 @@
 // MariaDB の定義を JSON の 1 行で返す問い合わせ。MySQL と違うところだけを差し替える。
-import { COLUMNS, COLUMNS_FROM, definitionQuery, list, SECTIONS } from "../mysql/query.ts";
+import { COLUMNS, COLUMNS_FROM, definitionQuery, list, SECTIONS, TOLD_SECTIONS } from "../mysql/query.ts";
 
 const RESULT_MARK = "kasasagi-mariadb-1";
 
@@ -12,7 +12,7 @@ const PERIODS = `/*M!110400 , 'periods', ${list(
   "KEY_PERIOD_USAGE WHERE TABLE_SCHEMA = DATABASE()",
 )} */`;
 
-const SELECT = definitionQuery(RESULT_MARK, {
+const MARIADB_SECTIONS = {
   ...SECTIONS,
   // JSON 型は、照合順序と CHECK 制約の付いた longtext として返る
   columns: list({ ...COLUMNS, collation: "c.COLLATION_NAME" }, COLUMNS_FROM),
@@ -48,7 +48,10 @@ const SELECT = definitionQuery(RESULT_MARK, {
     "CHECK_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE()",
   ),
   events: `${SECTIONS.events}\n  ${PERIODS}`,
-});
+};
 
 // 行をまとめる関数の結果は、この設定の長さで黙って切れる。問い合わせの間だけ、上限まで広げる
-export const QUERY = `SET STATEMENT group_concat_max_len = 1073741824 FOR\n${SELECT}`;
+const query = (sections: Record<string, string>) =>
+  `SET STATEMENT group_concat_max_len = 1073741824 FOR\n${definitionQuery(RESULT_MARK, sections)}`;
+export const QUERY = query({ ...MARIADB_SECTIONS, ...TOLD_SECTIONS });
+export const PLAIN_QUERY = query(MARIADB_SECTIONS);

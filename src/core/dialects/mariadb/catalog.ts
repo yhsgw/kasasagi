@@ -2,12 +2,12 @@
 
 import { type Message, message } from "../../../i18n/message.ts";
 import type { Definition, Source } from "../mysql/catalog.ts";
-import { normalizeString, plainNumber } from "../mysql/catalog.ts";
+import { normalizeString, plainNumber, TOLD_ONLY_KINDS } from "../mysql/catalog.ts";
 import { quoted } from "../mysql/ddl.ts";
 import { parseType } from "../mysql/types.ts";
 import type { Detail, Skip } from "../notes.ts";
 import { MARIADB } from "./product.ts";
-import { QUERY } from "./query.ts";
+import { PLAIN_QUERY, QUERY } from "./query.ts";
 
 type Column = Definition["columns"][number];
 
@@ -83,13 +83,16 @@ function engineOptions(text: string): string[] {
   );
 }
 
+/** 履歴を残すテーブルの期間。キーには使えない */
+const isSystemTime = (period: { name: string }): boolean => /^system_time$/i.test(period.name);
+
 /** 普通のテーブルと外部キーの形にそろえる。表せないものは skip で知らせる */
 function prepare(found: Definition, skip: Skip): Definition {
   const rowEnds = new Set(
     found.columns.filter((c) => c.generation === "ROW END").map((c) => `${c.table}\n${c.name}`),
   );
   const periodKeys = new Set(found.periodKeys.map((k) => `${k.table}\n${k.name}`));
-  const periods = found.periods.filter((p) => !/^system_time$/i.test(p.name));
+  const periods = found.periods.filter((p) => !isSystemTime(p));
   for (const p of found.periods) {
     skip("period", `${p.table}.${p.name}`, `PERIOD FOR ${p.name} (${p.start}, ${p.end})`, p.table);
   }
@@ -156,6 +159,8 @@ function prepare(found: Definition, skip: Skip): Definition {
 export const MARIADB_SOURCE: Source = {
   product: MARIADB,
   query: QUERY,
+  plainQuery: PLAIN_QUERY,
+  told: TOLD_ONLY_KINDS,
   judgeVersion,
   prepare,
   defaultOf,
@@ -171,6 +176,9 @@ export const MARIADB_SOURCE: Source = {
         ...["INSERT", "UPDATE", "DELETE", "DELETE HISTORY", "CREATE", "DROP", "INDEX", "ALTER"],
         ...["REFERENCES", "CREATE VIEW", "SHOW VIEW", "TRIGGER"],
       ],
+      // 期間は見えるので、期間がなければ、あり得ないと分かる
+      told: "WITHOUT OVERLAPS",
+      toldIf: (found) => found.periods.some((p) => !isSystemTime(p)),
     },
   ],
 };

@@ -2,6 +2,12 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { generateDdl } from "../../src/core/dialects/index.ts";
+import {
+  type Definition,
+  MYSQL_SOURCE,
+  modelFromDefinition,
+  parseDefinition,
+} from "../../src/core/dialects/mysql/catalog.ts";
 import { ident } from "../../src/core/dialects/mysql/ddl.ts";
 import { MYSQL } from "../../src/core/dialects/mysql/product.ts";
 import { canonicalType, comparable, typeError, typeProblem } from "../../src/core/dialects/mysql/types.ts";
@@ -104,4 +110,19 @@ test("9.7 だけにある型には、注意を出す", () => {
     ["warning", "t: 主キーがありません"],
     ["warning", expect.stringMatching(/t: v: VECTOR .*8\.4 では使えません/)],
   ]);
+});
+
+test("一部だけを取り消せる設定では、データベースの名前の _ を、模様として読まない", () => {
+  const seen = (partialRevokes: number, database: string) => {
+    const definition = parseDefinition(
+      JSON.stringify({
+        ...{ format: "kasasagi-mysql-1", version: "9.7.4", database: "my_app", tables: null, columns: null },
+        ...{ indexes: null, foreignKeys: null, checks: null, triggers: null, routines: null, events: null },
+        ...{ databaseGrants: [{ database, type: "SELECT" }], globalGrants: null, partialRevokes },
+      }),
+    ) as Definition;
+    return !modelFromDefinition(MYSQL_SOURCE, "x", definition).partial;
+  };
+  expect([seen(0, "my_app"), seen(1, "my_app")]).toEqual([true, true]);
+  expect([seen(0, "my%"), seen(1, "my%")]).toEqual([true, false]);
 });

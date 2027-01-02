@@ -57,7 +57,7 @@ function List(props: Parameters<typeof NotIncluded>[0] & { found: NotImported })
   };
   const row = (item: NotImportedItem) => {
     const { name, imported } = placeOf(item, found.database);
-    const label = `${t.say(noteText({ ...item, review: true }).kind)} ${visible(name)}`;
+    const label = `${t.say(noteText({ ...item, review: true }).kind)} ${visible(t.say(name))}`;
     return (
       <li key={item.id}>
         <span>

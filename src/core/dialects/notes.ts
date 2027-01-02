@@ -60,8 +60,51 @@ export const NOTE_CODES = [
   "inheritance",
   "policy",
   "routine",
+  // ここから下は、知らせるだけのもの
+  "indexCollation",
+  "notNullOption",
+  "rowSecurityOption",
+  "triggerOption",
+  "replicaIdentity",
+  "tableCollation",
+  "databaseCollation",
+  "srid",
+  "privileges",
+  "defaultPrivileges",
+  "extension",
+  "collationDefinition",
+  "textSearch",
+  "operator",
+  "cast",
+  "eventTrigger",
+  "publication",
+  "notChecked",
 ] as const;
 export type NoteCode = (typeof NOTE_CODES)[number];
+
+/**
+ * 取り込めないことを、知らせるだけにする定義。compare と import の結果と終了コードは変えず、確認済みの記録にも入れない。
+ * 前からある種類に説明を足すと、確認済みのものがまた出るので、種類を分ける
+ */
+export const TOLD_ONLY: readonly NoteCode[] = [
+  "indexCollation",
+  "notNullOption",
+  "rowSecurityOption",
+  "triggerOption",
+  "replicaIdentity",
+  "tableCollation",
+  "databaseCollation",
+  "srid",
+  "privileges",
+  "defaultPrivileges",
+  "extension",
+  "collationDefinition",
+  "textSearch",
+  "operator",
+  "cast",
+  "eventTrigger",
+  "publication",
+];
 
 /** 説明の種類と、文に入れる値 */
 interface Details {
@@ -125,6 +168,11 @@ interface Details {
   untestedVersion: { product: string; version: string; withoutPeriods?: true };
   notDefinition: unknown;
   unappliedChanges: unknown;
+  grantedTables: { tables: number };
+  // 調べていない理由
+  noPrivilege: unknown;
+  oldExport: unknown;
+  queryFailed: unknown;
 }
 export type DetailCode = keyof Details;
 type DetailOf = { [C in DetailCode]: { code: C } & Details[C] }[DetailCode];

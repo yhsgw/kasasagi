@@ -77,5 +77,10 @@ const TEXTS: DetailTexts = {
   notDefinition: () => "定義を作るだけの文ではないので、実行しません",
   unappliedChanges: () =>
     "この DB は WAL 形式です。名前が -wal で終わるファイルが同じ場所にあれば、まだ反映されていない変更が入っているので、一緒に選んで取り込み直してください",
+  // 知らせるだけの種類にしか付かず、指紋には入らない
+  grantedTables: ({ tables }) => `grantedTables ${tables}`,
+  noPrivilege: () => "noPrivilege",
+  oldExport: () => "oldExport",
+  queryFailed: () => "queryFailed",
 };
 export const fingerprintText = detailWriter(TEXTS);

@@ -10,9 +10,11 @@ import type {
   CatalogOther,
   CatalogSequence,
   CatalogTable,
+  CatalogTold,
   CatalogView,
 } from "../../core/dialects/postgresql/catalog.ts";
 import { canonicalType } from "../../core/dialects/postgresql/types.ts";
+import { compare } from "../../core/model.ts";
 import { type Message, message } from "../../i18n/message.ts";
 import {
   type ConnectionInput,
@@ -54,9 +56,15 @@ function verifiesByDefault(host: string | undefined): boolean {
 }
 
 export const readCatalog = (input: ConnectionInput, schema: string): Promise<Catalog> =>
-  reading(input, (client) => query(client, schema));
+  reading(input, async (client) => {
+    const catalog = await query(client, schema);
+    return { ...catalog, ...(await readTold(client, schema)) };
+  });
 
-/** 変更用の SQL を作るときの読み方。定義と、それを使っているものを、同じ時点の内容で読む */
+/**
+ * 変更用の SQL を作るときの読み方。定義と、それを使っているものを、同じ時点の内容で読む。
+ * 知らせるだけの定義は、変更用の SQL に関わらないので読まない
+ */
 export const readForAlter = (
   input: ConnectionInput,
   schema: string,
@@ -134,6 +142,143 @@ const OTHERS: readonly NoteCode[] = [
   "policy",
   "routine",
 ];
+
+/** ユーザーが作ったもの。初めからあるものの番号は、これより小さい */
+const FIRST_OID = 16384;
+/** 権限の一覧が、何も付けていないときと違うか */
+const granted = (list: string, kind: string, owner: string) => `exists (
+      (select from aclexplode(${list}) g where not exists (select from aclexplode(acldefault(${kind}, ${owner})) d
+        where (d.grantor, d.grantee, d.privilege_type, d.is_grantable) = (g.grantor, g.grantee, g.privilege_type, g.is_grantable)))
+      union all
+      (select from aclexplode(acldefault(${kind}, ${owner})) d where not exists (select from aclexplode(${list}) g
+        where (d.grantor, d.grantee, d.privilege_type, d.is_grantable) = (g.grantor, g.grantee, g.privilege_type, g.is_grantable))))`;
+/** 対象のスキーマのものか。初めからある型と関数は、どのスキーマにも関わる */
+const isHere = (catalog: string, oid: string, schema: string) =>
+  `(${oid} = 0 or exists (select from ${catalog} x where x.oid = ${oid} and x.${schema} in ($1, 'pg_catalog'::regnamespace)))`;
+const TABLES = "c.relnamespace = $1 and c.relkind in ('r', 'p') and not c.relispartition";
+
+/**
+ * 知らせるだけの定義。種類ごとに、名前、説明、付いているテーブルかビューを返す。
+ * 権限は、相手の名前を返さない。全文検索の辞書やパブリケーションなどの中身には、場所や値が書かれることがあるので、名前だけにする
+ */
+const TOLD: Partial<Record<NoteCode, string>> = {
+  indexCollation: `select x.relname as name, pg_get_indexdef(x.oid) as detail, c.relname as "table"
+       from pg_index i join pg_class x on x.oid = i.indexrelid join pg_class c on c.oid = i.indrelid
+      where c.relnamespace = $1 and c.relkind in ('r', 'p', 'm') and not c.relispartition
+        and exists (select from unnest(string_to_array(i.indkey::text, ' ')::int[],
+                                       string_to_array(i.indcollation::text, ' ')::oid[]) as k (attnum, coll)
+                      join pg_attribute a on a.attrelid = c.oid and a.attnum = k.attnum
+                     where k.coll <> 0 and k.coll <> a.attcollation)`,
+  notNullOption: `select c.relname || '.' || a.attname, 'NOT VALID', c.relname
+       from pg_constraint k join pg_class c on c.oid = k.conrelid
+       join pg_attribute a on a.attrelid = c.oid and a.attnum = k.conkey[1]
+      where ${TABLES} and k.contype = 'n' and not k.convalidated`,
+  rowSecurityOption: `select c.relname, 'FORCE ROW LEVEL SECURITY', c.relname
+       from pg_class c where ${TABLES} and c.relforcerowsecurity`,
+  triggerOption: `select c.relname || '.' || t.tgname,
+            case t.tgenabled when 'D' then 'DISABLE' when 'R' then 'ENABLE REPLICA' else 'ENABLE ALWAYS' end, c.relname
+       from pg_trigger t join pg_class c on c.oid = t.tgrelid
+      where c.relnamespace = $1 and not t.tgisinternal and t.tgparentid = 0 and t.tgenabled <> 'O'`,
+  replicaIdentity: `select c.relname,
+            case c.relreplident when 'f' then 'FULL' when 'n' then 'NOTHING'
+                 else 'USING INDEX ' || coalesce((select quote_ident(x.relname) from pg_index i
+                        join pg_class x on x.oid = i.indexrelid where i.indrelid = c.oid and i.indisreplident), '') end,
+            c.relname
+       from pg_class c where ${TABLES} and c.relreplident <> 'd'`,
+  // カラムに付いたシーケンスは、そのテーブルのものとしてまとめる
+  privileges: `select coalesce(o.relname, c.relname), '', case when c.relkind = 'S' then o.relname else c.relname end
+       from pg_class c
+       left join pg_depend d on c.relkind = 'S' and d.classid = 'pg_class'::regclass and d.objid = c.oid
+                            and d.refclassid = 'pg_class'::regclass and d.deptype in ('a', 'i') and d.refobjsubid > 0
+       left join pg_class o on o.oid = d.refobjid
+      where c.relnamespace = $1 and c.relkind in ('r', 'p', 'v', 'm', 'f', 'S') and not c.relispartition
+        and ${notFromExtension("pg_class", "c.oid")} and c.relacl is not null
+        and ${granted("c.relacl", `(case c.relkind when 'S' then 's' else 'r' end)::"char"`, "c.relowner")}
+     union
+     select c.relname || '.' || a.attname, '', c.relname
+       from pg_attribute a join pg_class c on c.oid = a.attrelid
+      where c.relnamespace = $1 and not c.relispartition and ${notFromExtension("pg_class", "c.oid")}
+        and a.attnum > 0 and not a.attisdropped and cardinality(a.attacl) > 0
+     union
+     select p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')', '', null
+       from pg_proc p
+      where p.pronamespace = $1 and ${notFromExtension("pg_proc", "p.oid")} and p.proacl is not null
+        and ${granted("p.proacl", `'f'::"char"`, "p.proowner")}`,
+  defaultPrivileges: `select distinct case d.defaclobjtype when 'r' then 'TABLES' when 'S' then 'SEQUENCES'
+              when 'f' then 'FUNCTIONS' when 'T' then 'TYPES' when 'n' then 'SCHEMAS' else 'LARGE OBJECTS' end, '', null
+       from pg_default_acl d where d.defaclnamespace in (0, $1)`,
+  extension: `select e.extname, '', null from pg_extension e where e.oid >= ${FIRST_OID} and e.extname <> 'plpgsql'`,
+  collationDefinition: `select l.collname, '', null
+       from pg_collation l where l.collnamespace = $1 and ${notFromExtension("pg_collation", "l.oid")}`,
+  textSearch: `select f.cfgname, 'CONFIGURATION', null
+       from pg_ts_config f where f.cfgnamespace = $1 and ${notFromExtension("pg_ts_config", "f.oid")}
+     union all
+     select f.dictname, 'DICTIONARY', null
+       from pg_ts_dict f where f.dictnamespace = $1 and ${notFromExtension("pg_ts_dict", "f.oid")}
+     union all
+     select f.prsname, 'PARSER', null
+       from pg_ts_parser f where f.prsnamespace = $1 and ${notFromExtension("pg_ts_parser", "f.oid")}
+     union all
+     select f.tmplname, 'TEMPLATE', null
+       from pg_ts_template f where f.tmplnamespace = $1 and ${notFromExtension("pg_ts_template", "f.oid")}`,
+  // 中身のないものは、ほかの演算子の相手として名前だけが作られたもの
+  operator: `select o.oprname || '(' || concat_ws(', ', case when o.oprleft <> 0 then format_type(o.oprleft, null) end,
+                                                  format_type(o.oprright, null)) || ')', '', null
+       from pg_operator o
+      where o.oprnamespace = $1 and o.oprcode <> 0 and ${notFromExtension("pg_operator", "o.oid")}`,
+  cast: `select format_type(k.castsource, null) || ' AS ' || format_type(k.casttarget, null), '', null
+       from pg_cast k
+      where k.oid >= ${FIRST_OID} and ${notFromExtension("pg_cast", "k.oid")}
+        and ${isHere("pg_type", "k.castsource", "typnamespace")} and ${isHere("pg_type", "k.casttarget", "typnamespace")}
+        and ${isHere("pg_proc", "k.castfunc", "pronamespace")}`,
+  eventTrigger: `select g.evtname, '', null
+       from pg_event_trigger g where ${notFromExtension("pg_event_trigger", "g.oid")}`,
+  publication: `select b.pubname, '', null
+       from pg_publication b
+      where b.puballtables or coalesce(to_jsonb(b) ->> 'puballsequences', 'false') = 'true'
+         or exists (select from pg_publication_namespace s where s.pnpubid = b.oid and s.pnnspid = $1)
+         or exists (select from pg_publication_rel l join pg_class c on c.oid = l.prrelid
+                     where l.prpubid = b.oid and c.relnamespace = $1)`,
+};
+const TOLD_CODES = Object.keys(TOLD) as NoteCode[];
+
+/**
+ * 知らせるだけの定義を読む。ここで断られても、取り込みは続ける。
+ * ふだんは 1 回で読み、断られたときだけ、どの種類が読めないかを 1 つずつ確かめる
+ */
+async function readTold(client: pg.Client, schema: string): Promise<Pick<Catalog, "told" | "unread">> {
+  const attempt = async (codes: readonly NoteCode[]): Promise<CatalogTold[] | undefined> => {
+    const sql = codes.map(
+      (code) => `select '${code}' as code, t.name::text, t.detail::text, t."table"::text
+                   from target n, lateral (${TOLD[code]?.replaceAll("$1", "n.oid")}) as t (name, detail, "table")`,
+    );
+    await client.query("SAVEPOINT told");
+    try {
+      const { rows } = await client.query(
+        `with target as (select oid from pg_namespace where nspname = $1)\n${sql.join("\nunion all\n")}`,
+        [schema],
+      );
+      await client.query("RELEASE SAVEPOINT told");
+      return rows;
+    } catch {
+      // 接続が切れたときは、ここで止まる
+      await client.query("ROLLBACK TO SAVEPOINT told");
+      return undefined;
+    }
+  };
+  const sorted = (rows: CatalogTold[]) =>
+    rows.sort((a, b) => TOLD_CODES.indexOf(a.code) - TOLD_CODES.indexOf(b.code) || compare(a.name, b.name));
+  const all = await attempt(TOLD_CODES);
+  if (all) return { told: sorted(all), unread: [] };
+  const [told, unread]: [CatalogTold[], NoteCode[]] = [[], []];
+  for (const code of TOLD_CODES) {
+    const found = await attempt([code]);
+    if (found) told.push(...found);
+    else unread.push(code);
+  }
+  return { told: sorted(told), unread };
+}
+
 const USES: readonly Fallout["kind"][] = [
   "check",
   "index",

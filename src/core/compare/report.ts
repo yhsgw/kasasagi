@@ -14,6 +14,7 @@ import {
 } from "../../i18n/message.ts";
 import { dialectOf } from "../dialects/index.ts";
 import { detailText, NOTE_NAMES, targetText } from "../dialects/note-text.ts";
+import { TOLD_ONLY } from "../dialects/notes.ts";
 import type { Column, Index, PrimaryKey, Relation, Table, View } from "../model.ts";
 import { type Difference, idName, type Note, type ObjectKind } from "./diff.ts";
 import type { Ignored, Report, Target } from "./evaluate.ts";
@@ -25,6 +26,10 @@ export type Format = "text" | "json" | "markdown";
 export function formatReport(report: Report, format: Format, language: Language): string {
   return format === "json" ? toJson(report, language) : toText(report, format === "markdown", language);
 }
+
+/** 知らせるだけの定義か、調べていないものがあるか。あれば「見つかりませんでした」とは書かない */
+export const hasTold = (information: readonly Note[]): boolean =>
+  information.some((n) => n.code === "notChecked" || TOLD_ONLY.includes(n.code));
 
 /** 図にできないものの、人が読む文。説明は、1 件ずつ行を分ける */
 export const noteText = (n: Note): { kind: Message; name: Text; detail: Text } => ({
@@ -347,7 +352,7 @@ function toText(r: Report, markdown: boolean, language: Language): string {
   const skipped = r.notCompared.length;
   title(skipped === 0 ? message("report.nothingSkipped") : message("report.skipped", { count: skipped }));
   const fromDatabase = r.theirs.kind === "database" || r.theirs.kind === "file";
-  if (skipped === 0 && fromDatabase) item(message("report.noneFound"));
+  if (skipped === 0 && fromDatabase && !hasTold(r.information)) item(message("report.noneFound"));
   for (const n of r.notCompared) {
     const { place, what, body, why } = describeNote(n, r);
     item(sentences(message("report.note", { what, place: { code: place }, body }), ...why), id(n.id));

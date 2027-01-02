@@ -1476,6 +1476,24 @@ export const en: Texts = {
   "noteKind.inheritance": "Inheritance",
   "noteKind.policy": "Row security policy",
   "noteKind.routine": "Function or procedure",
+  "noteKind.indexCollation": "Index collation",
+  "noteKind.notNullOption": "NOT NULL option",
+  "noteKind.rowSecurityOption": "Row-level security option",
+  "noteKind.triggerOption": "Trigger option",
+  "noteKind.replicaIdentity": "Replica identity",
+  "noteKind.tableCollation": "Table collation",
+  "noteKind.databaseCollation": "Default collation of the database",
+  "noteKind.srid": "SRID",
+  "noteKind.privileges": "Privileges",
+  "noteKind.defaultPrivileges": "Default privileges",
+  "noteKind.extension": "Extension",
+  "noteKind.collationDefinition": "Collation definition",
+  "noteKind.textSearch": "Text search definition",
+  "noteKind.operator": "Operator",
+  "noteKind.cast": "Cast",
+  "noteKind.eventTrigger": "Event trigger",
+  "noteKind.publication": "Publication",
+  "noteKind.notChecked": "Not checked",
   // 図にできない定義の説明
   "skipped.pendingChanges": "Changes not yet applied",
   "skipped.definition": "{reason}: {definition}",
@@ -1542,6 +1560,16 @@ export const en: Texts = {
   "skipped.notDefinition": "Not run, because it does more than create definitions",
   "skipped.unappliedChanges":
     "This database uses WAL mode. If there is a file whose name ends with -wal in the same place, it contains changes that haven't been applied yet. Choose both files and import again",
+  "skipped.grantedTables": {
+    one: "{count} table or view has privileges granted on it, not counting those of the connected user",
+    other:
+      "{count} tables or views have privileges granted on them, not counting those of the connected user",
+  },
+  "skipped.noPrivilege":
+    "The database user doesn't have the privileges to see these, so there may or may not be some",
+  "skipped.oldExport":
+    "This file was exported with an earlier query, so there may or may not be some. Export again with the current query to check",
+  "skipped.queryFailed": "The database refused the query, so there may or may not be some",
   // 取り込みの失敗。接続先と認証情報は入れない
   "source.failed": "Import failed: {reason}",
   "source.authority": "Can't read the CA certificate file. Check the {variable} environment variable",
