@@ -80,11 +80,32 @@ async function query(
       }),
     );
   }
-  const [text] = await one(source.query);
+  const [text] = await one(source.query).catch((e) => {
+    throw fromLinkedTable(e) ? new ImportError(message("source.linkedTable")) : e;
+  });
   const definition = parseDefinition(String(text));
   if (!definition) throw new ImportError(message("source.unreadable"));
   return definition;
 }
+
+/**
+ * 別の DB につなぐテーブルの、つなぐ先で起きたエラーか。定義を読む間のエラーだけを渡す。
+ * ログインの失敗は、この DB へのものと同じ番号なので、接続するときのエラーとは区別できない。
+ * エラーの文には、つなぐ先のホスト名やユーザー名が入る
+ */
+function fromLinkedTable(error: unknown): boolean {
+  const { errno, message: text } = error as { errno?: unknown; message?: unknown };
+  if (typeof errno !== "number") return false;
+  // 2000 番台は、この DB が、つなぐ先に接続する側として受け取ったもの
+  return (
+    LINKED_TABLE_ERRORS.has(errno) ||
+    (errno >= 2000 && errno < 3000) ||
+    /^Received error\b/.test(String(text))
+  );
+}
+
+/** つなぐ先の DB に断られた(1044、1045、1049、1130)、つなぐ先を読めない(1429〜1432) */
+const LINKED_TABLE_ERRORS = new Set([1044, 1045, 1049, 1130, 1429, 1430, 1431, 1432]);
 
 function explain(error: unknown, host: string, label: string): Message {
   // 名前から複数のアドレスが見つかったときは、まとめたエラーになる

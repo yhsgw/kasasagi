@@ -43,6 +43,7 @@ This version mainly fixes cases where your edits could be lost, or where names a
 
 #### Other fixes
 
+- If a MariaDB database has a table that links to another database, and that database can't be read, importing and comparing now say so. The message no longer includes connection details of the other database. Before, if the other database refused the login, the message said that your own user name or password was wrong.
 - If you choose a domain for a column whose type couldn't be accepted, the text left in the “Type” field is now discarded. Before, if the domain had the same type as the column, the text stayed in a field that you could no longer edit, and you couldn't save.
 - If you close the “Save as” dialog while it is saving, or the “Open a model” dialog while it is creating a model, and open another dialog, that dialog no longer closes by itself when the work finishes.
 
@@ -83,6 +84,7 @@ This version mainly fixes cases where your edits could be lost, or where names a
 
 #### ほかの直し
 
+- MariaDB に、別の DB につなぐテーブルがあり、つなぐ先を読めないとき、取り込みと比較で、そのことを知らせるようにしました。つなぐ先の接続の情報は、文に出しません。これまでは、つなぐ先にログインを断られると、自分のユーザー名かパスワードが違うと知らせていました。
 - 型を断られたカラムに型ドメインを選んだら、型の欄に残った文字を捨てます。これまでは、型ドメインの型がカラムの型と同じだと、変えられなくなった欄に文字が残り、保存できませんでした。
 - 「別名で保存」の画面を保存している途中で閉じるか、「モデルを開く」の画面を新しいモデルを作っている途中で閉じて、別の画面を開いたとき、終わるとその画面まで閉じていたのを直しました。
 

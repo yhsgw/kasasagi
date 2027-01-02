@@ -1349,6 +1349,8 @@ export const ja = {
     "環境変数 PGSSLMODE の値が正しくありません。disable、prefer、require、verify-ca、verify-full のどれかを、小文字で、空白を入れずに指定してください",
   "source.untrusted":
     "サーバーの証明書を確かめられませんでした。DB が専用の認証局を使っているときは、その CA 証明書のファイルを環境変数 {variable} に指定して、kasasagi を起動し直してください",
+  "source.linkedTable":
+    "別の DB につなぐテーブルの、つなぐ先を読めないため、取り込めませんでした。つなぐ先の DB が動いているか、つなぐための設定が正しいかを確認してください",
   "source.hostNotFound": "ホストが見つかりません",
   "source.connectTimeout": "時間内に接続できませんでした",
   "source.certificateName": "サーバーの証明書の名前が、接続先のホスト名と一致しません",
