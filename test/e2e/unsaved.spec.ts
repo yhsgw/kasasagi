@@ -5,7 +5,16 @@ import type { Locator, Page } from "@playwright/test";
 import { parseModel, serializeModel } from "../../src/core/file.ts";
 import type { Model } from "../../src/core/model.ts";
 import { recentIn } from "../program.ts";
-import { API, exampleText, expect, holdLater, interceptLater, test, type Workspace } from "./fixture.ts";
+import {
+  API,
+  crash,
+  exampleText,
+  expect,
+  holdLater,
+  interceptLater,
+  test,
+  type Workspace,
+} from "./fixture.ts";
 
 const button = (page: Page | Locator, name: string) => page.getByRole("button", { name, exact: true });
 const status = (page: Page) => page.getByTestId("status");
@@ -43,13 +52,6 @@ async function relabelIn(page: Page, label: string, id = "orders"): Promise<void
   await name(page).blur();
 }
 const url = (w: Workspace) => w.output.match(/http:\S+/)?.[0] as string;
-/** 画面を動かしているプロセスを落とす。beforeunload も、閉じるときの処理も動かない */
-async function crash(page: Page): Promise<void> {
-  const session = await page.context().newCDPSession(page);
-  const crashed = page.waitForEvent("crash");
-  session.send("Page.crash").catch(() => undefined);
-  await crashed;
-}
 const shop = parseModel(exampleText);
 const relabel = (model: Model, id: string, logicalName: string): Model => ({
   ...model,

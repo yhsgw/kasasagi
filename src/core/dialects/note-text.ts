@@ -60,6 +60,24 @@ export const NOTE_NAMES: Record<NoteCode, Message> = {
   inheritance: message("noteKind.inheritance"),
   policy: message("noteKind.policy"),
   routine: message("noteKind.routine"),
+  indexCollation: message("noteKind.indexCollation"),
+  notNullOption: message("noteKind.notNullOption"),
+  rowSecurityOption: message("noteKind.rowSecurityOption"),
+  triggerOption: message("noteKind.triggerOption"),
+  replicaIdentity: message("noteKind.replicaIdentity"),
+  tableCollation: message("noteKind.tableCollation"),
+  databaseCollation: message("noteKind.databaseCollation"),
+  srid: message("noteKind.srid"),
+  privileges: message("noteKind.privileges"),
+  defaultPrivileges: message("noteKind.defaultPrivileges"),
+  extension: message("noteKind.extension"),
+  collationDefinition: message("noteKind.collationDefinition"),
+  textSearch: message("noteKind.textSearch"),
+  operator: message("noteKind.operator"),
+  cast: message("noteKind.cast"),
+  eventTrigger: message("noteKind.eventTrigger"),
+  publication: message("noteKind.publication"),
+  notChecked: message("noteKind.notChecked"),
 };
 
 const withDefinition = (reason: Message, definition: string | undefined): Message =>
@@ -126,14 +144,20 @@ const TEXTS: DetailTexts<Message> = {
     }),
   notDefinition: () => message("skipped.notDefinition"),
   unappliedChanges: () => message("skipped.unappliedChanges"),
+  grantedTables: ({ tables }) => message("skipped.grantedTables", { count: tables }),
+  noPrivilege: () => message("skipped.noPrivilege"),
+  oldExport: () => message("skipped.oldExport"),
+  queryFailed: () => message("skipped.queryFailed"),
 };
 export const detailText = detailWriter(TEXTS);
 
-/** 対象の名前。DB の中の名前がないものには、説明を出す */
-export const targetText = ({ code, name }: Pick<Skipped, "code" | "name">): Text =>
-  code === "wal" ? message("skipped.pendingChanges") : name;
-
 export const isNoteCode = (code: string): code is NoteCode => Object.hasOwn(NOTE_NAMES, code);
+
+/** 対象の名前。DB の中の名前がないものには、説明を出す。調べていないものの名前は、その種類 */
+export function targetText({ code, name }: Pick<Skipped, "code" | "name">): Text {
+  if (code === "wal") return message("skipped.pendingChanges");
+  return code === "notChecked" && isNoteCode(name) ? NOTE_NAMES[name] : name;
+}
 
 /**
  * サーバーから届いた一覧を、文にできる形か確かめる。画面とサーバーの版が違うときなどに、知らない種類があれば断る。

@@ -1,13 +1,13 @@
 // 取り込めなかった定義の記録。モデルの隣のファイルに残し、DDL に含まれないものとして知らせる。
 // 接続先、利用者の名前、日時、取り込んだ人は書かない。
-import { type Message, message, translator } from "../i18n/message.ts";
+import { type Message, message, type Text, translator } from "../i18n/message.ts";
 import { isRecord } from "../i18n/received.ts";
 import { notesFrom } from "./compare/diff.ts";
 import { noteText } from "./compare/report.ts";
 import { safeLine, visible } from "./compare/safe-text.ts";
 import type { Skipped } from "./dialects/dialect.ts";
 import { dialectOf } from "./dialects/index.ts";
-import { isNoteCode, readDetail } from "./dialects/note-text.ts";
+import { isNoteCode, readDetail, targetText } from "./dialects/note-text.ts";
 import type { Detail, NoteCode } from "./dialects/notes.ts";
 import {
   jsonErrorPosition,
@@ -199,9 +199,9 @@ export function itemsFrom(model: Model, skipped: readonly Skipped[]): NotImporte
   );
 }
 
-/** 同じ定義かを見分ける中身。持ち主の改名と、印には関わらない */
+/** 同じ定義かを見分ける中身。持ち主の改名と、印には関わらない。調べていないことは、理由が変わっても同じ */
 export const contentOf = ({ code, name, details }: NotImportedItem): string =>
-  JSON.stringify([code, name, details]);
+  JSON.stringify([code, name, ...(code === "notChecked" ? [] : [details])]);
 /** DB の名前が同じでも、持ち主が違えば別の定義。持ち主の分からないものは、同じとみなす */
 const isSame = (a: NotImportedItem, b: NotImportedItem): boolean =>
   a.code === b.code &&
@@ -300,17 +300,25 @@ export function summarize({ notImported }: NotImported, model: Model): Summary {
     elsewhere: open.filter((i) => !isHere(i)),
   };
 }
+/** 調べていないもの。あるかどうか分からないので、取り込めなかったものとは分けて数える */
+export function splitUnchecked<T extends { code: string }>(
+  items: readonly T[],
+): { missing: T[]; unchecked: T[] } {
+  const isUnchecked = (i: T) => i.code === "notChecked";
+  return { missing: items.filter((i) => !isUnchecked(i)), unchecked: items.filter(isUnchecked) };
+}
 export const ownersOf = (items: readonly NotImportedItem[]): string[] =>
   [...new Set(items.flatMap((i) => i.table ?? []))].sort(compare);
 
 /** 出す名前。取り込んだあとで持ち主を改名していれば、今の持ち主と、取り込んだときの名前を出す */
-export function placeOf(item: NotImportedItem, database: Database): { name: string; imported?: string } {
+export function placeOf(item: NotImportedItem, database: Database): { name: Text; imported?: string } {
   const { code, name, table } = item;
   // SQLite は、大文字と小文字が違っても同じ名前とみなす
   const fold = (s: string) => (database === "sqlite" ? s.toLowerCase() : s);
-  if (table === undefined || name === table || fold(name).startsWith(`${fold(table)}.`)) return { name };
+  if (table === undefined || name === table || fold(name).startsWith(`${fold(table)}.`))
+    return { name: targetText(item) };
   // PostgreSQL では、次のものの名前に、テーブルの名前が付いていない
-  if (database === "postgresql" && ["index", "indexOption", "statistics"].includes(code))
+  if (database === "postgresql" && ["index", "indexOption", "indexCollation", "statistics"].includes(code))
     return { name: `${table}.${name}` };
   return { name: table, imported: name };
 }
@@ -323,6 +331,12 @@ export const describeItem = (item: NotImportedItem) =>
 
 const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 const definitions = (n: number) => count(n, "definition", "definitions");
+/** 調べていないものを、取り込めなかったとは書かない */
+function couldNot(items: readonly NotImportedItem[]): string {
+  const { missing, unchecked } = splitUnchecked(items);
+  const verbs = [...(missing.length > 0 ? ["import"] : []), ...(unchecked.length > 0 ? ["check"] : [])];
+  return `that kasasagi couldn't ${verbs.join(" or ")}`;
+}
 
 /** DDL の先頭に入れる行。コメントは、いつも英語。記録がないか空なら、何も入れない */
 export function noticeLines(found: NotImported | Unread | undefined, model: Model): string[] {
@@ -331,9 +345,14 @@ export function noticeLines(found: NotImported | Unread | undefined, model: Mode
     return [
       "NOT CHECKED: kasasagi couldn't read its record of the definitions that it couldn't import, so this DDL may be missing some.",
     ];
-  const { open, handled, elsewhere } = summarize(found, model);
+  const { open: all, handled, elsewhere } = summarize(found, model);
+  const { missing: open, unchecked } = splitUnchecked(all);
   const { say } = translator("en");
   const lines: string[] = [];
+  const placeText = (item: NotImportedItem) => {
+    const { name, imported } = placeOf(item, found.database);
+    return `${say(name)}${imported === undefined ? "" : ` (imported as ${imported})`}`;
+  };
   if (open.length > 0) {
     lines.push(
       `NOT INCLUDED: ${definitions(open.length)} that kasasagi couldn't import. Add ${open.length === 1 ? "it" : "them"} yourself if the new database needs ${open.length === 1 ? "it" : "them"}.`,
@@ -348,22 +367,27 @@ export function noticeLines(found: NotImported | Unread | undefined, model: Mode
         "Create the types, sequences, and functions before running this DDL. Statements that use them fail without them.",
       );
     for (const item of open) {
-      const { name, imported } = placeOf(item, found.database);
-      const was = imported === undefined ? "" : ` (imported as ${imported})`;
       const details = describeItem(item).map(say);
       const body = details.length === 0 ? "" : `: ${details.join("; ")}`;
-      lines.push(`  ${say(noteText({ ...item, review: true }).kind)} ${name}${was}${body}`);
+      lines.push(`  ${say(noteText({ ...item, review: true }).kind)} ${placeText(item)}${body}`);
     }
+  }
+  if (unchecked.length > 0) {
+    lines.push(
+      "NOT CHECKED: kasasagi couldn't check whether the original database has the following. If it does, they aren't in this DDL.",
+    );
+    for (const item of unchecked)
+      lines.push(`  ${placeText(item)}: ${describeItem(item).map(say).join("; ")}`);
   }
   if (elsewhere.length > 0)
     lines.push(
-      `${elsewhere.length}${open.length > 0 ? " more" : ""} ${elsewhere.length === 1 ? "definition" : "definitions"} that kasasagi couldn't import ${elsewhere.length === 1 ? "belongs" : "belong"} to tables that aren't in this model: ${ownersOf(elsewhere).map(visible).join(", ")}`,
+      `${elsewhere.length}${open.length > 0 ? " more" : ""} ${elsewhere.length === 1 ? "definition" : "definitions"} ${couldNot(elsewhere)} ${elsewhere.length === 1 ? "belongs" : "belong"} to tables that aren't in this model: ${ownersOf(elsewhere).map(visible).join(", ")}`,
     );
   if (handled.length > 0)
     lines.push(
       lines.length > 0
         ? `${handled.length} more ${handled.length === 1 ? "is" : "are"} marked as handled.`
-        : `${definitions(handled.length)} that kasasagi couldn't import ${handled.length === 1 ? "is" : "are"} marked as handled.`,
+        : `${definitions(handled.length)} ${couldNot(handled)} ${handled.length === 1 ? "is" : "are"} marked as handled.`,
     );
   return lines;
 }

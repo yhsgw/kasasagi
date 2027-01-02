@@ -114,6 +114,7 @@ kasasagi check --lang ja myapp.kasasagi.json
 | `file` | 記録のファイルの名前 |
 | `open` | 対応済みでない定義の数。モデルにないテーブルのものも数えます |
 | `handled` | 対応済みの定義の数 |
+| `unchecked` | [調べていないもの](usage.md#権限が足りないとき)の数。DB にあるかどうか分からないので、`open` には数えません。あるときだけ付きます |
 
 - 名前は、直す前のファイルでは重複していることがあります。場所を 1 つに決めるには、`at` ではなく `pointer` を使ってください。
 - `line` と `column` は 1 から数えます。`column` は、行の初めからの文字の数です。1 文字は Unicode の符号位置 1 つで、タブ、日本語、1 つの符号位置でできた絵文字は、どれも 1 文字です。改行は LF、CRLF、CR のどれでもよく、ファイルの先頭の BOM は数えません。
@@ -316,7 +317,7 @@ app.sql(SQLite の定義)から myapp.kasasagi.json を作りました: テー�
 | `source` | 読んだもの。`kind` は `database` か `file`。ファイルは名前だけで、場所は出しません。見えていないものがあるかもしれないときは、`partial` が `true` になります |
 | `imported` | モデルに入れた数 |
 | `notImported` | 図にできない定義。項目は、`compare` の `notCompared` と同じです |
-| `information` | 対応を確かめていない版の DB だったことなど、確かめなくてよい知らせ |
+| `information` | 終了コードを変えない知らせ。対応を確かめていない版の DB だったこと、[知らせるだけの定義](usage.md#取り込まれないもの)、調べていないもの |
 | `notImportedFile` | 図にできない定義を書いた記録のファイルの名前。書いたときだけ付きます |
 
 ## DDL を出す

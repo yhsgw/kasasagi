@@ -109,6 +109,11 @@ export interface CatalogOther {
   table: string | null;
 }
 
+/** 知らせるだけの定義 */
+export interface CatalogTold extends CatalogOther {
+  detail: string;
+}
+
 export interface Catalog {
   schema: string;
   tables: CatalogTable[];
@@ -118,6 +123,10 @@ export interface Catalog {
   indexes: CatalogIndex[];
   views: CatalogView[];
   others: CatalogOther[];
+  /** 知らせるだけの定義。調べていなければ省く */
+  told?: CatalogTold[];
+  /** DB に断られて、調べられなかった種類 */
+  unread?: NoteCode[];
 }
 
 /** 問い合わせが返す、モデルで表せない指定と、その説明 */
@@ -153,7 +162,10 @@ const SERIALS = new Map([
   ["bigint", "bigserial"],
 ]);
 
-export function modelFromCatalog(name: string, catalog: Catalog): { model: Model; skipped: Skipped[] } {
+export function modelFromCatalog(
+  name: string,
+  catalog: Catalog,
+): { model: Model; skipped: Skipped[]; unsure?: NoteCode[] } {
   const skipped: Skipped[] = [];
   const skip = skipInto(skipped);
 
@@ -268,6 +280,15 @@ export function modelFromCatalog(name: string, catalog: Catalog): { model: Model
   }
 
   for (const o of catalog.others) skip(o.code, o.name, "", o.table ?? undefined);
+  // 図に入らなかったインデックスは、作る文の全体を知らせてある
+  const indexes = new Set(
+    [...tables.values(), ...views.values()].flatMap((t) => t.indexes?.map((i) => i.name) ?? []),
+  );
+  for (const o of catalog.told ?? [])
+    if (o.code !== "indexCollation" || indexes.has(o.name))
+      skip(o.code, o.name, o.detail, o.table ?? undefined);
+  const unsure = catalog.unread ?? [];
+  for (const code of unsure) skip("notChecked", code, { code: "queryFailed" });
 
   const model = validateModel({
     ...emptyModel(name),
@@ -277,7 +298,7 @@ export function modelFromCatalog(name: string, catalog: Catalog): { model: Model
     views: viewsFrom("postgresql", [...views.values()], skip),
     relations,
   });
-  return { model, skipped };
+  return { model, skipped, ...(unsure.length > 0 ? { unsure } : {}) };
 }
 
 const isOn = (value: string): boolean => /^(t(rue)?|on|y(es)?|1)$/i.test(value);

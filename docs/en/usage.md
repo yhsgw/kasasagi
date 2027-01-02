@@ -372,7 +372,14 @@ The diagram can't show the following definitions. They are listed after the impo
 - Triggers, functions, how tables are partitioned, and the expressions of generated columns
 - Foreign keys to tables in another schema or database
 
-Owners and privileges aren't imported, and they aren't listed either. The exception is the definer (`DEFINER`) of a MySQL or MariaDB view, which is listed only right after the import.
+Definitions like the following are also listed and kept in the record. They are only for your information: they don't change the result or the exit code of [`import`](commands.md#creating-a-model-from-a-database) or [`compare`](commands.md#comparing-with-a-database).
+
+- PostgreSQL: privileges and default privileges, extensions, index collations, disabled triggers, `FORCE` for row-level security, `NOT VALID` on `NOT NULL` constraints, replica identities, publications, event triggers, casts, operators, and the definitions of collations and text search objects
+- MySQL and MariaDB: privileges (only the number of tables and views that have them, not counting those of the user you connect as), table collations that differ from the database default, and a database collation that differs from the server default. In MySQL, also SRIDs specified on columns, including `SRID 0`. **The DDL doesn't include SRIDs, so the new columns also accept values in other coordinate systems**
+
+For privileges, you see only which objects have them, or how many do. **Who has them and what they allow isn't shown.** If you use the DDL for another database, check the original database and grant them again.
+
+**Some definitions are neither imported nor listed**, such as owners, and options that affect only speed or size. The main ones are on the pages for [PostgreSQL](databases/postgresql.md#what-the-import-doesnt-tell-you), [MySQL](databases/mysql.md#what-the-import-doesnt-tell-you), [MariaDB](databases/mariadb.md#what-the-import-doesnt-tell-you), and [BigQuery](databases/bigquery.md#what-the-import-doesnt-tell-you). The definer (`DEFINER`) of a MySQL or MariaDB view is listed only right after the import.
 
 The import also changes the following:
 
@@ -391,7 +398,7 @@ When you save a model that you imported, the list of definitions that couldn't b
 | What is recorded | Definitions |
 |---|---|
 | The definition itself | CHECK constraints, indexes with expressions or conditions, expressions of generated columns, exclusion constraints, and so on |
-| Only the name | Triggers, functions, row-level security policies, and custom types such as `enum`. Also MariaDB table options other than compression and encryption settings, because they can contain connection details |
+| Only the name | Triggers, functions, row-level security policies, custom types such as `enum`, extensions, and publications. For privileges, only the names or the number of the objects that have them. Also MariaDB table options other than compression and encryption settings, because they can contain connection details |
 | Nothing | Database connection details, the user name and password used to connect, the time of the import, and the definers (`DEFINER`) of views |
 
 The text of a definition can include the name of a database, as in MariaDB default values that use a sequence, or foreign keys to tables in another database. Those names are recorded too.
@@ -424,8 +431,11 @@ If the user you connect as doesn't have enough privileges, you may not see all t
 |---|---|
 | MySQL, MariaDB | `TRIGGER` for triggers, `EVENT` for events, and `EXECUTE` or similar for functions and procedures |
 | MariaDB | For primary keys and unique constraints with `WITHOUT OVERLAPS`, a table privilege other than `SELECT`, such as `SHOW VIEW` or `TRIGGER` |
+| MySQL, MariaDB | `SELECT` on all databases for privileges granted to other users |
 
-In PostgreSQL, you can see all definitions without any privileges.
+In MySQL and MariaDB, if you don't have the privileges to see triggers, events, functions, or `WITHOUT OVERLAPS`, they are listed as “Not checked” and kept in the record, because there may or may not be some. `WITHOUT OVERLAPS` is listed for each table that has an application-time period (`PERIOD`) and a unique key. If kasasagi can't confirm that the user can read the whole database, these aren't listed. Importing and comparing then tell you only that some things may not be visible. If you can't see privileges granted to other users, you aren't told so. If the model already has a record, comparing shows them in the result, and they go into the record when you click “Update the record to match the database”. This includes kinds that were checked before and had none, because the record doesn't keep that fact. If they don't matter for the new database, mark them as handled. When you [apply selected differences](#applying-selected-differences), only `WITHOUT OVERLAPS` for the tables you apply is added.
+
+In PostgreSQL, you can normally see the definitions that kasasagi checks without any privileges. If the database refuses a query, or a query takes too long, that kind of definition is listed as “Not checked”, and the import continues.
 
 In any database, when you import again, the definitions that stay are those of tables and views that are also in the imported diagram. Definitions that don't belong to a table, such as functions, stay if at least one table or view has the same name as in the previous diagram.
 

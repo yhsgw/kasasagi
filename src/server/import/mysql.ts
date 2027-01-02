@@ -24,7 +24,11 @@ async function tlsOptions(tls: ConnectionInput["tls"]): Promise<ConnectionOption
 }
 
 /** 空の項目は、環境変数、既定値の順に補う */
-export async function readDefinition(source: Source, input: ConnectionInput): Promise<Definition> {
+export async function readDefinition(
+  source: Source,
+  input: ConnectionInput,
+  toldSeconds = 30,
+): Promise<Definition> {
   const { env } = process;
   const host = input.host || env.MYSQL_HOST || "127.0.0.1";
   const database = input.database || env.MYSQL_DATABASE;
@@ -49,7 +53,7 @@ export async function readDefinition(source: Source, input: ConnectionInput): Pr
     });
     // 接続が途中で切れたときの通知。失敗そのものは、実行中の処理から伝わる
     connection.on("error", () => undefined);
-    return await query(source, connection, database);
+    return await query(source, connection, database, toldSeconds);
   } catch (e) {
     throw e instanceof ImportError ? e : new ImportError(explain(e, host, source.product.label));
   } finally {
@@ -61,6 +65,7 @@ async function query(
   source: Source,
   connection: Connection,
   database: string | undefined,
+  toldSeconds: number,
 ): Promise<Definition> {
   const one = async (sql: string): Promise<unknown[]> => {
     const [rows] = await connection.query({ sql, rowsAsArray: true, timeout: 60_000 });
@@ -80,12 +85,69 @@ async function query(
       }),
     );
   }
-  const [text] = await one(source.query).catch((e) => {
-    throw fromLinkedTable(e) ? new ImportError(message("source.linkedTable")) : e;
-  });
+  let isPlain = false;
+  const [text] = await withTold(source, connection, one, toldSeconds)
+    .catch((e) => {
+      // 知らせるだけの定義の項目を断る DB でも、取り込みは続ける。切れた接続では、やり直さない
+      const isRefused = e instanceof TooSlow || (typeof e.errno === "number" && e.sqlState !== undefined);
+      if (fromLinkedTable(e) || !isRefused) throw e;
+      isPlain = true;
+      return withoutTold(source, one);
+    })
+    .catch((e) => {
+      if (e instanceof TooSlow) throw new ImportError(message("source.timeout"));
+      throw fromLinkedTable(e) ? new ImportError(message("source.linkedTable")) : e;
+    });
   const definition = parseDefinition(String(text));
   if (!definition) throw new ImportError(message("source.unreadable"));
-  return definition;
+  return isPlain ? { ...definition, isPlain } : definition;
+}
+
+type One = (sql: string) => Promise<unknown[]>;
+class TooSlow extends Error {}
+/**
+ * 上限に達した結果は、使わない。MySQL は、止めた所によっては、エラーにせずに、途中から空になった結果を返す。
+ * 0 は上限なし
+ */
+async function whole(one: One, sql: string, milliseconds: number): Promise<unknown[]> {
+  const start = performance.now();
+  const found = await one(sql);
+  if (milliseconds > 0 && performance.now() - start >= milliseconds) throw new TooSlow();
+  return found;
+}
+
+/** 問い合わせの時間の上限の名前と、1 秒の大きさ。MySQL はミリ秒、MariaDB は秒。どちらも、0 は上限なし */
+const limitOf = ({ product }: Source): [name: string, unit: number] =>
+  product.database === "mysql" ? ["max_execution_time", 1000] : ["max_statement_time", 1];
+const ownLimit = async (one: One, name: string): Promise<number> =>
+  Number((await one(`SELECT @@SESSION.${name}`))[0]);
+
+/** 知らせるだけの定義を除いて読む。DB や利用者が決めた上限のまま読む */
+export async function withoutTold(source: Source, one: One): Promise<unknown[]> {
+  const [name, unit] = limitOf(source);
+  return whole(one, source.plainQuery, ((await ownLimit(one, name)) / unit) * 1000);
+}
+
+/**
+ * 知らせるだけの定義も含めて読む。時間がかかりすぎるときは、DB の側で止め、接続を保ったまま、除いて読み直せるようにする。
+ * DB や利用者に、もっと短い上限が決めてあれば、延ばさない。終わったら、元の値に戻す
+ */
+export async function withTold(
+  source: Source,
+  connection: Connection,
+  one: One,
+  seconds: number,
+): Promise<unknown[]> {
+  const [name, unit] = limitOf(source);
+  const own = await ownLimit(one, name);
+  const used = own > 0 ? Math.min(own, seconds * unit) : seconds * unit;
+  const limit = (value: number) => connection.query(`SET SESSION ${name} = ${value}`);
+  await limit(used);
+  try {
+    return await whole(one, source.query, (used / unit) * 1000);
+  } finally {
+    await limit(own).catch(() => undefined);
+  }
 }
 
 /**
@@ -109,7 +171,12 @@ const LINKED_TABLE_ERRORS = new Set([1044, 1045, 1049, 1130, 1429, 1430, 1431, 1
 
 function explain(error: unknown, host: string, label: string): Message {
   // 名前から複数のアドレスが見つかったときは、まとめたエラーになる
-  const e = (error instanceof AggregateError ? error.errors[0] : error) as Error & { code?: string };
+  const e = (error instanceof AggregateError ? error.errors[0] : error) as Error & {
+    code?: string;
+    errno?: number;
+  };
+  // 問い合わせの時間の上限に達した。MariaDB と MySQL
+  if (e.errno === 1969 || e.errno === 3024) return message("source.timeout");
   const known: Record<string, Message> = {
     ECONNREFUSED: message("source.refused", { product: label }),
     ER_ACCESS_DENIED_ERROR: message("source.wrongPassword"),

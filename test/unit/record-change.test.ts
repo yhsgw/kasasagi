@@ -169,6 +169,95 @@ describe("見えていないものがあるかもしれない取り込み", () =
     ]);
     expect(fitTo(file, modelOf("a"), other, new Map())).toMatchObject({ gone: 1 });
   });
+  test("調べていないことは、すべてを合わせるときに足す。選んで取り入れるときは、そのテーブルの分だけ", () => {
+    const unchecked = (table?: string): Skipped => ({
+      ...{ code: "notChecked", detail: { code: "noPrivilege" }, table },
+      name: table === undefined ? "trigger" : `${table}.WITHOUT OVERLAPS`,
+    });
+    const period = (table: string): Skipped => ({
+      ...{ code: "period", name: `${table}.p`, detail: "PERIOD FOR p (s, e)", table },
+    });
+    const both = modelOf("a", "b");
+    const seen = [unchecked(), unchecked("a"), unchecked("b"), period("a"), period("b")];
+    const fit = (file: NotImported | undefined, owners?: ReadonlySet<string>) => {
+      const { set, added, gone } = fitTo(file, both, otherOf(both, seen), new Map(), owners);
+      return { added, gone, unchecked: set.items.filter((i) => i.code === "notChecked").map((i) => i.name) };
+    };
+    const [a, b] = ["a.WITHOUT OVERLAPS", "b.WITHOUT OVERLAPS"];
+    // 記録からは、前に調べたかどうかが分からない
+    const all = [a, b, "trigger"];
+    expect(fit(recordOf(both)).unchecked.sort()).toEqual(all);
+    expect(fit(recordOf(both, period("a")))).toEqual({
+      added: 4,
+      gone: 0,
+      unchecked: expect.arrayContaining(all),
+    });
+    // その種類の定義が記録にあれば、前に調べてある
+    const key: Skipped = { code: "constraint", name: "a.u", detail: "WITHOUT OVERLAPS", table: "a" };
+    expect(fit(recordOf(both, trigger("a", "t"), key)).unchecked).toEqual([b]);
+    expect(fit(recordOf(both, trigger("a", "t"), { ...key, detail: "DEFERRABLE" })).unchecked.sort()).toEqual(
+      [a, b],
+    );
+    expect(fit(recordOf(both, period("a")), new Set(["b"]))).toEqual({ added: 2, gone: 0, unchecked: [b] });
+    // 取り入れるテーブルは、前に調べてあっても、今の定義は調べていない。キーが変わっているかもしれない
+    expect(fit(recordOf(both, period("a")), new Set(["a"])).unchecked).toEqual([a]);
+    expect(fit(recordOf(both, period("a"), key), new Set(["a"])).unchecked).toEqual([a]);
+    expect(fit(undefined).unchecked.sort()).toEqual(all);
+    // 調べていないと書いてある記録を、同じ利用者で合わせても、なくなったことにはしない
+    expect(fit(recordOf(both, ...seen))).toMatchObject({ added: 0, gone: 0 });
+  });
+  test("調べていないことを足したあとは、同じ相手で合わせても変わらない。理由が変わっても、印は残る", () => {
+    const model = modelOf("a");
+    const unchecked = (code: "noPrivilege" | "queryFailed"): Skipped => ({
+      ...{ code: "notChecked", name: "trigger", detail: { code } },
+    });
+    const fit = (file: NotImported, ...skipped: Skipped[]) => {
+      const { set, ...counts } = fitTo(
+        file,
+        model,
+        otherOf(model, skipped, { unsure: ["trigger"] }),
+        new Map(),
+      );
+      return { counts, file: applyChange(file, { renamed: [], set }) as NotImported };
+    };
+    const same = { added: 0, changed: 0, gone: 0 };
+    const first = fit(recordOf(model), unchecked("noPrivilege"));
+    expect(first.counts).toEqual({ ...same, added: 1 });
+    const marked = markAll(first.file);
+    const again = fit(marked, unchecked("noPrivilege"));
+    expect(again).toEqual({ counts: same, file: marked });
+    const other = fit(marked, unchecked("queryFailed"));
+    expect([other.counts, brief(other.file.notImported)]).toEqual([same, ["trigger@undefined+"]]);
+  });
+  test.each([
+    ["privileges", undefined],
+    ["a.WITHOUT OVERLAPS", "a"],
+  ])("調べていないことは、調べられるまで残し、調べられたら必ず除く: %s", (name, table) => {
+    const item: Skipped = { ...{ code: "notChecked", name, detail: { code: "oldExport" } }, table };
+    const file = recordOf(modelOf("a"), item);
+    const after = (seen: Pick<Other, "partial" | "unsure">, ...skipped: Skipped[]) => {
+      const other = otherOf(modelOf("a"), skipped, seen);
+      const { gone } = fitTo(file, modelOf("a"), other, new Map());
+      const items = new Session(modelOf("a"), file)
+        .importSeen(modelOf("a"), { skipped, ...seen })
+        .save().items;
+      return { gone, left: items.filter((i) => i.startsWith(name)).length };
+    };
+    const [stays, goes] = [
+      { gone: 0, left: 1 },
+      { gone: 1, left: 0 },
+    ];
+    expect(after({ partial: true })).toEqual(stays);
+    expect(after({})).toEqual(goes);
+    // 前とは違う理由で、まだ調べられない
+    expect(after({ unsure: ["privileges"] })).toEqual(table === undefined ? stays : goes);
+    expect(
+      after({ unsure: ["constraint", "primaryKey"] }, { ...item, detail: { code: "noPrivilege" } }),
+    ).toEqual(stays);
+    // ほかのテーブルでは見えないだけで、このテーブルのキーは見えた
+    const key: Skipped = { code: "primaryKey", name: "a.PRIMARY", detail: "WITHOUT OVERLAPS", table: "a" };
+    expect(after({ unsure: ["constraint", "primaryKey"] }, key)).toEqual(goes);
+  });
   test("SQLite のファイルに、反映していない変更があるかもしれなければ残す", () => {
     const wal: Skipped = { code: "wal", name: "", detail: { code: "unappliedChanges" } };
     const s = new Session(modelOf("a"), recordOf(modelOf("a"), A));

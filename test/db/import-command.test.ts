@@ -22,6 +22,9 @@ import { MARIADB_TARGET, MYSQL_TARGET } from "./mysql/target.ts";
 import { HOSTS, withDatabase } from "./server.ts";
 import { UNSUPPORTED } from "./unsupported.ts";
 
+/** 明らかなダミーの秘密を書いた、つなぐための定義 */
+const DUMMIES = ["zzhostzz", "zzuserzz", "zzpasszz"];
+
 let dir: string;
 let path: string;
 beforeEach(async () => {
@@ -238,3 +241,68 @@ test.each(LANGUAGES)(
     }
   },
 );
+
+/** import、compare、ddl、check の標準出力と標準エラー、モデルと記録の中身を、全部つなげて返す */
+async function everything(env: Record<string, string>, database: Database): Promise<string> {
+  const texts: string[] = [];
+  const keep = async (args: string[], language: Language) => {
+    const { code, out, err } = await command(env, args, language);
+    expect(code).not.toBe(2);
+    texts.push(out, err);
+  };
+  for (const language of LANGUAGES) {
+    for (const format of ["text", "json"]) {
+      await keep(["import", path, "--database", database, "--db", "--format", format], language);
+      await keep(["compare", path, "--db", "--format", format], language);
+      await keep(["check", path, "--format", format], language);
+      await keep(["ddl", path], language);
+      for (const file of [path, notImportedPathOf(path)]) {
+        texts.push(await readFile(file, "utf8"));
+        await rm(file);
+      }
+    }
+  }
+  return texts.join("\n");
+}
+
+test.each(HOSTS)("%s: つなぐための定義に書いた秘密と、権限の相手の名前を、どこにも出さない", async (host) => {
+  await withDatabase(host, async (db, database) => {
+    const role = `zzuserzz_${process.pid}`;
+    await db.query(`
+      create table t (id int primary key, a text); create role ${role};
+      grant select on t to ${role}; alter default privileges grant select on tables to ${role};
+      create extension postgres_fdw;
+      create server srv foreign data wrapper postgres_fdw options (host 'zzhostzz');
+      create user mapping for current_user server srv options (user 'zzuserzz', password 'zzpasszz');
+      create publication pub for table t where (a <> 'zzpasszz')`);
+    await db.query(
+      "create subscription sub connection 'host=zzhostzz user=zzuserzz password=zzpasszz' publication p with (connect = false, slot_name = none)",
+    );
+    try {
+      const text = await everything({ PGHOST: host, PGUSER: "postgres", PGDATABASE: database }, "postgresql");
+      for (const shown of ["postgres_fdw", "TABLES", "pub"]) expect(text).toContain(shown);
+      expect(DUMMIES.filter((d) => text.includes(d))).toEqual([]);
+    } finally {
+      await db.query(`drop subscription sub; drop owned by ${role}; drop role ${role}`);
+    }
+  });
+});
+
+test.each([
+  ...MYSQL_HOSTS.map((host): [string, Database] => [host, "mysql"]),
+  ...MARIADB_HOSTS.map((host): [string, Database] => [host, "mariadb"]),
+])("%s: 権限の相手の名前とホストを、どこにも出さない", async (host, kind) => {
+  await withMysql(host, async (db, database) => {
+    const user = `zzuserzz_${process.pid}@'zzhostzz'`;
+    await db.query(`CREATE TABLE t (id int PRIMARY KEY); CREATE USER ${user} IDENTIFIED BY 'zzpasszz'`);
+    try {
+      await db.query(`GRANT SELECT ON ${database}.t TO ${user}`);
+      const env = { MYSQL_HOST: host, MYSQL_USER: "root", MYSQL_PWD: "", MYSQL_DATABASE: database };
+      const text = await everything(env, kind);
+      expect(text).toContain("TABLES");
+      expect(DUMMIES.filter((d) => text.includes(d))).toEqual([]);
+    } finally {
+      await db.query(`DROP USER ${user}`);
+    }
+  });
+});

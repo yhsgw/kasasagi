@@ -3,7 +3,14 @@
 import { type Code, message, type Text, type Translator } from "../i18n/message.ts";
 import { type Note, notesFrom } from "./compare/diff.ts";
 import type { Other, Target } from "./compare/evaluate.ts";
-import { describeNote, describeTarget, type NoteJson, noteJson } from "./compare/report.ts";
+import {
+  describeNote,
+  describeTarget,
+  hasTold,
+  hidesSilently,
+  type NoteJson,
+  noteJson,
+} from "./compare/report.ts";
 import { safeLine } from "./compare/safe-text.ts";
 import { dialectOf } from "./dialects/index.ts";
 
@@ -79,16 +86,16 @@ export function writeImport(found: Other, file: string, t: Translator, notImport
     ...(model.views.length > 0 ? [message("import.views", { count: model.views.length })] : []),
     message("import.relationships", { count: model.relations.length }),
   ];
-  const mysql = theirs.database === "mysql" || theirs.database === "mariadb";
   const notices: string[] = [
     ...information.map((n) => noteLine(n, t)),
     ...(model.views.length > 0 && dialectOf(model).views.rewrites ? [t("import.rewritten")] : []),
-    ...(mysql ? [t("scope.mysql")] : []),
+    ...(hidesSilently(theirs.database, information) ? [t("scope.mysql")] : []),
   ];
   const lines = [
     t("cli.imported", { file: { code: file }, source: describeTarget(theirs), counts }),
     ...(partial ? ["", t("partial.unsure"), t("cli.importHidden"), t("partial.roles")] : []),
-    ...(review.length > 0 ? skippedLines(review, t) : ["", t("report.noneFound")]),
+    ...skippedLines(review, t),
+    ...(review.length > 0 || hasTold(information) ? [] : ["", t("report.noneFound")]),
     ...(notices.length > 0 ? ["", t("report.notices"), ...notices.map((n) => `  - ${n}`)] : []),
     ...(notImportedFile === undefined
       ? []

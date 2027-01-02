@@ -34,6 +34,7 @@ import {
   notImportedPathOf,
   noticeLines,
   serializeNotImported,
+  splitUnchecked,
   summarize,
   withNotice,
 } from "../core/not-imported.ts";
@@ -255,7 +256,11 @@ async function readNotImported(
 }
 function countsOf(found: NotImported, model: Model, file: string) {
   const { open, elsewhere, handled } = summarize(found, model);
-  return { file, open: open.length + elsewhere.length, handled: handled.length };
+  const { missing, unchecked } = splitUnchecked([...open, ...elsewhere]);
+  return {
+    ...{ file, open: missing.length, handled: handled.length },
+    ...(unchecked.length > 0 ? { unchecked: unchecked.length } : {}),
+  };
 }
 
 async function check(args: string[], terminal: Terminal): Promise<ExitCode> {
@@ -289,6 +294,7 @@ async function check(args: string[], terminal: Terminal): Promise<ExitCode> {
       ...(missing && missing.open > 0
         ? [t("cli.missing", { count: missing.open, file: { code: missing.file } })]
         : []),
+      ...(missing?.unchecked ? [t("cli.unchecked", { count: missing.unchecked })] : []),
     ]);
   }
   return result === "error" || (values.strict && result === "warning") ? 1 : 0;
@@ -397,8 +403,9 @@ async function ddl(args: string[], terminal: Terminal): Promise<ExitCode> {
   await writeSql(withNotice(generateDdl(model), noticeLines(found, model)), values.output, terminal);
   const { stderr, t } = terminal;
   if (values.output !== undefined) print(stderr, [t("cli.written", { file: basename(values.output) })]);
-  const missing = found ? countsOf(found, model, record.file).open : 0;
-  if (missing > 0) print(stderr, [t("cli.ddlMissing", { count: missing })]);
+  const { open = 0, unchecked = 0 } = found ? countsOf(found, model, record.file) : {};
+  if (open > 0) print(stderr, [t("cli.ddlMissing", { count: open })]);
+  if (unchecked > 0) print(stderr, [t("cli.unchecked", { count: unchecked })]);
   return 0;
 }
 

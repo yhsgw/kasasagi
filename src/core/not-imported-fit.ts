@@ -2,6 +2,7 @@
 // 比べた相手のテーブルは、比較で決めた組で、こちらの名前に直す。
 import type { Renames } from "./compare/diff.ts";
 import type { Other } from "./compare/evaluate.ts";
+import { isNoteCode } from "./dialects/note-text.ts";
 import type { NoteCode } from "./dialects/notes.ts";
 import { itemsOf, type Model } from "./model.ts";
 import {
@@ -25,9 +26,14 @@ const OWN_FILE: readonly NoteCode[] = ["externalTable", "snapshot", "notTable", 
 const isRead = ({ model, skipped }: Seen, name: string): boolean =>
   itemsOf(model).some((t) => t.name === name || `${model.schema}.${t.name}` === name) ||
   skipped.some((s) => OWN_FILE.includes(s.code) && s.name === name);
+/** MariaDB の、期間の重なりを断るキー */
+const isOverlaps = ({ code, details }: NotImportedItem): boolean =>
+  (code === "constraint" || code === "primaryKey") && details.includes("WITHOUT OVERLAPS");
 /** 読んだ中にない定義が、DB からなくなったと言い切れるか */
 const isSure = (seen: Seen, { code, name }: NotImportedItem): boolean =>
-  isSureOf(seen, code) &&
+  // 調べていないことは、その種類を調べられたかで見る。名前が種類でないもの(WITHOUT OVERLAPS)は、
+  // 調べられない間は、読むたびにテーブルごとに出るので、出なければ調べられている
+  isSureOf(seen, code === "notChecked" && isNoteCode(name) ? name : code) &&
   !(seen.model.database === "bigquery" && OWN_FILE.includes(code) && !isRead(seen, name));
 const isSureOf = ({ partial, unsure, skipped }: Seen, code: NoteCode): boolean =>
   // SQLite のファイルには、まだ反映していない変更が入っていないことがある
@@ -78,7 +84,16 @@ export function fitTo(
   const isSeen = new Set(names.values());
   const isAsked = ({ table }: NotImportedItem) => !owners || (table !== undefined && owners.has(table));
   const before = found?.notImported ?? [];
-  const items = identify(itemsIn(other, names).filter(isAsked), before);
+  // 記録にその種類の定義があれば、前に調べてある。調べられない相手と合わせても、調べていないことにはしない。
+  // なければ、調べて 0 件だったのか、調べていないのかが分からないので、足す。
+  // 選んで取り入れるテーブルの今の定義は、前に調べてあっても、調べていない
+  const isChecked = (i: NotImportedItem) =>
+    i.code === "notChecked" &&
+    !owners &&
+    !before.some((b) => b.code === i.code && b.name === i.name) &&
+    before.some((b) => (i.table === undefined ? b.code === i.name : b.table === i.table && isOverlaps(b)));
+  const theirItems = itemsIn(other, names).filter((i) => isAsked(i) && !isChecked(i));
+  const items = identify(theirItems, before);
   const ids = new Set(items.map((i) => i.id));
   const byId = new Map(before.map((i) => [i.id, i]));
   // 持ち主のないものは、持ち主がこちらの図にないだけで、相手にはあるかもしれない

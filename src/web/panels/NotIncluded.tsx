@@ -10,6 +10,7 @@ import {
   type NotImportedItem,
   ownersOf,
   placeOf,
+  splitUnchecked,
   summarize,
 } from "../../core/not-imported.ts";
 import { useText } from "../text.tsx";
@@ -40,7 +41,8 @@ export function NotIncluded(props: {
 function List(props: Parameters<typeof NotIncluded>[0] & { found: NotImported }) {
   const { record, model, found, dirty } = props;
   const t = useText();
-  const { open, handled, elsewhere } = summarize(found, model);
+  const { open: all, handled, elsewhere } = summarize(found, model);
+  const { missing: open, unchecked } = splitUnchecked(all);
   const [isShown, setShown] = useState(false);
   const section = useRef<HTMLElement>(null);
   /** 印を付けると行がなくなるので、次の行のボタンへ移る */
@@ -57,7 +59,10 @@ function List(props: Parameters<typeof NotIncluded>[0] & { found: NotImported })
   };
   const row = (item: NotImportedItem) => {
     const { name, imported } = placeOf(item, found.database);
-    const label = `${t.say(noteText({ ...item, review: true }).kind)} ${visible(name)}`;
+    // 調べていないものは、見出しの下に並べるので、種類を繰り返さない。対応済みの一覧では、ほかのものと混ざる
+    const isPlain = item.code === "notChecked" && !item.handled;
+    const kind = isPlain ? "" : `${t.say(noteText({ ...item, review: true }).kind)} `;
+    const label = `${kind}${visible(t.say(name))}`;
     return (
       <li key={item.id}>
         <span>
@@ -98,6 +103,13 @@ function List(props: Parameters<typeof NotIncluded>[0] & { found: NotImported })
           {open.slice(0, SHOWN).map(row)}
           {open.length > SHOWN && <li>{t("common.more", { count: open.length - SHOWN })}</li>}
         </ul>
+      )}
+      {unchecked.length > 0 && (
+        <>
+          <h3>{t("ddl.uncheckedCount", { count: unchecked.length })}</h3>
+          <p className="hint">{t("ddl.uncheckedHint")}</p>
+          <ul>{unchecked.slice(0, SHOWN).map(row)}</ul>
+        </>
       )}
       {elsewhere.length > 0 && (
         <p>

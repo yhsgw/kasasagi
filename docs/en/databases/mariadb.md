@@ -25,7 +25,8 @@ GRANT REFERENCES ON DATABASE.* TO 'kasasagi'@'%';
 ```
 
 - You can also import with only the `SELECT` privilege, but then the `ON DELETE` and `ON UPDATE` actions of foreign keys can't be read. Foreign keys that couldn't be fully read are listed.
-- Triggers, functions, and events can't be seen without their own privileges, so they aren't listed either.
+- Triggers, functions, and events can't be seen without their own privileges. If you don't have them, these are [listed as “Not checked”](../usage.md#when-you-dont-have-enough-privileges). If the user has privileges only through roles, they aren't listed, and you are told only that some things may not be visible.
+- With only the `SELECT` privilege, primary keys and unique constraints with `WITHOUT OVERLAPS` are imported as ordinary keys. **If you create the tables again from the DDL, overlapping periods are no longer prevented.** If a table has an application-time period (`PERIOD`), this is listed as “Not checked”.
 
 With `REFERENCES` alone, only the columns of views can be read, and the views are listed as “View with an unreadable definition”. To import the SELECT statements too, add these privileges for each view:
 
@@ -78,7 +79,7 @@ If kasasagi can't connect to the database directly, you can write the definition
 
 3. Choose `schema.json` on the screen.
 
-The output of `mariadb-dump`, and results saved in other formats, can't be read.
+The output of `mariadb-dump`, and results saved in other formats, can't be read. Files exported with the SQL from an earlier version of kasasagi can be read, but collations and privileges are listed as “Not checked”.
 
 ## Amazon RDS for MariaDB
 
@@ -122,6 +123,14 @@ The following aren't supported. The import lists them.
 - The name of the imported database is removed from the SELECT statements, so that you can also create the views in a database with a different name. If a view has an alias with the same name as the database, the two can't be told apart, so the name isn't removed and the view is listed.
 - The definer (`DEFINER`) isn't imported, but is listed. Whoever runs the DDL becomes the definer, so for views that read with the definer's privileges, what can be read may change.
 - Broken views, for example because a source table no longer exists, are listed.
+
+## What the import doesn't tell you
+
+Of the [definitions that can't be imported](../usage.md#what-isnt-imported), the following are neither listed nor kept in the record. There may be others, so before you use the DDL in production, we recommend comparing it with the output of `mariadb-dump --no-data`.
+
+- The starting value of `AUTO_INCREMENT`. It goes up as rows are added, so there is no way to tell whether the value was set on purpose
+- Privileges on the whole database, and on functions and procedures. Only privileges granted directly on tables, views, and columns are counted
+- Options that affect only speed, size, or display, such as `ROW_FORMAT`, `KEY_BLOCK_SIZE`, statistics settings, and `ZEROFILL`
 
 ## What has been tested
 

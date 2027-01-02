@@ -12,12 +12,12 @@
     "ja": "96d93331cbe524b1"
   },
   "usage": {
-    "en": "c41f9ab70d9d2394",
-    "ja": "2323ff4a74c9272e"
+    "en": "affbd0a1586d425e",
+    "ja": "6e7b150b43ed6698"
   },
   "commands": {
-    "en": "7743b56282befddc",
-    "ja": "71bd878883fc1db2"
+    "en": "b5bd30a29d82c013",
+    "ja": "1faadb4249ac74f3"
   },
   "agents": {
     "en": "bb1586076fa0f1eb",
@@ -52,20 +52,20 @@
     "ja": "f51d14677f78abb9"
   },
   "databases/bigquery": {
-    "en": "ebbe443c2802b4e5",
-    "ja": "807cf92ea8634871"
+    "en": "4e7583ddc135e3b1",
+    "ja": "5ae469af5607c511"
   },
   "databases/mariadb": {
-    "en": "b44c8e1176629fc0",
-    "ja": "c9f1c6a84856f616"
+    "en": "e0b6fec6aa17a2ba",
+    "ja": "df8665de4c854b07"
   },
   "databases/mysql": {
-    "en": "643df60e4eeb0301",
-    "ja": "eff24e331902f126"
+    "en": "968d4b5d8254e692",
+    "ja": "76dfb9ab8bb8ff67"
   },
   "databases/postgresql": {
-    "en": "2de75b23964c07f0",
-    "ja": "da82a2f411ef7784"
+    "en": "a1db171c4c045749",
+    "ja": "ae9325cf779b2e12"
   },
   "databases/sqlite": {
     "en": "3d430cd8b5b0b244",

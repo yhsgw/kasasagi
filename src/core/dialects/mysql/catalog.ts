@@ -15,7 +15,7 @@ import { compareNotes, type Detail, type NoteCode, type Skip, skipInto } from ".
 import { type DefinedView, withoutDatabase } from "../view-definition.ts";
 import { quoted } from "./ddl.ts";
 import { MYSQL, type Product } from "./product.ts";
-import { QUERY } from "./query.ts";
+import { PLAIN_QUERY, QUERY } from "./query.ts";
 import { canonicalType, parseType } from "./types.ts";
 
 const Text = z.string().nullable();
@@ -30,7 +30,14 @@ const Definition = z.object({
   format: z.string().regex(/^kasasagi-(mysql|mariadb)-1$/),
   version: z.string(),
   database: Text,
-  tables: rows({ name: z.string(), type: z.string(), engine: Text, options: Text, comment: Text }),
+  tables: rows({
+    name: z.string(),
+    type: z.string(),
+    engine: Text,
+    options: Text,
+    comment: Text,
+    collation: Text.optional(),
+  }),
   columns: rows({
     table: z.string(),
     position: z.number(),
@@ -43,6 +50,7 @@ const Definition = z.object({
     comment: Text,
     collated: Flag,
     collation: Text.optional(),
+    srid: z.number().nullable().optional(),
   }),
   indexes: rows({
     table: z.string(),
@@ -87,8 +95,15 @@ const Definition = z.object({
   globalGrants: rows({ type: z.string() }).optional(),
   databaseGrants: rows({ database: z.string(), type: z.string() }).optional(),
   partialRevokes: Flag.optional(),
+  // 前の版の問い合わせの結果には、知らせるだけの定義の項目がない
+  databaseCollation: Text.optional(),
+  serverCollation: Text.optional(),
+  grantedTables: z.number().optional(),
 });
-export type Definition = z.infer<typeof Definition>;
+export type Definition = z.infer<typeof Definition> & {
+  /** DB に断られて、知らせるだけの定義を除いた問い合わせで読んだ */
+  isPlain?: true;
+};
 
 /** 見るのに、テーブルを読む権限とは別の権限が要るもの。足りなくてもエラーにならず、見えないだけになる */
 export interface Need {
@@ -97,24 +112,38 @@ export interface Need {
   privileges: readonly string[];
   /** 全体に付いていれば、すべて見えるもの */
   everywhere?: readonly string[];
+  /** 足りないときに、調べていないことを知らせる名前。種類か、SQL の書き方 */
+  told?: string;
+  /** テーブルに付くものなら、調べていないテーブル */
+  toldIn?: (found: Definition) => string[];
 }
 const NEEDS: readonly Need[] = [
-  { codes: ["trigger"], privileges: ["TRIGGER"] },
-  { codes: ["event"], privileges: ["EVENT"] },
+  { codes: ["trigger"], privileges: ["TRIGGER"], told: "trigger" },
+  { codes: ["event"], privileges: ["EVENT"], told: "event" },
   {
     codes: ["routine"],
     privileges: ["EXECUTE", "CREATE ROUTINE", "ALTER ROUTINE", "SHOW CREATE ROUTINE", "SHOW_ROUTINE"],
     everywhere: ["SELECT"],
+    told: "routine",
   },
+  // 見える範囲が違うだけで、ふつうの利用者にはいつも足りないので、知らせない
+  { codes: ["privileges"], privileges: [], everywhere: ["SELECT"] },
   // SELECT 文が見えないと、その中の知らせも出ない
   { codes: ["viewDatabaseName"], privileges: ["SHOW VIEW"] },
 ];
+
+/** 知らせるだけの定義のうち、MySQL と MariaDB の両方で調べるもの */
+export const TOLD_ONLY_KINDS: readonly NoteCode[] = ["tableCollation", "databaseCollation", "privileges"];
 
 /** 読み取った結果の、製品ごとに違う読み方 */
 export interface Source {
   product: Product;
   /** 定義を読む問い合わせ */
   query: string;
+  /** 知らせるだけの定義を除いた問い合わせ */
+  plainQuery: string;
+  /** 知らせるだけの定義の種類 */
+  told: readonly NoteCode[];
   /** 版が対応の範囲かどうか。対応しない版は refused に、確かめていない版は note に理由を入れる */
   judgeVersion(version: string): { refused?: Message; note?: Detail };
   /** 共通の形にそろえる。表せないものは skip で知らせる */
@@ -159,6 +188,8 @@ function judgeVersion(version: string): { refused?: Message; note?: Detail } {
 export const MYSQL_SOURCE: Source = {
   product: MYSQL,
   query: QUERY,
+  plainQuery: PLAIN_QUERY,
+  told: [...TOLD_ONLY_KINDS, "srid"],
   judgeVersion,
   prepare: (found) => found,
   defaultOf: (c) => {
@@ -189,6 +220,15 @@ export function modelFromDefinition(
     Map.groupBy([...items].sort(order), (i) => i.table);
   type Part = { name: string; position: number };
   const byName = (a: Part, b: Part) => compare(a.name, b.name) || a.position - b.position;
+  // 前の版の問い合わせには、どの項目もない。一部だけ足りないことはない
+  const isOld = found.databaseCollation === undefined;
+  const unasked = isOld ? source.told : [];
+  for (const code of unasked)
+    skip("notChecked", code, { code: definition.isPlain ? "queryFailed" : "oldExport" });
+  const { databaseCollation: collation, serverCollation, grantedTables: granted } = found;
+  if (collation && serverCollation && collation !== serverCollation) skip("databaseCollation", collation);
+  if (granted) skip("privileges", "TABLES", { code: "grantedTables", tables: granted });
+
   const columnsOf = byTable(found.columns, (a, b) => a.position - b.position);
   const indexesOf = byTable(found.indexes, byName);
   const keysOf = byTable(found.foreignKeys, byName);
@@ -209,6 +249,8 @@ export function modelFromDefinition(
     }
     if (t.engine !== null && !/^innodb$/i.test(t.engine))
       skip("tableOption", t.name, `ENGINE = ${t.engine}`, t.name);
+    if (t.collation && collation && t.collation !== collation)
+      skip("tableCollation", t.name, `COLLATE ${t.collation}`, t.name);
     const columns = columnsOf.get(t.name) ?? [];
     const table: DefinedTable = {
       name: t.name,
@@ -228,11 +270,19 @@ export function modelFromDefinition(
     if (definer !== "") skip("definer", definer, { code: "definerDropped", views: owned.length });
   }
   const model = modelFromTables(source.product.database, name, tables, skipped, views);
+  const isPartial = !seesEverything(definition);
+  const missing = isPartial
+    ? []
+    : [...NEEDS, ...source.needs].filter((n) => !isGranted(definition, n.privileges, n.everywhere));
+  for (const { told, toldIn } of missing) {
+    if (told === undefined) continue;
+    if (!toldIn) skip("notChecked", told, { code: "noPrivilege" });
+    for (const table of toldIn?.(definition) ?? [])
+      skip("notChecked", `${table}.${told}`, { code: "noPrivilege" }, table);
+  }
   skipped.sort(compareNotes);
-  if (!seesEverything(definition)) return { model, skipped, partial: true };
-  const unsure = [...NEEDS, ...source.needs]
-    .filter((n) => !isGranted(definition, n.privileges, n.everywhere))
-    .flatMap((n) => n.codes);
+  if (isPartial) return { model, skipped, partial: true };
+  const unsure = [...missing.flatMap((n) => n.codes), ...unasked];
   return { model, skipped, ...(unsure.length > 0 ? { unsure } : {}) };
 }
 
@@ -244,15 +294,17 @@ const seesEverything = (found: Definition): boolean => isGranted(found, ["SELECT
 
 /** どれかの権限が、データベースの全体に付いている、と言い切れるか。everywhere は、すべてのデータベースに付いているときだけ効く */
 function isGranted(
-  { globalGrants, databaseGrants, partialRevokes }: Definition,
+  { database, globalGrants, databaseGrants, partialRevokes }: Definition,
   privileges: readonly string[],
   everywhere: readonly string[] = [],
 ): boolean {
   const isIn = (names: readonly string[]) => (g: { type: string }) => names.includes(g.type);
   if (!partialRevokes && globalGrants?.some(isIn([...privileges, ...everywhere]))) return true;
   // 名前の模様が重なると、どれか 1 つの指定だけが効く。どれが効いてもよいときだけ、よしとする
-  const patterns = [...Map.groupBy(databaseGrants ?? [], (g) => g.database).values()];
-  return patterns.length > 0 && patterns.every((grants) => grants.some(isIn(privileges)));
+  // 一部だけ取り消せる設定では、_ と % は模様ではなく、そのままの名前になる
+  const grants = databaseGrants?.filter((g) => !partialRevokes || g.database === database) ?? [];
+  const patterns = [...Map.groupBy(grants, (g) => g.database).values()];
+  return patterns.length > 0 && patterns.every((p) => p.some(isIn(privileges)));
 }
 
 /** MySQL の information_schema の式は、引用符と \ の前に \ が付いている。文字コードの指定も外す */
@@ -312,6 +364,8 @@ function convertColumn(source: Source, c: Definition["columns"][number], skip: S
   }
   if (/\bINVISIBLE\b/.test(extra)) skip("columnOption", label, "INVISIBLE", c.table);
   if (c.collated) skip("collation", label, { code: "collationDropped" }, c.table);
+  // 0 も、ほかの座標系の値を断る指定。付けていなければ null
+  if (typeof c.srid === "number") skip("srid", label, `SRID ${c.srid}`, c.table);
   return {
     name: c.name,
     type,
