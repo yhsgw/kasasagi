@@ -226,9 +226,17 @@ export interface RecordChange {
   /** 改名したテーブルとビューの、前の名前と今の名前 */
   renamed: [string, string][];
   /** 取り込みと取り入れ。known は、変える前にあると分かっていたもの。知らなかったものは、ほかで足されたものなので残す */
-  set?: { database: Database; known: string[]; items: NotImportedItem[] } | undefined;
+  set?:
+    | {
+        database: Database;
+        known: string[];
+        items: NotImportedItem[];
+        /** 記録のなかったときに戻す。ほかで足されたものがなければ、記録を消す */
+        none?: true | undefined;
+      }
+    | undefined;
 }
-/** 変更を当てる。記録がなく、書くものもなければ undefined */
+/** 変更を当てる。undefined なら、記録は要らない */
 export function applyChange(
   found: NotImported | undefined,
   { renamed, set }: RecordChange,
@@ -237,7 +245,7 @@ export function applyChange(
   if (!set) return found && { ...found, notImported: before };
   const replaced = new Set([...set.known, ...set.items.map((i) => i.id)]);
   const items = [...withMarks(set.items, before, set.items), ...before.filter((i) => !replaced.has(i.id))];
-  if (!found && items.length === 0) return undefined;
+  if (items.length === 0 && (!found || set.none)) return undefined;
   return { formatVersion: 1, database: set.database, notImported: items };
 }
 

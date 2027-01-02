@@ -98,9 +98,9 @@ describe("取り込み", () => {
     expect(s.items).toEqual(["a.x@a", "b.y@b"]);
     expect(s.undo().save().items).toEqual(["a.z@a+"]);
   });
-  test("記録がなかったなら、空の一覧になる", () => {
+  test("記録がなかったなら、記録のないところに戻る", () => {
     const s = new Session(modelOf("a")).import(modelOf("a"), A).save().undo().save();
-    expect(s.items).toEqual([]);
+    expect(s.file).toBeUndefined();
   });
   test("取り込んだあとの編集と改名に付いていく", () => {
     const s = new Session(modelOf("a")).import(modelOf("a", "b"), A, B);
@@ -175,6 +175,14 @@ describe("比べて取り入れる", () => {
     expect(new Session(modelOf("a", "b")).adopt(other, ["a"]).change).toBeUndefined();
     const s = new Session(modelOf("a", "b")).import(modelOf("a", "b"), A, B).adopt(other, ["a"]);
     expect(s.save().items).toEqual(["a.z@a", "b.y@b"]);
+  });
+  test("記録がなかったときの取り込みを元に戻したあとも、作らない。保存をはさんでも同じ", () => {
+    const other = otherOf(modelOf("a", "b"), [A, B]);
+    const start = () => new Session(modelOf("a", "b")).import(modelOf("a", "b"), A, B).save().undo();
+    for (const s of [start(), start().save()]) {
+      s.adopt(other, ["a"]).save();
+      expect(s.file).toBeUndefined();
+    }
   });
   test("改名を保存しないまま取り入れても、ほかのテーブルのものは変えない", () => {
     const s = new Session(modelOf("a", "b"), found()).rename("a", "t").rename("b", "a");

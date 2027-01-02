@@ -264,6 +264,46 @@ test("記録がなければ、選んで取り入れても、一部だけの記�
   expect(await names(workspace)).toEqual(["a.n@a", "b.m@b"]);
 });
 
+test("取り込めなかった定義だけが変わった取り込みは、ほかでモデルが変わっても、知らせずに捨てない", async ({
+  workspace,
+  page,
+}) => {
+  await start(page, workspace);
+  await importSql(page, workspace, SQL.replace("n > 0", "n > 7"));
+  await close(page);
+  const model = JSON.parse(await workspace.read());
+  model.tables[0].columns.push({ name: "added", type: "text" });
+  await writeFile(workspace.path, JSON.stringify(model));
+  await button(page, "違いを見る…").click();
+  await expect(status(page)).toHaveText("未保存の変更あり");
+  await expect(page.getByRole("dialog")).toContainText("added");
+  await button(page, "こちらの内容で上書きする").click();
+  await expect(status(page)).toHaveText("保存済み");
+  expect((await record(workspace)).notImported[0].details).toEqual(["CHECK (n > 7)"]);
+});
+
+test("保存の直後に記録を作っても、そのあと取り入れられる", async ({ workspace, page }) => {
+  const loading = await interceptLater(page, "GET", /\/not-imported$/);
+  await start(page, workspace);
+  await rm(beside(workspace));
+  await compareWith(page, workspace, SQL.replace("n > 0)", "n > 0), x TEXT"));
+  const adopt = page.getByRole("button", { name: /^選んだ \d+ 件を取り入れる$/ });
+  await adopt.click();
+  const held = Promise.withResolvers<void>();
+  loading.start(async (route) => {
+    await held.promise;
+    await route.continue();
+  });
+  await workspace.save();
+  await button(page, "記録を作る").click();
+  await expect(page.getByText(`${FILE} を今の DB に合わせました`)).toBeVisible();
+  const answered = page.waitForResponse(/\/not-imported$/);
+  held.resolve();
+  await answered;
+  await button(page, "元に戻す").click();
+  await expect(adopt).toBeEnabled();
+});
+
 /** 控えに残るのを待ってから画面を落とし、開き直す */
 async function crash(page: Page, w: Workspace, isKept: (change: Kept) => void): Promise<Page> {
   const kept = join(dirname(recentIn(join(dirname(w.path), "../state")).path), "unsaved");

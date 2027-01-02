@@ -77,14 +77,22 @@ export function useRecord(doc: Doc, enabled = true): RecordState {
     const mine = ++asked.current;
     try {
       const next = await putRecord(target, file.revision, wanted);
-      if (mine === asked.current) setFile(next);
+      if (mine === asked.current) {
+        setFile(next);
+        setFailed(undefined);
+        // 保存した直後で、読み直しの答えを待たずに書き換えたとき
+        setLoadedFor(revision);
+      }
       setProblem(undefined);
       return true;
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
         setProblem(message("notImported.changed"));
         await load();
-      } else setProblem(message("notImported.changeFailed", { reason: reasonOf(e) }));
+      } else {
+        setProblem(message("notImported.changeFailed", { reason: reasonOf(e) }));
+        if (loadedFor !== revision) await load();
+      }
       return false;
     } finally {
       setBusy(false);

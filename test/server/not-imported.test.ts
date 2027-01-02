@@ -81,6 +81,24 @@ describe("モデルの保存と一緒に書く", () => {
     expect(existsSync(record())).toBe(false);
   });
 
+  test("記録がなかったときの取り込みを元に戻したら、記録も消す。ほかで足されたものがあれば残す", async () => {
+    await save(modelOf("orders"), change(setOf([a])));
+    const undone = change({ set: { ...setOf([], [a.id]).set, none: true } });
+    await save(modelOf("orders", "x"), undone);
+    expect(existsSync(record())).toBe(false);
+    writeFileSync(record(), textOf(a, b));
+    await save(modelOf("orders"), undone);
+    expect(items()).toEqual([b]);
+  });
+  test("モデルを書けなければ、消した記録を戻す", async () => {
+    await save(modelOf("orders"), change(setOf([a])));
+    const before = readFileSync(record(), "utf8");
+    const model = new ModelStore(file());
+    vi.spyOn(model, "write").mockRejectedValue(new Error("x"));
+    const undone = change({ set: { ...setOf([], [a.id]).set, none: true } });
+    await expect(save(modelOf(), undone, { model, record: new ModelStore(record()) })).rejects.toThrow();
+    expect(readFileSync(record(), "utf8")).toBe(before);
+  });
   test("改名に付いていく。入れ替えても取り違えない", async () => {
     await save(modelOf("orders", "customers"), change(setOf([a, b])));
     const renamed: [string, string][] = [

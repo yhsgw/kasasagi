@@ -26,6 +26,8 @@ interface State {
   items: readonly NotImportedItem[];
   /** 記録にあると分かっているもの。記録にこのほかのものがあれば、ほかで足されたもの */
   ids: readonly string[];
+  /** 記録がなかったとき。空の記録とは違い、抜けているものがないとは言えない */
+  none: boolean;
   /** 取り込む前の一覧 */
   before?: State;
 }
@@ -57,7 +59,8 @@ export function changeFor(saved: Model, present: Model): RecordChange | undefine
   const [have, want] = [known ?? stateOf(saved, here), here ?? stateOf(present, known)];
   if (!want || !have || want === have) return renamed.length > 0 ? { renamed } : undefined;
   const items = renameOwners(want.items, namesSince(present, want.at));
-  return { renamed, set: { database: want.database, known: [...have.ids], items } };
+  const none = want.none ? { none: true as const } : {};
+  return { renamed, set: { database: want.database, known: [...have.ids], items, ...none } };
 }
 
 /** 保存したあとの記録。読めない記録は、変えられない */
@@ -70,9 +73,9 @@ export const recordAfter = (
 /** 控えから戻したモデルに、残っていた取り込みの分を付ける。present は、saved とは別のもの */
 export function restoreRecord(saved: Model, present: Model, set: RecordChange["set"]): void {
   if (!set) return;
-  const { database, known, items } = set;
-  const before: State = { at: saved, database, items: [], ids: known };
-  states.set(present, { at: present, database, items, ids: items.map((i) => i.id), before });
+  const { database, known, items, none = false } = set;
+  const before: State = { at: saved, database, items: [], ids: known, none: known.length === 0 };
+  states.set(present, { at: present, database, items, ids: items.map((i) => i.id), none, before });
 }
 
 /** 取り込みか取り入れの前と後 */
@@ -89,7 +92,8 @@ function begin({ saved, present, found }: Step): State {
   const [known, here] = [states.get(saved), states.get(present)];
   if (here && here !== known) return here;
   const items = found?.notImported ?? [];
-  const now = { at: saved, database: found?.database ?? saved.database, items, ids: items.map((i) => i.id) };
+  const database = found?.database ?? saved.database;
+  const now = { at: saved, database, items, ids: items.map((i) => i.id), none: !found };
   if (!here) {
     states.set(saved, now);
     states.set(present, now);
@@ -112,7 +116,7 @@ function end(step: Step, before: State, set: NonNullable<RecordChange["set"]>): 
     return;
   }
   const { database, notImported: items } = after;
-  states.set(next, { at: next, database, items, ids: items.map((i) => i.id), before });
+  states.set(next, { at: next, database, items, ids: items.map((i) => i.id), none: false, before });
 }
 
 /** すべてを置き換えて取り込んだ。next は、まだどこにも出していないもの */
@@ -134,7 +138,8 @@ export function recordAdoption(
 ): void {
   if (!isFromDatabase(other)) return;
   const here = states.get(step.present);
-  if (!step.found && (!here || here === states.get(step.saved))) return;
+  const isPending = here !== undefined && here !== states.get(step.saved);
+  if (isPending ? here.none : !step.found) return;
   const before = begin(step);
   const items = renameOwners(before.items, namesSince(step.next, before.at));
   const now: NotImported = { formatVersion: 1, database: before.database, notImported: [...items] };
