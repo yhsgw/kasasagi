@@ -193,6 +193,16 @@ describe("見えていないものがあるかもしれない取り込み", () =
     expect(again(bigquery("a"))).toEqual(["note:externalTable:ext"]);
     expect(again(bigquery("a", "ext"))).toEqual([]);
     expect(again(bigquery("a"), outside("snapshot"))).toEqual(["note:snapshot:ext"]);
+    // ほかのデータセットのものは、名前にデータセットが付く。そのデータセットを取り込んだら、除く
+    const other: Skipped = { code: "otherDataset", name: "d2.x", detail: "" };
+    const elsewhere = (schema: string) =>
+      ids(
+        new Session(bigquery("x"), recordOf(bigquery("x"), other))
+          .import({ ...bigquery("x"), schema })
+          .save(),
+      );
+    expect(elsewhere("d1")).toEqual(["note:otherDataset:d2.x"]);
+    expect(elsewhere("d2")).toEqual([]);
     expect(fitTo(before, bigquery("a", "ext"), otherOf(bigquery("a", "ext"), []), new Map()).gone).toBe(1);
   });
   test("図からなくなったテーブルの分は残さない", () => {

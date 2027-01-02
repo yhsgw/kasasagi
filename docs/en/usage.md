@@ -432,7 +432,7 @@ In any database, when you import again, the definitions that stay are those of t
 Sometimes it isn't certain that a definition is gone for reasons other than privileges. Those definitions stay in the record too:
 
 - In BigQuery, an external table, a snapshot, or the like isn't considered gone just because its definition file is missing. It is removed from the record when a table or view with the same name is read. If it is really gone, click “Mark as handled” or delete it from the record file.
-- In SQLite, there may be changes that haven't been written to the database file yet. If there is a `-wal` file next to the database file, [choose both files](databases/sqlite.md#if-there-is-a--wal-file) and read them again.
+- In SQLite, there may be changes that haven't been written to the database file yet. If there is a `-wal` file next to the database file, [choose both files](databases/sqlite.md#if-there-is-a--wal-file) and read them again. If the database uses WAL mode, the definitions stay even when there is no `-wal` file, because kasasagi can't tell that from the file you chose. In that case, read a `.sql` file exported with `.schema` to remove them.
 
 ## Comparing
 
