@@ -8,67 +8,89 @@ What changed for users in each version. From 0.2.0 on, each version is described
 
 ### English
 
-- When you create a SQLite draft from a PostgreSQL, MySQL, or MariaDB model, auto-numbered columns that aren't the primary key now stay “Not null”. This covers identity columns, `AUTO_INCREMENT` columns, and PostgreSQL `smallserial`, `serial`, and `bigserial` columns. These databases make such columns `NOT NULL` even if the model doesn't say so. Before, if “Not null” wasn't set in the model, the column became nullable in the draft without any notice, so the database would have accepted rows without a value. SQLite can't number such a column automatically, so rows need an explicit value.
-- When a file was changed elsewhere, “Overwrite with my version” now replaces only a version whose differences you have been shown. Before, someone else's changes could be overwritten without ever being shown to you. This could happen if the file couldn't be read when the dialog opened and was fixed afterwards, or if the file changed again and you clicked before the new list appeared. Now, if the file has become readable, you see the differences first, and the button can't be clicked while the file is being read or compared. If the versions can't be compared because the database type changed, you can still overwrite after seeing that message, as before.
+This version mainly fixes cases where your edits could be lost, or where names and values could change without you noticing.
+
+#### Your edits and typed text are no longer lost
+
+- If you edit the diagram or type in a field while the file is being reloaded, the reload is canceled and your edits and text stay. Before, they could disappear when the reload finished. A message above the diagram tells you that the file was changed elsewhere. This also applies if you choose “Discard my edits and reload”, and then close the dialog and continue editing before the file has loaded.
+- When the file changes elsewhere while there are edits you can still redo, the diagram no longer updates by itself. You get a message instead. Before, if you undid your way back to the saved state, the changes came in a moment later and you could no longer redo your edits. To bring the changes in, click “Update the diagram” in the message. If you have nothing to save at that point, `Ctrl+S` shows the same message and doesn't ask which version to keep.
+- Your browser now asks for confirmation before you reload or close the tab if you have typed something that isn't confirmed yet. This includes text that couldn't be accepted, such as a name that is already in use. Before, it asked only if you had unsaved edits. It doesn't ask if you have put the original text back.
 - If you close the import dialog while it is still reading, the diagram is no longer replaced when the reading finishes.
-- If you edit the diagram while the file is being reloaded, your edits are no longer lost. The reload is canceled, and a message above the diagram tells you that the file was changed elsewhere. This also applies if you choose “Discard my edits and reload”, and then close the dialog and continue editing before the file has loaded.
-- If you close the “Save as” dialog while it is saving and open another dialog, that dialog no longer closes by itself when the saving finishes.
-- Text that you have typed in the editor but not confirmed yet is now protected in these cases. This includes text that couldn't be accepted, such as a name that is already in use:
-  - Your browser now asks for confirmation before you reload or close the tab. Before, it asked only if you had unsaved edits. It doesn't ask if you have put the original text back.
-  - If you type in a field while the file is being reloaded after a change made elsewhere, the reload is canceled and your text stays. Before, it could disappear when the reload finished.
-- If you type a name or value that can't be used and save right away, the model is no longer saved with the old value. You now see the reason, and the cursor returns to the field. “Save as” does the same while such text remains.
-- Text that couldn't be accepted now stays with the item you typed it for. Before, if you deleted a row, the text could move to the same field in the next row, and you couldn't save until you canceled it there. It also stays with its item when you reorder or insert rows. Text that was discarded by “Undo” no longer comes back with “Redo”.
-- A name that couldn't be used is no longer applied later without your knowledge. Before, if the name had become available in the meantime, moving a column with `Alt+↑` or `Alt+↓`, “Undo”, or “Redo” could rename a column that you hadn't touched. The text now stays in its field until the cursor is back in that field.
-- If you choose a domain for a column whose type couldn't be accepted, the text left in the “Type” field is now discarded. Before, if the domain had the same type as the column, the text stayed in a field that you could no longer edit, and you couldn't save.
-- When a blank row is open between columns, moving a column with `Alt+↑` or `Alt+↓` now keeps the cursor in that column. Before, it could move to the blank row, and what you typed next became a new column.
-- If you type a name in a blank row between columns and then click something in a row below it, the click now affects the row you clicked. Before, the rows moved down by one at that moment, so the click affected the row above. For example, “Delete” could delete the wrong column. To keep adding columns in the same place, press `Enter` as before.
-- While you are choosing the database for a new model, `Ctrl+S` no longer saves the file. Before, the file could be saved with a different database from the one shown on screen.
-- While “Overwrite with my version” is saving, you can no longer choose “Discard my edits and reload”. Before, choosing it could leave the diagram different from the file.
-- If you close the “Open a model” dialog while it is creating a model and open another dialog, that dialog no longer closes by itself when the model is ready.
-- While you are checking the columns read from a SELECT statement, keys such as `Ctrl+Z`, `Ctrl+Shift+Z`, and `Delete` no longer change the diagram behind the dialog. Before, undoing the edit to the statement there and then accepting the columns left the view with the old statement and the new columns. To undo, close the dialog first. In the name fields of the dialog, `Ctrl+Z` still undoes what you typed.
-- If text that couldn't be accepted remains in a field, “Overwrite with my version” now closes the dialog and returns you to that field, as “Save as” does. Before, the overwrite was refused but the dialog stayed open in front of the field.
-- “Discard my edits and reload” now also discards all text that hasn't been confirmed. Before, text that couldn't be accepted could stay in the editor, and you couldn't save or see later changes to the file until you canceled it.
-- When the file changes elsewhere while there are edits you can still redo, the diagram no longer updates by itself. You get a message instead. Before, if you undid your way back to the saved state, the changes came in a moment later and you could no longer redo your edits. To bring the changes in, click “Update the diagram” in the message. If you have nothing to save at that point, `Ctrl+S` shows the same message and no longer asks which version to keep.
-- A blank row between columns now stays where you put it. Before, if a column above it was deleted or added, by you, by “Undo”, or by a change made elsewhere, the row could end up below a different column, and the new column went there. If the column just above the row is deleted, the row stays in the same place. If you move that column, the row moves with it. If you reload the file, the blank row closes.
 - If you type only a comment in a blank row between columns and press `Tab`, the cursor now moves to the next blank row. Before, it was lost, and nothing you typed next went in.
-- When you compare a SELECT statement side by side in the dialog about a file changed elsewhere, keys such as `Ctrl+Z` no longer change the diagram behind it. Before, the undo went through, but the statements on screen stayed the same.
+
+#### Names and values no longer change without you noticing
+
+- After “Undo” or “Redo” adds or removes rows, what you type next now goes into the row you were in. Before, the cursor could end up in the row above or below, so the text you typed renamed a different column or changed its value. This also happened with unique constraints, indexes, and the columns of views. If the row you were in is itself removed, the cursor moves to the row that takes its place, shown with an outline. Typing there changes nothing, and `Tab` takes you to its fields.
+- A name that couldn't be used is no longer applied later. Before, if the name had become available in the meantime, moving a column with `Alt+↑` or `Alt+↓`, “Undo”, or “Redo” could rename a column that you hadn't touched. The text now stays in its field until the cursor is back in that field.
+- Text that couldn't be accepted now stays with the item you typed it for, even when you reorder or insert rows. Before, if you deleted a row, the text could move to the same field in the next row, and you couldn't save until you canceled it there. Text that was discarded by “Undo” no longer comes back with “Redo”.
+- If you type a name or value that can't be used and save right away, the model is no longer saved with the old value. You now see the reason, and the cursor returns to the field. “Save as” does the same while such text remains.
+- If you type a name in a blank row between columns and then click something in a row below it, the click now affects the row you clicked. Before, the rows moved down by one at that moment, so the click affected the row above. For example, “Delete” could delete the wrong column. To keep adding columns in the same place, press `Enter` as before.
+- A blank row between columns now stays where you put it. Before, if a column above it was deleted or added, by you, by “Undo”, or by a change made elsewhere, the row could end up below a different column, and the new column went there. If the column just above the row is deleted, the row stays in the same place. If you move that column, the row moves with it. If you reload the file, the blank row closes.
+- When you move a column, the cursor now stays with it. Before, with “↑” or “↓”, the next press moved a different column. With `Alt+↑` or `Alt+↓`, the cursor could move to a blank row open between columns, and what you typed next became a new column. You can now press `Enter` repeatedly on “↑” or “↓” to move the same column to the top or bottom.
+- While you are checking the columns read from a SELECT statement, keys such as `Ctrl+Z`, `Ctrl+Shift+Z`, and `Delete` no longer change the diagram behind the dialog. Before, undoing the edit to the statement there and then accepting the columns left the view with the old statement and the new columns. To undo, close the dialog first. In the name fields of the dialog, `Ctrl+Z` still undoes what you typed.
+- While you are choosing the database for a new model, `Ctrl+S` no longer saves the file. Before, the file could be saved with a different database from the one shown on screen.
+
+#### When the file is changed elsewhere
+
+- “Overwrite with my version” now replaces only a version whose differences you have been shown. Before, someone else's changes could be overwritten without ever being shown to you. This could happen if the file couldn't be read when the dialog opened and was fixed afterwards, or if the file changed again and you clicked before the new list appeared. Now, if the file has become readable, you see the differences first, and the button can't be clicked while the file is being read or compared. If the versions can't be compared because the database type changed, you can still overwrite after seeing that message, as before.
+- While “Overwrite with my version” is saving, you can no longer choose “Discard my edits and reload”. Before, choosing it could leave the diagram different from the file.
+- If text that couldn't be accepted remains in a field, “Overwrite with my version” now closes the dialog and returns you to that field. Before, the overwrite was refused but the dialog stayed open in front of the field.
+- “Discard my edits and reload” now also discards all text that hasn't been confirmed. Before, text that couldn't be accepted could stay in the editor, and you couldn't save or see later changes to the file until you canceled it.
 - If the file was rewritten elsewhere without any change to the diagram, such as an extra blank line, and you press `Ctrl+S` right away with nothing unsaved but the positions of tables, the model is now saved without asking which version to keep. If anything in the diagram was changed, you are asked as before, and nothing is overwritten.
+- When you compare a SELECT statement side by side, keys such as `Ctrl+Z` no longer change the diagram behind the dialog, and `Esc` closes only that comparison. Before, the undo went through while the statements on screen stayed the same, and `Esc` also closed the dialog behind it.
 - With a large model, the screen no longer stops for a moment every second or so while the message about a file changed elsewhere is shown. With 1,000 tables, it used to stop for about 0.14 seconds each time.
-- When you compare a SELECT statement side by side in the dialog about a file changed elsewhere, pressing `Esc` now closes only that comparison. Before, it also closed the dialog behind it.
-- After “Undo” or “Redo” adds or removes rows, what you type next now goes into the row you were in. Before, the cursor could end up in the row above or below, so the text you typed renamed a different column or changed its value without any notice. This also happened with unique constraints, indexes, and the columns of views. If the row you were in is itself removed, the cursor moves to the row that takes its place, shown with an outline. Typing there changes nothing, and `Tab` takes you to its fields.
-- When you press “↑” or “↓” for a column, the cursor now stays on that column's button, so you can press `Enter` repeatedly to move it to the top or bottom. Before, the cursor stayed in the same place in the table, and the next press moved a different column.
+
+#### SQLite drafts
+
+- When you create a SQLite draft from a PostgreSQL, MySQL, or MariaDB model, auto-numbered columns that aren't the primary key now stay “Not null”. This covers identity columns, `AUTO_INCREMENT` columns, and PostgreSQL `smallserial`, `serial`, and `bigserial` columns. These databases make such columns `NOT NULL` even if the model doesn't say so. Before, if “Not null” wasn't set in the model, the column became nullable in the draft without any notice, so the database would have accepted rows without a value. SQLite can't number such a column automatically, so rows need an explicit value.
+
+#### Other fixes
+
+- If you choose a domain for a column whose type couldn't be accepted, the text left in the “Type” field is now discarded. Before, if the domain had the same type as the column, the text stayed in a field that you could no longer edit, and you couldn't save.
+- If you close the “Save as” dialog while it is saving, or the “Open a model” dialog while it is creating a model, and open another dialog, that dialog no longer closes by itself when the work finishes.
 
 ### 日本語
 
-- PostgreSQL、MySQL、MariaDB のモデルから SQLite の下書きを作るとき、主キーではない自動採番のカラムを「必須」のままにしました。identity 列、`AUTO_INCREMENT` のカラムと、PostgreSQL の `smallserial`、`serial`、`bigserial` が対象です。これらのカラムは、モデルで「必須」にしていなくても、元の DB では `NOT NULL` になります。これまでは、モデルで「必須」にしていないと、下書きでは知らせなしに必須ではなくなり、値のない行も入るようになっていました。SQLite ではこのカラムに番号が自動で入らないので、行を足すときに値の指定が要ります。
-- ファイルがほかで変更されていたとき、「こちらの内容で上書きする」で上書きするのは、違いを見せた版だけにしました。これまでは、ほかの人の変更を、一度も見せないまま上書きしてしまうことがありました。画面を開いたときに読めなかったファイルが、そのあとで直っていた場合と、ファイルがもう一度変更され、新しい一覧が出る前に押した場合です。これからは、読めるようになっていれば、先に違いを見せます。ファイルを読んでいる間と比べている間は、ボタンを押せません。DB の種類が変わって比べられないときは、これまでどおり、そのことを見たあとで上書きできます。
-- 取り込みの画面を、読んでいる途中で閉じたら、読み終えても図を置き換えないようにしました。
-- ファイルを開き直している間に図を編集しても、その編集が消えないようにしました。開き直すのをやめ、ファイルがほかで変更されていることを、図の上で知らせます。「こちらの編集を捨てて、読み込み直す」を選んだあと、読み終える前に画面を閉じて編集を続けたときも同じです。
-- 「別名で保存」の画面を、保存している途中で閉じて別の画面を開いたとき、保存が終わると、その画面まで閉じていたのを直しました。
-- 編集欄に打って、まだ確定していない文字が、次の場合に消えないようにしました。すでにある名前など、使えなくて断られた文字も含みます。
-  - タブを読み直すときや閉じるときに、先にブラウザの確認が出るようにしました。これまでは、保存していない編集があるときだけでした。元と同じ文字に戻したときは出ません。
-  - ほかで変更されたファイルを開き直している間に文字を打ったら、開き直すのをやめて、文字を残すようにしました。これまでは、読み終えたときに消えることがありました。
+この版では、編集が失われたり、名前や値が知らないうちに変わったりする不具合を、中心に直しました。
+
+#### 編集と、打った文字が消えないようにしました
+
+- ファイルを開き直している間に、図を編集するか、欄に文字を打ったら、開き直すのをやめて、編集と文字を残します。これまでは、読み終えたときに消えることがありました。ファイルがほかで変更されていることは、図の上で知らせます。「こちらの編集を捨てて、読み込み直す」を選んだあと、読み終える前に画面を閉じて編集を続けたときも同じです。
+- 「やり直す」で戻せる編集がある間は、ファイルがほかで変わっても、図に自動では反映せずに知らせます。これまでは、保存したときの内容まで元に戻すと、すぐにほかの変更が入り、自分の編集をやり直せなくなっていました。ほかの変更を入れるときは、知らせの「図に反映する」を押してください。このとき保存するものがなければ、`Ctrl+S` を押しても、どちらの内容を残すかは尋ねず、同じ知らせを出します。
+- 欄に打って、まだ確定していない文字があるときも、タブを読み直すか閉じる前に、ブラウザの確認が出ます。すでにある名前など、使えなくて断られた文字も含みます。これまでは、保存していない編集があるときだけでした。元と同じ文字に戻したときは出ません。
+- 取り込みの画面を、読んでいる途中で閉じたら、読み終えても図を置き換えません。
+- カラムの間に差し込んだ空の行で、コメントだけを打って `Tab` を押すと、次の空の行へ移ります。これまでは、カーソルがどこにもなくなり、続けて打っても入りませんでした。
+
+#### 名前や値が、知らないうちに変わらないようにしました
+
+- 「元に戻す」や「やり直す」で行が増えたり減ったりしても、続けて打った文字は、カーソルのあった行に入ります。これまでは、カーソルが上か下の行に移り、続けて打った文字で、別のカラムの名前や値が変わることがありました。ユニーク制約、インデックス、ビューのカラムでも同じです。カーソルのあった行そのものが消えたときは、同じ所に来た行が枠で示されます。そのまま打っても何も変わらず、`Tab` を押すと、その行の欄に入れます。
+- 使えなくて断られた名前が、あとから確定することはなくなりました。これまでは、その名前が使えるようになったあとで、`Alt+↑` や `Alt+↓` で行を動かしたり、「元に戻す」や「やり直す」を使ったりすると、触っていないカラムの名前が変わることがありました。文字は、カーソルがその欄に戻るまで、そのまま残ります。
+- 断られた文字は、行を並べ替えたり差し込んだりしても、打った項目だけに残ります。これまでは、行を削除すると次の行の同じ欄に移り、そこで取り消すまで保存できないことがありました。「元に戻す」で消えた文字は、「やり直す」でも戻りません。
 - 使えない名前や値を打ってすぐに保存したとき、古い値のまま保存していたのを直しました。保存せずに理由を示し、その欄に戻ります。断られた文字が残っている間は、「別名で保存」でも同じです。
-- 断られた文字は、打った項目だけに残るようにしました。これまでは、行を削除すると次の行の同じ欄に移り、そこで取り消すまで保存できないことがありました。行を並べ替えたときや、差し込んだときも、打った項目に残ります。「元に戻す」で消えた文字は、「やり直す」でも戻りません。
-- 使えなくて断られた名前が、あとから知らないうちに確定しないようにしました。これまでは、その名前が使えるようになったあとで、`Alt+↑` や `Alt+↓` で行を動かしたり、「元に戻す」や「やり直す」を使ったりすると、触っていないカラムの名前が変わることがありました。文字は、カーソルがその欄に戻るまで、そのまま残ります。
-- 型を断られたカラムに型ドメインを選んだら、型の欄に残った文字を捨てるようにしました。これまでは、型ドメインの型がカラムの型と同じだと、変えられなくなった欄に文字が残り、保存できませんでした。
-- カラムの間に空の行を差し込んでいるとき、`Alt+↑` や `Alt+↓` で行を動かしても、カーソルがそのカラムに残るようにしました。これまでは、空の行に移り、続けて打った文字が新しいカラムになることがありました。
-- カラムの間に差し込んだ空の行に名前を打ち、そのまま下の行を押したとき、押した行に効くようにしました。これまでは、その瞬間に行が 1 つずつ下にずれ、1 つ上の行に効いていました。たとえば「削除」を押すと、違うカラムが消えることがありました。同じ所に続けて足すときは、これまでどおり `Enter` を押してください。
-- 新しいモデルの DB を選んでいる途中は、`Ctrl+S` を押しても保存しないようにしました。これまでは、画面に出ている DB と、ファイルに書かれた DB が食い違うことがありました。
-- 「こちらの内容で上書きする」で保存している間は、「こちらの編集を捨てて、読み込み直す」を押せないようにしました。これまでは、押すと、図とファイルの内容が食い違うことがありました。
-- 「モデルを開く」の画面を、新しいモデルを作っている途中で閉じて別の画面を開いたとき、作り終えると、その画面まで閉じていたのを直しました。
-- SELECT 文から読み取ったカラムを確かめている間は、`Ctrl+Z`、`Ctrl+Shift+Z`、`Delete` などのキーが、後ろの図に効かないようにしました。これまでは、そこで文の編集を元に戻してからカラムを入れると、前の文に新しいカラムが入っていました。元に戻すときは、先に画面を閉じてください。画面の中の名前の欄では、`Ctrl+Z` は今までどおり、打った文字を戻します。
-- 断られた文字が欄に残っているときに「こちらの内容で上書きする」を押すと、「別名で保存」と同じように、画面を閉じてその欄に戻るようにしました。これまでは、上書きを断っても画面が開いたままで、直す欄に戻れませんでした。
-- 「こちらの編集を捨てて、読み込み直す」を選んだら、まだ確定していない文字もすべて捨てるようにしました。これまでは、断られた文字が編集欄に残り、取り消すまで、保存も、そのあとのほかの変更の反映もできないことがありました。
-- 「やり直す」で戻せる編集がある間は、ファイルがほかで変わっても、図に自動では反映せずに知らせるようにしました。これまでは、保存したときの内容まで元に戻すと、すぐにほかの変更が入り、自分の編集をやり直せなくなっていました。ほかの変更を入れるときは、知らせの「図に反映する」を押してください。このとき保存するものがなければ、`Ctrl+S` を押しても、どちらの内容を残すかは尋ねず、同じ知らせを出します。
-- カラムの間に差し込んだ空の行が、選んだ所に残るようにしました。これまでは、上のカラムが増えたり減ったりすると、自分で削除したときも、「元に戻す」やほかの変更の反映によるときも、別のカラムの下にずれ、そこに新しいカラムが入ることがありました。すぐ上のカラムを削除しても、空の行は同じ所に残ります。すぐ上のカラムを動かすと、空の行も付いていきます。ファイルを読み込み直すと、空の行は閉じます。
-- カラムの間に差し込んだ空の行で、コメントだけを打って `Tab` を押したとき、次の空の行へ移るようにしました。これまでは、カーソルがどこにもなくなり、続けて打っても入りませんでした。
-- ファイルがほかで変更されたときの画面で、SELECT 文の違いを「並べて見る」で開いている間は、`Ctrl+Z` などのキーが後ろの図に効かないようにしました。これまでは、編集が元に戻っても、並べた文は前のままでした。
-- ファイルがほかで書き直されても、末尾の空行など、図の変わらない違いだけのときは、そのすぐあとに `Ctrl+S` を押しても、どちらの内容を残すかを尋ねずに保存するようにしました。保存していない編集がないときと、図の配置だけを変えていたときです。図が変わる違いがあれば、これまでどおり、上書きせずに尋ねます。
+- カラムの間に差し込んだ空の行に名前を打ち、そのまま下の行を押したとき、押した行に効きます。これまでは、その瞬間に行が 1 つずつ下にずれ、1 つ上の行に効いていました。たとえば「削除」を押すと、違うカラムが消えることがありました。同じ所に続けて足すときは、これまでどおり `Enter` を押してください。
+- カラムの間に差し込んだ空の行は、選んだ所に残ります。これまでは、上のカラムが増えたり減ったりすると、自分で削除したときも、「元に戻す」やほかの変更の反映によるときも、別のカラムの下にずれ、そこに新しいカラムが入ることがありました。すぐ上のカラムを削除しても、空の行は同じ所に残ります。すぐ上のカラムを動かすと、空の行も付いていきます。ファイルを読み込み直すと、空の行は閉じます。
+- カラムを動かしたとき、カーソルがそのカラムに付いていきます。これまでは、「↑」や「↓」を続けて押すと、次は別のカラムが動いていました。`Alt+↑` や `Alt+↓` では、間に差し込んだ空の行にカーソルが移り、続けて打った文字が新しいカラムになることがありました。「↑」や「↓」で `Enter` を続けて押すと、同じカラムを端まで動かせます。
+- SELECT 文から読み取ったカラムを確かめている間は、`Ctrl+Z`、`Ctrl+Shift+Z`、`Delete` などのキーが、後ろの図に効きません。これまでは、そこで文の編集を元に戻してからカラムを入れると、前の文に新しいカラムが入っていました。元に戻すときは、先に画面を閉じてください。画面の中の名前の欄では、`Ctrl+Z` は今までどおり、打った文字を戻します。
+- 新しいモデルの DB を選んでいる途中は、`Ctrl+S` を押しても保存しません。これまでは、画面に出ている DB と、ファイルに書かれた DB が食い違うことがありました。
+
+#### ファイルがほかで変更されたとき
+
+- 「こちらの内容で上書きする」で上書きするのは、違いを見せた版だけにしました。これまでは、ほかの人の変更を、一度も見せないまま上書きしてしまうことがありました。画面を開いたときに読めなかったファイルが、そのあとで直っていた場合と、ファイルがもう一度変更され、新しい一覧が出る前に押した場合です。これからは、読めるようになっていれば、先に違いを見せます。ファイルを読んでいる間と比べている間は、ボタンを押せません。DB の種類が変わって比べられないときは、これまでどおり、そのことを見たあとで上書きできます。
+- 「こちらの内容で上書きする」で保存している間は、「こちらの編集を捨てて、読み込み直す」を押せません。これまでは、押すと、図とファイルの内容が食い違うことがありました。
+- 断られた文字が欄に残っているときに「こちらの内容で上書きする」を押すと、画面を閉じてその欄に戻ります。これまでは、上書きを断っても画面が開いたままで、直す欄に戻れませんでした。
+- 「こちらの編集を捨てて、読み込み直す」を選んだら、まだ確定していない文字もすべて捨てます。これまでは、断られた文字が編集欄に残り、取り消すまで、保存も、そのあとのほかの変更の反映もできないことがありました。
+- ファイルがほかで書き直されても、末尾の空行など、図の変わらない違いだけのときは、そのすぐあとに `Ctrl+S` を押しても、どちらの内容を残すかを尋ねずに保存します。保存していない編集がないときと、図の配置だけを変えていたときです。図が変わる違いがあれば、これまでどおり、上書きせずに尋ねます。
+- SELECT 文の違いを「並べて見る」で開いている間は、`Ctrl+Z` などのキーが後ろの図に効かず、`Esc` はその画面だけを閉じます。これまでは、編集が元に戻っても、並べた文は前のままでした。`Esc` では、後ろの画面も一緒に閉じていました。
 - 大きなモデルで、ファイルがほかで変更されたという知らせが出ている間、約 1 秒ごとに画面が一瞬止まっていたのを直しました。1,000 テーブルでは、そのたびに約 0.14 秒止まっていました。
-- ファイルがほかで変更されたときの画面で、SELECT 文の違いを「並べて見る」で開いているとき、`Esc` を押すと、その画面だけを閉じるようにしました。これまでは、後ろの画面も一緒に閉じていました。
-- 「元に戻す」や「やり直す」で行が増えたり減ったりしても、続けて打った文字が、カーソルのあった行に入るようにしました。これまでは、カーソルが上か下の行に移り、続けて打った文字で、知らないうちに別のカラムの名前や値が変わることがありました。ユニーク制約、インデックス、ビューのカラムでも同じです。カーソルのあった行そのものが消えたときは、同じ所に来た行が枠で示されます。そのまま打っても何も変わらず、`Tab` を押すと、その行の欄に入れます。
-- カラムの「↑」や「↓」のボタンを押したとき、カーソルがそのカラムのボタンに付いていくようにしました。`Enter` を続けて押すと、同じカラムを端まで動かせます。これまでは、カーソルが表の同じ所に残り、次に押すと別のカラムが動いていました。
+
+#### SQLite の下書き
+
+- PostgreSQL、MySQL、MariaDB のモデルから SQLite の下書きを作るとき、主キーではない自動採番のカラムを「必須」のままにしました。identity 列、`AUTO_INCREMENT` のカラムと、PostgreSQL の `smallserial`、`serial`、`bigserial` が対象です。これらのカラムは、モデルで「必須」にしていなくても、元の DB では `NOT NULL` になります。これまでは、モデルで「必須」にしていないと、下書きでは知らせなしに必須ではなくなり、値のない行も入るようになっていました。SQLite ではこのカラムに番号が自動で入らないので、行を足すときに値の指定が要ります。
+
+#### ほかの直し
+
+- 型を断られたカラムに型ドメインを選んだら、型の欄に残った文字を捨てます。これまでは、型ドメインの型がカラムの型と同じだと、変えられなくなった欄に文字が残り、保存できませんでした。
+- 「別名で保存」の画面を保存している途中で閉じるか、「モデルを開く」の画面を新しいモデルを作っている途中で閉じて、別の画面を開いたとき、終わるとその画面まで閉じていたのを直しました。
 
 ## 0.4.2(2027-01-01)
 
