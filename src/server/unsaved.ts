@@ -233,6 +233,8 @@ export class Unsaved {
    * 届く順は、遅れた要求があると入れ替わるので、新しさは番号だけで決める
    */
   private readonly done = new Map<string, number>();
+  /** 保存したか元に戻したときに添えられた番号。控えを消さなかったときも、ここまでのものがあとから届いたら残さない */
+  private readonly passed = new Map<string, number>();
 
   constructor(shelf: Shelf, limit = MAX_TOTAL) {
     this.shelf = shelf;
@@ -275,6 +277,7 @@ export class Unsaved {
   settle(id: string, edit: string, count: number, model?: Model): Promise<void> {
     const name = nameOf(id, edit);
     return this.inTurn(async () => {
+      this.passed.set(name, Math.max(count, this.passed.get(name) ?? 0));
       const last = this.done.get(name);
       if (last !== undefined && last > count) return;
       if (last === undefined && model && !(await this.isSame(name, model))) return;
@@ -295,8 +298,8 @@ export class Unsaved {
   put(id: string, edit: string, place: string, model: Model, count: number, base?: Base): Promise<void> {
     const name = nameOf(id, edit);
     return this.inTurn(async () => {
-      // 画面があきらめたあとで届いたもの
-      if (count <= (this.done.get(name) ?? 0)) return;
+      // 画面があきらめたあとか、その内容まで保存したあとで届いたもの
+      if (count <= Math.max(this.done.get(name) ?? 0, this.passed.get(name) ?? 0)) return;
       if (base) {
         this.bases.delete(name);
         this.bases.set(

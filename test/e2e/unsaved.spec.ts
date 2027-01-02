@@ -666,6 +666,12 @@ test("このブラウザの編集だと分かるときは、ほかで編集中�
   await page.reload();
   await expect(asking(page)).toContainText("残っている編集 受注");
   await expect(asking(page)).not.toContainText(maybe);
+  // 戻してから、編集せずに読み直したとき
+  await button(asking(page), "編集を戻す").click();
+  await expect(asking(page)).toBeHidden();
+  await page.reload();
+  await expect(asking(page)).toContainText("残っている編集 受注");
+  await expect(asking(page)).not.toContainText(maybe);
   // 戻して編集を続けたあとで、画面が落ちたとき
   await button(asking(page), "編集を戻す").click();
   await relabelIn(page, "発注");
@@ -679,6 +685,7 @@ test("このブラウザの編集だと分かるときは、ほかで編集中�
   const kept = await next.evaluate(() => ({ ...localStorage }));
   expect(Object.keys(kept)).toEqual(["kasasagi.edits"]);
   expect(JSON.parse(kept["kasasagi.edits"] as string)).toEqual([
+    expect.stringMatching(/^[0-9a-f-]{36}$/),
     expect.stringMatching(/^[0-9a-f-]{36}$/),
     expect.stringMatching(/^[0-9a-f-]{36}$/),
   ]);

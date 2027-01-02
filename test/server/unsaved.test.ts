@@ -105,6 +105,26 @@ describe.each([
     expect(await unsaved.list(ID)).toEqual([]);
   });
 
+  test("初めて送った控えが、その先の内容の保存よりあとに届いても、残さない", async () => {
+    const unsaved = new Unsaved(shelf());
+    await unsaved.settle(ID, ONE, 1, named("二"));
+    await unsaved.put(ID, ONE, "/x", named("一"), 1, base);
+    expect(await unsaved.list(ID)).toEqual([]);
+    await unsaved.put(ID, ONE, "/x", named("三"), 2, base);
+    expect(await read(unsaved)).toBe("三");
+  });
+
+  test("起動し直したあとの保存では、内容の違う控えを残し、遅れて届いた古いものだけを断る", async () => {
+    const kept = shelf();
+    await new Unsaved(kept).put(ID, ONE, "/x", named("三"), 3, base);
+    const again = new Unsaved(kept);
+    await again.settle(ID, ONE, 2, named("二"));
+    await again.put(ID, ONE, "/x", named("一"), 1, base);
+    expect(await read(again)).toBe("三");
+    await again.settle(ID, ONE, 2, named("二"));
+    expect(await read(again)).toBe("三");
+  });
+
   test("もとの内容を知らなければ、送り直しを求める。前のものは残る", async () => {
     const kept = shelf();
     await new Unsaved(kept).put(ID, ONE, "/x", named("一"), 1, base);
