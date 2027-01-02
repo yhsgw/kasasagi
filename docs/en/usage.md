@@ -405,7 +405,7 @@ The record changes as follows:
 | What you do | What happens to the record |
 |---|---|
 | Import again and save | It is replaced by the new list. Definitions that haven't changed stay marked as handled |
-| Undo the import after saving, and save again | It goes back to the list from before the import. If there was no record then, it is deleted |
+| Undo the import after saving, and save again | It goes back to the list from before the import. If there was no record then, the list becomes empty |
 | Rename a table or view on the screen and save | It follows the new name |
 | [Save under another name](#saving-under-another-name), or save and open a [draft for another database](#drafts-for-another-database) | It is copied next to the new model. A downloaded draft doesn't include it |
 | Move or rename the file | It doesn't follow. **Move or rename the record next to it in the same way** |

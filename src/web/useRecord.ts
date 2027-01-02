@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { describeUnread, isUnread, type NotImported } from "../core/not-imported.ts";
 import { message, type Text } from "../i18n/message.ts";
 import { ApiError, loadRecord, putRecord, type RecordFile } from "./api.ts";
-import { changeFor, recordAfter } from "./record-change.ts";
+import { changeFor, recordAfter, recordRead } from "./record-change.ts";
 import { reasonOf } from "./text.tsx";
 import type { Doc } from "./useDocument.ts";
 
@@ -41,28 +41,38 @@ export function useRecord(doc: Doc, enabled = true): RecordState {
   const [busy, setBusy] = useState(false);
   /** 最後に頼んだもの。遅れて届いた前の答えは使わない */
   const asked = useRef(0);
+  const latest = useRef(doc);
+  latest.current = doc;
+  /** version は、頼んだときの、モデルの版 */
+  const settle = useCallback((found: RecordFile, version: string | null) => {
+    // 版が変わっていれば、すぐに読み直す
+    if (latest.current.revision === version) recordRead(latest.current.saved, found.found);
+    setFile(found);
+    setFailed(undefined);
+    setLoadedFor(version);
+  }, []);
 
   const load = useCallback(async () => {
     const mine = ++asked.current;
+    const version = latest.current.revision;
     try {
       const found = await loadRecord(target);
-      if (mine !== asked.current) return;
-      setFile(found);
-      setFailed(undefined);
-      setLoadedFor(revision);
+      if (mine === asked.current) settle(found, version);
     } catch (e) {
       if (mine !== asked.current) return;
       setFile(undefined);
       setFailed(reasonOf(e));
-      setLoadedFor(revision);
+      setLoadedFor(version);
     }
-  }, [target, revision]);
-  // 保存すると、記録も変わることがあるので、版が変わるたびに読み直す
+  }, [target, settle]);
+  // 保存すると、記録も変わることがある
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 保存したときに読み直すため
   useEffect(() => {
     if (enabled) void load();
-  }, [enabled, load]);
+  }, [enabled, load, revision]);
 
-  const pendingChange = useMemo(() => changeFor(saved, present), [saved, present]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 記録を読むと、覚えている一覧も変わる
+  const pendingChange = useMemo(() => changeFor(saved, present), [saved, present, file]);
   const after = useMemo(() => recordAfter(file?.found, pendingChange), [file, pendingChange]);
   const unread =
     failed !== undefined
@@ -77,12 +87,7 @@ export function useRecord(doc: Doc, enabled = true): RecordState {
     const mine = ++asked.current;
     try {
       const next = await putRecord(target, file.revision, wanted);
-      if (mine === asked.current) {
-        setFile(next);
-        setFailed(undefined);
-        // 保存した直後で、読み直しの答えを待たずに書き換えたとき
-        setLoadedFor(revision);
-      }
+      if (mine === asked.current) settle(next, revision);
       setProblem(undefined);
       return true;
     } catch (e) {

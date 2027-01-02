@@ -282,6 +282,42 @@ test("取り込めなかった定義だけが変わった取り込みは、ほ�
   expect((await record(workspace)).notImported[0].details).toEqual(["CHECK (n > 7)"]);
 });
 
+test("元に戻すとやり直すで、読めなかった記録と、あとから作った記録を失わない", async ({
+  workspace,
+  page,
+}) => {
+  await start(page, workspace);
+  const good = await readFile(beside(workspace), "utf8");
+  await writeFile(beside(workspace), `<<<<<<< HEAD\n${good}`);
+  await importSql(page, workspace, SQL.replace("n > 0", "n > 7"));
+  await close(page);
+  await button(page, "保存").click();
+  await expect(
+    page.getByText("モデルは保存しました。取り込めなかったものの記録は、読めないので"),
+  ).toBeVisible();
+  await writeFile(beside(workspace), good);
+  await button(page, "元に戻す").click();
+  await button(page, "保存").click();
+  await expect(status(page)).toHaveText("保存済み");
+  expect(await readFile(beside(workspace), "utf8")).toBe(good);
+
+  await rm(beside(workspace));
+  await importSql(page, workspace);
+  await close(page);
+  await workspace.save();
+  await button(page, "元に戻す").click();
+  await workspace.save();
+  expect(await names(workspace)).toEqual([]);
+  await compareWith(page, workspace, SQL);
+  await button(page, "記録を今の DB に合わせる").click();
+  await expect(page.getByText(`${FILE} を今の DB に合わせました`)).toBeVisible();
+  for (const name of ["やり直す", "元に戻す"]) {
+    await button(page, name).click();
+    await workspace.save();
+    expect(await names(workspace)).toEqual(["a.n@a", "b.m@b"]);
+  }
+});
+
 test("保存の直後に記録を作っても、そのあと取り入れられる", async ({ workspace, page }) => {
   const loading = await interceptLater(page, "GET", /\/not-imported$/);
   await start(page, workspace);

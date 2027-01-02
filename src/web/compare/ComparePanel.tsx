@@ -6,7 +6,7 @@ import { type Mark, marksOf, ownerOf } from "../../core/compare/listing.ts";
 import { describeTarget } from "../../core/compare/report.ts";
 import { visible } from "../../core/compare/safe-text.ts";
 import type { Model } from "../../core/model.ts";
-import { isUnread } from "../../core/not-imported.ts";
+import { UNREAD } from "../../core/not-imported.ts";
 import { isFromDatabase } from "../../core/not-imported-fit.ts";
 import { type Message, message as say, type Text, TextError } from "../../i18n/message.ts";
 import { recordAdoption } from "../record-change.ts";
@@ -186,8 +186,7 @@ export function ComparePanel(props: {
                   props.onAdopt(name, done, change, (step) => {
                     const { tables, owners } = ownersAfter(adopted);
                     // 保存していない改名は recordAdoption が当てるので、ファイルのとおりのものを渡す
-                    const file = record.file?.found;
-                    const found = file && !isUnread(file) ? file : undefined;
+                    const found = record.file ? record.file.found : UNREAD;
                     recordAdoption({ ...step, found }, other, tables, owners);
                   })
                 }

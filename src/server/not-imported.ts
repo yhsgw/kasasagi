@@ -48,12 +48,10 @@ const Setting = z.strictObject({
   known: z.array(z.string()),
   items: Items,
 });
-/** 記録を消せるのは、モデルの保存と一緒のときだけ */
-const Undoable = Setting.extend({ none: z.literal(true).optional() });
 /** モデルの保存に添えるもの。fresh は、別名で保存するとき。前からある記録には混ぜない */
 export const SaveChange = z.strictObject({
   renamed: z.array(z.tuple([z.string(), z.string()])),
-  set: Undoable.optional(),
+  set: Setting.optional(),
   fresh: z.boolean().default(false),
 });
 export type SaveChange = z.infer<typeof SaveChange>;
@@ -116,7 +114,7 @@ interface Written {
   /** 前の内容に戻す */
   revert(): Promise<void>;
 }
-/** 変更を当てて、書くか消す。変えるものがなければ undefined。読めない記録には触らず、unread を返す */
+/** 変更を当てて書く。書くものがなければ undefined。読めない記録には触らず、unread を返す */
 async function writeChange(
   store: () => Promise<ModelStore>,
   change: SaveChange,
@@ -132,17 +130,16 @@ async function writeChange(
       throw new RecordError(message("server.notImportedTaken", { file: record.fileName }));
     if (!record || !before || (before.found && isUnread(before.found))) return "unread";
     const next = applyChange(before.found as NotImported | undefined, change as RecordChange);
-    if (!next && before.revision === null) return undefined;
-    const text = next && serializeNotImported(next);
+    if (!next) return undefined;
+    const text = serializeNotImported(next);
     if (before.found && text === serializeNotImported(before.found as NotImported)) return undefined;
     try {
+      const revision = await record.write(text, before.revision);
       const { text: old } = before;
-      if (text === undefined) await record.remove(before.revision as string);
-      const revision = text === undefined ? null : await record.write(text, before.revision);
       return {
         revert: async () => {
-          if (old !== undefined) await record.write(old, revision);
-          else if (revision !== null) await record.remove(revision);
+          if (old === undefined) await record.remove(revision);
+          else await record.write(old, revision);
         },
       };
     } catch (e) {

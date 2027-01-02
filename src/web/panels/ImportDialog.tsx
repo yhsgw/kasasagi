@@ -3,7 +3,7 @@ import { visible } from "../../core/compare/safe-text.ts";
 import { dialectOf } from "../../core/dialects/index.ts";
 import { detailText, NOTE_NAMES, targetText } from "../../core/dialects/note-text.ts";
 import type { Model } from "../../core/model.ts";
-import { itemsFrom, type NotImported } from "../../core/not-imported.ts";
+import { itemsFrom, type NotImported, type Unread } from "../../core/not-imported.ts";
 import { message, type Text } from "../../i18n/message.ts";
 import { type Imported, importFiles, importModel } from "../api.ts";
 import { useIsOpen } from "../seen.ts";
@@ -17,9 +17,9 @@ type Run = (load: () => Promise<Imported>) => Promise<void>;
 export function ImportDialog(props: {
   model: Model;
   /** 取り込んだモデルで、今の図を置き換える */
-  onImported(found: Imported, record: NotImported | undefined): void;
-  /** 取り込めなかった定義の、今の記録。読めなければ undefined */
-  loadRecord(): Promise<NotImported | undefined>;
+  onImported(found: Imported, record: NotImported | Unread | undefined): void;
+  /** 取り込めなかった定義の、今の記録。なければ undefined */
+  loadRecord(): Promise<NotImported | Unread | undefined>;
   /** 保存したときに、その記録を書くファイル */
   recordFile: string;
   /** 置き換えずに、比べて取り入れる */

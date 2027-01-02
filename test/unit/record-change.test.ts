@@ -10,6 +10,7 @@ import {
   itemsFrom,
   type NotImported,
   type NotImportedItem,
+  UNREAD,
 } from "../../src/core/not-imported.ts";
 import { fitTo } from "../../src/core/not-imported-fit.ts";
 import {
@@ -17,6 +18,7 @@ import {
   keepRecord,
   recordAdoption,
   recordImport,
+  recordRead,
   restoreRecord,
 } from "../../src/web/record-change.ts";
 
@@ -38,6 +40,8 @@ class Session {
   saved: Model;
   present: Model;
   file: NotImported | undefined;
+  /** ファイルが壊れている */
+  isBroken = false;
   private readonly past: Model[] = [];
   constructor(model: Model, file?: NotImported) {
     this.saved = this.present = startLineage(model);
@@ -51,8 +55,18 @@ class Session {
   }
   edit = (change: (m: Model) => Model) => this.go(follow(this.present, change));
   rename = (from: string, to: string) => this.edit((m) => renameTable(m, from, to));
+  redo(next: Model): this {
+    this.past.push(this.present);
+    this.present = next;
+    return this;
+  }
+  /** 記録を読んだか、書き換えた */
+  read(): this {
+    recordRead(this.saved, this.file);
+    return this;
+  }
   get step() {
-    return { saved: this.saved, present: this.present, found: this.file };
+    return { saved: this.saved, present: this.present, found: this.isBroken ? UNREAD : this.file };
   }
   import(model: Model, ...skipped: Skipped[]): this {
     const next = follow(this.present, () => model);
@@ -72,7 +86,7 @@ class Session {
     return changeFor(this.saved, this.present);
   }
   save(): this {
-    if (this.change) this.file = applyChange(this.file, this.change);
+    if (this.change && !this.isBroken) this.file = applyChange(this.file, this.change);
     this.saved = this.present;
     return this;
   }
@@ -98,9 +112,9 @@ describe("取り込み", () => {
     expect(s.items).toEqual(["a.x@a", "b.y@b"]);
     expect(s.undo().save().items).toEqual(["a.z@a+"]);
   });
-  test("記録がなかったなら、記録のないところに戻る", () => {
+  test("記録がなかったなら、空の一覧になる", () => {
     const s = new Session(modelOf("a")).import(modelOf("a"), A).save().undo().save();
-    expect(s.file).toBeUndefined();
+    expect(s.items).toEqual([]);
   });
   test("取り込んだあとの編集と改名に付いていく", () => {
     const s = new Session(modelOf("a")).import(modelOf("a", "b"), A, B);
@@ -127,6 +141,29 @@ describe("取り込み", () => {
     s.import(modelOf("a"), C).save();
     expect(s.items).toEqual(["a.z@a"]);
     expect(s.undo().save().items).toEqual(["a.x@a+"]);
+  });
+  test("付けた印と作った記録は、元に戻すとやり直すをはさんでも残る", () => {
+    const s = new Session(modelOf("a", "b")).import(modelOf("a", "b"), A).save();
+    for (const item of s.file?.notImported ?? []) item.handled = true;
+    const imported = s.read().present;
+    expect(s.undo().save().items).toEqual([]);
+    expect(s.redo(imported).save().items).toEqual(["a.x@a+"]);
+    expect(s.undo().save().items).toEqual([]);
+    // 比べて、記録を作る。印は、あとから作ったもののとおり
+    s.file = recordOf(s.saved, A, B);
+    expect(s.read().redo(imported).save().items).toEqual(["a.x@a"]);
+    expect(s.undo().save().items).toEqual(["a.x@a", "b.y@b"]);
+  });
+  test("記録を読めないまま取り込んだあと、直してから元に戻しても、直した記録に触らない", () => {
+    for (const skipped of [[C], []]) {
+      const s = new Session(modelOf("a"), recordOf(modelOf("a"), A));
+      s.isBroken = true;
+      s.import(modelOf("a"), ...skipped);
+      // 記録を変えようとしたことを、保存したときに知らせる
+      expect(s.change?.set).toBeDefined();
+      s.save().isBroken = false;
+      expect(s.undo().save().items).toEqual(["a.x@a"]);
+    }
   });
   test("同じ一覧なら、変えるものはない", () => {
     const s = new Session(modelOf("a"), recordOf(modelOf("a"), A)).import(modelOf("a"), A);
@@ -179,10 +216,9 @@ describe("比べて取り入れる", () => {
   test("記録がなかったときの取り込みを元に戻したあとも、作らない。保存をはさんでも同じ", () => {
     const other = otherOf(modelOf("a", "b"), [A, B]);
     const start = () => new Session(modelOf("a", "b")).import(modelOf("a", "b"), A, B).save().undo();
-    for (const s of [start(), start().save()]) {
-      s.adopt(other, ["a"]).save();
-      expect(s.file).toBeUndefined();
-    }
+    expect(start().adopt(other, ["a"]).save().items).toEqual([]);
+    expect(start().save().read().adopt(other, ["a"]).change).toBeUndefined();
+    expect(start().save().adopt(other, ["a"]).change).toBeUndefined();
   });
   test("改名を保存しないまま取り入れても、ほかのテーブルのものは変えない", () => {
     const s = new Session(modelOf("a", "b"), found()).rename("a", "t").rename("b", "a");

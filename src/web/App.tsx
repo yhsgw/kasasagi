@@ -16,7 +16,7 @@ import {
 import type { Detail, NameMode } from "../core/geometry.ts";
 import { align, arrange, placeAdded, placeNew } from "../core/layout.ts";
 import { type Item, itemsOf, type Model, own, type Position, relationKey } from "../core/model.ts";
-import { isUnread, notImportedPathOf } from "../core/not-imported.ts";
+import { notImportedPathOf, UNREAD } from "../core/not-imported.ts";
 import type { Remaining } from "../core/outside.ts";
 import { type Message, message, sentences, type Text } from "../i18n/message.ts";
 import { loadRecord } from "./api.ts";
@@ -918,8 +918,9 @@ export function App({ id }: { id: string }) {
             );
           }}
           loadRecord={async () => {
-            const { found } = await loadRecord(doc).catch(() => ({ found: undefined }));
-            return found && !isUnread(found) ? found : undefined;
+            // 読めないときは、なかったことにせず、前の一覧が分からないものとする
+            const { found } = await loadRecord(doc).catch(() => ({ found: UNREAD }));
+            return found;
           }}
           recordFile={notImportedPathOf(doc.fileName)}
           onCompare={(initial) => setPopup({ type: "compare", initial })}
