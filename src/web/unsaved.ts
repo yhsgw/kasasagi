@@ -3,12 +3,13 @@
 import { message, type Text } from "../i18n/message.ts";
 import {
   ApiError,
-  dropUnsaved,
   keepUnsaved,
   type Leftover,
   type LeftoverOf,
   listUnsaved,
   loadLeftovers,
+  type Progress,
+  settleUnsaved,
   type Target,
   takeUnsaved,
 } from "./api.ts";
@@ -42,6 +43,33 @@ async function isLeft({ edit }: Leftover, wait: number): Promise<boolean> {
   }
 }
 
+/** このブラウザで使った編集の番号。新しい順 */
+const OURS = "kasasagi.edits";
+const MAX_OURS = 50;
+function ours(): string[] {
+  try {
+    const found: unknown = JSON.parse(localStorage.getItem(OURS) ?? "[]");
+    return Array.isArray(found) ? found.filter((e) => typeof e === "string") : [];
+  } catch {
+    return [];
+  }
+}
+/** ほかのタブと同時に書いて消えても、次に送るときにまた入れる */
+function remember(edit: string): void {
+  const before = ours();
+  if (before.includes(edit)) return;
+  try {
+    localStorage.setItem(OURS, JSON.stringify([edit, ...before].slice(0, MAX_OURS)));
+  } catch {
+    // 覚えられなければ、ほかのブラウザのものかもしれないと伝える
+  }
+}
+/** このブラウザの編集で、ロックも外れているなら、もう編集していない */
+function settle<T extends Leftover>(left: readonly T[]): T[] {
+  const known = navigator.locks ? ours() : [];
+  return left.map((e) => (known.includes(e.edit) ? { ...e, recent: false } : e));
+}
+
 export interface Found {
   enabled: boolean;
   /** 尋ねてよいもの。新しい順 */
@@ -60,13 +88,13 @@ export async function findLeftAnywhere(): Promise<LeftoverOf[]> {
 export async function findLeft(target: Target): Promise<Found> {
   const { enabled, edits } = await listUnsaved(target);
   const free = await Promise.all(edits.map((e) => isLeft(e, 0)));
-  return { enabled, left: edits.filter((_, i) => free[i]), held: edits.filter((_, i) => !free[i]) };
+  return { enabled, left: settle(edits.filter((_, i) => free[i])), held: edits.filter((_, i) => !free[i]) };
 }
 
 /** 閉じるところだったタブの編集だけを、待って返す */
 export async function waitLeft(held: readonly Leftover[]): Promise<Leftover[]> {
   const free = await Promise.all(held.map((e) => isLeft(e, CLOSING)));
-  return held.filter((_, i) => free[i]);
+  return settle(held.filter((_, i) => free[i]));
 }
 
 /** 残せない理由。決まった種類だけを伝える */
@@ -81,7 +109,9 @@ const isHidden = () => document.visibilityState === "hidden";
 /** 画面の編集を見て、時期を決めて送る。1 つずつ送り、重ねない */
 export class Keeper {
   /** この画面の編集の番号。タブを複製しても写らないよう、保存領域には置かない */
-  edit = crypto.randomUUID() as string;
+  private edit = crypto.randomUUID() as string;
+  /** 控えを送るたびに 1 つ進める */
+  private count = 0;
   /** 残っていた編集に付けようとした番号。答えが届かなくても、もう一度同じ番号で頼めるように覚えておく */
   private readonly taking = new Map<string, string>();
   private doc: Doc | undefined;
@@ -105,6 +135,11 @@ export class Keeper {
   constructor(tell: (problem: Text | undefined) => void) {
     this.tell = tell;
     void hold(this.edit);
+  }
+
+  /** 今の内容を保存するときに添える。ここまでに送った控えは、今の内容より新しくない */
+  get progress(): Progress {
+    return { edit: this.edit, count: this.count };
   }
 
   /** サーバーが残すかどうかが分かるまでは、送らない */
@@ -170,7 +205,7 @@ export class Keeper {
     if (content === saved) {
       if (!this.kept) return;
       // 消せなければ、次に開いたときに、利用者が選ぶ
-      await dropUnsaved(this.kept, this.edit).then(
+      await settleUnsaved(this.kept, this.progress).then(
         () => this.forget(),
         () => undefined,
       );
@@ -181,11 +216,14 @@ export class Keeper {
     const target = { id: doc.id, place: doc.place };
     const base = { revision, model: saved };
     this.kept = target;
+    remember(this.edit);
+    this.count++;
+    const { progress } = this;
     try {
-      await keepUnsaved(target, this.edit, content, isBaseKept ? undefined : base, isHidden).catch((e) => {
+      await keepUnsaved(target, progress, content, isBaseKept ? undefined : base, isHidden).catch((e) => {
         // サーバーが起動し直されて、もとを忘れている
         if (isBaseKept && e instanceof ApiError && e.code === "base")
-          return keepUnsaved(target, this.edit, content, base, isHidden);
+          return keepUnsaved(target, progress, content, base, isHidden);
         throw e;
       });
       this.last = { revision, saved, content };
@@ -201,13 +239,17 @@ export class Keeper {
     this.last = { revision: null, saved: undefined as never, content: undefined };
   }
 
-  /** 残っていた編集を、この画面のものにする。doc は、これから図に出すもの。次に編集するまで、送り直さない */
-  async take(edit: string, version: string, doc: Doc): Promise<void> {
+  /**
+   * 残っていた編集を、この画面のものにする。doc は、これから図に出すもの。次に編集するまで、送り直さない。
+   * 待つ間に isStill が false になったら、残っている編集のままにして、false を返す
+   */
+  async take(edit: string, version: string, doc: Doc, isStill: () => boolean): Promise<boolean> {
     await this.running;
     const target = { id: doc.id, place: doc.place };
     // 今の番号を付けると、替わったのに答えだけが届かなかったときに、次の編集がそれを上書きする
     const as = this.taking.get(edit) ?? crypto.randomUUID();
     this.taking.set(edit, as);
+    remember(as);
     const release = await hold(as);
     try {
       await takeUnsaved(target, edit, as, version);
@@ -215,8 +257,13 @@ export class Keeper {
       release();
       throw e;
     }
+    if (!isStill()) {
+      release();
+      return false;
+    }
     this.edit = as;
     this.kept = target;
     this.last = { revision: doc.revision, saved: doc.saved, content: doc.history.present };
+    return true;
   }
 }

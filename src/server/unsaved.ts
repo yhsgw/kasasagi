@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { lstat, mkdir, opendir, realpath, rename, rm, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import * as z from "zod";
-import { ModelFileError, readModelFile } from "../core/file.ts";
+import { ModelFileError, readModelFile, serializeModel } from "../core/file.ts";
 import { FORMAT_VERSION, type Model } from "../core/model.ts";
 import { message, TextError } from "../i18n/message.ts";
 import { inFolder } from "./folder.ts";
@@ -228,8 +228,13 @@ export class Unsaved {
 
   /** 場所がリンクに替わり、番号が変わったモデルの控え。今の番号での名前から、前の番号での名前を引く */
   private moved = new Map<string, string[]>();
-  /** 控えごとの、届いた数 */
-  private readonly arrivals = new Map<string, number>();
+  /**
+   * 控えごとの、片付いた番号。画面は、控えを送るたびに番号を 1 つ進める。この番号までのものは、残したか、もう要らない。
+   * 届く順は、遅れた要求があると入れ替わるので、新しさは番号だけで決める
+   */
+  private readonly done = new Map<string, number>();
+  /** 保存したか元に戻したときに添えられた番号。控えを消さなかったときも、ここまでのものがあとから届いたら残さない */
+  private readonly passed = new Map<string, number>();
 
   constructor(shelf: Shelf, limit = MAX_TOTAL) {
     this.shelf = shelf;
@@ -265,29 +270,36 @@ export class Unsaved {
     }
   }
 
-  /** 控えが届き始めたときに呼ぶ */
-  arrived(id: string, edit: string): void {
-    const name = nameOf(id, edit);
-    this.arrivals.set(name, (this.arrivals.get(name) ?? 0) + 1);
-  }
-
   /**
-   * 保存が届いたときに呼び、書き終えてから、答えの関数で控えを消す。
-   * 保存している間に届いた控えは、保存したものより新しい編集なので、消さない
+   * 番号が count までの控えを消す。画面が、その内容まで保存したか、元に戻したときに呼ぶ。あとの編集の控えは消さない。
+   * 起動し直すと番号は分からなくなるので、そのときは、保存した内容 model と同じものだけを消す
    */
-  saving(id: string): (edit: string) => Promise<void> {
-    const before = new Map([...this.arrivals].filter(([name]) => name.startsWith(`${id}.`)));
-    return (edit) => {
-      const name = nameOf(id, edit);
-      if (this.arrivals.get(name) !== before.get(name)) return Promise.resolve();
-      return this.remove(id, edit).catch(() => undefined);
-    };
-  }
-
-  /** base は、前に送ったものと同じなら省ける。place は、画面に出している場所 */
-  put(id: string, edit: string, place: string, model: Model, base?: Base): Promise<void> {
+  settle(id: string, edit: string, count: number, model?: Model): Promise<void> {
     const name = nameOf(id, edit);
     return this.inTurn(async () => {
+      this.passed.set(name, Math.max(count, this.passed.get(name) ?? 0));
+      const last = this.done.get(name);
+      if (last !== undefined && last > count) return;
+      if (last === undefined && model && !(await this.isSame(name, model))) return;
+      await this.shelf.remove(name);
+      this.bases.delete(name);
+      // 消せなかったときは、次の機会にもう一度消せるよう、覚えない
+      this.done.set(name, count);
+    });
+  }
+
+  private async isSame(name: string, model: Model): Promise<boolean> {
+    const content = await this.shelf.read(name);
+    const kept = content && parse(content);
+    return !!kept && !("problem" in kept) && serializeModel(kept.model) === serializeModel(model);
+  }
+
+  /** count は、画面の付けた番号。base は、前に送ったものと同じなら省ける。place は、画面に出している場所 */
+  put(id: string, edit: string, place: string, model: Model, count: number, base?: Base): Promise<void> {
+    const name = nameOf(id, edit);
+    return this.inTurn(async () => {
+      // 画面があきらめたあとか、その内容まで保存したあとで届いたもの
+      if (count <= Math.max(this.done.get(name) ?? 0, this.passed.get(name) ?? 0)) return;
       if (base) {
         this.bases.delete(name);
         this.bases.set(
@@ -308,6 +320,7 @@ export class Unsaved {
         );
       }
       await this.shelf.write(name, text);
+      this.done.set(name, count);
     });
   }
 
@@ -374,15 +387,17 @@ export class Unsaved {
     const to = nameOf(id, as);
     return this.inTurn(async () => {
       const from = await this.seen([...this.namesOf(id, edit), to], version);
-      if (from !== to) await this.shelf.rename(from, to);
+      if (from === to) return;
+      await this.shelf.rename(from, to);
+      // この画面がこれから送るものは、どれもこれより新しい
+      this.done.set(to, 0);
     });
   }
 
-  /** version を渡すと、見せた版のものだけを消す。渡さなければ、今の番号のものだけを消す */
-  remove(id: string, edit: string, version?: string): Promise<void> {
+  /** 見せた版のものだけを消す */
+  remove(id: string, edit: string, version: string): Promise<void> {
     return this.inTurn(async () => {
-      const name =
-        version === undefined ? nameOf(id, edit) : await this.seen(this.namesOf(id, edit), version);
+      const name = await this.seen(this.namesOf(id, edit), version);
       await this.shelf.remove(name);
       this.bases.delete(name);
     });
@@ -395,7 +410,8 @@ export class Unsaved {
         if (now - time <= KEPT_FOR) continue;
         // 新しい版が残したものの扱いは、その版が決める
         const content = NAME.test(name) ? await this.shelf.read(name) : undefined;
-        if (content && isNewer(jsonIn(content), 1)) continue;
+        const kept = content && parse(content);
+        if (kept && "problem" in kept && kept.problem === "newer") continue;
         await this.shelf.remove(name);
       }
     }).catch(() => undefined);
