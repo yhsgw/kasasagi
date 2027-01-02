@@ -18,7 +18,7 @@ import {
   keepRecord,
   recordAdoption,
   recordImport,
-  recordRead,
+  recordWritten,
   restoreRecord,
 } from "../../src/web/record-change.ts";
 
@@ -60,9 +60,10 @@ class Session {
     this.present = next;
     return this;
   }
-  /** 記録を読んだか、書き換えた */
-  read(): this {
-    recordRead(this.saved, this.file);
+  /** 画面から記録を書き換えた */
+  write(...items: NotImportedItem[]): this {
+    this.file = { formatVersion: 1, database: this.saved.database, notImported: items };
+    recordWritten(this.saved, this.file);
     return this;
   }
   get step() {
@@ -144,15 +145,45 @@ describe("取り込み", () => {
   });
   test("付けた印と作った記録は、元に戻すとやり直すをはさんでも残る", () => {
     const s = new Session(modelOf("a", "b")).import(modelOf("a", "b"), A).save();
-    for (const item of s.file?.notImported ?? []) item.handled = true;
-    const imported = s.read().present;
+    const [item] = (s.file as NotImported).notImported as [NotImportedItem];
+    const imported = s.write({ ...item, handled: true }).present;
     expect(s.undo().save().items).toEqual([]);
     expect(s.redo(imported).save().items).toEqual(["a.x@a+"]);
     expect(s.undo().save().items).toEqual([]);
     // 比べて、記録を作る。印は、あとから作ったもののとおり
-    s.file = recordOf(s.saved, A, B);
-    expect(s.read().redo(imported).save().items).toEqual(["a.x@a"]);
+    s.write(...itemsFrom(s.saved, [A, B]));
+    expect(s.redo(imported).save().items).toEqual(["a.x@a", "b.y@b"]);
     expect(s.undo().save().items).toEqual(["a.x@a", "b.y@b"]);
+  });
+  test("取り込みのあとで足されたものは、画面からでも、ほかでも、元に戻しても残る", () => {
+    const later = {
+      ...(itemsFrom(modelOf("t"), [check("t", "later")])[0] as NotImportedItem),
+      handled: true,
+    };
+    const start = () =>
+      new Session(modelOf("a"), recordOf(modelOf("a"), A)).import(modelOf("a"), C).rename("a", "t").save();
+    const all = (s: Session) => [...(s.file?.notImported ?? []), later as NotImportedItem];
+    const ours = start();
+    ours.write(...all(ours));
+    const others = start();
+    others.file = { formatVersion: 1, database: "postgresql", notImported: all(others) };
+    // 次の取り込みのときに、画面が初めて知る
+    const known = start();
+    known.file = { formatVersion: 1, database: "postgresql", notImported: all(known) };
+    known.import(modelOf("t"), check("t", "k")).save().undo();
+    for (const s of [ours, others, known]) {
+      expect(s.undo().undo().save().items).toEqual(["a.x@a", "t.later@a+"]);
+    }
+  });
+  test("記録がなくなっている間に取り込んでも、覚えている一覧は捨てない", () => {
+    const s = new Session(modelOf("a")).import(modelOf("a"), A).save();
+    s.file = undefined;
+    expect(s.import(modelOf("a"), C).save().undo().save().items).toEqual(["a.x@a"]);
+  });
+  test("記録がなくなっていれば、同じ内容の取り込みでも書き直す", () => {
+    const s = new Session(modelOf("a")).import(modelOf("a"), A).save();
+    s.file = undefined;
+    expect(s.import(modelOf("a"), A).save().items).toEqual(["a.x@a"]);
   });
   test("記録を読めないまま取り込んだあと、直してから元に戻しても、直した記録に触らない", () => {
     for (const skipped of [[C], []]) {
@@ -217,7 +248,7 @@ describe("比べて取り入れる", () => {
     const other = otherOf(modelOf("a", "b"), [A, B]);
     const start = () => new Session(modelOf("a", "b")).import(modelOf("a", "b"), A, B).save().undo();
     expect(start().adopt(other, ["a"]).save().items).toEqual([]);
-    expect(start().save().read().adopt(other, ["a"]).change).toBeUndefined();
+    expect(start().save().import(modelOf("a", "b")).save().adopt(other, ["a"]).change).toBeUndefined();
     expect(start().save().adopt(other, ["a"]).change).toBeUndefined();
   });
   test("改名を保存しないまま取り入れても、ほかのテーブルのものは変えない", () => {

@@ -26,13 +26,12 @@ interface State {
   items: readonly NotImportedItem[];
   /** 記録にあると分かっているもの。記録にこのほかのものがあれば、ほかで足されたもの */
   ids: readonly string[];
-  /**
-   * 一覧の出どころ。none は、記録がなかったとき。空の記録とは違い、抜けているものがないとは言えない。
-   * unread は、記録を読めなかったとき。前の一覧が分からないので、ここに戻っても、記録には触らない
-   */
-  from: "list" | "none" | "unread";
+  /** 記録を読めなかった。前の一覧が分からないので、ここに戻っても、記録には触らない */
+  isUnknown: boolean;
   /** 取り込む前の一覧 */
   before?: State;
+  /** 元に戻すとやり直すで行き来するもの。自分も入る */
+  family: State[];
 }
 const states = new WeakMap<Model, State>();
 
@@ -61,7 +60,7 @@ export function changeFor(saved: Model, present: Model): RecordChange | undefine
   const [known, here] = [states.get(saved), states.get(present)];
   const [have, want] = [known ?? stateOf(saved, here), here ?? stateOf(present, known)];
   if (!want || !have || want === have) return renamed.length > 0 ? { renamed } : undefined;
-  if (want.from === "unread") return renamed.length > 0 ? { renamed } : undefined;
+  if (want.isUnknown) return renamed.length > 0 ? { renamed } : undefined;
   const items = renameOwners(want.items, namesSince(present, want.at));
   return { renamed, set: { database: want.database, known: [...have.ids], items } };
 }
@@ -73,12 +72,22 @@ export const recordAfter = (
 ): NotImported | Unread | undefined =>
   !change || (found && isUnread(found)) ? found : applyChange(found, change);
 
+function newState(at: Model, list: Pick<NotImported, "database" | "notImported">, before?: State): State {
+  const { database, notImported: items } = list;
+  const family = before?.family ?? [];
+  const state: State = { at, database, items, ids: items.map((i) => i.id), isUnknown: false, family };
+  if (before) state.before = before;
+  family.push(state);
+  return state;
+}
+
 /** 控えから戻したモデルに、残っていた取り込みの分を付ける。present は、saved とは別のもの */
 export function restoreRecord(saved: Model, present: Model, set: RecordChange["set"]): void {
   if (!set) return;
   const { database, known, items } = set;
-  const before: State = { at: saved, database, items: [], ids: known, from: "list" };
-  states.set(present, { at: present, database, items, ids: items.map((i) => i.id), from: "list", before });
+  const before = newState(saved, { database, notImported: [] });
+  before.ids = known;
+  states.set(present, newState(present, { database, notImported: items }, before));
 }
 
 /** 取り込みか取り入れの前と後 */
@@ -90,33 +99,37 @@ export interface Step {
   found: NotImported | Unread | undefined;
 }
 
-/** 今の記録のとおりの一覧。known は、今まで覚えていたもの */
-function stateFrom(saved: Model, found: Step["found"], known: State | undefined): State {
-  const { notImported: items, database } =
-    found && !isUnread(found) ? found : { notImported: [], database: saved.database };
-  // 記録のなかったときに戻して保存すると、空の記録になる
-  const isNone = !found || (known?.from === "none" && items.length === 0);
-  const from = found && isUnread(found) ? "unread" : isNone ? "none" : "list";
-  return { at: saved, database, items, ids: items.map((i) => i.id), from };
+/** 保存したモデルの一覧を、今の記録のとおりにする。あとから足されたものは、どの時点に戻しても残す */
+function catchUp(state: State, saved: Model, found: NotImported): void {
+  const { database, notImported: items } = found;
+  const added = items.filter((i) => !state.ids.includes(i.id));
+  for (const other of state.family) {
+    const missing = other === state ? [] : added.filter((i) => !other.ids.includes(i.id));
+    if (missing.length === 0) continue;
+    other.items = [...other.items, ...renameOwners(missing, namesSince(other.at, saved))];
+    other.ids = [...other.ids, ...missing.map((i) => i.id)];
+  }
+  Object.assign(state, { at: saved, database, items, ids: items.map((i) => i.id), isUnknown: false });
 }
 
-/** 保存したモデルの記録を読んだか、書き換えた。元に戻すとやり直すで、付けた印や作った記録を失わないように覚える */
-export function recordRead(saved: Model, found: Step["found"]): void {
-  const known = states.get(saved);
-  if (known && !(found && isUnread(found))) Object.assign(known, stateFrom(saved, found, known));
+/** 画面から記録を書き換えた。付けた印と、作った記録を、元に戻すとやり直すで失わないようにする */
+export function recordWritten(saved: Model, found: Step["found"]): void {
+  const state = states.get(saved);
+  if (state && found && !isUnread(found)) catchUp(state, saved, found);
 }
 
 /** 取り込む前の一覧。まだ保存していない取り込みがなければ、今の記録に合わせておく */
 function begin({ saved, present, found }: Step): State {
   const [known, here] = [states.get(saved), states.get(present)];
   if (here && here !== known) return here;
-  const now = stateFrom(saved, found, here);
-  if (!here) {
-    states.set(saved, now);
-    states.set(present, now);
-    return now;
-  }
-  return Object.assign(here, now);
+  const list = found && !isUnread(found) ? found : undefined;
+  const now = here ?? newState(saved, list ?? { database: saved.database, notImported: [] });
+  // 記録がなくなっていても、覚えている一覧は捨てない
+  if (here && list) catchUp(here, saved, list);
+  now.isUnknown = found !== undefined && list === undefined;
+  states.set(saved, now);
+  states.set(present, now);
+  return now;
 }
 
 function end(step: Step, before: State, set: NonNullable<RecordChange["set"]>): void {
@@ -128,13 +141,13 @@ function end(step: Step, before: State, set: NonNullable<RecordChange["set"]>): 
     notImported: renameOwners(before.items, names),
   };
   const after = applyChange(then, { renamed: [], set }) as NotImported;
-  // 前の一覧が分からなければ、同じとは言えない
-  if (before.from !== "unread" && serializeNotImported(after) === serializeNotImported(then)) {
+  // 前の一覧が分からないか、記録のファイルがなくなっていれば、同じでも書く
+  const isThere = !before.isUnknown && (step.found !== undefined || before.items.length === 0);
+  if (isThere && serializeNotImported(after) === serializeNotImported(then)) {
     keepRecord(present, next);
     return;
   }
-  const { database, notImported: items } = after;
-  states.set(next, { at: next, database, items, ids: items.map((i) => i.id), from: "list", before });
+  states.set(next, newState(next, after, before));
 }
 
 /** すべてを置き換えて取り込んだ。next は、まだどこにも出していないもの */
@@ -146,7 +159,7 @@ export function recordImport(step: Step, skipped: readonly Skipped[]): void {
 
 /**
  * 比べて取り入れた。owners は、取り入れた違いのあるテーブルとビューの、取り入れたあとの名前。
- * 記録がなければ作らない。取り入れた分だけでは、ほかに抜けているものはないように見える
+ * 記録がないか空なら、足さない。取り入れた分だけでは、ほかに抜けているものはないように見える
  */
 export function recordAdoption(
   step: Step,
@@ -156,9 +169,10 @@ export function recordAdoption(
 ): void {
   if (!isFromDatabase(other)) return;
   const here = states.get(step.present);
-  const known = states.get(step.saved);
-  const isPending = here !== undefined && here !== known;
-  if ((isPending ? here : stateFrom(step.saved, step.found, known)).from !== "list") return;
+  const isPending = here !== undefined && here !== states.get(step.saved);
+  const { found } = step;
+  const list = isPending ? here.items : found && !isUnread(found) ? found.notImported : [];
+  if (list.length === 0) return;
   const before = begin(step);
   const items = renameOwners(before.items, namesSince(step.next, before.at));
   const now: NotImported = { formatVersion: 1, database: before.database, notImported: [...items] };

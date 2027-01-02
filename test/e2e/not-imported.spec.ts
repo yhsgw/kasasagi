@@ -302,6 +302,7 @@ test("元に戻すとやり直すで、読めなかった記録と、あとか�
   expect(await readFile(beside(workspace), "utf8")).toBe(good);
 
   await rm(beside(workspace));
+  await page.goto(await workspace.restart());
   await importSql(page, workspace);
   await close(page);
   await workspace.save();
@@ -316,6 +317,34 @@ test("元に戻すとやり直すで、読めなかった記録と、あとか�
     await workspace.save();
     expect(await names(workspace)).toEqual(["a.n@a", "b.m@b"]);
   }
+});
+
+test("保存の答えを待つ間に DDL を開いても、元に戻せば、前の一覧と印に戻る", async ({ workspace, page }) => {
+  const saving = await interceptLater(page, "PUT", /\/model$/);
+  await start(page, workspace);
+  await button(page, "DDL を作る").click();
+  await button(missing(page), "CHECK 制約 a.n を対応済みにする").click();
+  await expect(missing(page)).toContainText("(1 件)");
+  await close(page);
+  await importSql(page, workspace, SQL.replace("n > 0", "n > 7"));
+  await close(page);
+  const held = Promise.withResolvers<void>();
+  saving.start(async (route) => {
+    const response = await route.fetch();
+    await held.promise;
+    await route.fulfill({ response });
+  });
+  await button(page, "保存").click();
+  await expect.poll(async () => (await record(workspace)).notImported[0].details).toEqual(["CHECK (n > 7)"]);
+  await button(page, "DDL を作る").click();
+  await expect(ddl(page)).toHaveValue(/CHECK \(n > 7\)/);
+  held.resolve();
+  await expect(status(page)).toHaveText("保存済み");
+  await close(page);
+  await button(page, "元に戻す").click();
+  await workspace.save();
+  expect(await names(workspace)).toEqual(["a.n@a+", "b.m@b"]);
+  expect((await record(workspace)).notImported[0].details).toEqual(["CHECK (n > 0)"]);
 });
 
 test("保存の直後に記録を作っても、そのあと取り入れられる", async ({ workspace, page }) => {

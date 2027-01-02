@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { describeUnread, isUnread, type NotImported } from "../core/not-imported.ts";
 import { message, type Text } from "../i18n/message.ts";
 import { ApiError, loadRecord, putRecord, type RecordFile } from "./api.ts";
-import { changeFor, recordAfter, recordRead } from "./record-change.ts";
+import { changeFor, recordAfter, recordWritten } from "./record-change.ts";
 import { reasonOf } from "./text.tsx";
 import type { Doc } from "./useDocument.ts";
 
@@ -45,8 +45,6 @@ export function useRecord(doc: Doc, enabled = true): RecordState {
   latest.current = doc;
   /** version は、頼んだときの、モデルの版 */
   const settle = useCallback((found: RecordFile, version: string | null) => {
-    // 版が変わっていれば、すぐに読み直す
-    if (latest.current.revision === version) recordRead(latest.current.saved, found.found);
     setFile(found);
     setFailed(undefined);
     setLoadedFor(version);
@@ -71,7 +69,7 @@ export function useRecord(doc: Doc, enabled = true): RecordState {
     if (enabled) void load();
   }, [enabled, load, revision]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 記録を読むと、覚えている一覧も変わる
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 記録を書き換えると、覚えている一覧も変わる
   const pendingChange = useMemo(() => changeFor(saved, present), [saved, present, file]);
   const after = useMemo(() => recordAfter(file?.found, pendingChange), [file, pendingChange]);
   const unread =
@@ -87,7 +85,13 @@ export function useRecord(doc: Doc, enabled = true): RecordState {
     const mine = ++asked.current;
     try {
       const next = await putRecord(target, file.revision, wanted);
-      if (mine === asked.current) settle(next, revision);
+      if (mine === asked.current) {
+        settle(next, revision);
+        // 保存している間は、どちらの版のものかが分からない
+        const { saved, history } = latest.current;
+        if (latest.current.revision === revision && history.present === saved)
+          recordWritten(saved, next.found);
+      }
       setProblem(undefined);
       return true;
     } catch (e) {
