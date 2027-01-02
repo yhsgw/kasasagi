@@ -2,6 +2,7 @@
 import type { Other } from "../core/compare/evaluate.ts";
 import type { ConnectionForm, Skipped } from "../core/dialects/dialect.ts";
 import { receivedNotes } from "../core/dialects/note-text.ts";
+import type { NoteCode } from "../core/dialects/notes.ts";
 import type { FileIssue } from "../core/file.ts";
 import type { Database, Model } from "../core/model.ts";
 import {
@@ -404,6 +405,8 @@ export interface Imported {
   skipped: Skipped[];
   /** 権限が足りず、見えていないものがあるかもしれない */
   partial?: true;
+  /** partial でなくても、見えていないものがあるかもしれない種類。取り込めなかったものの記録にだけ使う */
+  unsure?: NoteCode[];
 }
 
 const checked = <T extends { skipped: readonly Skipped[] }>(found: T): T => ({

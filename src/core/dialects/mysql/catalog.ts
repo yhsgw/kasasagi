@@ -11,7 +11,7 @@ import {
   modelFromTables,
 } from "../definition.ts";
 import type { Skipped } from "../dialect.ts";
-import { compareNotes, type Detail, type Skip, skipInto } from "../notes.ts";
+import { compareNotes, type Detail, type NoteCode, type Skip, skipInto } from "../notes.ts";
 import { type DefinedView, withoutDatabase } from "../view-definition.ts";
 import { quoted } from "./ddl.ts";
 import { MYSQL, type Product } from "./product.ts";
@@ -90,6 +90,26 @@ const Definition = z.object({
 });
 export type Definition = z.infer<typeof Definition>;
 
+/** 見るのに、テーブルを読む権限とは別の権限が要るもの。足りなくてもエラーにならず、見えないだけになる */
+export interface Need {
+  codes: readonly NoteCode[];
+  /** どれか 1 つあれば、すべて見える */
+  privileges: readonly string[];
+  /** 全体に付いていれば、すべて見えるもの */
+  everywhere?: readonly string[];
+}
+const NEEDS: readonly Need[] = [
+  { codes: ["trigger"], privileges: ["TRIGGER"] },
+  { codes: ["event"], privileges: ["EVENT"] },
+  {
+    codes: ["routine"],
+    privileges: ["EXECUTE", "CREATE ROUTINE", "ALTER ROUTINE", "SHOW CREATE ROUTINE", "SHOW_ROUTINE"],
+    everywhere: ["SELECT"],
+  },
+  // SELECT 文が見えないと、その中の知らせも出ない
+  { codes: ["viewDatabaseName"], privileges: ["SHOW VIEW"] },
+];
+
 /** 読み取った結果の、製品ごとに違う読み方 */
 export interface Source {
   product: Product;
@@ -106,6 +126,8 @@ export interface Source {
   actions: Record<string, ReferentialAction>;
   /** 使わないインデックスの指定の書き方 */
   unusedIndex: string;
+  /** この製品でだけ、別の権限が要るもの */
+  needs: readonly Need[];
 }
 
 /** 問い合わせの結果の文字列を読む。別のものなら undefined を返す */
@@ -147,13 +169,14 @@ export const MYSQL_SOURCE: Source = {
   plainExpression,
   actions: { RESTRICT: "restrict", CASCADE: "cascade", "SET NULL": "setNull", "SET DEFAULT": "setDefault" },
   unusedIndex: "INVISIBLE",
+  needs: [],
 };
 
 export function modelFromDefinition(
   source: Source,
   name: string,
   definition: Definition,
-): { model: Model; skipped: Skipped[]; partial?: true } {
+): { model: Model; skipped: Skipped[]; partial?: true; unsure?: NoteCode[] } {
   const skipped: Skipped[] = [];
   const skip = skipInto(skipped);
 
@@ -206,19 +229,30 @@ export function modelFromDefinition(
   }
   const model = modelFromTables(source.product.database, name, tables, skipped, views);
   skipped.sort(compareNotes);
-  return { model, skipped, ...(seesEverything(definition) ? {} : { partial: true }) };
+  if (!seesEverything(definition)) return { model, skipped, partial: true };
+  const unsure = [...NEEDS, ...source.needs]
+    .filter((n) => !isGranted(definition, n.privileges, n.everywhere))
+    .flatMap((n) => n.codes);
+  return { model, skipped, ...(unsure.length > 0 ? { unsure } : {}) };
 }
 
 /**
  * データベースの全部のテーブルが見えている、と言い切れるか。
  * ロールで得た権限は、ここには出ない。見えていても、確かめられないものとして扱う。
  */
-function seesEverything({ globalGrants, databaseGrants, partialRevokes }: Definition): boolean {
-  const enough = (g: { type: string }) => g.type === "SELECT" || g.type === "REFERENCES";
-  if (!partialRevokes && globalGrants?.some(enough)) return true;
+const seesEverything = (found: Definition): boolean => isGranted(found, ["SELECT", "REFERENCES"]);
+
+/** どれかの権限が、データベースの全体に付いている、と言い切れるか。everywhere は、すべてのデータベースに付いているときだけ効く */
+function isGranted(
+  { globalGrants, databaseGrants, partialRevokes }: Definition,
+  privileges: readonly string[],
+  everywhere: readonly string[] = [],
+): boolean {
+  const isIn = (names: readonly string[]) => (g: { type: string }) => names.includes(g.type);
+  if (!partialRevokes && globalGrants?.some(isIn([...privileges, ...everywhere]))) return true;
   // 名前の模様が重なると、どれか 1 つの指定だけが効く。どれが効いてもよいときだけ、よしとする
   const patterns = [...Map.groupBy(databaseGrants ?? [], (g) => g.database).values()];
-  return patterns.length > 0 && patterns.every((grants) => grants.some(enough));
+  return patterns.length > 0 && patterns.every((grants) => grants.some(isIn(privileges)));
 }
 
 /** MySQL の information_schema の式は、引用符と \ の前に \ が付いている。文字コードの指定も外す */

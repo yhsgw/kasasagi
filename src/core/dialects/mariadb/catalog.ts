@@ -163,4 +163,14 @@ export const MARIADB_SOURCE: Source = {
   // 指定がない外部キーも RESTRICT と返るので、区別できない。働きは同じ
   actions: { CASCADE: "cascade", "SET NULL": "setNull" },
   unusedIndex: "IGNORED",
+  // WITHOUT OVERLAPS は、テーブルに SELECT のほかの権限がないと見えず、ふつうのキーに見える
+  needs: [
+    {
+      codes: ["constraint", "primaryKey"],
+      privileges: [
+        ...["INSERT", "UPDATE", "DELETE", "DELETE HISTORY", "CREATE", "DROP", "INDEX", "ALTER"],
+        ...["REFERENCES", "CREATE VIEW", "SHOW VIEW", "TRIGGER"],
+      ],
+    },
+  ],
 };

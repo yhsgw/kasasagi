@@ -29,6 +29,8 @@ export interface Other {
   model: Model;
   skipped: readonly Skipped[];
   partial?: true;
+  /** partial でなくても、見えていないものがあるかもしれない種類。取り込めなかったものの記録にだけ使う */
+  unsure?: readonly NoteCode[];
   theirs: Target;
   /** model が、ほかの変更を戻す相手で、人の編集を残したものなら、確認したときの内容そのまま */
   checked?: Model;

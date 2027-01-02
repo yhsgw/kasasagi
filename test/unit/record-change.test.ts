@@ -4,98 +4,27 @@ import type { Other } from "../../src/core/compare/evaluate.ts";
 import { follow, followAs, renamesBetween, startLineage } from "../../src/core/compare/lineage.ts";
 import type { Skipped } from "../../src/core/dialects/dialect.ts";
 import { renameTable } from "../../src/core/edit.ts";
-import { emptyModel, type Model } from "../../src/core/model.ts";
+import type { Model } from "../../src/core/model.ts";
 import {
   applyChange,
   itemsFrom,
   type NotImported,
   type NotImportedItem,
-  UNREAD,
 } from "../../src/core/not-imported.ts";
 import { fitTo } from "../../src/core/not-imported-fit.ts";
-import {
-  changeFor,
-  keepRecord,
-  recordAdoption,
-  recordImport,
-  recordWritten,
-  restoreRecord,
-} from "../../src/web/record-change.ts";
+import { changeFor, keepRecord, restoreRecord } from "../../src/web/record-change.ts";
+import { brief, check, modelOf, recordOf, Session } from "../record-session.ts";
 
-const modelOf = (...names: string[]): Model => ({
-  ...emptyModel("m", "postgresql"),
-  tables: names.map((name) => ({ name, columns: [{ name: "id", type: "integer" }] })),
-});
-const check = (table: string, name: string, detail = name): Skipped => ({
-  ...{ code: "check", name: `${table}.${name}`, detail, table },
-});
-const recordOf = (model: Model, ...skipped: Skipped[]): NotImported => ({
-  ...{ formatVersion: 1, database: model.database, notImported: itemsFrom(model, skipped) },
-});
-const brief = (items: readonly NotImportedItem[] = []) =>
-  items.map((i) => `${i.name}@${i.table}${i.handled ? "+" : ""}`).sort();
-
-/** 画面とファイルの代わり。画面と同じ順に呼ぶ */
-class Session {
-  saved: Model;
-  present: Model;
-  file: NotImported | undefined;
-  /** ファイルが壊れている */
-  isBroken = false;
-  private readonly past: Model[] = [];
-  constructor(model: Model, file?: NotImported) {
-    this.saved = this.present = startLineage(model);
-    this.file = file;
-  }
-  private go(next: Model): this {
-    keepRecord(this.present, next);
-    this.past.push(this.present);
-    this.present = next;
-    return this;
-  }
-  edit = (change: (m: Model) => Model) => this.go(follow(this.present, change));
-  rename = (from: string, to: string) => this.edit((m) => renameTable(m, from, to));
-  redo(next: Model): this {
-    this.past.push(this.present);
-    this.present = next;
-    return this;
-  }
-  /** 画面から記録を書き換えた */
-  write(...items: NotImportedItem[]): this {
-    this.file = { formatVersion: 1, database: this.saved.database, notImported: items };
-    recordWritten(this.saved, this.file);
-    return this;
-  }
-  get step() {
-    return { saved: this.saved, present: this.present, found: this.isBroken ? UNREAD : this.file };
-  }
-  import(model: Model, ...skipped: Skipped[]): this {
-    const next = follow(this.present, () => model);
-    recordImport({ ...this.step, next }, skipped);
-    return this.go(next);
-  }
-  adopt(other: Other, owners: string[], tables = new Map<string, string>()): this {
-    const next = follow(this.present, (m) => ({ ...m }));
-    recordAdoption({ ...this.step, next }, other, tables, new Set(owners));
-    return this.go(next);
-  }
-  undo(): this {
-    this.present = this.past.pop() as Model;
-    return this;
-  }
-  get change() {
-    return changeFor(this.saved, this.present);
-  }
-  save(): this {
-    if (this.change && !this.isBroken) this.file = applyChange(this.file, this.change);
-    this.saved = this.present;
-    return this;
-  }
-  get items() {
-    return brief(this.file?.notImported);
-  }
-}
 const [A, B, C] = [check("a", "x"), check("b", "y"), check("a", "z")];
+/** テーブルに付かないもの */
+const ROUTINE: Skipped = { code: "routine", name: "f", detail: "" };
+const trigger = (table: string, name: string): Skipped => ({
+  ...{ code: "trigger", name: `${table}.${name}`, detail: "", table },
+});
+const markAll = (file: NotImported) => {
+  for (const item of file.notImported) item.handled = true;
+  return file;
+};
 
 describe("取り込み", () => {
   test("保存したときに書く。元に戻せば、書かない", () => {
@@ -175,6 +104,15 @@ describe("取り込み", () => {
       expect(s.undo().undo().save().items).toEqual(["a.x@a", "t.later@a+"]);
     }
   });
+  test("保存していない取り込みがある間に、ほかで足されたものも、元に戻したときに残る", () => {
+    const later = check("a", "later");
+    const s = new Session(modelOf("a"), recordOf(modelOf("a"), A)).import(modelOf("a"), C);
+    s.file = recordOf(modelOf("a"), A, later);
+    s.import(modelOf("a"), C, later).save();
+    expect(s.items).toEqual(["a.later@a", "a.z@a"]);
+    expect(s.undo().save().items).toEqual(["a.later@a", "a.z@a"]);
+    expect(s.undo().save().items).toEqual(["a.later@a", "a.x@a"]);
+  });
   test("記録がなくなっている間に取り込んでも、覚えている一覧は捨てない", () => {
     const s = new Session(modelOf("a")).import(modelOf("a"), A).save();
     s.file = undefined;
@@ -211,6 +149,69 @@ describe("取り込み", () => {
   });
 });
 
+describe("見えていないものがあるかもしれない取り込み", () => {
+  test("今の図にあるテーブルの分は、見えなくても残す。見えた分は新しくする", () => {
+    const file = markAll(recordOf(modelOf("a", "b"), A, B, trigger("a", "t")));
+    const s = new Session(modelOf("a", "b"), file);
+    s.importSeen(modelOf("a", "b"), { skipped: [A, C], partial: true }).save();
+    expect(s.items).toEqual(["a.t@a+", "a.x@a+", "a.z@a", "b.y@b+"]);
+    expect(s.undo().save().items).toEqual(["a.t@a+", "a.x@a+", "b.y@b+"]);
+  });
+  test("見るのに別の権限が要る種類だけを残す", () => {
+    const file = recordOf(modelOf("a"), A, trigger("a", "t"), ROUTINE);
+    const s = new Session(modelOf("a"), file);
+    expect(s.importSeen(modelOf("a"), { skipped: [], unsure: ["trigger"] }).save().items).toEqual(["a.t@a"]);
+    // 取り入れるときも、合わせるときも同じ
+    const other = otherOf(modelOf("a"), [], { unsure: ["trigger", "routine"] });
+    expect(new Session(modelOf("a"), file).adopt(other, ["a"]).save().items).toEqual([
+      "a.t@a",
+      "f@undefined",
+    ]);
+    expect(fitTo(file, modelOf("a"), other, new Map())).toMatchObject({ gone: 1 });
+  });
+  test("SQLite のファイルに、反映していない変更があるかもしれなければ残す", () => {
+    const wal: Skipped = { code: "wal", name: "", detail: { code: "unappliedChanges" } };
+    const s = new Session(modelOf("a"), recordOf(modelOf("a"), A));
+    expect(s.import(modelOf("a"), wal).save().items).toEqual(["a.x@a"]);
+  });
+  test("BigQuery のファイルはテーブルごとなので、取り込めないテーブルは、ファイルがなくても残す", () => {
+    const bigquery = (...names: string[]): Model => ({ ...modelOf(...names), database: "bigquery" });
+    const outside: Skipped = { code: "externalTable", name: "ext", detail: "" };
+    const other = otherOf(bigquery("a"), []);
+    expect(fitTo(recordOf(bigquery("a"), outside, A), bigquery("a"), other, new Map())).toMatchObject({
+      gone: 1,
+      set: { known: ["note:check:a.x"] },
+    });
+  });
+  test("図からなくなったテーブルの分は残さない", () => {
+    const s = new Session(modelOf("a", "b"), recordOf(modelOf("a", "b"), A, B));
+    expect(s.importSeen(modelOf("a"), { skipped: [], partial: true }).save().items).toEqual(["a.x@a"]);
+  });
+  test("図での改名が、取り込みで DB の名前に戻っても、持ち主を見失わない", () => {
+    const s = new Session(modelOf("a"), markAll(recordOf(modelOf("a"), A))).rename("a", "t");
+    s.importSeen(modelOf("a"), { skipped: [], partial: true });
+    expect(s.save().items).toEqual(["a.x@a+"]);
+    const saved = new Session(modelOf("a"), markAll(recordOf(modelOf("a"), A))).rename("a", "t").save();
+    saved.importSeen(modelOf("a"), { skipped: [], partial: true });
+    expect(saved.save().items).toEqual(["a.x@a+"]);
+  });
+  test("テーブルに付かないものは、同じ名前のテーブルがあるときだけ残す", () => {
+    const start = () => new Session(modelOf("a", "b"), recordOf(modelOf("a", "b"), ROUTINE));
+    const seen = { skipped: [], partial: true } as const;
+    expect(start().importSeen(modelOf("a", "c"), seen).save().items).toEqual(["f@undefined"]);
+    expect(start().importSeen(modelOf("c", "d"), seen).save().items).toEqual([]);
+  });
+  test("別の種類の DB のものは残さない", () => {
+    const file: NotImported = { ...recordOf(modelOf("a"), A, ROUTINE), database: "mysql" };
+    const s = new Session(modelOf("a"), file).importSeen(modelOf("a"), { skipped: [], partial: true });
+    expect(s.save().items).toEqual([]);
+  });
+  test("全部が見えていれば、なくなったものは消す", () => {
+    const s = new Session(modelOf("a"), recordOf(modelOf("a"), A, ROUTINE));
+    expect(s.import(modelOf("a"), C).save().items).toEqual(["a.z@a"]);
+  });
+});
+
 const otherOf = (model: Model, skipped: Skipped[], more: Partial<Other> = {}): Other => ({
   ...{ model, skipped, theirs: { kind: "database", database: "postgresql" } },
   ...more,
@@ -224,6 +225,34 @@ describe("比べて取り入れる", () => {
       "a.z@a",
       "b.y@b",
     ]);
+  });
+  test("抜けのない DB をすべて取り込んだあとは、記録がなかったときの続きではない", () => {
+    const s = new Session(modelOf("a", "b")).import(modelOf("a", "b"), A, B).save().undo().save();
+    expect(s.items).toEqual([]);
+    s.import(modelOf("a", "b")).save();
+    s.adopt(otherOf(modelOf("a", "b"), [A]), ["a"]).save();
+    expect(s.items).toEqual(["a.x@a"]);
+  });
+  test("DB と図で改名して空いた名前に、同じ名前の制約を持つテーブルを作っても、前のものを失わない", () => {
+    const file = markAll(recordOf(modelOf("a"), A));
+    const other = otherOf(modelOf("old", "a"), [check("old", "x"), A]);
+    const s = new Session(modelOf("a"), file).rename("a", "old").save();
+    s.adopt(other, ["a"], undefined, modelOf("old", "a")).save();
+    // 前のものの「対応済み」は、新しいものには付けない
+    expect(s.items).toEqual(["a.x@a", "a.x@old+"]);
+    // 図で消した名前に改名しても、読める記録のまま、どちらも残る
+    const reused = new Session(s.saved, s.file).edit((m) => ({ ...m, tables: modelOf("old").tables }));
+    expect(reused.rename("old", "a").save().items).toEqual(["a.x@a", "a.x@a+"]);
+    // 残りも取り入れると、DB のとおりになる
+    expect(s.adopt(other, ["old"]).save().items).toEqual(["a.x@a", "old.x@old"]);
+    expect(s.undo().undo().save().items).toEqual(["a.x@old+"]);
+  });
+  test("同じ名前のものが、ほかで先に足されていても、どちらも残す", () => {
+    const s = new Session(modelOf("old", "a", "b"), recordOf(modelOf("old", "a", "b"), B));
+    s.adopt(otherOf(modelOf("a"), [A]), ["a"]);
+    const [theirs] = itemsFrom(modelOf("a"), [A]) as [NotImportedItem];
+    s.file = { ...(s.file as NotImported), notImported: [{ ...theirs, table: "old", handled: true }] };
+    expect(s.save().items).toEqual(["a.x@a", "a.x@old+", "b.y@b"]);
   });
   test("見えていないかもしれなければ、消さない", () => {
     const other = otherOf(modelOf("a", "b"), [C], { partial: true });
@@ -257,6 +286,12 @@ describe("比べて取り入れる", () => {
     expect(s.adopt(other, ["a"]).save().items).toEqual(["a.x@a"]);
     const opened = new Session(modelOf("a", "b"), recordOf(modelOf("a", "b")));
     expect(opened.adopt(other, ["a"]).save().items).toEqual(["a.x@a"]);
+  });
+  test("変換したモデルでは、変換する前の DB のものを、変換した先にないだけでは消さない", () => {
+    const file: NotImported = { ...found(), database: "mysql" };
+    const s = new Session(modelOf("a", "b"), file).adopt(otherOf(modelOf("a", "b"), [C]), ["a"]).save();
+    expect(s.items).toEqual(["a.x@a", "a.z@a", "b.y@b"]);
+    expect(s.file?.database).toBe("mysql");
   });
   test("改名を保存しないまま取り入れても、ほかのテーブルのものは変えない", () => {
     const s = new Session(modelOf("a", "b"), found()).rename("a", "t").rename("b", "a");
@@ -302,6 +337,11 @@ describe("今の DB に合わせる", () => {
     const routine: Skipped = { code: "routine", name: "f", detail: "" };
     expect(count(undefined, mine, otherOf(mine, [routine]), new Map())).toEqual([1, 0, 0]);
     expect(count(recordOf(mine, routine), mine, otherOf(mine, []), new Map())).toEqual([0, 0, 1]);
+  });
+  test("持ち主が図になくても、相手にあるものは、なくなったとはみなさない", () => {
+    const found = recordOf(mine, { code: "check", name: "new.k", detail: "k" });
+    const other = otherOf(modelOf("a", "b", "c", "new"), [check("new", "k")]);
+    expect(count(found, mine, other, new Map())).toEqual([0, 0, 0]);
   });
   test("変換する前の DB のものが残っている間は、種類を変えない", () => {
     const found: NotImported = { ...recordOf(mine, A, B), database: "mysql" };

@@ -9,7 +9,8 @@ import { modelFromDefinition, parseDefinition } from "../../../src/core/dialects
 import { canonicalType } from "../../../src/core/dialects/mysql/types.ts";
 import { parseModel, serializeModel } from "../../../src/core/file.ts";
 import { type Model, resolveType } from "../../../src/core/model.ts";
-import { itemsFrom, placeOf } from "../../../src/core/not-imported.ts";
+import { itemsFrom, type NotImported, placeOf } from "../../../src/core/not-imported.ts";
+import { fitTo, replaceBy } from "../../../src/core/not-imported-fit.ts";
 import type { ConnectionInput } from "../../../src/server/import/connection.ts";
 import { readDefinition } from "../../../src/server/import/mysql.ts";
 import { differencesFrom, expectSampleComparison, sampleTables } from "../../compare-samples.ts";
@@ -161,6 +162,80 @@ export function testImport({ source, hosts, convert, tricky, unsupported }: Targ
           }
         } finally {
           await clean();
+        }
+      });
+    });
+
+    test("権限が足りずに見えない種類を、記録に「なくなった」と伝えない", async () => {
+      await withDatabase(host, async (db, database) => {
+        const user = `unsure_${process.pid}`;
+        const password = randomBytes(12).toString("hex");
+        const as = (grants: string) =>
+          db.query(
+            `DROP USER IF EXISTS ${user}; CREATE USER ${user} IDENTIFIED BY '${password}'; GRANT SELECT ON ${database}.* TO ${user}; ${grants}`,
+          );
+        const look = async () =>
+          modelFromDefinition(source, "x", await read({ host, database, user, password }));
+        try {
+          await db.query(unsupported.replaceAll("OTHER_DB", `${database}_other`));
+          // SELECT 文の中に、データベースの名前が残るビュー
+          await db.query(`CREATE VIEW aliased AS SELECT \`${database}\`.id FROM items AS \`${database}\``);
+          const all = await importFrom(host, database);
+          expect(all.partial ?? all.unsure).toBeUndefined();
+          const { database: kind } = all.model;
+          const items = itemsFrom(all.model, all.skipped);
+          expect(new Set(items.map((i) => i.code))).toContain("viewDatabaseName");
+          const record: NotImported = { formatVersion: 1, database: kind, notImported: items };
+
+          const isMysql = kind === "mysql";
+          const names = [
+            ...[
+              "ALTER",
+              "ALTER ROUTINE",
+              "CREATE",
+              "CREATE ROUTINE",
+              "CREATE TEMPORARY TABLES",
+              "CREATE VIEW",
+            ],
+            ...["DELETE", "DROP", "EVENT", "EXECUTE", "INDEX", "INSERT", "LOCK TABLES", "REFERENCES"],
+            ...[
+              "SHOW VIEW",
+              "TRIGGER",
+              "UPDATE",
+              ...(isMysql ? [] : ["DELETE HISTORY", "SHOW CREATE ROUTINE"]),
+            ],
+          ];
+          const everywhere = [...names, "SELECT", "PROCESS", ...(isMysql ? ["SHOW_ROUTINE"] : [])];
+          const grants = [
+            "",
+            ...names.map((p) => `GRANT ${p} ON ${database}.* TO ${user}`),
+            ...everywhere.map((p) => `GRANT ${p} ON *.* TO ${user}`),
+            `GRANT TRIGGER ON ${database}.items TO ${user}`,
+          ];
+          for (const grant of grants) {
+            await as(grant);
+            const found = await look();
+            expect(found.partial).toBeUndefined();
+            const other = { ...found, theirs: { kind: "database" as const, database: kind } };
+            const { gone } = fitTo(record, all.model, other, new Map());
+            const { items: left } = replaceBy(record, all.model, found);
+            const lost = items.filter((i) => !left.some((l) => l.id === i.id)).map((i) => i.id);
+            expect({ grant, gone, lost }).toEqual({ grant, gone: 0, lost: [] });
+          }
+          // 見えると言い切れれば、なくなったものは除く
+          await as(`GRANT ALL ON ${database}.* TO ${user}`);
+          expect((await look()).unsure).toBeUndefined();
+          await as(`GRANT TRIGGER ON ${database}.* TO ${user}`);
+          await db.query("DROP TRIGGER items_trigger");
+          const found = await look();
+          const other = { ...found, theirs: { kind: "database" as const, database: kind } };
+          expect(fitTo(record, all.model, other, new Map()).set.known).toEqual([
+            "note:trigger:items.items_trigger",
+          ]);
+        } finally {
+          await db.query(
+            `DROP USER IF EXISTS ${user}; DROP TABLE IF EXISTS items; DROP DATABASE IF EXISTS ${database}_other`,
+          );
         }
       });
     });

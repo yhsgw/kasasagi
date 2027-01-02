@@ -3,12 +3,10 @@
 import type { Renames } from "../core/compare/diff.ts";
 import type { Other } from "../core/compare/evaluate.ts";
 import { renamesBetween } from "../core/compare/lineage.ts";
-import type { Skipped } from "../core/dialects/dialect.ts";
 import type { Database, Model } from "../core/model.ts";
 import {
   applyChange,
   isUnread,
-  itemsFrom,
   type NotImported,
   type NotImportedItem,
   type RecordChange,
@@ -16,7 +14,7 @@ import {
   serializeNotImported,
   type Unread,
 } from "../core/not-imported.ts";
-import { fitTo, isFromDatabase } from "../core/not-imported-fit.ts";
+import { fitTo, isFromDatabase, replaceBy, type Seen } from "../core/not-imported-fit.ts";
 
 /** ある時点の一覧。元になったモデルが同じ間は、同じものを使う */
 interface State {
@@ -125,8 +123,13 @@ export function recordWritten(saved: Model, found: Step["found"]): void {
 /** 取り込む前の一覧。まだ保存していない取り込みがなければ、今の記録に合わせておく */
 function begin({ saved, present, found }: Step): State {
   const [known, here] = [states.get(saved), states.get(present)];
-  if (here && here !== known) return here;
   const list = found && !isUnread(found) ? found : undefined;
+  if (here && here !== known) {
+    // 保存するまでの間に、ほかで足されたものも覚える。元に戻して保存したときに、消さないようにするため
+    const base = stateOf(saved, here);
+    if (list && base && base !== here) catchUp(base, saved, list);
+    return here;
+  }
   const now = here ?? newState(saved, list ?? { database: saved.database, notImported: [] });
   // 記録がなくなっていても、覚えている一覧は捨てない
   if (here && list) catchUp(here, saved, list);
@@ -137,7 +140,8 @@ function begin({ saved, present, found }: Step): State {
   return now;
 }
 
-function end(step: Step, before: State, set: NonNullable<RecordChange["set"]>): void {
+/** isWhole は、図をすべて置き換えたとき。記録がなかったときの続きではなくなる */
+function end(step: Step, before: State, set: NonNullable<RecordChange["set"]>, isWhole = false): void {
   const { next, present } = step;
   const names = namesSince(next, before.at);
   const then: NotImported = {
@@ -148,7 +152,8 @@ function end(step: Step, before: State, set: NonNullable<RecordChange["set"]>): 
   const after = applyChange(then, { renamed: [], set }) as NotImported;
   // 前の一覧が分からないか、記録のファイルがなくなっていれば、同じでも書く
   const isThere = !before.isUnknown && (step.found !== undefined || before.items.length === 0);
-  if (isThere && serializeNotImported(after) === serializeNotImported(then)) {
+  const isNews = isWhole && before.isNone && step.found !== undefined;
+  if (isThere && !isNews && serializeNotImported(after) === serializeNotImported(then)) {
     keepRecord(present, next);
     return;
   }
@@ -156,10 +161,12 @@ function end(step: Step, before: State, set: NonNullable<RecordChange["set"]>): 
 }
 
 /** すべてを置き換えて取り込んだ。next は、まだどこにも出していないもの */
-export function recordImport(step: Step, skipped: readonly Skipped[]): void {
+export function recordImport(step: Step, imported: Omit<Seen, "model">): void {
+  const { present, next } = step;
   const before = begin(step);
-  const known = before.items.map((i) => i.id);
-  end(step, before, { database: step.next.database, known, items: itemsFrom(step.next, skipped) });
+  const notImported = renameOwners(before.items, namesSince(present, before.at));
+  const set = replaceBy({ database: before.database, notImported }, present, { ...imported, model: next });
+  end(step, before, set, true);
 }
 
 /**

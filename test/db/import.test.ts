@@ -598,3 +598,22 @@ describe("接続情報の受け取り方(パスワードが必要な利用者)",
     await expect(at({ tls: "verify" })).rejects.toThrow("暗号化(TLS)に対応していません");
   });
 });
+
+test.each(HOSTS)("%s: 権限のない利用者でも、取り込めなかったものの一覧は変わらない", async (host) => {
+  await withDatabase(host, async (db, database) => {
+    const user = `nothing_${process.pid}`;
+    const password = randomBytes(12).toString("hex");
+    await db.query(UNSUPPORTED);
+    await db.query("revoke all on schema public from public");
+    await db.query(`drop role if exists ${user}; create role ${user} login password '${password}'`);
+    try {
+      const see = async (as: string) =>
+        modelFromCatalog("x", await readCatalog({ host, database, user: as, password }, "public")).skipped;
+      const all = await see("postgres");
+      expect(all.length).toBeGreaterThan(20);
+      expect(await see(user)).toEqual(all);
+    } finally {
+      await db.query(`drop role if exists ${user}`);
+    }
+  });
+});

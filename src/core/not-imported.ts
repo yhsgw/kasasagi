@@ -18,7 +18,10 @@ import {
 import { compare, type Database, isDatabase, itemsOf, type Model } from "./model.ts";
 
 export interface NotImportedItem {
-  /** 取り込んだときの、DB での名前から決まる。改名しても変えない */
+  /**
+   * 取り込んだときの、DB での名前から決まる。改名しても変えない。
+   * 改名して空いた名前に作ったものとは、名前が重なる。そのときは、あとのものに番号を足す
+   */
   id: string;
   code: NoteCode;
   /** 取り込んだときの、DB での名前 */
@@ -199,6 +202,34 @@ export function itemsFrom(model: Model, skipped: readonly Skipped[]): NotImporte
 /** 同じ定義かを見分ける中身。持ち主の改名と、印には関わらない */
 export const contentOf = ({ code, name, details }: NotImportedItem): string =>
   JSON.stringify([code, name, details]);
+/** DB の名前が同じでも、持ち主が違えば別の定義。持ち主の分からないものは、同じとみなす */
+const isSame = (a: NotImportedItem, b: NotImportedItem): boolean =>
+  a.code === b.code &&
+  a.name === b.name &&
+  (a.table === b.table || a.table === undefined || b.table === undefined);
+/** 前からあるものには、その id を付ける。別の定義がその id を使っていれば、番号を足す */
+export function identify(
+  items: readonly NotImportedItem[],
+  before: readonly NotImportedItem[],
+  others: readonly NotImportedItem[] = [],
+): NotImportedItem[] {
+  const taken = new Set(before.map((i) => i.id));
+  const reserved = new Set([...others, ...items].map((i) => i.id));
+  const nameOf = ({ code, name }: NotImportedItem) => `${code}\n${name}`;
+  const byName = Map.groupBy(before, nameOf);
+  return items.map((item) => {
+    const same = byName.get(nameOf(item))?.filter((i) => isSame(i, item)) ?? [];
+    const known = same.find((i) => i.table === item.table) ?? same[0];
+    let id = known?.id ?? item.id;
+    for (let n = 2; !known && taken.has(id); n++) {
+      const next = `${item.id}#${n}`;
+      if (!reserved.has(next)) id = next;
+    }
+    taken.add(id);
+    return { ...item, id };
+  });
+}
+
 /** 中身の同じものに、前の印とメモを残す。前の記録は、先に書いたものほど優先する */
 export function withMarks(
   items: readonly NotImportedItem[],
@@ -230,15 +261,20 @@ export interface RecordChange {
   /** 取り込みと取り入れ。known は、変える前にあると分かっていたもの。知らなかったものは、ほかで足されたものなので残す */
   set?: { database: Database; known: string[]; items: NotImportedItem[] } | undefined;
 }
-/** 変更を当てる。記録がなく、書くものもなければ undefined */
+/** 変更を当てる。記録がなく、書くものもなければ undefined。keeps なら、なくなったものも残す */
 export function applyChange(
   found: NotImported | undefined,
   { renamed, set }: RecordChange,
+  keeps = false,
 ): NotImported | undefined {
   const before = renameOwners(found?.notImported ?? [], new Map(renamed));
   if (!set) return found && { ...found, notImported: before };
-  const replaced = new Set([...set.known, ...set.items.map((i) => i.id)]);
-  const items = [...withMarks(set.items, before, set.items), ...before.filter((i) => !replaced.has(i.id))];
+  const known = new Set(set.known);
+  // 知らなかったものと名前が重なっても、置き換えない
+  const unknown = before.filter((i) => !known.has(i.id));
+  const wanted = identify(set.items, unknown, before);
+  const replaced = new Set([...(keeps ? [] : known), ...wanted.map((i) => i.id)]);
+  const items = [...withMarks(wanted, before, wanted), ...before.filter((i) => !replaced.has(i.id))];
   if (!found && items.length === 0) return undefined;
   return { formatVersion: 1, database: set.database, notImported: items };
 }

@@ -914,7 +914,7 @@ export function App({ id }: { id: string }) {
             apply(
               () => placeAdded(imported.model),
               undefined,
-              (step) => recordImport({ ...step, found }, imported.skipped),
+              (step) => recordImport({ ...step, found }, imported),
             );
           }}
           loadRecord={async () => {

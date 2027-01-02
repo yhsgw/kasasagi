@@ -1,9 +1,12 @@
-// 取り込めなかった定義の記録を、比べた相手の DB に合わせる。相手のテーブルは、比較で決めた組で、こちらの名前に直す。
+// 取り込めなかった定義の記録を、読んだ DB に合わせる。記録から除くのは、DB からなくなったと言い切れるものだけ。
+// 比べた相手のテーブルは、比較で決めた組で、こちらの名前に直す。
 import type { Renames } from "./compare/diff.ts";
 import type { Other } from "./compare/evaluate.ts";
+import type { NoteCode } from "./dialects/notes.ts";
 import { itemsOf, type Model } from "./model.ts";
 import {
   contentOf,
+  identify,
   itemsFrom,
   type NotImported,
   type NotImportedItem,
@@ -13,6 +16,18 @@ import {
 /** 記録を作れる相手か。別のモデルのファイルには、取り込めなかった定義がない */
 export const isFromDatabase = ({ theirs }: Pick<Other, "theirs">): boolean =>
   theirs.kind === "database" || theirs.kind === "file";
+
+/** 読んだ DB か、DB から書き出したファイル */
+export type Seen = Pick<Other, "model" | "skipped" | "partial" | "unsure">;
+/** BigQuery の定義のファイルはテーブルごとなので、テーブルとして取り込めないものは、ファイルがないだけかもしれない */
+const OWN_FILE: readonly NoteCode[] = ["externalTable", "snapshot", "notTable", "otherDataset"];
+/** その種類のものが読んだ中になければ、DB からなくなったと言い切れるか */
+const isSure = ({ model, partial, unsure, skipped }: Seen, code: NoteCode): boolean =>
+  !(model.database === "bigquery" && OWN_FILE.includes(code)) &&
+  // SQLite のファイルには、まだ反映していない変更が入っていないことがある
+  !partial &&
+  !unsure?.includes(code) &&
+  !skipped.some((s) => s.code === "wal");
 
 /** 相手にもあるテーブルとビュー。相手の名前から、こちらの名前を引く */
 function namesOf(model: Model, other: Model, tables: Renames["tables"]): Map<string, string> {
@@ -46,7 +61,7 @@ export interface Fit {
 
 /**
  * 相手と記録の違い。owners を渡すと、そのテーブルとビューのものだけを見る。
- * 相手にないテーブルのものと、権限が足りず見えていないかもしれないものは、なくなったとはみなさない
+ * 相手にないテーブルのものと、見えていないだけかもしれないものは、なくなったとはみなさない
  */
 export function fitTo(
   found: NotImported | undefined,
@@ -58,13 +73,19 @@ export function fitTo(
   const names = namesOf(model, other.model, tables);
   const isSeen = new Set(names.values());
   const isAsked = ({ table }: NotImportedItem) => !owners || (table !== undefined && owners.has(table));
-  const items = itemsIn(other, names).filter(isAsked);
-  const ids = new Set(items.map((i) => i.id));
   const before = found?.notImported ?? [];
+  const items = identify(itemsIn(other, names).filter(isAsked), before);
+  const ids = new Set(items.map((i) => i.id));
   const byId = new Map(before.map((i) => [i.id, i]));
-  const gone = other.partial
-    ? []
-    : before.filter((i) => isAsked(i) && !ids.has(i.id) && (i.table === undefined || isSeen.has(i.table)));
+  // 持ち主のないものは、持ち主がこちらの図にないだけで、相手にはあるかもしれない
+  const theirs = new Set(itemsFrom(other.model, other.skipped).map((i) => JSON.stringify([i.code, i.name])));
+  // 変換する前の DB のものは、変換した先になくても、もとの DB からなくなったとは言えない。すべて合わせるときは、利用者に件数を見せている
+  const isOrigin = !owners || found?.database === other.model.database;
+  const isGone = ({ code, name, table }: NotImportedItem) =>
+    isOrigin &&
+    isSure(other, code) &&
+    (table === undefined ? !theirs.has(JSON.stringify([code, name])) : isSeen.has(table));
+  const gone = before.filter((i) => isAsked(i) && !ids.has(i.id) && isGone(i));
   const replaced = new Set([...ids, ...gone.map((i) => i.id)]);
   const isLeft = before.some((i) => !replaced.has(i.id));
   const isChanged = (i: NotImportedItem) => {
@@ -82,4 +103,47 @@ export function fitTo(
       items,
     },
   };
+}
+
+/** 取り込んだときの名前から、DB でのテーブルの名前を探す */
+function ownerIn(names: ReadonlySet<string>, { name }: NotImportedItem): string | undefined {
+  if (names.has(name)) return name;
+  for (let at = name.lastIndexOf("."); at > 0; at = name.lastIndexOf(".", at - 1))
+    if (names.has(name.slice(0, at))) return name.slice(0, at);
+  return undefined;
+}
+
+/**
+ * 取り込んだ DB で、図を置き換えるときの変更。present は、置き換える前の図。
+ * 見えていないだけかもしれないものは、持ち主が取り込んだ図にあれば残す。持ち主のないものは、同じ名前のテーブルが 1 つでも
+ * あれば残す。別の DB を取り込んだときに、前の DB のものが残り続けないようにするため
+ */
+export function replaceBy(
+  before: Pick<NotImported, "database" | "notImported">,
+  present: Model,
+  seen: Seen,
+): NonNullable<RecordChange["set"]> {
+  const { model } = seen;
+  const names = new Set(itemsOf(model).map((t) => t.name));
+  // 図での名前は、取り込むと DB の名前に戻る
+  const placed = before.notImported.map(({ table, ...item }): NotImportedItem => {
+    const owner = table === undefined || names.has(table) ? table : ownerIn(names, item);
+    return owner === undefined ? item : { ...item, table: owner };
+  });
+  const isLost = new Set(
+    before.notImported.filter((i, n) => i.table !== undefined && placed[n]?.table === undefined),
+  );
+  const items = identify(itemsFrom(model, seen.skipped), placed);
+  const ids = new Set(items.map((i) => i.id));
+  const isAlike =
+    itemsOf(present).some((t) => names.has(t.name)) || placed.some((i) => i.table !== undefined);
+  const kept = placed.filter(
+    (item, n) =>
+      before.database === model.database &&
+      !ids.has(item.id) &&
+      !isSure(seen, item.code) &&
+      (item.table !== undefined || (isAlike && !isLost.has(before.notImported[n] as NotImportedItem))),
+  );
+  const known = before.notImported.map((i) => i.id);
+  return { database: model.database, known, items: [...items, ...kept] };
 }
