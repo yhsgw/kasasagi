@@ -187,6 +187,8 @@ describe("見えていないものがあるかもしれない取り込み", () =
     // a は前に調べてあり、b はあとから足された
     expect(fit(recordOf(both, period("a")))).toEqual({ added: 2, gone: 0, unchecked: [b] });
     expect(fit(recordOf(both, period("a")), new Set(["b"]))).toEqual({ added: 2, gone: 0, unchecked: [b] });
+    // 取り入れるテーブルは、前に調べてあっても、今の定義は調べていない。キーが変わっているかもしれない
+    expect(fit(recordOf(both, period("a")), new Set(["a"])).unchecked).toEqual([a]);
     expect(fit(undefined).unchecked.sort()).toEqual([a, b, "trigger"]);
     // 調べていないと書いてある記録を、同じ利用者で合わせても、なくなったことにはしない
     expect(fit(recordOf(both, ...seen))).toMatchObject({ added: 0, gone: 0 });

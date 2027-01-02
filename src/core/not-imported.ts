@@ -331,6 +331,12 @@ export const describeItem = (item: NotImportedItem) =>
 
 const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 const definitions = (n: number) => count(n, "definition", "definitions");
+/** 調べていないものを、取り込めなかったとは書かない */
+function couldNot(items: readonly NotImportedItem[]): string {
+  const { missing, unchecked } = splitUnchecked(items);
+  const verbs = [...(missing.length > 0 ? ["import"] : []), ...(unchecked.length > 0 ? ["check"] : [])];
+  return `that kasasagi couldn't ${verbs.join(" or ")}`;
+}
 
 /** DDL の先頭に入れる行。コメントは、いつも英語。記録がないか空なら、何も入れない */
 export function noticeLines(found: NotImported | Unread | undefined, model: Model): string[] {
@@ -343,6 +349,10 @@ export function noticeLines(found: NotImported | Unread | undefined, model: Mode
   const { missing: open, unchecked } = splitUnchecked(all);
   const { say } = translator("en");
   const lines: string[] = [];
+  const placeText = (item: NotImportedItem) => {
+    const { name, imported } = placeOf(item, found.database);
+    return `${say(name)}${imported === undefined ? "" : ` (imported as ${imported})`}`;
+  };
   if (open.length > 0) {
     lines.push(
       `NOT INCLUDED: ${definitions(open.length)} that kasasagi couldn't import. Add ${open.length === 1 ? "it" : "them"} yourself if the new database needs ${open.length === 1 ? "it" : "them"}.`,
@@ -357,11 +367,9 @@ export function noticeLines(found: NotImported | Unread | undefined, model: Mode
         "Create the types, sequences, and functions before running this DDL. Statements that use them fail without them.",
       );
     for (const item of open) {
-      const { name, imported } = placeOf(item, found.database);
-      const was = imported === undefined ? "" : ` (imported as ${imported})`;
       const details = describeItem(item).map(say);
       const body = details.length === 0 ? "" : `: ${details.join("; ")}`;
-      lines.push(`  ${say(noteText({ ...item, review: true }).kind)} ${say(name)}${was}${body}`);
+      lines.push(`  ${say(noteText({ ...item, review: true }).kind)} ${placeText(item)}${body}`);
     }
   }
   if (unchecked.length > 0) {
@@ -369,17 +377,17 @@ export function noticeLines(found: NotImported | Unread | undefined, model: Mode
       "NOT CHECKED: kasasagi couldn't check whether the original database has the following. If it does, they aren't in this DDL.",
     );
     for (const item of unchecked)
-      lines.push(`  ${say(placeOf(item, found.database).name)}: ${describeItem(item).map(say).join("; ")}`);
+      lines.push(`  ${placeText(item)}: ${describeItem(item).map(say).join("; ")}`);
   }
   if (elsewhere.length > 0)
     lines.push(
-      `${elsewhere.length}${open.length > 0 ? " more" : ""} ${elsewhere.length === 1 ? "definition" : "definitions"} that kasasagi couldn't import ${elsewhere.length === 1 ? "belongs" : "belong"} to tables that aren't in this model: ${ownersOf(elsewhere).map(visible).join(", ")}`,
+      `${elsewhere.length}${open.length > 0 ? " more" : ""} ${elsewhere.length === 1 ? "definition" : "definitions"} ${couldNot(elsewhere)} ${elsewhere.length === 1 ? "belongs" : "belong"} to tables that aren't in this model: ${ownersOf(elsewhere).map(visible).join(", ")}`,
     );
   if (handled.length > 0)
     lines.push(
       lines.length > 0
         ? `${handled.length} more ${handled.length === 1 ? "is" : "are"} marked as handled.`
-        : `${definitions(handled.length)} that kasasagi couldn't import ${handled.length === 1 ? "is" : "are"} marked as handled.`,
+        : `${definitions(handled.length)} ${couldNot(handled)} ${handled.length === 1 ? "is" : "are"} marked as handled.`,
     );
   return lines;
 }

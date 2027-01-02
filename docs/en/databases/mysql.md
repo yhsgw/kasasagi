@@ -34,7 +34,7 @@ GRANT SELECT, SHOW VIEW ON DATABASE.VIEW TO 'kasasagi'@'%';
 
 With `SELECT` on a view, the user can read data through that view. kasasagi doesn't read the data, but handle the user's password with care.
 
-Triggers, functions, and events can't be seen without their own privileges. If you don't have them, these are listed as “Not checked”.
+Triggers, functions, and events can't be seen without their own privileges. If you don't have them, these are [listed as “Not checked”](../usage.md#when-you-dont-have-enough-privileges). If the user has privileges only through roles, they aren't listed, and you are told only that some things may not be visible.
 
 Blank fields use the values of the environment variables from when kasasagi was started. `~/.my.cnf` isn't read.
 

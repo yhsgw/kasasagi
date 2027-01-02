@@ -25,7 +25,7 @@ GRANT REFERENCES ON DATABASE.* TO 'kasasagi'@'%';
 ```
 
 - You can also import with only the `SELECT` privilege, but then the `ON DELETE` and `ON UPDATE` actions of foreign keys can't be read. Foreign keys that couldn't be fully read are listed.
-- Triggers, functions, and events can't be seen without their own privileges. If you don't have them, these are listed as “Not checked”.
+- Triggers, functions, and events can't be seen without their own privileges. If you don't have them, these are [listed as “Not checked”](../usage.md#when-you-dont-have-enough-privileges). If the user has privileges only through roles, they aren't listed, and you are told only that some things may not be visible.
 - With only the `SELECT` privilege, primary keys and unique constraints with `WITHOUT OVERLAPS` are imported as ordinary keys. **If you create the tables again from the DDL, overlapping periods are no longer prevented.** If a table has an application-time period (`PERIOD`), this is listed as “Not checked”.
 
 With `REFERENCES` alone, only the columns of views can be read, and the views are listed as “View with an unreadable definition”. To import the SELECT statements too, add these privileges for each view:
