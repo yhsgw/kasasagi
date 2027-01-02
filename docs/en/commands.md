@@ -58,6 +58,8 @@ The language changes only text for people to read. Exit codes, the values that p
 
 `check` reports designs that will fail when run as errors, and things you should look at as warnings. The checks are the same as on the screen. If there are only warnings, it exits with 0. With `--strict`, it exits with 1 even if there are only warnings. Use `--format json` to get JSON.
 
+If there is a [record of definitions that couldn't be imported](usage.md#record-of-definitions-that-couldnt-be-imported) next to the model, and some of them aren't marked as handled, the number is shown at the end. This doesn't change the exit code, even with `--strict`. If the record can't be read, you are told on standard error.
+
 ### JSON for errors and warnings
 
 `result` depends on whether the model could be read and what was found. **To see whether the command succeeded, check the exit code, not whether standard output is empty.**
@@ -104,6 +106,14 @@ Each item in `issues` has these fields. More fields may be added.
 | `allowed` | An array of the property names you can use there. Only present for an unknown property (`unknownProperty`). The names depend on the database, and on whether a view is materialized. If `database` is missing, the names can't be determined, so `allowed` is left out |
 | `table` | For design errors and warnings, the name of the table or view |
 | `message` | Text for people to read. It depends on the language and the version |
+
+With `check`, if there is a record of definitions that couldn't be imported next to the model, `notImported` is included alongside `issues`. It is left out if there is no record or the record can't be read.
+
+| Field of `notImported` | Contents |
+|---|---|
+| `file` | The name of the record file |
+| `open` | The number of definitions that aren't marked as handled, including those of tables that aren't in the model |
+| `handled` | The number of definitions marked as handled |
 
 - Names can be duplicated in a file that hasn't been fixed yet. To find the exact place, use `pointer` rather than `at`.
 - `line` and `column` start at 1. `column` counts the characters from the start of the line. One character is one Unicode code point, so a tab, a Japanese character, and an emoji made of a single code point each count as 1. Lines can end with LF, CRLF, or CR, and a BOM at the start of the file isn't counted.
@@ -258,13 +268,15 @@ Positions in the diagram (`layout`) aren't written. When you open the file on th
 | 2 | The file wasn't created: for example, a file with the same name exists, the database can't be reached, or no tables or views are visible |
 | 3 | The file was created, but there is something for a person to check: definitions that the diagram can't show, or items that may be hidden because of missing privileges |
 
-With 3, the definitions that the diagram can't show are listed in the same form as in `compare`. They aren't included in the model file.
+With 3, the definitions that the diagram can't show are listed in the same form as in `compare`. They aren't included in the model file. They are written to `myapp.kasasagi-not-imported.json` next to the model, and `ddl` and `check` remind you of them. **Definitions are written exactly as they are, so check that they don't contain secrets before you commit the file to git** ([what is recorded](usage.md#record-of-definitions-that-couldnt-be-imported)).
 
 ```
 Created myapp.kasasagi.json from app.sql (SQLite definitions): 2 tables and 1 relationship
 
 Not imported (1)
   - CHECK constraint orders.total: CHECK (total >= 0)  id=note:check:orders.total
+
+This list was written to myapp.kasasagi-not-imported.json
 ```
 
 With `--format json`, the same information is output as JSON. If the exit code is 2, nothing is written to standard output.
@@ -293,7 +305,8 @@ With `--format json`, the same information is output as JSON. If the exit code i
       "detail": "CHECK (total >= 0)"
     }
   ],
-  "information": []
+  "information": [],
+  "notImportedFile": "myapp.kasasagi-not-imported.json"
 }
 ```
 
@@ -304,10 +317,23 @@ With `--format json`, the same information is output as JSON. If the exit code i
 | `imported` | How many of each were put in the model |
 | `notImported` | Definitions that the diagram can't show. The fields are the same as in `notCompared` of `compare` |
 | `information` | Notices that need no action, such as a database version that hasn't been tested |
+| `notImportedFile` | The name of the record that the definitions were written to. Only present if it was written |
 
 ## Outputting DDL
 
 `ddl` outputs the same statements as “Generate DDL” on the screen. If the design has errors, it outputs nothing and exits with 1.
+
+If there is a [record of definitions that couldn't be imported](usage.md#record-of-definitions-that-couldnt-be-imported) next to the model, the definitions that the DDL doesn't include are listed in comments at the top of the DDL, and their number is written to standard error. The exit code is still 0.
+
+```sql
+-- Model: myapp
+-- For SQLite. Generated by kasasagi
+--
+-- NOT INCLUDED: 1 definition that kasasagi couldn't import. Add it yourself if the new database needs it.
+--   CHECK constraint orders.total: CHECK (total >= 0)
+```
+
+Once you have added what you need, click “Mark as handled” in “Generate DDL” on the screen to remove it from the list. If the record can't be read, there is no way to tell what is missing, so `ddl` outputs nothing and exits with 2.
 
 `--output <file>` writes the DDL to a file. If a file with the same name exists, it is replaced. If a comment or other text contains something that a terminal or CI could take as a command (such as a line that starts with `::`), the DDL isn't written to standard output, so use this option.
 

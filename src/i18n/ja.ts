@@ -54,7 +54,7 @@ export const ja = {
   "file.gone": "ファイルがなくなっています: {file}",
   "file.notOpen": "ファイルが開かれていません",
   "file.savedNoRecord":
-    "モデルは保存しました。取り込めなかったものの記録は、読めないので変えていません。「DDL」で理由を確かめられます",
+    "モデルは保存しました。取り込めなかったものの記録は、読めないので変えていません。「DDL を作る」で理由を確かめられます",
   "file.saved": "保存しました",
   "file.notSaved": "保存していません。{reason}",
   "file.saveFailed": "保存できませんでした: {reason}",

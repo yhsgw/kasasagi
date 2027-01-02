@@ -12,20 +12,20 @@
     "ja": "96d93331cbe524b1"
   },
   "usage": {
-    "en": "a1e9be4df3a729dc",
-    "ja": "cd1f6a5cb24ca60a"
+    "en": "f2100f60c0063fa8",
+    "ja": "76fb555e291af85e"
   },
   "commands": {
-    "en": "e8ca3cedefbee739",
-    "ja": "6b6e9dc98ea4e464"
+    "en": "5080b2ae320e4cf8",
+    "ja": "71bd878883fc1db2"
   },
   "agents": {
     "en": "bb1586076fa0f1eb",
     "ja": "17ceded54474ba06"
   },
   "agent-guide": {
-    "en": "1dce748a4dd7212b",
-    "ja": "b2e78518f3a34f1a"
+    "en": "85166ce72169d0b9",
+    "ja": "e9ecec72da365d66"
   },
   "issue-codes": {
     "en": "e11f9c28edc957c8",
@@ -36,20 +36,20 @@
     "ja": "653ee11ef3f729b0"
   },
   "ci": {
-    "en": "7aa9717a7b618fac",
-    "ja": "aac9e8b87ef3d781"
+    "en": "48ef87e231519a79",
+    "ja": "c1dcb928c242d93e"
   },
   "container": {
     "en": "2c5288d95a24c8b1",
     "ja": "2ad304986f0ac502"
   },
   "file-format": {
-    "en": "900e3cd2bb9cc698",
-    "ja": "08244bee250f4086"
+    "en": "c0a32d776f493fa1",
+    "ja": "b926e37ca1ee20d8"
   },
   "design": {
-    "en": "fdebd12e70a4da69",
-    "ja": "29a6137fa994138b"
+    "en": "e266b12eca302232",
+    "ja": "101ff27cd58a9dfd"
   },
   "databases/bigquery": {
     "en": "ebbe443c2802b4e5",

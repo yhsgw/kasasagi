@@ -55,7 +55,7 @@ export const en: Texts = {
   "file.gone": "The file no longer exists: {file}",
   "file.notOpen": "No file is open",
   "file.savedNoRecord":
-    "The model was saved, but the record of definitions that couldn't be imported wasn't updated, because it can't be read. Open DDL to see why",
+    "The model was saved, but the record of definitions that couldn't be imported wasn't updated, because it can't be read. Click “Generate DDL” to see why",
   "file.saved": "Saved",
   "file.notSaved": "Not saved. {reason}",
   "file.saveFailed": "Couldn't save: {reason}",

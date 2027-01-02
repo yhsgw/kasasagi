@@ -236,6 +236,10 @@ npx kasasagi@0.4.3 compare db/myapp.kasasagi.json --db --rename customers.tel=cu
 
 Once you have checked, change the name in the model too. Even with `--rename`, the names are still different, so the exit code is still 1. Adding the option to your CI configuration doesn't make the drift go away.
 
+### Definitions that couldn't be imported
+
+If there is a `db/myapp.kasasagi-not-imported.json` next to a model that you imported from a database, add it to your repository along with the model. **Before you do, check that the definitions don't contain secrets.** `check` shows how many definitions aren't marked as handled, but its exit code doesn't change. If you write the output of `ddl` to standard output, these definitions stay in the CI log. See also [what is recorded](usage.md#record-of-definitions-that-couldnt-be-imported).
+
 ### Logical names and comments
 
 The logical names and comments in the model are compared with the comments in the database. If your migration SQL doesn't add comments, use `--ignore description`.
