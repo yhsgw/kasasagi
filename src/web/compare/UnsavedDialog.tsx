@@ -84,7 +84,7 @@ export function UnsavedDialog(props: {
   const readable = kept && !("problem" in kept) ? kept : undefined;
   const unreadable = kept && "problem" in kept ? kept.problem : undefined;
   return (
-    <Dialog title={t("unsaved.title")} onClose={next} wide>
+    <Dialog title={t("unsaved.title")} onClose={next} isBusy={busy} wide>
       {readable && (
         <p>{t.say(explain(doc, readable, now?.recent === true, t.dateTime(new Date(readable.editedAt))))}</p>
       )}

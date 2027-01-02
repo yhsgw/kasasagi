@@ -90,9 +90,9 @@ describe.each([
   test("残し、読み、番号を替え、消す", async () => {
     const unsaved = new Unsaved(shelf());
     expect(await unsaved.list(ID)).toEqual([]);
-    await unsaved.put(ID, ONE, "/x", named("一"), base);
+    await unsaved.put(ID, ONE, "/x", named("一"), 1, base);
     // もとの内容は、2 回目からは省ける
-    await unsaved.put(ID, ONE, "/x", named("二"));
+    await unsaved.put(ID, ONE, "/x", named("二"), 2);
     const found = await unsaved.read(ID, ONE);
     expect(found).toMatchObject({ base, model: named("二") });
     expect((await unsaved.list(ID)).map((e) => e.edit)).toEqual([ONE]);
@@ -100,26 +100,26 @@ describe.each([
     await unsaved.take(ID, ONE, TWO, found?.version as string);
     expect(await read(unsaved)).toBeUndefined();
     expect(await read(unsaved, TWO)).toBe("二");
-    await unsaved.remove(ID, TWO);
-    await unsaved.remove(ID, TWO);
+    await unsaved.settle(ID, TWO, 0);
+    await unsaved.settle(ID, TWO, 0);
     expect(await unsaved.list(ID)).toEqual([]);
   });
 
   test("もとの内容を知らなければ、送り直しを求める。前のものは残る", async () => {
     const kept = shelf();
-    await new Unsaved(kept).put(ID, ONE, "/x", named("一"), base);
+    await new Unsaved(kept).put(ID, ONE, "/x", named("一"), 1, base);
     const again = new Unsaved(kept);
-    expect(await reason(again.put(ID, ONE, "/x", named("二")))).toBe("BaseNeeded");
+    expect(await reason(again.put(ID, ONE, "/x", named("二"), 1))).toBe("BaseNeeded");
     expect(await read(again)).toBe("一");
-    await again.put(ID, ONE, "/x", named("二"), { revision: "r1", model: named("もと") });
+    await again.put(ID, ONE, "/x", named("二"), 1, { revision: "r1", model: named("もと") });
     expect(await again.read(ID, ONE)).toMatchObject({ base: { revision: "r1", model: named("もと") } });
   });
 
   test("見せたあとで変わったものは、戻さず、消さない。同じものは 1 回しか戻せない", async () => {
     const unsaved = new Unsaved(shelf());
-    await unsaved.put(ID, ONE, "/x", named("一"), base);
+    await unsaved.put(ID, ONE, "/x", named("一"), 1, base);
     const seen = (await unsaved.read(ID, ONE))?.version as string;
-    await unsaved.put(ID, ONE, "/x", named("二"));
+    await unsaved.put(ID, ONE, "/x", named("二"), 2);
     expect(await reason(unsaved.take(ID, ONE, TWO, seen))).toBe("UnsavedMoved");
     expect(await reason(unsaved.remove(ID, ONE, seen))).toBe("UnsavedMoved");
     expect(await read(unsaved)).toBe("二");
@@ -134,20 +134,20 @@ describe.each([
 
   test("合わせて上限を超えるなら、古いものを消さずに断る。自分の前の分は数えない", async () => {
     const kept = shelf();
-    await new Unsaved(kept).put(ID, ONE, "/x", named("一"), base);
+    await new Unsaved(kept).put(ID, ONE, "/x", named("一"), 1, base);
     const size = (await kept.list())[0]?.size as number;
     const tight = new Unsaved(kept, size * 2 - 1);
-    await tight.put(ID, ONE, "/x", named("二"), base);
-    expect(await reason(tight.put(ID, TWO, "/x", named("三"), base))).toBe("unsaved.limit");
+    await tight.put(ID, ONE, "/x", named("二"), 1, base);
+    expect(await reason(tight.put(ID, TWO, "/x", named("三"), 1, base))).toBe("unsaved.limit");
     expect(await read(tight)).toBe("二");
-    await tight.remove(ID, ONE);
-    expect(await reason(tight.put(ID, TWO, "/x", named("三"), base))).toBe("できた");
+    await tight.settle(ID, ONE, 1);
+    expect(await reason(tight.put(ID, TWO, "/x", named("三"), 1, base))).toBe("できた");
   });
 });
 
 describe("置き場所", () => {
   test("本人だけが読める。名前から、モデルの名前と場所は分からない。書き終えるまで待つ", async () => {
-    await fresh().put(ID, ONE, "/home/u/himitsu.kasasagi.json", shop, base);
+    await fresh().put(ID, ONE, "/home/u/himitsu.kasasagi.json", shop, 1, base);
     expect(readdirSync(folder())).toEqual([`${ID}.${ONE}.json`]);
     expect((statSync(folder()).mode & 0o777).toString(8)).toBe("700");
     expect((statSync(file(ONE)).mode & 0o777).toString(8)).toBe("600");
@@ -163,14 +163,14 @@ describe("置き場所", () => {
   });
 
   test("ほかの人も使えるフォルダと、リンクのフォルダには、書かず、読まない", async () => {
-    await fresh().put(ID, ONE, "/x", named("一"), base);
+    await fresh().put(ID, ONE, "/x", named("一"), 1, base);
     chmodSync(folder(), 0o750);
-    expect(await reason(fresh().put(ID, ONE, "/x", named("二"), base))).toBe("unsaved.denied");
+    expect(await reason(fresh().put(ID, ONE, "/x", named("二"), 1, base))).toBe("unsaved.denied");
     expect(await reason(fresh().read(ID, ONE))).toBe("unsaved.denied");
     chmodSync(folder(), 0o700);
     renameSync(folder(), at("other"));
     symlinkSync(at("other"), folder());
-    expect(await reason(fresh().put(ID, ONE, "/x", named("二"), base))).toBe("unsaved.denied");
+    expect(await reason(fresh().put(ID, ONE, "/x", named("二"), 1, base))).toBe("unsaved.denied");
     expect(await reason(fresh().read(ID, ONE))).toBe("unsaved.denied");
     expect(readFileSync(at(`other/${ID}.${ONE}.json`), "utf8")).toContain('"一"');
   });
@@ -178,28 +178,28 @@ describe("置き場所", () => {
   test("置き場所までの途中は、リンクでもよい", async () => {
     mkdirSync(at("real"));
     symlinkSync(at("real"), at("state"));
-    await fresh().put(ID, ONE, "/x", named("一"), base);
+    await fresh().put(ID, ONE, "/x", named("一"), 1, base);
     expect(await read(fresh())).toBe("一");
   });
 
   test("控えがリンクに替えられていたら、先を読まず、先を書き換えない", async () => {
-    await fresh().put(ID, ONE, "/x", named("一"), base);
+    await fresh().put(ID, ONE, "/x", named("一"), 1, base);
     renameSync(file(ONE), at("other.json"));
     symlinkSync(at("other.json"), file(ONE));
     expect(await read(fresh())).toBeUndefined();
     expect(await fresh().list(ID)).toEqual([]);
-    await fresh().put(ID, ONE, "/x", named("二"), base);
+    await fresh().put(ID, ONE, "/x", named("二"), 1, base);
     expect(readFileSync(at("other.json"), "utf8")).toContain('"一"');
   });
 
   test("書けない場所、決まらない場所、途中の失敗では、理由だけを伝え、前のものを壊さない", async () => {
     writeFileSync(at("state"), "ファイル");
-    expect(await reason(fresh().put(ID, ONE, "/x", shop, base))).toBe("unsaved.denied");
+    expect(await reason(fresh().put(ID, ONE, "/x", shop, 1, base))).toBe("unsaved.denied");
     const nowhere = new Unsaved(new FolderShelf(undefined));
-    expect(await reason(nowhere.put(ID, ONE, "/x", shop, base))).toBe("unsaved.denied");
+    expect(await reason(nowhere.put(ID, ONE, "/x", shop, 1, base))).toBe("unsaved.denied");
     expect(await nowhere.list(ID)).toEqual([]);
     rmSync(at("state"));
-    await fresh().put(ID, ONE, "/x", named("一"), base);
+    await fresh().put(ID, ONE, "/x", named("一"), 1, base);
     for (const [code, key] of [
       ["ENOSPC", "unsaved.full"],
       ["EDQUOT", "unsaved.full"],
@@ -208,7 +208,7 @@ describe("置き場所", () => {
     ] as const) {
       failing.code = code;
       const problem = await fresh()
-        .put(ID, ONE, "/x", named("二"), base)
+        .put(ID, ONE, "/x", named("二"), 1, base)
         .catch((e) => e);
       expect(problem.text.key).toBe(key);
       expect(JSON.stringify(problem) + String(problem)).not.toMatch(/himitsu|state/);
@@ -220,7 +220,7 @@ describe("置き場所", () => {
 });
 
 test("古い形、新しい形、壊れたものを見分け、どれも消さない", async () => {
-  await fresh().put(ID, ONE, "/x", named("一"), base);
+  await fresh().put(ID, ONE, "/x", named("一"), 1, base);
   const text = readFileSync(file(ONE), "utf8");
   const raw = JSON.parse(text);
   const cases: [string, string][] = [
@@ -241,7 +241,7 @@ test("古い形、新しい形、壊れたものを見分け、どれも消さ�
 test("30 日を過ぎたものと、落ちて残った書きかけだけを消す。新しい版のものと、関係のないファイルには触らない", async () => {
   const unsaved = fresh();
   const names = ["1", "2", "3", "4"].map((n) => n.repeat(36)) as [string, string, string, string];
-  for (const edit of names) await unsaved.put(ID, edit, "/x", shop, base);
+  for (const edit of names) await unsaved.put(ID, edit, "/x", shop, 1, base);
   const [old, recent, newer] = names;
   writeFileSync(file(newer), JSON.stringify({ formatVersion: 2 }));
   const partial = `${file(names[3])}.${"a".repeat(12)}.tmp`;
@@ -255,6 +255,19 @@ test("30 日を過ぎたものと、落ちて残った書きかけだけを消�
   expect(readdirSync(folder()).sort()).toEqual([`${ID}.${recent}.json`, `${ID}.${newer}.json`, "memo.txt"]);
   await new Unsaved(new FolderShelf(at("none"))).expire();
   expect(existsSync(at("none"))).toBe(false);
+});
+
+test.each(["base", "model"])("中の %s だけが新しい版の形でも、30 日では消さない", async (part) => {
+  const unsaved = fresh();
+  await unsaved.put(ID, ONE, "/x", shop, 1, base);
+  const kept = JSON.parse(readFileSync(file(ONE), "utf8"));
+  kept[part].formatVersion = 99;
+  writeFileSync(file(ONE), JSON.stringify(kept));
+  const old = new Date(Date.now() - 31 * 86_400_000);
+  utimesSync(file(ONE), old, old);
+  expect(await unsaved.read(ID, ONE)).toMatchObject({ problem: "newer" });
+  await unsaved.expire();
+  expect(existsSync(file(ONE))).toBe(true);
 });
 
 const src = (name: string) => JSON.stringify(new URL(`../../src/${name}.ts`, import.meta.url).href);
@@ -278,7 +291,7 @@ describe("止まった所と、残るもの", () => {
     ["フォルダを書き終える前", "folder", "二"],
   ];
   test.each(stages)("%s: 前のものか新しいもののどちらかが、全部読める", async (_title, stage, left) => {
-    await fresh().put(ID, ONE, "/x", named("一"), base);
+    await fresh().put(ID, ONE, "/x", named("一"), 1, base);
     await crash(`
       import fsp from "node:fs/promises";
       import { syncBuiltinESMExports } from "node:module";
@@ -309,12 +322,12 @@ describe("止まった所と、残るもの", () => {
       const { Unsaved, FolderShelf } = await import(${src("server/unsaved")});
       const base = ${JSON.stringify(base)};
       await new Unsaved(new FolderShelf(${JSON.stringify(folder())}))
-        .put("${ID}", "${ONE}", "/x", { ...base.model, name: "二" }, base);`);
+        .put("${ID}", "${ONE}", "/x", { ...base.model, name: "二" }, 1, base);`);
     const after = fresh();
     expect(await after.list(ID)).toHaveLength(1);
     expect(await read(after)).toBe(left);
     // 止まったあとも、続けて残せる
-    await after.put(ID, ONE, "/x", named("三"), base);
+    await after.put(ID, ONE, "/x", named("三"), 1, base);
     expect(await read(after)).toBe("三");
   });
 
@@ -352,8 +365,8 @@ describe("止まった所と、残るもの", () => {
       })).json();
       const { revision, model } = await call("GET", "/model");
       const next = { ...model, name: "編集" };
-      await call("PUT", "/unsaved/${ONE}", { model: next, base: model, baseRevision: revision });
-      await call("PUT", "/model", { model: next, baseRevision: revision, edit: "${ONE}" });
+      await call("PUT", "/unsaved/${ONE}", { model: next, count: 1, base: model, baseRevision: revision });
+      await call("PUT", "/model", { model: next, baseRevision: revision, edit: "${ONE}", count: 1 });
       await new Promise((done) => setTimeout(done, 5000));`);
     const text = readFileSync(path, "utf8");
     expect(text === serializeModel(named("編集"))).toBe(isSaved);
@@ -370,7 +383,13 @@ describe("API", () => {
   let id: string;
   const logs: unknown[] = [];
   const sent = { base: shop, baseRevision: "r0" };
-  const call = async (method: string, path: string, body?: unknown, token = "t") => {
+  let count = 0;
+  /** count を書かなければ、画面と同じように、控えを送るたびに 1 つ進め、保存には、そこまでの番号を添える */
+  const call = async (method: string, path: string, given?: object, token = "t") => {
+    const isKeeping = method === "PUT" && path.includes("/unsaved/");
+    if (isKeeping) count++;
+    const isSaving = given !== undefined && "edit" in given;
+    const body = isKeeping || isSaving ? { count, ...given } : given;
     const res = await app.request(`${ORIGIN}/api/models/${path}`, {
       method,
       headers: { host: "127.0.0.1:5178", origin: ORIGIN, "x-kasasagi-token": token },
@@ -409,7 +428,7 @@ describe("API", () => {
     expect((await call("POST", `${one}/take`, taken)).status).toBe(200);
     expect((await call("GET", one)).body.code).toBe("moved");
     expect((await call("DELETE", `${id}/unsaved/${TWO}`, { version: "x" })).status).toBe(409);
-    expect((await call("DELETE", `${id}/unsaved/${TWO}`, {})).status).toBe(200);
+    expect((await call("DELETE", `${id}/unsaved/${TWO}`, { count: 99 })).status).toBe(200);
     expect(readdirSync(folder())).toEqual([]);
   });
 
@@ -440,15 +459,70 @@ describe("API", () => {
     await vi.waitFor(() => expect(readdirSync(folder())).toEqual([`${id}.${TWO}.json`]));
   });
 
-  test("保存している間に届いた控えは、保存したものより新しいので、消さない", async () => {
-    const { revision } = (await call("GET", `${id}/model`)).body;
-    await call("PUT", `${id}/unsaved/${ONE}`, { model: named("一"), base: shop, baseRevision: revision });
-    const body = { model: named("一"), baseRevision: revision, edit: ONE };
-    const saved = call("PUT", `${id}/model`, body);
-    const kept = call("PUT", `${id}/unsaved/${ONE}`, { model: named("二") });
-    expect([(await saved).status, (await kept).status]).toEqual([200, 200]);
-    await new Promise((r) => setTimeout(r, 200));
-    expect(JSON.parse(readFileSync(file(ONE, id), "utf8")).model.name).toBe("二");
+  const nameKept = () =>
+    existsSync(file(ONE, id)) ? JSON.parse(readFileSync(file(ONE, id), "utf8")).model.name : undefined;
+  const keep = (name: string, count: number) =>
+    call("PUT", `${id}/unsaved/${ONE}`, { model: named(name), ...sent, count });
+  const save = async (name: string, count: number) => {
+    const { revision: baseRevision } = (await call("GET", `${id}/model`)).body;
+    const { status } = await call("PUT", `${id}/model`, {
+      model: named(name),
+      baseRevision,
+      edit: ONE,
+      count,
+    });
+    expect(status).toBe(200);
+    // 控えは、答えたあとで消える
+    await new Promise((r) => setTimeout(r, 100));
+  };
+
+  test("保存より先に、あとの編集の控えが届いていても、消さない。保存した内容までのものは消す", async () => {
+    await keep("一", 1);
+    await keep("二", 2);
+    await save("一", 1);
+    expect(nameKept()).toBe("二");
+    await save("二", 2);
+    expect(nameKept()).toBeUndefined();
+    // 手が止まる前に保存したので、控えが保存した内容より古いとき
+    await keep("三", 3);
+    await save("四", 3);
+    expect(nameKept()).toBeUndefined();
+  });
+
+  test("画面があきらめた控えが、あとから届いても、新しいものを上書きせず、消したものを作り直さない", async () => {
+    await keep("二", 2);
+    expect((await keep("一", 1)).status).toBe(200);
+    expect(nameKept()).toBe("二");
+    await save("二", 3);
+    await keep("三", 3);
+    expect(nameKept()).toBeUndefined();
+    // 保存した内容まで元に戻したとき
+    await keep("四", 4);
+    await call("DELETE", `${id}/unsaved/${ONE}`, { count: 5 });
+    await keep("五", 5);
+    expect(nameKept()).toBeUndefined();
+    await keep("六", 6);
+    expect(nameKept()).toBe("六");
+  });
+
+  test("戻してすぐに直して保存したら、次の控えを送る前でも、戻した控えを消す", async () => {
+    await keep("一", 7);
+    const { version } = (await call("GET", `${id}/unsaved/${ONE}`)).body;
+    await call("POST", `${id}/unsaved/${ONE}/take`, { as: TWO, version });
+    const { revision: baseRevision } = (await call("GET", `${id}/model`)).body;
+    const body = { model: named("二"), baseRevision, edit: TWO, count: 0 };
+    expect((await call("PUT", `${id}/model`, body)).status).toBe(200);
+    await vi.waitFor(() => expect(readdirSync(folder())).toEqual([]));
+  });
+
+  test("起動し直して、控えの新しさが分からなければ、保存した内容と同じときだけ消す", async () => {
+    await keep("一", 1);
+    await open(fresh());
+    await save("二", 9);
+    expect(nameKept()).toBe("一");
+    await open(fresh());
+    await save("一", 9);
+    expect(nameKept()).toBeUndefined();
   });
 
   test("残さないように言われたら、書かず、前のものがあることも言わない", async () => {
@@ -468,7 +542,7 @@ describe("API", () => {
     writeFileSync(at("home/.secret/x.kasasagi.json"), serializeModel(shop));
     const unsaved = fresh();
     const keep = (edit: string, place: string, revision: string | null = "r0") =>
-      unsaved.put(ID, edit, place, named("一"), { revision, model: shop });
+      unsaved.put(ID, edit, place, named("一"), 1, { revision, model: shop });
     await keep("1".repeat(36), inside);
     await keep("2".repeat(36), at("outside.kasasagi.json"));
     await keep("3".repeat(36), at("home/work/../../outside.kasasagi.json"));

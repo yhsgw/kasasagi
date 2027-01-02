@@ -17,6 +17,7 @@ import {
   type OpenedFile,
   onEnter,
   openModel,
+  type Progress,
   recallPlace,
   rememberPlace,
   saveModel,
@@ -185,9 +186,9 @@ const saveOver = (
   target: Doc,
   model: Model,
   base: string | null,
-  edit: string,
+  progress: Progress,
 ): Promise<string | undefined> =>
-  saveModel(target, model, base, edit).then(
+  saveModel(target, model, base, progress).then(
     ({ revision }) => revision,
     (e) => {
       if (e instanceof ApiError && e.status === 409) return undefined;
@@ -360,8 +361,18 @@ export function useDocument(id: string) {
       const doc = latest.current;
       if (!doc) return;
       const restored = docFrom(doc, kept);
-      await keeper.take(edit, kept.version, restored);
+      const typed = draftsNow();
+      // 待つ間に編集したら、置き換えない。残っている編集は、次に開いたときに、また尋ねる
+      const isStill = () => latest.current === doc && !hasTypedSince(typed);
+      opening.current = true;
+      let isTaken: boolean;
+      try {
+        isTaken = await keeper.take(edit, kept.version, restored, isStill);
+      } finally {
+        opening.current = false;
+      }
       setLeftovers(undefined);
+      if (!isTaken) return;
       discardDrafts();
       dispatch({ type: "open", doc: restored });
       setNotice({ text: message("unsaved.restored"), error: false });
@@ -559,7 +570,8 @@ export function useDocument(id: string) {
           return "changed";
         }
         const model = current.history.present;
-        const first = await saveOver(current, model, seen.revision, keeper.edit);
+        const { progress } = keeper;
+        const first = await saveOver(current, model, seen.revision, progress);
         // 一覧を見て上書きを選んだときは、見せていない版には書かない
         const file = first || over ? undefined : await openModel(current).catch(() => undefined);
         const now = latest.current;
@@ -570,7 +582,7 @@ export function useDocument(id: string) {
           now?.history.present === model &&
           now.revision === current.revision &&
           changesNothing(now, file);
-        const second = isHarmless ? await saveOver(current, model, file.revision, keeper.edit) : undefined;
+        const second = isHarmless ? await saveOver(current, model, file.revision, progress) : undefined;
         const revision = first ?? second;
         if (revision === undefined) {
           const latestFile = isHarmless ? await openModel(current).catch(() => undefined) : file;

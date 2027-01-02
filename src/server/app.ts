@@ -64,14 +64,17 @@ const EnterRequest = z.strictObject({ code: z.string() });
 
 const Edit = z.string().regex(EDIT);
 const Revision = z.string().nullable();
+const Count = z.int().nonnegative();
 const KeepRequest = z.strictObject({
+  count: Count,
   model: z.unknown(),
   /** もとの内容と、その版。前に送ったものと同じなら、どちらも省く */
   base: z.unknown().optional(),
   baseRevision: Revision.optional(),
 });
 const TakeRequest = z.strictObject({ as: Edit, version: z.string() });
-const DropRequest = z.strictObject({ version: z.string().optional() });
+/** version は、利用者が見て捨てるとき。count は、画面が自分の控えを片付けるとき */
+const DropRequest = z.union([z.strictObject({ version: z.string() }), z.strictObject({ count: Count })]);
 
 const MAX_BODY = 64 * 1024 * 1024;
 /** DB のファイルを、そのまま受け取れる大きさ */
@@ -282,11 +285,11 @@ export function createApp(options: AppOptions): Hono {
   app.put(
     "/api/models/:id/model",
     forModel(async (c, opened) => {
-      const settle = options.unsaved?.saving(opened.id);
       const body = await readJson(c);
       const base = body?.baseRevision;
       if (base !== null && typeof base !== "string") return fail(c, 400, message("server.badRequest"));
-      const text = serializeModel(validateModel(body?.model));
+      const model = validateModel(body?.model);
+      const text = serializeModel(model);
       // 起動し直す前から開いているタブは、今は読めないファイルの版を持っていることがある。読めないものは上書きしない
       if (base !== null && base !== opened.readable) {
         const now = await opened.store.readContent();
@@ -297,8 +300,9 @@ export function createApp(options: AppOptions): Hono {
       opened.readable = revision;
       places.used(opened);
       // 書き終えてから消す。消し終わるのは待たない
-      const edit = Edit.safeParse(body?.edit).data;
-      if (edit !== undefined) void settle?.(edit);
+      const [edit, count] = [Edit.safeParse(body?.edit).data, Count.safeParse(body?.count).data];
+      if (edit !== undefined && count !== undefined)
+        options.unsaved?.settle(opened.id, edit, count, model).catch(() => undefined);
       return c.json({ revision });
     }),
   );
@@ -339,7 +343,6 @@ export function createApp(options: AppOptions): Hono {
   app.put(
     "/api/models/:id/unsaved/:edit",
     forUnsaved(async (c, unsaved, opened, edit) => {
-      unsaved.arrived(opened.id, edit);
       const body = KeepRequest.safeParse(await readJson(c)).data;
       if (!body) return fail(c, 400, message("server.badRequest"));
       // 大きなモデルでは、確かめるのに時間がかかる。区切りごとに、待っている保存などに譲る
@@ -348,7 +351,7 @@ export function createApp(options: AppOptions): Hono {
       const { baseRevision: revision } = body;
       const base = revision === undefined ? undefined : { revision, model: validateModel(body.base) };
       if (base) await pause();
-      await unsaved.put(opened.id, edit, places.placeOf(opened.path), model, base);
+      await unsaved.put(opened.id, edit, places.placeOf(opened.path), model, body.count, base);
       return c.json({});
     }),
   );
@@ -368,7 +371,8 @@ export function createApp(options: AppOptions): Hono {
     forUnsaved(async (c, unsaved, { id }, edit) => {
       const body = DropRequest.safeParse(await readJson(c)).data;
       if (!body) return fail(c, 400, message("server.badRequest"));
-      await unsaved.remove(id, edit, body.version);
+      if ("version" in body) await unsaved.remove(id, edit, body.version);
+      else await unsaved.settle(id, edit, body.count);
       return c.json({});
     }),
   );

@@ -716,3 +716,116 @@ test("起動したときの画面で、見出しの間が詰まらない", async
   const between = recent.y - (unsaved.y + unsaved.height);
   expect(unsaved.y - (title.y + title.height)).toBeGreaterThanOrEqual(between);
 });
+
+test("戻すか捨てる答えを待つ間は、尋ねる画面を閉じられない", async ({ page, workspace }) => {
+  page.on("dialog", (d) => d.accept());
+  const take = await holdLater(workspace, "POST", /\/take$/);
+  const drop = await holdLater(workspace, "DELETE", /\/unsaved\//);
+  await workspace.open(exampleText);
+  for (const label of ["受注", "発注"]) {
+    await relabelIn(page, label);
+    await expect
+      .poll(async () => (await read(workspace)).some((k) => labelOf(k.model, "orders") === label))
+      .toBe(true);
+    await page.reload();
+    await expect(asking(page)).toBeVisible();
+    if (label === "受注") await button(asking(page), "あとで決める").click();
+  }
+  const isStuck = async (shown: string) => {
+    await expect(button(asking(page), "閉じる")).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await expect(asking(page)).toContainText(shown);
+  };
+  await expect(asking(page)).toContainText("残っている編集 発注");
+  drop.start("answer");
+  await button(asking(page), "残っている編集を捨てる").click();
+  await button(page.getByRole("dialog", { name: "残っている編集を捨てる" }), "捨てる").click();
+  await drop.caught();
+  await isStuck("残っている編集 発注");
+  await drop.release();
+  await expect(asking(page)).toContainText("残っている編集 受注");
+  take.start("answer");
+  await button(asking(page), "編集を戻す").click();
+  await take.caught();
+  await isStuck("残っている編集 受注");
+  await take.release();
+  await expect(asking(page)).toBeHidden();
+  await expect(table(page, "orders")).toContainText("受注");
+});
+
+for (const how of ["編集", "打ちかけの文字"])
+  test(`戻す答えを待つ間に${how}が増えたら、置き換えない。残っていた編集も失わない`, async ({
+    page,
+    workspace,
+  }) => {
+    page.on("dialog", (d) => d.accept());
+    const take = await holdLater(workspace, "POST", /\/take$/);
+    await workspace.open(exampleText);
+    await relabelIn(page, "受注");
+    await expectKept(workspace, "受注");
+    await page.reload();
+    await expect(asking(page)).toBeVisible();
+    take.start("answer");
+    await button(asking(page), "編集を戻す").click();
+    await take.caught();
+    // 画面の守りが外れても、もう 1 つの守りが効くことを見る
+    await page.evaluate(() => document.querySelector("dialog")?.close());
+    await table(page, "orders").click({ position: { x: 40, y: 10 } });
+    await name(page).fill("発注");
+    if (how === "編集") await name(page).blur();
+    await take.release();
+    await expect(asking(page)).toHaveCount(0);
+    await expect(name(page)).toHaveValue("発注");
+    await name(page).blur();
+    await expect(table(page, "orders")).toContainText("発注");
+    await expectKept(workspace, "受注", "発注");
+    await page.reload();
+    await expect(asking(page)).toContainText("残っている編集 発注");
+    await button(asking(page), "あとで決める").click();
+    await expect(asking(page)).toContainText("残っている編集 受注");
+  });
+
+test("保存が遅れて、あとの編集の控えが先に届いても、その控えを消さない", async ({
+  page,
+  workspace,
+  context,
+}) => {
+  const save = await holdLater(workspace, "PUT", API.model);
+  await workspace.open(exampleText);
+  await relabelIn(page, "受注");
+  await expectKept(workspace, "受注");
+  save.start("request");
+  await button(page, "保存").click();
+  await save.caught();
+  await relabelIn(page, "発注");
+  await expectKept(workspace, "発注");
+  await save.release();
+  await expect.poll(async () => labelOf(parseModel(await workspace.read()), "orders")).toBe("受注");
+  await expect(status(page)).toHaveText("未保存の変更あり");
+  await crash(page);
+  await expectKept(workspace, "発注");
+  const next = await context.newPage();
+  await next.goto(url(workspace));
+  await expect(asking(next)).toContainText("残っている編集 発注、ファイル 受注");
+});
+
+test("控えを送った答えが返らなければ、残せないことを知らせ、次の編集からまた残す", async ({
+  page,
+  workspace,
+}) => {
+  await page.clock.install();
+  const keep = await holdLater(workspace, "PUT", /\/unsaved\//);
+  await workspace.open(exampleText);
+  keep.start("request");
+  await relabelIn(page, "受注");
+  await keep.caught();
+  await expect(notKept(page)).toBeHidden();
+  await page.clock.fastForward(61_000);
+  await expect(notKept(page)).toBeVisible();
+  await relabelIn(page, "発注");
+  await expectKept(workspace, "発注");
+  await expect(notKept(page)).toBeHidden();
+  await workspace.save();
+  await expectKept(workspace);
+});
