@@ -49,6 +49,7 @@ export function RecordFit(props: {
   return (
     <section className="record-fit" aria-label={t("compare.record")}>
       <p>{isNew ? t("compare.recordNone", { count: added }) : t("compare.recordDiffers", { parts })}</p>
+      {added + changed > 0 && <p className="hint">{t("compare.recordSecrets")}</p>}
       <button
         type="button"
         disabled={unsaved || waiting || record.busy}

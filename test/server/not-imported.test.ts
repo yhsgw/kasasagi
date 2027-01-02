@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { serializeModel } from "../../src/core/file.ts";
 import { emptyModel, type Model } from "../../src/core/model.ts";
 import { type NotImportedItem, serializeNotImported } from "../../src/core/not-imported.ts";
+import { message, TextError } from "../../src/i18n/message.ts";
 import { type SaveChange, saveWith } from "../../src/server/not-imported.ts";
 import { ConflictError, ModelStore } from "../../src/server/store.ts";
 import { openApp } from "./opened.ts";
@@ -124,6 +125,16 @@ describe("モデルの保存と一緒に書く", () => {
     );
     expect(existsSync(file())).toBe(false);
     expect(items()).toEqual([a]);
+  });
+
+  test("先の記録が使えないリンクなら、その理由で断る", async () => {
+    const broken = async () => {
+      throw new TextError(message("server.linkMissing", { file: "shop.kasasagi-not-imported.json" }));
+    };
+    await expect(
+      saveWith(new ModelStore(file()), broken, change({ fresh: true }), "{}", null, () => {}),
+    ).rejects.toThrow("リンクの先のファイルがありません: shop.kasasagi-not-imported.json");
+    expect(existsSync(file())).toBe(false);
   });
 
   test("モデルがほかで変わっていれば、どちらも書かない", async () => {

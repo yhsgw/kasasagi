@@ -580,6 +580,8 @@ export const en: Texts = {
   "compare.running": "Comparing…",
   "compare.databaseChanged": "Can't compare, because the kind of database has changed",
   "compare.recordDone": "{file} now matches the database",
+  "compare.recordSecrets":
+    "Definitions are recorded exactly as they are in the database. Before you commit the record to Git, check that they don't contain secrets.",
   "compare.recordLater": "Save the model first.",
   "compare.recordCreate": "Create the record",
   "compare.recordFit": "Update the record to match the database",
@@ -845,6 +847,8 @@ export const en: Texts = {
   "unsaved.label": "Differences between the unsaved edits and the current file",
   "unsaved.restore": "Restore edits",
   "unsaved.discard": "Discard those edits",
+  "unsaved.record":
+    "The list of definitions that couldn't be imported has also changed. To update the record next to the model, restore your edits and save.",
   "unsaved.later": "Decide later",
   "unsaved.confirm": "Discard the unsaved edits? This can't be undone.",
   "unsaved.confirmDiscard": "Discard",

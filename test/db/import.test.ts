@@ -13,6 +13,7 @@ import { modelFromCatalog } from "../../src/core/dialects/postgresql/catalog.ts"
 import { generateDdl } from "../../src/core/dialects/postgresql/ddl.ts";
 import { parseModel, serializeModel } from "../../src/core/file.ts";
 import type { Model } from "../../src/core/model.ts";
+import { itemsFrom, placeOf } from "../../src/core/not-imported.ts";
 import { readCatalog, readForAlter } from "../../src/server/import/postgresql.ts";
 import { differencesFrom, expectSampleComparison, sampleTables } from "../compare-samples.ts";
 import { generateModel } from "../generate.ts";
@@ -125,6 +126,10 @@ describe.each(HOSTS)("%s", (host) => {
           "排他制約 items.items_no_overlap",
         ].sort(),
       );
+      // 改名していないのに、改名したようには出さない
+      const placed = itemsFrom(model, skipped).map((i) => placeOf(i, "postgresql"));
+      expect(placed.filter((p) => p.imported !== undefined)).toEqual([]);
+      expect(placed).toContainEqual({ name: "items.items_stats" });
       const items = model.tables.find((t) => t.name === "items");
       expect(items?.columns.find((c) => c.name === "mail")).toEqual({ name: "mail", domain: "email" });
       expect(model.domains).toEqual([{ name: "email", type: "varchar(100)" }]);

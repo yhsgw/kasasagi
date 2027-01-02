@@ -10,7 +10,7 @@ import type { Doc } from "./useDocument.ts";
 type Change = Parameters<typeof putRecord>[2];
 
 export interface RecordState {
-  /** 読み終えたか。終わるまでは、抜けている定義があるかが分からない */
+  /** 今の版のものを読み終えたか。終わるまでは、抜けている定義があるかが分からない */
   loaded: boolean;
   /** ファイルのとおりの記録。なければ undefined */
   file: RecordFile | undefined;
@@ -35,6 +35,8 @@ export function useRecord(doc: Doc, enabled = true): RecordState {
   const target = useMemo(() => ({ id, place }), [id, place]);
   const [file, setFile] = useState<RecordFile>();
   const [failed, setFailed] = useState<Text>();
+  /** 読み終えた記録に対応する、モデルの版 */
+  const [loadedFor, setLoadedFor] = useState<string | null>();
   const [problem, setProblem] = useState<Text>();
   const [busy, setBusy] = useState(false);
   /** 最後に頼んだもの。遅れて届いた前の答えは使わない */
@@ -47,17 +49,18 @@ export function useRecord(doc: Doc, enabled = true): RecordState {
       if (mine !== asked.current) return;
       setFile(found);
       setFailed(undefined);
+      setLoadedFor(revision);
     } catch (e) {
       if (mine !== asked.current) return;
       setFile(undefined);
       setFailed(reasonOf(e));
+      setLoadedFor(revision);
     }
-  }, [target]);
-  // 保存すると、記録も変わることがある
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 保存したときに読み直すため
+  }, [target, revision]);
+  // 保存すると、記録も変わることがあるので、版が変わるたびに読み直す
   useEffect(() => {
     if (enabled) void load();
-  }, [enabled, load, revision]);
+  }, [enabled, load]);
 
   const pendingChange = useMemo(() => changeFor(saved, present), [saved, present]);
   const after = useMemo(() => recordAfter(file?.found, pendingChange), [file, pendingChange]);
@@ -89,7 +92,7 @@ export function useRecord(doc: Doc, enabled = true): RecordState {
   };
 
   return {
-    loaded: file !== undefined || failed !== undefined,
+    loaded: loadedFor === revision,
     file,
     found: after && !isUnread(after) ? after : undefined,
     pending: pendingChange?.set !== undefined,

@@ -202,7 +202,9 @@ type Readable = Exclude<KeptEdits, { problem: unknown }>;
 function docFrom(doc: Doc, kept: Readable): Doc {
   const saved = startLineage(placeAdded(kept.base.model));
   const { renamed = [], set } = kept.notImported ?? {};
-  const present = followAs(saved, reuse(saved, placeAdded(kept.model)), renamed);
+  const same = reuse(saved, placeAdded(kept.model));
+  // 取り込めなかった定義だけが変わったときも、保存していない編集として出す
+  const present = followAs(saved, set && same === saved ? { ...saved } : same, renamed);
   restoreRecord(saved, present, set);
   const { revision } = kept.base;
   const restored = {

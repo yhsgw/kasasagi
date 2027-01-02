@@ -562,6 +562,8 @@ export const ja = {
   "compare.running": "比べています…",
   "compare.databaseChanged": "DB の種類が変わったので、比べられません",
   "compare.recordDone": "{file} を今の DB に合わせました",
+  "compare.recordSecrets":
+    "定義の文が、DB に書かれたまま入ります。Git に入れる前に、秘密の値がないか確かめてください。",
   "compare.recordLater": "モデルを保存すると押せます。",
   "compare.recordCreate": "記録を作る",
   "compare.recordFit": "記録を今の DB に合わせる",
@@ -751,6 +753,8 @@ export const ja = {
   "unsaved.label": "残っている編集と、今のファイルの違い",
   "unsaved.restore": "編集を戻す",
   "unsaved.discard": "残っている編集を捨てる",
+  "unsaved.record":
+    "取り込めなかったものの一覧も変わっています。編集を戻して保存すると、モデルの隣の記録に入ります。",
   "unsaved.later": "あとで決める",
   "unsaved.confirm": "残っている編集を捨てます。元に戻せません。",
   "unsaved.confirmDiscard": "捨てる",

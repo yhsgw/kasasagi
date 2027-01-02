@@ -266,9 +266,11 @@ export const ownersOf = (items: readonly NotImportedItem[]): string[] =>
 /** 出す名前。取り込んだあとで持ち主を改名していれば、今の持ち主と、取り込んだときの名前を出す */
 export function placeOf(item: NotImportedItem, database: Database): { name: string; imported?: string } {
   const { code, name, table } = item;
-  if (table === undefined || name === table || name.startsWith(`${table}.`)) return { name };
-  // PostgreSQL のインデックスの名前には、テーブルの名前が付いていない
-  if (database === "postgresql" && (code === "index" || code === "indexOption"))
+  // SQLite は、大文字と小文字が違っても同じ名前とみなす
+  const fold = (s: string) => (database === "sqlite" ? s.toLowerCase() : s);
+  if (table === undefined || name === table || fold(name).startsWith(`${fold(table)}.`)) return { name };
+  // PostgreSQL では、次のものの名前に、テーブルの名前が付いていない
+  if (database === "postgresql" && ["index", "indexOption", "statistics"].includes(code))
     return { name: `${table}.${name}` };
   return { name: table, imported: name };
 }

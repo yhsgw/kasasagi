@@ -120,10 +120,14 @@ async function writeChange(
   change: SaveChange,
 ): Promise<Written | "unread" | undefined> {
   for (let tries = 1; ; tries++) {
-    const record = await store().catch(() => undefined);
+    const record = await store().catch((e) => {
+      // 使えないリンクなど。別名で保存するときは、その理由で断る
+      if (change.fresh) throw new RecordError(reasonOf(e));
+      return undefined;
+    });
     const before = await (record && readRecord(record).catch(() => undefined));
-    if (change.fresh && (!before || before.revision !== null))
-      throw new RecordError(message("server.notImportedTaken", { file: record?.fileName ?? "" }));
+    if (change.fresh && record && (!before || before.revision !== null))
+      throw new RecordError(message("server.notImportedTaken", { file: record.fileName }));
     if (!record || !before || (before.found && isUnread(before.found))) return "unread";
     const next = applyChange(before.found as NotImported | undefined, change as RecordChange);
     if (!next) return undefined;
@@ -140,8 +144,9 @@ async function writeChange(
       };
     } catch (e) {
       if (e instanceof ConflictError && tries < TRIES) continue;
-      const reason = e instanceof TextError ? e.text : (fileProblem(e) ?? unexpected(e));
-      throw new RecordError(message("server.notImportedFailed", { file: record.fileName, reason }));
+      throw new RecordError(
+        message("server.notImportedFailed", { file: record.fileName, reason: reasonOf(e) }),
+      );
     }
   }
 }
@@ -183,8 +188,5 @@ export function saveWith(
   );
   return run;
 }
-const left = (e: unknown): Text =>
-  sentences(
-    e instanceof TextError ? e.text : (fileProblem(e) ?? unexpected(e)),
-    message("server.notImportedLeft"),
-  );
+const reasonOf = (e: unknown): Text => (e instanceof TextError ? e.text : (fileProblem(e) ?? unexpected(e)));
+const left = (e: unknown): Text => sentences(reasonOf(e), message("server.notImportedLeft"));

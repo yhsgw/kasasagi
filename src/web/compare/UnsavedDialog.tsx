@@ -99,6 +99,7 @@ export function UnsavedDialog(props: {
           {t.say(problem)}
         </p>
       )}
+      {readable?.notImported?.set && <p>{t("unsaved.record")}</p>}
       {readable && !isNew && <Differences key={now?.edit} doc={doc} kept={readable} />}
       {!kept && problem === undefined && <p className="hint">{t("common.reading")}</p>}
       <div className="actions">

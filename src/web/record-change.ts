@@ -67,7 +67,7 @@ export const recordAfter = (
 ): NotImported | Unread | undefined =>
   !change || (found && isUnread(found)) ? found : applyChange(found, change);
 
-/** 控えから戻したモデルに、残っていた取り込みの分を付ける */
+/** 控えから戻したモデルに、残っていた取り込みの分を付ける。present は、saved とは別のもの */
 export function restoreRecord(saved: Model, present: Model, set: RecordChange["set"]): void {
   if (!set) return;
   const { database, known, items } = set;
@@ -80,7 +80,7 @@ export interface Step {
   saved: Model;
   present: Model;
   next: Model;
-  /** 今の記録。読めないか、なければ undefined */
+  /** 今の記録。持ち主は、ファイルのとおり、保存したモデルでの名前。読めないか、なければ undefined */
   found: NotImported | undefined;
 }
 
@@ -122,7 +122,10 @@ export function recordImport(step: Step, skipped: readonly Skipped[]): void {
   end(step, before, { database: step.next.database, known, items: itemsFrom(step.next, skipped) });
 }
 
-/** 比べて取り入れた。owners は、取り入れた違いのあるテーブルとビューの、取り入れたあとの名前 */
+/**
+ * 比べて取り入れた。owners は、取り入れた違いのあるテーブルとビューの、取り入れたあとの名前。
+ * 記録がなければ作らない。取り入れた分だけでは、ほかに抜けているものはないように見える
+ */
 export function recordAdoption(
   step: Step,
   other: Other,
@@ -130,6 +133,8 @@ export function recordAdoption(
   owners: ReadonlySet<string>,
 ): void {
   if (!isFromDatabase(other)) return;
+  const here = states.get(step.present);
+  if (!step.found && (!here || here === states.get(step.saved))) return;
   const before = begin(step);
   const items = renameOwners(before.items, namesSince(step.next, before.at));
   const now: NotImported = { formatVersion: 1, database: before.database, notImported: [...items] };

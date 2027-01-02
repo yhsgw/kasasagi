@@ -386,7 +386,7 @@ The import also changes the following:
 
 When you save a model that you imported, the list of definitions that couldn't be imported is written to `myapp.kasasagi-not-imported.json` next to the model. “Generate DDL” and the [`ddl` and `check` commands](commands.md#outputting-ddl) read this record to tell you what the DDL doesn't include. If everything was imported, no record is created.
 
-**Definitions such as CHECK constraints are recorded exactly as they are written in the database.** If a value such as an email address or a password is written directly in a definition, it ends up in the record too. Check the contents before you commit the file to git. You can open the file and delete any values you don't want to keep.
+**Definitions such as CHECK constraints are recorded exactly as they are written in the database.** If a value such as an email address or a password is written directly in a definition, it ends up in the record too. Check the contents before you commit the file to git. You can open the file and delete any values you don't want to keep. However, if you import again or update the record to match the database, the text from the database is written again, and that definition loses its memo and is no longer marked as handled.
 
 | What is recorded | Definitions |
 |---|---|
@@ -409,7 +409,7 @@ The record changes as follows:
 | [Save under another name](#saving-under-another-name), or save and open a [draft for another database](#drafts-for-another-database) | It is copied next to the new model. A downloaded draft doesn't include it |
 | Move or rename the file | It doesn't follow. **Move or rename the record next to it in the same way** |
 
-The record shows the database as it was when you imported it, so later changes to the database aren't in it. When you [compare](#comparing) with the database or an exported file, you are told how the record differs. Click “Update the record to match the database” to bring it up to date. If there is no record, for example because you imported the model with an earlier version, click “Create the record”.
+The record shows the database as it was when you imported it, so later changes to the database aren't in it. When you [compare](#comparing) with the database or an exported file, you are told how the record differs. Click “Update the record to match the database” to bring it up to date. Definitions that have changed lose their memos and are no longer marked as handled, so check them again. When you [apply selected differences](#applying-selected-differences), only the definitions of those tables are updated, when you save. If there is no record, for example because you imported the model with an earlier version, click “Create the record”. Until you do, no record is created, even if you apply differences.
 
 If the record can't be read, the screen and the top of the DDL say that kasasagi can't tell which definitions are missing. You can still edit and save the model, but the record isn't changed. If you can't fix the file, delete it and create a new one from “Compare”. What you marked as handled and your memos will be lost.
 

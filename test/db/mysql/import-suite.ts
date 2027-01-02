@@ -9,6 +9,7 @@ import { modelFromDefinition, parseDefinition } from "../../../src/core/dialects
 import { canonicalType } from "../../../src/core/dialects/mysql/types.ts";
 import { parseModel, serializeModel } from "../../../src/core/file.ts";
 import { type Model, resolveType } from "../../../src/core/model.ts";
+import { itemsFrom, placeOf } from "../../../src/core/not-imported.ts";
 import type { ConnectionInput } from "../../../src/server/import/connection.ts";
 import { readDefinition } from "../../../src/server/import/mysql.ts";
 import { differencesFrom, expectSampleComparison, sampleTables } from "../../compare-samples.ts";
@@ -103,6 +104,9 @@ export function testImport({ source, hosts, convert, tricky, unsupported }: Targ
           const lines = written(skipped)
             .map((s) => JSON.stringify(s).replaceAll(database, "DB"))
             .sort();
+          // 改名していないのに、改名したようには出さない
+          const placed = itemsFrom(model, skipped).map((i) => placeOf(i, source.product.database));
+          expect(placed.filter((p) => p.imported !== undefined)).toEqual([]);
           const text = `${serializeModel(model)}${lines.join("\n")}\n`;
           await expect(text).toMatchFileSnapshot(
             `../../frozen/${source.product.database}/import-unsupported.txt`,

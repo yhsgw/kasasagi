@@ -1,6 +1,6 @@
 // 取り込めなかった定義の記録。取り込みから、DDL の一覧、対応済み、比べるまで。DB は使わず、SQLite の定義のファイルで確かめる。
 import { existsSync } from "node:fs";
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { recentIn } from "../program.ts";
@@ -227,29 +227,87 @@ test("選んで取り入れると、そのテーブルの分だけを、保存�
   expect(await names(workspace)).toEqual(["a.n@a", "b.m@b"]);
 });
 
+test("改名を保存しないまま取り入れても、ほかのテーブルのものを取り違えず、元に戻せる", async ({
+  workspace,
+  page,
+}) => {
+  await start(page, workspace);
+  await rename(page, "a", "t");
+  await close(page);
+  await rename(page, "b", "a");
+  await compareWith(
+    page,
+    workspace,
+    `CREATE TABLE t (id INTEGER PRIMARY KEY, n INTEGER CHECK (n > 5), x TEXT);
+CREATE TABLE a (id INTEGER PRIMARY KEY, m INTEGER CHECK (m < 9));`,
+  );
+  await page.getByRole("button", { name: /^選んだ \d+ 件を取り入れる$/ }).click();
+  await workspace.save();
+  expect(await names(workspace)).toEqual(["b.m@a", "t.n@t"]);
+  for (let i = 0; i < 3; i++) await button(page, "元に戻す").click();
+  await workspace.save();
+  expect(await names(workspace)).toEqual(["a.n@a", "b.m@b"]);
+});
+
+test("記録がなければ、選んで取り入れても、一部だけの記録を作らない", async ({ workspace, page }) => {
+  await start(page, workspace);
+  await rm(beside(workspace));
+  await compareWith(page, workspace, SQL.replace("n > 0)", "n > 0), x TEXT"));
+  await page.getByRole("button", { name: /^選んだ \d+ 件を取り入れる$/ }).click();
+  await expect(status(page)).toHaveText("未保存の変更あり");
+  await workspace.save();
+  expect(existsSync(beside(workspace))).toBe(false);
+  const fit = page.getByRole("region", { name: "取り込めなかったものの記録" });
+  await expect(fit).toContainText("秘密の値がないか確かめてください");
+  await button(fit, "記録を作る").click();
+  await expect(page.getByText(`${FILE} を今の DB に合わせました`)).toBeVisible();
+  expect(await names(workspace)).toEqual(["a.n@a", "b.m@b"]);
+});
+
+/** 控えに残るのを待ってから画面を落とし、開き直す */
+async function crash(page: Page, w: Workspace, isKept: (change: Kept) => void): Promise<Page> {
+  const kept = join(dirname(recentIn(join(dirname(w.path), "../state")).path), "unsaved");
+  await expect(async () => {
+    const [name] = await readdir(kept);
+    isKept(JSON.parse(await readFile(join(kept, name as string), "utf8")).notImported);
+  }).toPass();
+  const session = await page.context().newCDPSession(page);
+  const crashed = page.waitForEvent("crash");
+  session.send("Page.crash").catch(() => undefined);
+  await crashed;
+  const next = await page.context().newPage();
+  await next.goto(w.output.match(/http:\S+/)?.[0] as string);
+  return next;
+}
+type Kept = { renamed: [string, string][]; set?: { items: unknown[] } } | undefined;
+
+test("取り込めなかった定義だけが変わった取り込みも、画面が落ちたあとに戻せる", async ({
+  workspace,
+  page,
+}) => {
+  await start(page, workspace);
+  await importSql(page, workspace, SQL.replace("n > 0", "n > 7"));
+  await close(page);
+  const next = await crash(page, workspace, (c) => expect(c?.set?.items).toHaveLength(2));
+  await expect(next.getByRole("dialog")).toContainText("取り込めなかったものの一覧も変わっています");
+  await button(next, "編集を戻す").click();
+  await expect(next.getByRole("dialog")).toBeHidden();
+  await expect(status(next)).toHaveText("未保存の変更あり");
+  await button(next, "保存").click();
+  await expect(status(next)).toHaveText("保存済み");
+  expect((await record(workspace)).notImported[0].details).toEqual(["CHECK (n > 7)"]);
+  await next.close();
+});
+
 test("取り込んだまま画面が落ちても、戻して保存すれば、記録が残る。改名にも付いていく", async ({
   workspace,
   page,
-  context,
 }) => {
   await start(page, workspace);
   await importSql(page, workspace, SQL.replace("n > 0", "n > 7"));
   await close(page);
   await rename(page, "b", "c");
-  const kept = join(dirname(recentIn(join(dirname(workspace.path), "../state")).path), "unsaved");
-  await expect
-    .poll(async () => {
-      const [name] = await readdir(kept).catch(() => []);
-      const text = name === undefined ? "{}" : await readFile(join(kept, name), "utf8").catch(() => "{}");
-      return JSON.parse(text).notImported?.renamed;
-    })
-    .toEqual([["b", "c"]]);
-  const session = await page.context().newCDPSession(page);
-  const crashed = page.waitForEvent("crash");
-  session.send("Page.crash").catch(() => undefined);
-  await crashed;
-  const next = await context.newPage();
-  await next.goto(workspace.output.match(/http:\S+/)?.[0] as string);
+  const next = await crash(page, workspace, (c) => expect(c?.renamed).toEqual([["b", "c"]]));
   await button(next, "編集を戻す").click();
   await expect(next.getByRole("dialog")).toBeHidden();
   await button(next, "保存").click();

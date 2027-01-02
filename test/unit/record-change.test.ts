@@ -170,6 +170,17 @@ describe("比べて取り入れる", () => {
     const s = new Session(modelOf("a", "b"), found()).adopt(other, ["a"], new Map([["a", "old"]]));
     expect(s.save().items).toEqual(["b.y@b", "old.k@a"]);
   });
+  test("記録がなければ、一部だけの記録は作らない。保存していない取り込みがあれば、足す", () => {
+    const other = otherOf(modelOf("a", "b"), [C, B]);
+    expect(new Session(modelOf("a", "b")).adopt(other, ["a"]).change).toBeUndefined();
+    const s = new Session(modelOf("a", "b")).import(modelOf("a", "b"), A, B).adopt(other, ["a"]);
+    expect(s.save().items).toEqual(["a.z@a", "b.y@b"]);
+  });
+  test("改名を保存しないまま取り入れても、ほかのテーブルのものは変えない", () => {
+    const s = new Session(modelOf("a", "b"), found()).rename("a", "t").rename("b", "a");
+    s.adopt(otherOf(modelOf("t", "a"), [check("t", "x", "変わった"), check("a", "y", "b.y")]), ["t"]);
+    expect(s.save().items).toEqual(["b.y@a", "t.x@t"]);
+  });
   test("別のモデルのファイルからでは、変わらない", () => {
     const other = otherOf(modelOf("a"), [], { theirs: { kind: "model", database: "postgresql" } });
     expect(new Session(modelOf("a", "b"), found()).adopt(other, ["a"]).change).toBeUndefined();

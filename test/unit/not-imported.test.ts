@@ -247,6 +247,12 @@ describe("印と改名", () => {
       imported: "orders.orders_note",
     });
     expect(placeOf(index, "postgresql")).toEqual({ name: "orders.orders_open" });
+    const statistics: NotImportedItem = { ...index, code: "statistics", name: "orders_stats", details: [] };
+    expect(placeOf(statistics, "postgresql")).toEqual({ name: "orders.orders_stats" });
+    // SQLite では、トリガーに書いた名前の大文字と小文字が、テーブルと違うことがある
+    const trigger: NotImportedItem = { ...check, code: "trigger", name: "Orders.touch", details: [] };
+    expect(placeOf(trigger, "sqlite")).toEqual({ name: "Orders.touch" });
+    expect(placeOf(trigger, "postgresql")).toEqual({ name: "orders", imported: "Orders.touch" });
     expect(placeOf({ ...index, name: "orders.i", table: "sales" }, "mysql")).toEqual({
       name: "sales",
       imported: "orders.i",

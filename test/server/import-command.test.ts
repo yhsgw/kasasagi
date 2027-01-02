@@ -217,6 +217,16 @@ describe("図にできないもの", () => {
       notImportedFile: "b.kasasagi-not-imported.json",
     });
   });
+  test("SQLite のトリガーは、テーブルの名前の大文字と小文字が違っても、そのテーブルのものとする", async () => {
+    writeFileSync(
+      at("app.sql"),
+      "CREATE TABLE orders (id INTEGER); CREATE TRIGGER touch AFTER INSERT ON Orders BEGIN SELECT 1; END;",
+    );
+    const found = await create();
+    expect(found.out).toContain("id=note:trigger:Orders.touch");
+    const [item] = JSON.parse(readFileSync(at(`out/${RECORD}`), "utf8")).notImported;
+    expect(item).toMatchObject({ name: "Orders.touch", table: "orders" });
+  });
   test("隣の記録に残し、そのことを末尾で知らせる", async () => {
     const found = await create();
     expect(found.out).toMatch(/\n\nこの一覧を new\.kasasagi-not-imported\.json に書きました\n$/);

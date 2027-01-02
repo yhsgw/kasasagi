@@ -85,7 +85,10 @@ export function modelFromSqlite(name: string, found: SqliteDefinition): { model:
     else if (t.type === "virtual") skip("virtualTable", t.name);
     else tables.push(convertTable(t, all, skip));
   }
-  for (const t of found.triggers) skip("trigger", `${t.table}.${t.name}`, "", t.table);
+  for (const t of found.triggers) {
+    const owner = all.find((o) => same(o.name, t.table));
+    skip("trigger", `${t.table}.${t.name}`, "", owner?.name);
+  }
   const model = modelFromTables("sqlite", name, tables, skipped, views);
   return { model, skipped: skipped.sort(compareNotes) };
 }
