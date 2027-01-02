@@ -1,7 +1,7 @@
 // 新しいモデルの名前。どの OS でも使え、ほかの名前と見分けられるものだけを受け付ける。
 import { visible } from "../core/compare/safe-text.ts";
+import { notImportedPathOf } from "../core/not-imported.ts";
 import { message, TextError } from "../i18n/message.ts";
-import { reviewedPathOf } from "./reviewed.ts";
 import { temporaryNameOf } from "./store.ts";
 
 export const SUFFIX = ".kasasagi.json";
@@ -25,8 +25,8 @@ export function fileNameOf(typed: string): string {
   if (/[\\/:*?"<>|]/.test(name)) throw new NameError(message("newName.symbols"));
   if (visible(name) !== name) throw new NameError(message("newName.invisible"));
   if (RESERVED.test(name)) throw new NameError(message("newName.reserved", { name }));
-  // 保存するときに隣に置く、確認済みの記録と、その一時ファイルの名前も、上限に収める
-  const longest = temporaryNameOf(reviewedPathOf(name + SUFFIX));
+  // 保存するときに隣に置く記録と、その一時ファイルの名前も、上限に収める。いちばん長いもので決める
+  const longest = temporaryNameOf(notImportedPathOf(name + SUFFIX));
   const over = Buffer.byteLength(longest) - MAX_BYTES;
   if (over > 0) throw new NameError(message("newName.long"));
   return name + SUFFIX;

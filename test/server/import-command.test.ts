@@ -109,6 +109,7 @@ async function command(...args: string[]) {
   return { code, out, err };
 }
 const NEW = "out/new.kasasagi.json";
+const RECORD = "new.kasasagi-not-imported.json";
 const create = (...more: string[]) =>
   command("import", at(NEW), "--database", "sqlite", "--from", at("app.sql"), ...more);
 const JSON_FORMAT = ["--format", "json"];
@@ -213,7 +214,63 @@ describe("図にできないもの", () => {
       imported: { domains: 0, tables: 1, views: 0, relations: 0 },
       notImported: notCompared,
       information: [],
+      notImportedFile: "b.kasasagi-not-imported.json",
     });
+  });
+  test("隣の記録に残し、そのことを末尾で知らせる", async () => {
+    const found = await create();
+    expect(found.out).toMatch(/\n\nこの一覧を new\.kasasagi-not-imported\.json に書きました\n$/);
+    expect(files()).toEqual([RECORD, "new.kasasagi.json"]);
+    expect(JSON.parse(readFileSync(at(`out/${RECORD}`), "utf8"))).toEqual({
+      formatVersion: 1,
+      database: "sqlite",
+      notImported: [
+        { id: "note:check:a.n", code: "check", name: "a.n", table: "a", details: ["CHECK (n > 0)"] },
+      ],
+    });
+    expect(lstatSync(at(`out/${RECORD}`)).mode & 0o777).toBe(0o644 & ~process.umask());
+  });
+  test("記録が先にあれば、上書きせずに、読む前に止まる", async () => {
+    for (const occupy of [
+      () => writeFileSync(at(`out/${RECORD}`), "前の記録"),
+      () => symlinkSync("none", at(`out/${RECORD}`)),
+    ]) {
+      occupy();
+      const before = lstatSync(at(`out/${RECORD}`));
+      let hasRead = false;
+      failing.meanwhile = () => {
+        hasRead = true;
+      };
+      const found = await create(...JSON_FORMAT);
+      expect(found).toMatchObject({ code: 2, out: "" });
+      expect(found.err).toContain("new.kasasagi.json は作っていません: 取り込めなかったものの記録");
+      expect(found.err).toContain(RECORD);
+      expect(hasRead).toBe(false);
+      expect(files()).toEqual([RECORD]);
+      expect(lstatSync(at(`out/${RECORD}`)).ino).toBe(before.ino);
+      await rm(at(`out/${RECORD}`));
+    }
+    // 読む間に、ほかで作られたもの
+    failing.beforePlacing = () => {
+      failing.beforePlacing = undefined;
+      writeFileSync(at(`out/${RECORD}`), "ほかの記録");
+    };
+    expect(await create()).toMatchObject({ code: 2, out: "" });
+    expect(files()).toEqual([RECORD]);
+    expect(readFileSync(at(`out/${RECORD}`), "utf8")).toBe("ほかの記録");
+  });
+  test("モデルを作れなければ、記録も残さない", async () => {
+    let placed = 0;
+    failing.beforePlacing = () => {
+      // 1 つ目は記録、2 つ目がモデル
+      if (++placed === 2) writeFileSync(at(NEW), "ほかのモデル");
+    };
+    expect(await create()).toMatchObject({ code: 2, out: "" });
+    expect(files()).toEqual(["new.kasasagi.json"]);
+    await rm(at(NEW));
+    Object.assign(failing, { beforePlacing: undefined, code: "ENOSPC" });
+    expect(await create()).toMatchObject({ code: 2, out: "" });
+    expect(files()).toEqual([]);
   });
   test("反映前の変更があるかもしれない DB のファイル", async () => {
     const db = new DatabaseSync(at("wal.db"));
@@ -381,6 +438,7 @@ describe("途中で失敗しても、何も残さない", () => {
     };`;
   const AT = {
     placing: "fsp.link = stop;",
+    second: "let n = 0; const { link } = fsp; fsp.link = (...a) => (++n === 1 ? link(...a) : stop());",
     // ハードリンクを使えないディスク
     replacing: "fsp.link = refuse; fsp.rename = stop;",
     created: `fsp.link = stop; ${slowOpen(true)}`,
@@ -398,6 +456,7 @@ describe("途中で失敗しても、何も残さない", () => {
     ["SIGINT", "一時ファイルができた直後", "created", 1],
     ["SIGINT", "名前を取った直後", "taken", 2],
     ["SIGINT", "ほかで作られた空のファイルは消さない", "others", 2],
+    ["SIGINT", "記録を置いたあと、モデルを置く直前", "second", 2],
   ] as const)("%s で止められた: %s", async (signal, _, where, expected) => {
     const env: NodeJS.ProcessEnv = { ...process.env, TMPDIR: at("tmp") };
     if (where === undefined) {
@@ -407,6 +466,7 @@ describe("途中で失敗しても、何も残さない", () => {
       writeFileSync(at("hang.mjs"), hang(AT[where]));
       env.NODE_OPTIONS = `--import=${at("hang.mjs")}`;
     }
+    if (where === "second") writeFileSync(at("app.sql"), CHECKED);
     const [program, ...first] = CLI;
     const args = [...first, "import", at(NEW), "--database", "sqlite", "--from", at("app.sql")];
     const child = spawn(program, args, { env, stdio: "ignore" });

@@ -12,6 +12,15 @@ import { hideConnection, ImportError } from "./import/connection.ts";
 import { importFiles, importModel } from "./import/index.ts";
 import { readOther } from "./import/other.ts";
 import { NameError, SUFFIX } from "./new-name.ts";
+import {
+  changeRecord,
+  RecordError,
+  type RecordFile,
+  RecordRequest,
+  readRecord,
+  SaveChange,
+  saveWith,
+} from "./not-imported.ts";
 import { type OpenedModel, PlaceError, type Places } from "./places.ts";
 import {
   NOTHING_REVIEWED,
@@ -115,6 +124,7 @@ export function createApp(options: AppOptions): Hono {
       });
     if (error instanceof PlaceError) return fail(c, 422, error.text, { code: "place" });
     if (error instanceof NameError) return fail(c, 422, error.text, { code: "name" });
+    if (error instanceof RecordError) return fail(c, 422, error.text, { code: "record" });
     if (error instanceof ImportError) return fail(c, 502, error.text);
     if (error instanceof UnsavedError) return fail(c, 422, error.text, { code: "unsaved" });
     if (error instanceof BaseNeeded) return fail(c, 409, message("server.badRequest"), { code: "base" });
@@ -288,6 +298,8 @@ export function createApp(options: AppOptions): Hono {
       const body = await readJson(c);
       const base = body?.baseRevision;
       if (base !== null && typeof base !== "string") return fail(c, 400, message("server.badRequest"));
+      const change = SaveChange.optional().safeParse(body?.notImported);
+      if (!change.success) return fail(c, 400, message("server.badRequest"));
       const model = validateModel(body?.model);
       const text = serializeModel(model);
       // 起動し直す前から開いているタブは、今は読めないファイルの版を持っていることがある。読めないものは上書きしない
@@ -295,7 +307,9 @@ export function createApp(options: AppOptions): Hono {
         const now = await opened.store.readContent();
         if (now?.revision === base) readModelFile(now.content);
       }
-      const revision = await opened.store.write(text, base);
+      const { revision, unread } = change.data
+        ? await saveWith(opened.store, opened.notImported, change.data, text, base, log)
+        : { revision: await opened.store.write(text, base), unread: false };
       opened.existed = true;
       opened.readable = revision;
       places.used(opened);
@@ -303,7 +317,8 @@ export function createApp(options: AppOptions): Hono {
       const [edit, count] = [Edit.safeParse(body?.edit).data, Count.safeParse(body?.count).data];
       if (edit !== undefined && count !== undefined)
         options.unsaved?.settle(opened.id, edit, count, model).catch(() => undefined);
-      return c.json({ revision });
+      // 取り込めなかった定義の記録を読めないので、変えられなかった
+      return c.json({ revision, ...(unread ? { recordUnread: true } : {}) });
     }),
   );
 
@@ -437,6 +452,22 @@ export function createApp(options: AppOptions): Hono {
       if (fingerprint === null && next.reviewed.length === value.reviewed.length)
         return sendReviews(c, store.fileName, value, revision);
       return sendReviews(c, store.fileName, next, await store.write(serializeReviewed(next), revision));
+    }),
+  );
+
+  // 取り込めなかった定義の記録。場所は、確認済みの記録と同じく、開いているモデルの隣に決まっている
+  const sendRecord = async (c: Context, opened: OpenedModel, { revision, found }: RecordFile) =>
+    c.json({ fileName: (await opened.notImported()).fileName, revision, found: found ?? null });
+  app.get(
+    "/api/models/:id/not-imported",
+    forModel(async (c, opened) => sendRecord(c, opened, await readRecord(await opened.notImported()))),
+  );
+  app.put(
+    "/api/models/:id/not-imported",
+    forModel(async (c, opened) => {
+      const body = RecordRequest.safeParse(await readJson(c)).data;
+      if (!body) return fail(c, 400, message("server.badRequest"));
+      return sendRecord(c, opened, await changeRecord(await opened.notImported(), opened.store, body));
     }),
   );
 

@@ -1469,6 +1469,23 @@ export const ja = {
   "unsaved.otherReason": "思わぬ失敗です",
   "server.reviewsChanged": "確認済みの記録が、ほかで変更されています",
   "server.reviewsOutside": "確認済みの記録が、開ける範囲の外を指すリンクになっているので、使えません",
+  // 取り込めなかった定義の記録
+  "server.notImportedChanged": "取り込めなかったものの記録が、ほかで変更されています",
+  "server.notImportedUnread": "取り込めなかったものの記録を読めないので、書き換えません",
+  "server.notImportedOutside":
+    "取り込めなかったものの記録が、開ける範囲の外を指すリンクになっているので、使えません",
+  "server.notImportedTaken":
+    "取り込めなかったものの記録が、同じ名前で先にあります({file})。別の名前にするか、要らないことを確かめてから消してください",
+  "server.notImportedFailed": "取り込めなかったものの記録({file})を書けません: {reason}",
+  "server.notImportedLeft":
+    "モデルは書けませんでしたが、取り込めなかったものの記録は、新しい内容のまま残っています",
+  "notImported.newer":
+    "取り込めなかったものの記録({file})は、新しい版の kasasagi で作られたので読めません。抜けている定義を確かめられません",
+  "notImported.broken":
+    "取り込めなかったものの記録({file})を読めないので、抜けている定義を確かめられません({place})",
+  "notImported.position": "{line} 行目の {column} 文字目",
+  "notImported.shape": "決まった形になっていません",
+  "notImported.shapeAt": "{at} が、決まった形になっていません",
   "server.fileChanged": "ファイルが、開いたあとに変更されています",
   "server.fileExists": "同じ名前のファイルが、先に作られています",
   "server.linkMissing": "リンクの先のファイルがありません: {file}",
@@ -1766,6 +1783,11 @@ export const ja = {
     "見えるテーブルとビューが 1 つもありません。接続先やファイルの指定と、DB の利用者の権限を確認してください(MySQL と MariaDB では、有効でないロールの権限は使えません)",
   "cli.importNoFolder": "置き場所のフォルダがありません",
   "cli.imported": "{source}から {file} を作りました: {counts}",
+  "cli.missing": "取り込めなかった定義が {count} 件あります({file})",
+  "cli.ddlMissing": "DDL に含まれない定義が {count} 件あります。一覧は、DDL の先頭にあります",
+  "cli.missingUnread":
+    "取り込めなかったものの記録({file})を開けないので、抜けている定義を確かめられません: {reason}",
+  "cli.importRecorded": "この一覧を {file} に書きました",
   "cli.importHidden": "見えていないテーブルやビューが、モデルに入っていないかもしれません。",
   // show の結果。出すときに、行の初めに # を付ける
   "show.file": "{file}: {database}",

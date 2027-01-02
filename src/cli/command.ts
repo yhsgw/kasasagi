@@ -1,6 +1,7 @@
 // check、ddl、compare、alter、format、show、import、guide。結果は標準出力、知らせと失敗の理由は標準エラーに出す。
 // 終了コード: 0 は違いなし、1 は確かな違い(check、ddl、alter では設計のエラー、format --check では整っていない)、2 は実行できなかった、
 // 3 は要確認だけ(alter では、SQL に含めていない違いが残る。import では、作ったが、図にできないものがある)。
+import { readFileSync, rmSync } from "node:fs";
 import { access, constants, lstat, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import { basename, dirname } from "node:path";
 import { type ParseArgsOptionsConfig, parseArgs } from "node:util";
@@ -25,6 +26,17 @@ import { formatModel } from "../core/format.ts";
 import { missingLines, reportImport, writeImport } from "../core/import-report.ts";
 import { reasonOf, reportDesign, reportInvalid } from "../core/issue-report.ts";
 import { DATABASES, type Database, emptyModel, itemsOf, type Model } from "../core/model.ts";
+import {
+  describeUnread,
+  isUnread,
+  itemsFrom,
+  type NotImported,
+  notImportedPathOf,
+  noticeLines,
+  serializeNotImported,
+  summarize,
+  withNotice,
+} from "../core/not-imported.ts";
 import { excerptOf, findNames, listModel, writeExcerpt, writeListing } from "../core/show.ts";
 import { LANGUAGES, type Language } from "../i18n/languages.ts";
 import { type Message, message, type Text, type Translator, translator } from "../i18n/message.ts";
@@ -36,10 +48,12 @@ import {
   WRONG_LANGUAGE,
   wrongOption,
 } from "../server/arguments.ts";
+import { onExit } from "../server/cleanup.ts";
 import { hideConnection, ImportError } from "../server/import/connection.ts";
 import { importFiles, importForAlter, importModel } from "../server/import/index.ts";
 import { readOther } from "../server/import/other.ts";
 import { SUFFIX } from "../server/new-name.ts";
+import { readRecord } from "../server/not-imported.ts";
 import { COMMAND, documentUrl, guideFile } from "../server/program.ts";
 import {
   fingerprint,
@@ -222,8 +236,30 @@ async function readOrReport(path: string, invalid: Invalid): Promise<ReadModel> 
   }
 }
 
+/** 隣に置いた、取り込めなかった定義の記録。読めなければ、その理由 */
+async function readNotImported(
+  path: string,
+): Promise<{ file: string; found: NotImported | undefined } | { unread: Message }> {
+  // 同じモデルなら、どのリンクから開いても同じ記録を使う
+  const store = new ModelStore(notImportedPathOf(await followLinks(path)));
+  const file = store.fileName;
+  try {
+    const { found } = await readRecord(store);
+    return found && isUnread(found) ? { unread: describeUnread(file, found) } : { file, found };
+  } catch (e) {
+    const code = codeOf(e);
+    if (!(e instanceof ModelFileError) && code === undefined) throw e;
+    const reason = e instanceof ModelFileError ? e.text : (fileProblem(e) ?? unexpectedIn(code as string));
+    return { unread: message("cli.missingUnread", { file, reason }) };
+  }
+}
+function countsOf(found: NotImported, model: Model, file: string) {
+  const { open, elsewhere, handled } = summarize(found, model);
+  return { file, open: open.length + elsewhere.length, handled: handled.length };
+}
+
 async function check(args: string[], terminal: Terminal): Promise<ExitCode> {
-  const { stdout, t } = terminal;
+  const { stdout, stderr, t } = terminal;
   const { values, file } = read(args, {
     strict: { type: "boolean", default: false },
     format: { type: "string", default: "text" },
@@ -235,8 +271,13 @@ async function check(args: string[], terminal: Terminal): Promise<ExitCode> {
     issues.filter((i) => i.severity === severity).map((i) => i.message);
   const [errors, warnings] = [of("error"), of("warning")];
   const result = errors.length > 0 ? "error" : warnings.length > 0 ? "warning" : "ok";
+  // 取り込めなかった定義は、設計の誤りではないので、注意には数えず、結果も変えない
+  const record = await readNotImported(file);
+  const missing = "found" in record && record.found ? countsOf(record.found, model, record.file) : undefined;
+  if ("unread" in record) print(stderr, [t.say(record.unread)]);
   if (format === "json") {
-    stdout(safeJson({ outputVersion: 1, result, file: basename(file), issues }));
+    const notImported = missing && { notImported: missing };
+    stdout(safeJson({ outputVersion: 1, result, file: basename(file), issues, ...notImported }));
   } else {
     const name = basename(file);
     print(stdout, [
@@ -245,6 +286,9 @@ async function check(args: string[], terminal: Terminal): Promise<ExitCode> {
         : t("cli.issues", { file: name, errors: errors.length, warnings: warnings.length }),
       ...errors.map((text) => `  - ${t("cli.error", { text })}`),
       ...warnings.map((text) => `  - ${t("cli.warning", { text })}`),
+      ...(missing && missing.open > 0
+        ? [t("cli.missing", { count: missing.open, file: { code: missing.file } })]
+        : []),
     ]);
   }
   return result === "error" || (values.strict && result === "warning") ? 1 : 0;
@@ -345,10 +389,16 @@ async function show(args: string[], terminal: Terminal): Promise<ExitCode> {
 async function ddl(args: string[], terminal: Terminal): Promise<ExitCode> {
   const { values, file } = read(args, { output: { type: "string" } });
   const { model } = await readModel(file);
+  // 読めないまま DDL を出すと、抜けている定義があることに気づけない
+  const record = await readNotImported(file);
+  if ("unread" in record) fail(record.unread);
   if (hasErrors(model, "DDL", terminal)) return 1;
-  await writeSql(generateDdl(model), values.output, terminal);
-  if (values.output !== undefined)
-    print(terminal.stderr, [terminal.t("cli.written", { file: basename(values.output) })]);
+  const { found } = record;
+  await writeSql(withNotice(generateDdl(model), noticeLines(found, model)), values.output, terminal);
+  const { stderr, t } = terminal;
+  if (values.output !== undefined) print(stderr, [t("cli.written", { file: basename(values.output) })]);
+  const missing = found ? countsOf(found, model, record.file).open : 0;
+  if (missing > 0) print(stderr, [t("cli.ddlMissing", { count: missing })]);
   return 0;
 }
 
@@ -633,6 +683,12 @@ async function importCommand(args: string[], terminal: Terminal): Promise<ExitCo
   // 使えない名前なら、読む前に止まる
   parseModel(serializeModel(emptyModel(name, database)));
   await checkNew(file);
+  // 前の記録に混ぜると、どの DB のものか分からなくなる
+  const recordPath = notImportedPathOf(file);
+  const recordFile = basename(recordPath);
+  const isRecordTaken = () => isTaken(recordPath).catch((e) => whyNotCreated(file, e));
+  const taken = () => notCreated(file, message("server.notImportedTaken", { file: recordFile }));
+  if (await isRecordTaken()) taken();
 
   const found =
     from === undefined
@@ -644,9 +700,36 @@ async function importCommand(args: string[], terminal: Terminal): Promise<ExitCo
   // 読めないファイルは作らない
   parseModel(text);
   // 知らせを作るところで失敗しても、ファイルだけが残らないように、先に作っておく
-  const report = reportImport(found, fileName, t);
-  const said = format === "json" ? safeJson(report) : writeImport(found, fileName, t);
-  await writeNew(file, text);
+  const items = itemsFrom(found.model, found.skipped);
+  const named = items.length > 0 ? recordFile : undefined;
+  const report = reportImport(found, fileName, t, named);
+  const said = format === "json" ? safeJson(report) : writeImport(found, fileName, t, named);
+  // 記録を先に作る。間で止まっても、取り込めなかったものを知らせないモデルは残らない
+  const recorded = serializeNotImported({ formatVersion: 1, database, notImported: items });
+  /** モデルを作れなかったら、記録も残さない。消すのは、自分で作ったものだけ */
+  const removeRecord = () => {
+    try {
+      if (!isSame(file, text) && isSame(recordPath, recorded)) rmSync(recordPath);
+    } catch {
+      // 残っていれば、次の import が、先にあることを知らせる
+    }
+  };
+  let cleaned = () => {};
+  if (named !== undefined) {
+    await new ModelStore(recordPath).write(recorded, null).catch(async (e) => {
+      if (e instanceof ConflictError || (await isRecordTaken())) taken();
+      whyNotCreated(file, e);
+    });
+    cleaned = onExit(removeRecord);
+  }
+  try {
+    await writeNew(file, text);
+  } catch (e) {
+    if (named !== undefined) removeRecord();
+    throw e;
+  } finally {
+    cleaned();
+  }
   stdout(said);
   return report.result === "review" ? 3 : 0;
 }
@@ -669,6 +752,15 @@ const isTaken = (path: string): Promise<boolean> =>
       throw e;
     },
   );
+
+/** 中身が text と同じファイルがあるか */
+function isSame(path: string, text: string): boolean {
+  try {
+    return readFileSync(path, "utf8") === text;
+  } catch {
+    return false;
+  }
+}
 
 const notCreated = (path: string, reason: Text, more: readonly Line[] = []): never =>
   fail(message("cli.importFailed", { file: basename(path), reason }), ...more);

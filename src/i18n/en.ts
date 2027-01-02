@@ -1585,6 +1585,24 @@ export const en: Texts = {
   "server.reviewsChanged": "The reviewed file was changed elsewhere",
   "server.reviewsOutside":
     "Can't use the reviewed file, because it's a link that points outside the allowed folders",
+  // 取り込めなかった定義の記録
+  "server.notImportedChanged": "The record of definitions that couldn't be imported was changed elsewhere",
+  "server.notImportedUnread":
+    "The record of definitions that couldn't be imported can't be read, so it wasn't changed",
+  "server.notImportedOutside":
+    "Can't use the record of definitions that couldn't be imported, because it's a link that points outside the allowed folders",
+  "server.notImportedTaken":
+    "There is already a record of definitions that couldn't be imported for this name ({file}). Use another name, or delete that file if you're sure you don't need it",
+  "server.notImportedFailed":
+    "Can't write the record of definitions that couldn't be imported ({file}): {reason}",
+  "server.notImportedLeft":
+    "The model wasn't written, but the record of definitions that couldn't be imported still has the new contents",
+  "notImported.newer":
+    "Can't read {file}, because it was written by a newer version of kasasagi. kasasagi can't tell which definitions are missing",
+  "notImported.broken": "Can't read {file}, so kasasagi can't tell which definitions are missing ({place})",
+  "notImported.position": "line {line}, column {column}",
+  "notImported.shape": "not in the expected format",
+  "notImported.shapeAt": "{at} is not in the expected format",
   "server.fileChanged": "The file was changed after it was opened",
   "server.fileExists": "A file with the same name was created first",
   "server.linkMissing": "The file the link points to doesn't exist: {file}",
@@ -1906,6 +1924,16 @@ export const en: Texts = {
     "No tables or views are visible. Check the connection or the file you specified, and the privileges of the database user (MySQL and MariaDB don't apply privileges from roles that aren't active)",
   "cli.importNoFolder": "The folder to put it in doesn't exist",
   "cli.imported": "Created {file} from {source}: {counts}",
+  "cli.missing": {
+    one: "{count} definition couldn't be imported ({file})",
+    other: "{count} definitions couldn't be imported ({file})",
+  },
+  "cli.ddlMissing": {
+    one: "{count} definition is not included in the DDL. It is listed at the top of it",
+    other: "{count} definitions are not included in the DDL. They are listed at the top of it",
+  },
+  "cli.missingUnread": "Can't open {file}, so kasasagi can't tell which definitions are missing: {reason}",
+  "cli.importRecorded": "This list was written to {file}",
   "cli.importHidden": "Some tables or views may be missing from the model because they aren't visible.",
   "show.file": "{file}: {database}",
   "show.fileSchema": "{file}: {database}, schema {schema}",

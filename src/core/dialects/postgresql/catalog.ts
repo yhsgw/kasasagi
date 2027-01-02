@@ -16,7 +16,7 @@ import {
 import { parseComment } from "../comment.ts";
 import type { Skipped } from "../dialect.ts";
 import { atMostOne } from "../keys.ts";
-import type { Detail, NoteCode } from "../notes.ts";
+import { type Detail, type NoteCode, type Skip, skipInto } from "../notes.ts";
 import { type DefinedView, viewsFrom } from "../view-definition.ts";
 import { defaultPrimaryKeyName } from "./check.ts";
 import { canonicalType, typeProblem } from "./types.ts";
@@ -105,6 +105,8 @@ export interface CatalogView {
 export interface CatalogOther {
   code: NoteCode;
   name: string;
+  /** 付いているテーブルかビュー。付かないものは null */
+  table: string | null;
 }
 
 export interface Catalog {
@@ -153,8 +155,7 @@ const SERIALS = new Map([
 
 export function modelFromCatalog(name: string, catalog: Catalog): { model: Model; skipped: Skipped[] } {
   const skipped: Skipped[] = [];
-  const skip = (code: NoteCode, target: string, detail: Detail) =>
-    skipped.push({ code, name: target, detail });
+  const skip = skipInto(skipped);
 
   const columnsOf = Map.groupBy(catalog.columns, (c) => c.table);
   const sequences = new Map(catalog.sequences.map((s) => [`${s.table}.${s.column}`, s]));
@@ -176,11 +177,11 @@ export function modelFromCatalog(name: string, catalog: Catalog): { model: Model
       skip("table", t.name, problem ? { code: "badName", problem } : { code: "badType", column });
       continue;
     }
-    if (t.kind === "p") skip("partitioning", t.name, { code: "plainTable" });
-    if (t.inherits) skip("inheritance", t.name, { code: "inheritedColumns" });
-    if (t.unlogged) skip("tableOption", t.name, "UNLOGGED");
-    if (t.rowSecurity) skip("tableOption", t.name, { code: "rowSecurity" });
-    if (t.storage) skip("tableOption", t.name, { code: "storageOption" });
+    if (t.kind === "p") skip("partitioning", t.name, { code: "plainTable" }, t.name);
+    if (t.inherits) skip("inheritance", t.name, { code: "inheritedColumns" }, t.name);
+    if (t.unlogged) skip("tableOption", t.name, "UNLOGGED", t.name);
+    if (t.rowSecurity) skip("tableOption", t.name, { code: "rowSecurity" }, t.name);
+    if (t.storage) skip("tableOption", t.name, { code: "storageOption" }, t.name);
     tables.set(t.oid, {
       name: t.name,
       ...parseComment(t.comment),
@@ -199,15 +200,15 @@ export function modelFromCatalog(name: string, catalog: Catalog): { model: Model
     const table = tables.get(c.table);
     if (!table) continue;
     const label = `${table.name}.${c.name}`;
-    if (c.type === "c") skip("check", label, c.definition);
-    else if (c.type === "x") skip("exclusion", label, c.definition);
-    else if (c.type === "t") skip("constraintTrigger", label, c.definition);
+    if (c.type === "c") skip("check", label, c.definition, table.name);
+    else if (c.type === "x") skip("exclusion", label, c.definition, table.name);
+    else if (c.type === "t") skip("constraintTrigger", label, c.definition, table.name);
     if (c.type !== "p" && c.type !== "u") continue;
     if (nameProblemOf(c.name)) {
-      skip("constraint", label, { code: "badName" });
+      skip("constraint", label, { code: "badName" }, table.name);
       continue;
     }
-    for (const extra of c.extras) skip("constraintOption", label, EXTRAS[extra]);
+    for (const extra of c.extras) skip("constraintOption", label, EXTRAS[extra], table.name);
     const columns = columnNames(c.table, c.columns);
     if (c.type === "p") {
       const isDefault = c.name === defaultPrimaryKeyName(table.name);
@@ -225,10 +226,10 @@ export function modelFromCatalog(name: string, catalog: Catalog): { model: Model
     if (!table) continue;
     const reason = unsupportedIndex(i);
     if (reason !== undefined) {
-      skip("index", i.name, reason);
+      skip("index", i.name, reason, table.name);
       continue;
     }
-    for (const extra of i.extras) skip("indexOption", i.name, EXTRAS[extra]);
+    for (const extra of i.extras) skip("indexOption", i.name, EXTRAS[extra], table.name);
     const index: Index = {
       name: i.name,
       ...(i.unique ? { unique: true } : {}),
@@ -249,10 +250,11 @@ export function modelFromCatalog(name: string, catalog: Catalog): { model: Model
     const parent = tables.get(c.refTable);
     if (!parent || nameProblemOf(c.name)) {
       const target = `${c.refSchema}.${c.refName}`;
-      skip("foreignKey", label, parent ? { code: "badName" } : { code: "parentMissing", parent: target });
+      const reason: Detail = parent ? { code: "badName" } : { code: "parentMissing", parent: target };
+      skip("foreignKey", label, reason, child.name);
       continue;
     }
-    for (const extra of c.extras) skip("constraintOption", label, EXTRAS[extra]);
+    for (const extra of c.extras) skip("constraintOption", label, EXTRAS[extra], child.name);
     const columns = columnNames(c.table, c.columns);
     const [onDelete, onUpdate] = [ACTIONS[c.onDelete], ACTIONS[c.onUpdate]];
     relations.push({
@@ -265,7 +267,7 @@ export function modelFromCatalog(name: string, catalog: Catalog): { model: Model
     });
   }
 
-  for (const o of catalog.others) skip(o.code, o.name, "");
+  for (const o of catalog.others) skip(o.code, o.name, "", o.table ?? undefined);
 
   const model = validateModel({
     ...emptyModel(name),
@@ -277,8 +279,6 @@ export function modelFromCatalog(name: string, catalog: Catalog): { model: Model
   });
   return { model, skipped };
 }
-
-type Skip = (code: NoteCode, target: string, detail: Detail) => void;
 
 const isOn = (value: string): boolean => /^(t(rue)?|on|y(es)?|1)$/i.test(value);
 
@@ -303,14 +303,14 @@ function convertView(v: CatalogView, columns: readonly CatalogColumn[], skip: Sk
       if (isOn(value)) view.security = "invoker";
     } else if (name === "check_option" && (value === "local" || value === "cascaded")) {
       view.checkOption = value;
-    } else skip(code, v.name, option);
+    } else skip(code, v.name, option, v.name);
   }
   for (const extra of v.extras) {
-    if (extra !== "accessMethod") skip(code, v.name, EXTRAS[extra]);
-    else skip(code, v.name, { code: "accessMethod", method: v.accessMethod });
+    if (extra !== "accessMethod") skip(code, v.name, EXTRAS[extra], v.name);
+    else skip(code, v.name, { code: "accessMethod", method: v.accessMethod }, v.name);
   }
   for (const c of columns) {
-    if (c.default !== null) skip("viewOption", `${v.name}.${c.name}`, `DEFAULT ${c.default}`);
+    if (c.default !== null) skip("viewOption", `${v.name}.${c.name}`, `DEFAULT ${c.default}`, v.name);
   }
   return view;
 }
@@ -327,7 +327,7 @@ function convertColumn(
   let expression = c.default ?? undefined;
 
   if (c.generated !== "") {
-    skip("generated", label, `GENERATED ALWAYS AS (${expression ?? ""})`);
+    skip("generated", label, `GENERATED ALWAYS AS (${expression ?? ""})`, table);
     expression = undefined;
   }
   const serial = SERIALS.get(type);
@@ -335,8 +335,8 @@ function convertColumn(
     type = serial;
     expression = undefined;
   }
-  if (sequence?.customized) skip("identityOption", label, { code: "identitySettings" });
-  if (c.collated) skip("collation", label, { code: "collationDropped" });
+  if (sequence?.customized) skip("identityOption", label, { code: "identitySettings" }, table);
+  if (c.collated) skip("collation", label, { code: "collationDropped" }, table);
 
   if (c.domain) {
     const { domain } = c;

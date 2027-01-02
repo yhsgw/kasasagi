@@ -14,7 +14,7 @@ import { parseComment } from "./comment.ts";
 import type { Skipped } from "./dialect.ts";
 import { dialectOf } from "./index.ts";
 import { atMostOne } from "./keys.ts";
-import type { Detail, NoteCode } from "./notes.ts";
+import { type Detail, type NoteCode, skipInto } from "./notes.ts";
 import { type DefinedView, viewsFrom } from "./view-definition.ts";
 
 export interface DefinedColumn extends Pick<Column, "name" | "type" | "notNull" | "default" | "identity"> {
@@ -46,8 +46,7 @@ export function modelFromTables(
   views: readonly DefinedView[] = [],
 ): Model {
   const { typeProblem } = dialectOf({ database });
-  const skip = (code: NoteCode, target: string, detail: Detail) =>
-    skipped.push({ code, name: target, detail });
+  const skip = skipInto(skipped);
   const tables = new Map<string, Table>();
 
   for (const t of defined) {
@@ -62,7 +61,7 @@ export function modelFromTables(
     const usable = <T extends { name: string }>(code: NoteCode, items: T[] | undefined): T[] | undefined => {
       const kept = items?.filter((i) => {
         const problem = nameProblemOf(i.name);
-        if (problem) skip(code, `${t.name}.${i.name}`, { code: "badName" });
+        if (problem) skip(code, `${t.name}.${i.name}`, { code: "badName" }, t.name);
         return !problem;
       });
       return kept?.length ? kept : undefined;
@@ -83,12 +82,13 @@ export function modelFromTables(
     if (!child) continue;
     for (const f of t.foreignKeys) {
       const label = `${t.name}.${f.name}`;
-      if (!tables.has(f.parent)) skip("foreignKey", label, { code: "parentMissing", parent: f.parent });
+      const refuse = (detail: Detail) => skip("foreignKey", label, detail, t.name);
+      if (!tables.has(f.parent)) refuse({ code: "parentMissing", parent: f.parent });
       else if (f.parentColumns.some((n) => !tables.get(f.parent)?.columns.some((c) => c.name === n)))
-        skip("foreignKey", label, { code: "parentColumnMissing", parent: f.parent });
+        refuse({ code: "parentColumnMissing", parent: f.parent });
       else if (f.columns.some((n) => !child.columns.some((c) => c.name === n)))
-        skip("foreignKey", label, { code: "hiddenColumn" });
-      else if (nameProblemOf(f.name)) skip("foreignKey", label, { code: "badName" });
+        refuse({ code: "hiddenColumn" });
+      else if (nameProblemOf(f.name)) refuse({ code: "badName" });
       else {
         relations.push({
           name: f.name,

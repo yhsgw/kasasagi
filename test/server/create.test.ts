@@ -70,7 +70,7 @@ describe("名前", () => {
     ["v1.2", "v1.2"],
     ["か\u3099", "が"],
     ["console", "console"],
-    ["a".repeat(214), "a".repeat(214)],
+    ["a".repeat(210), "a".repeat(210)],
   ])("%j は使える", (typed, name) => {
     expect(fileNameOf(typed)).toBe(`${name}.kasasagi.json`);
   });
@@ -93,17 +93,22 @@ describe("名前", () => {
     ["nul.txt", "Windows"],
     ["com1", "Windows"],
     ["LPT³", "Windows"],
-    ["a".repeat(215), "長すぎます"],
-    ["あ".repeat(72), "長すぎます"],
+    ["a".repeat(211), "長すぎます"],
+    ["あ".repeat(71), "長すぎます"],
   ])("%j は断る", (typed, reason) => {
     expect(() => fileNameOf(typed)).toThrow(reason);
   });
-  test("いちばん長い名前でも、保存でき、確認済みの記録も作れる", async () => {
-    const { body } = await create(at("home/db"), "あ".repeat(71));
+  test("いちばん長い名前でも、保存でき、隣に置く記録も作れる", async () => {
+    const { body } = await create(at("home/db"), "あ".repeat(70));
     const { revision } = (await save(body.id)).body;
     expect((await save(body.id, revision, { ...model, name: "x" })).status).toBe(200);
     const review = { id: "table:x", fingerprint: `sha256:${"a".repeat(64)}`, baseRevision: null };
     expect((await call("PUT", `/api/models/${body.id}/reviewed`, review)).status).toBe(200);
+    const set = { database: "postgresql", known: [], items: [] };
+    for (const more of [{ id: "note:x:1", code: "check", name: "x", details: [] }]) {
+      const fit = { baseRevision: null, set: { ...set, items: [more] } };
+      expect((await call("PUT", `/api/models/${body.id}/not-imported`, fit)).status).toBe(200);
+    }
   });
 });
 

@@ -283,33 +283,34 @@ async function query(client: pg.Client, schema: string): Promise<Catalog> {
 
   const others = await rows<CatalogOther>(
     `select case c.relkind when 'f' then 'externalTable'
-                           when 'S' then 'sequence' else 'other' end as code, c.relname as name
+                           when 'S' then 'sequence' else 'other' end as code, c.relname as name, null as "table"
        from pg_class c
       where c.relnamespace = $1 and c.relkind not in ('r', 'p', 'v', 'm', 'i', 'I', 't', 'c')
         and ${notFromExtension("pg_class", "c.oid")}
         and not (c.relkind = 'S' and exists (select from pg_depend d where d.classid = 'pg_class'::regclass
                  and d.objid = c.oid and d.deptype in ('a', 'i') and d.refobjsubid > 0))
      union all
-     select 'trigger', c.relname || '.' || t.tgname
+     select 'trigger', c.relname || '.' || t.tgname, c.relname
        from pg_trigger t join pg_class c on c.oid = t.tgrelid
       where c.relnamespace = $1 and not t.tgisinternal and t.tgparentid = 0
      union all
-     select 'policy', c.relname || '.' || p.polname
+     select 'policy', c.relname || '.' || p.polname, c.relname
        from pg_policy p join pg_class c on c.oid = p.polrelid where c.relnamespace = $1
      union all
-     select 'rule', c.relname || '.' || r.rulename
+     select 'rule', c.relname || '.' || r.rulename, c.relname
        from pg_rewrite r join pg_class c on c.oid = r.ev_class
       where c.relnamespace = $1 and r.rulename <> '_RETURN'
      union all
-     select 'routine', p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')'
+     select 'routine', p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')', null
        from pg_proc p where p.pronamespace = $1 and ${notFromExtension("pg_proc", "p.oid")}
      union all
-     select 'type', t.typname
+     select 'type', t.typname, null
        from pg_type t left join pg_class c on c.oid = t.typrelid
       where t.typnamespace = $1 and ${notFromExtension("pg_type", "t.oid")}
         and (t.typtype in ('e', 'r') or c.relkind = 'c')
      union all
-     select 'statistics', s.stxname from pg_statistic_ext s where s.stxnamespace = $1
+     select 'statistics', s.stxname, c.relname
+       from pg_statistic_ext s join pg_class c on c.oid = s.stxrelid where s.stxnamespace = $1
      order by 2`,
     ns,
   );

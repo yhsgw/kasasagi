@@ -193,7 +193,7 @@ describe("範囲の外", () => {
 });
 
 describe("開いたあとの差し替え", () => {
-  /** 読む、保存する、記録を読む、記録を書く、版をたずねるの 5 つの道 */
+  /** 読む、保存する、2 つの記録をそれぞれ読む、書く、版をたずねる */
   const all = async (id: string) => {
     const model = JSON.parse(example);
     const review = { id: "table:x", fingerprint: `sha256:${"a".repeat(64)}`, baseRevision: null };
@@ -203,6 +203,8 @@ describe("開いたあとの差し替え", () => {
       await call("GET", `/api/models/${id}/reviewed`),
       await call("PUT", `/api/models/${id}/reviewed`, review),
       await call("GET", `/api/models/${id}/revision`),
+      await call("GET", `/api/models/${id}/not-imported`),
+      await call("PUT", `/api/models/${id}/not-imported`, { baseRevision: null, forget: [] }),
     ];
   };
   const untouched = () => {
@@ -242,6 +244,23 @@ describe("開いたあとの差し替え", () => {
     const [read, , load, save] = await all(id);
     expect(read?.status).toBe(200);
     expect([load?.status, save?.status]).toEqual([422, 422]);
+    expect(readFileSync(at("outside/record.json"), "utf8")).toBe(record);
+  });
+  test("取り込めなかったものの記録が、範囲の外を指すリンクでも、読まず、書かない", async () => {
+    const id = await idOf(at("home/proj/db/shop.kasasagi.json"));
+    const record = JSON.stringify({ formatVersion: 1, database: "mysql", notImported: [] });
+    put("outside/record.json", record);
+    symlinkSync(at("outside/record.json"), at("home/proj/db/shop.kasasagi-not-imported.json"));
+    const found = await all(id);
+    expect(found.slice(5).map((f) => f.status)).toEqual([422, 422]);
+    const [model] = found.map((f) => f.body as { revision: string });
+    const set = { database: "mysql", known: [], items: [] };
+    const saved = await call("PUT", `/api/models/${id}/model`, {
+      model: JSON.parse(example),
+      baseRevision: model?.revision,
+      notImported: { renamed: [], set },
+    });
+    expect(saved).toMatchObject({ status: 200, body: { recordUnread: true } });
     expect(readFileSync(at("outside/record.json"), "utf8")).toBe(record);
   });
   test("名前付きパイプに替えられても、止まらない", async () => {
@@ -472,6 +491,7 @@ describe("道が 1 つであること", () => {
       "DELETE /api/models/:id/unsaved/:edit",
       "DELETE /api/recent",
       "GET /api/models/:id/model",
+      "GET /api/models/:id/not-imported",
       "GET /api/models/:id/reviewed",
       "GET /api/models/:id/revision",
       "GET /api/models/:id/unsaved",
@@ -488,6 +508,7 @@ describe("道が 1 つであること", () => {
       "POST /api/models/:id/unsaved/:edit/take",
       "POST /api/open",
       "PUT /api/models/:id/model",
+      "PUT /api/models/:id/not-imported",
       "PUT /api/models/:id/reviewed",
       "PUT /api/models/:id/unsaved/:edit",
     ]);
@@ -505,6 +526,8 @@ describe("道が 1 つであること", () => {
     ["DELETE", "/api/recent"],
     ["GET", "/api/models/x/model"],
     ["PUT", "/api/models/x/reviewed"],
+    ["GET", "/api/models/x/not-imported"],
+    ["PUT", "/api/models/x/not-imported"],
     ["GET", "/api/unsaved"],
     ["GET", "/api/models/x/unsaved"],
     ["GET", "/api/models/x/unsaved/y"],
