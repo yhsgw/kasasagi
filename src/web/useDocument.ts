@@ -26,7 +26,7 @@ import { keepingFocus } from "./hands.ts";
 import { hasChanged, type Seen, seenIn } from "./seen.ts";
 import { nameTab, urlOf } from "./tabs.ts";
 import { reasonOf } from "./text.tsx";
-import { EDIT, findLeft, Keeper, waitLeft } from "./unsaved.ts";
+import { findLeft, Keeper, waitLeft } from "./unsaved.ts";
 import { firstRejected, hasUnsettled, onceSettled } from "./unsettled.ts";
 import { changesNothing, useOutside } from "./useOutside.ts";
 
@@ -50,7 +50,7 @@ export interface Doc {
   checks: number;
   /** 最後にほかの変更を反映したときの内容 */
   arrived?: Model;
-  /** 待っている間にほかで作られたファイルを開いた */
+  /** 空の図に、ほかで作られたファイルか、残っていた編集を出した */
   appeared?: true;
 }
 
@@ -181,8 +181,13 @@ function docOf(file: OpenedFile): Doc {
 }
 
 /** base の版のファイルにだけ上書きし、新しい版を返す。ほかで変わっていたら、書かずに undefined を返す */
-const saveOver = (target: Doc, model: Model, base: string | null): Promise<string | undefined> =>
-  saveModel(target, model, base, EDIT).then(
+const saveOver = (
+  target: Doc,
+  model: Model,
+  base: string | null,
+  edit: string,
+): Promise<string | undefined> =>
+  saveModel(target, model, base, edit).then(
     ({ revision }) => revision,
     (e) => {
       if (e instanceof ApiError && e.status === 409) return undefined;
@@ -195,7 +200,16 @@ function docFrom(doc: Doc, kept: { base: { revision: string | null; model: Model
   const saved = startLineage(placeAdded(kept.base.model));
   const present = follow(saved, () => reuse(saved, placeAdded(kept.model)));
   const { revision } = kept.base;
-  return { ...doc, revision, opened: saved, saved, history: startHistory(present), undecided: false };
+  const restored = {
+    ...doc,
+    revision,
+    opened: saved,
+    saved,
+    history: startHistory(present),
+    undecided: false,
+  };
+  // 空の図に出すので、見える位置へ動かす
+  return doc.revision === null ? { ...restored, appeared: true } : restored;
 }
 
 /** 残っている編集を調べるのに、開くのを待たせてよい長さ(ミリ秒)。過ぎたら、先に図を出す */
@@ -273,6 +287,12 @@ export function useDocument(id: string) {
           return [];
         },
       );
+      // ファイルがなければ、先に出す図もない
+      if (file.gone) {
+        const left = await finding;
+        if (left.length > 0) setLeftovers({ edits: left, ...gone });
+        return left;
+      }
       const late = new Promise<undefined>((done) => setTimeout(done, PATIENCE));
       const left = await Promise.race([finding, late]);
       if (!left) void finding.then(ask);
@@ -296,8 +316,8 @@ export function useDocument(id: string) {
     try {
       const file = await openModel({ id, place: recallPlace(id) }, false);
       const left = asked.current ? [] : await lookForLeft(file);
-      asked.current = true;
       if (file.gone && left.length === 0) throw goneError(file);
+      asked.current = true;
       const isEdited = hasChanged(before, seenIn(latest.current), "revision", "content");
       if (isEdited || hasTypedSince(typed)) return false;
       // 同じファイルの番号は 1 つ。違う番号で開いたら、URL も合わせる
@@ -538,7 +558,7 @@ export function useDocument(id: string) {
           return "changed";
         }
         const model = current.history.present;
-        const first = await saveOver(current, model, seen.revision);
+        const first = await saveOver(current, model, seen.revision, keeper.edit);
         // 一覧を見て上書きを選んだときは、見せていない版には書かない
         const file = first || over ? undefined : await openModel(current).catch(() => undefined);
         const now = latest.current;
@@ -549,7 +569,7 @@ export function useDocument(id: string) {
           now?.history.present === model &&
           now.revision === current.revision &&
           changesNothing(now, file);
-        const second = isHarmless ? await saveOver(current, model, file.revision) : undefined;
+        const second = isHarmless ? await saveOver(current, model, file.revision, keeper.edit) : undefined;
         const revision = first ?? second;
         if (revision === undefined) {
           const latestFile = isHarmless ? await openModel(current).catch(() => undefined) : file;
@@ -569,7 +589,7 @@ export function useDocument(id: string) {
         setSaving(false);
       }
     },
-    [dispatch, refuseRejected, tellUndone],
+    [dispatch, keeper, refuseRejected, tellUndone],
   );
 
   /** 反映していない変更とこちらの編集の違いを見せ、どちらを残すかを選んでもらう */

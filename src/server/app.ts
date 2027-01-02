@@ -210,9 +210,11 @@ export function createApp(options: AppOptions): Hono {
 
   app.get("/api/unsaved", async (c) => {
     const found = [];
-    for (const { place, isNew, edit, editedAt, time } of (await options.unsaved?.all()) ?? []) {
+    for (const { id, place, isNew, edit, editedAt, time } of (await options.unsaved?.all()) ?? []) {
       const model = await places.leftBehind(place, isNew);
-      if (model) found.push({ ...model, edit, editedAt, recent: Date.now() - time < RECENTLY });
+      if (!model) continue;
+      options.unsaved?.link(id, model.id, edit);
+      found.push({ ...model, edit, editedAt, recent: Date.now() - time < RECENTLY });
     }
     return c.json({ edits: found });
   });

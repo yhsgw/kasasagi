@@ -1,11 +1,11 @@
 // 保存していない編集の控え。画面が落ちても、読み直しても戻せること、どちらの編集も黙って失わないこと。
-import { chmod, mkdir, readdir, readFile, rename, rm, utimes, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readdir, readFile, rename, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { parseModel, serializeModel } from "../../src/core/file.ts";
 import type { Model } from "../../src/core/model.ts";
 import { recentIn } from "../program.ts";
-import { API, exampleText, expect, holdLater, test, type Workspace } from "./fixture.ts";
+import { API, exampleText, expect, holdLater, interceptLater, test, type Workspace } from "./fixture.ts";
 
 const button = (page: Page | Locator, name: string) => page.getByRole("button", { name, exact: true });
 const status = (page: Page) => page.getByTestId("status");
@@ -490,4 +490,124 @@ test("編集中に「開く」から選ぶと、新しいタブで尋ねる。�
   await expect(status(page)).toHaveText("未保存の変更あり");
   await expect(page.getByRole("dialog")).toBeHidden();
   await next.close();
+});
+
+test("移した元の場所にリンクを置いても、一覧から戻せて、捨てられる", async ({ page, workspace }) => {
+  page.on("dialog", (d) => d.accept());
+  await workspace.open(exampleText);
+  await relabelIn(page, "受注");
+  await expectKept(workspace, "受注");
+  await page.goto("about:blank");
+  const folder = dirname(workspace.path);
+  await rename(folder, `${folder}2`);
+  await symlink(`${folder}2`, folder);
+  await page.goto(new URL(`/?open${new URL(await workspace.restart()).hash}`, url(workspace)).href);
+  const section = page.getByRole("region", { name: "保存していない編集" });
+  await section.getByRole("link").click();
+  await expect(asking(page)).toContainText("残っている編集 受注");
+  await page.goBack();
+  await button(section, "shop.kasasagi.json の残っている編集を捨てる").click();
+  await button(page.getByRole("dialog", { name: "残っている編集を捨てる" }), "捨てる").click();
+  await expect(section).toBeHidden();
+  expect(await list(workspace)).toEqual([]);
+});
+
+test("「編集を戻す」の答えだけが届かなくても、もう一度戻せる。あとで決めて編集しても、上書きしない", async ({
+  page,
+  workspace,
+}) => {
+  page.on("dialog", (d) => d.accept());
+  const take = await interceptLater(page, "POST", /\/take$/);
+  /** サーバーは番号を替え終え、答えだけが届かない */
+  const lose = () =>
+    take.start(async (route) => {
+      take.stop();
+      await route.fetch();
+      await route.fulfill({ status: 502, json: {} });
+    });
+  await workspace.open(exampleText);
+  await relabelIn(page, "受注");
+  await expectKept(workspace, "受注");
+  await page.reload();
+  lose();
+  await button(asking(page), "編集を戻す").click();
+  await expect(asking(page).getByRole("alert")).toBeVisible();
+  await button(asking(page), "あとで決める").click();
+  await relabelIn(page, "発注");
+  await expectKept(workspace, "受注", "発注");
+  await workspace.save();
+  await expectKept(workspace, "受注");
+  await page.reload();
+  lose();
+  await button(asking(page), "編集を戻す").click();
+  await expect(asking(page).getByRole("alert")).toBeVisible();
+  await button(asking(page), "編集を戻す").click();
+  await expect(table(page, "orders")).toContainText("受注");
+  await relabelIn(page, "受注2");
+  await expectKept(workspace, "受注2");
+  await page.reload();
+  await expect(asking(page)).toContainText("残っている編集 受注2");
+});
+
+test("尋ね終わると、すぐに図のキーを使える。なくなったファイルの編集を戻すと、図が見える位置に出る", async ({
+  page,
+  workspace,
+}) => {
+  page.on("dialog", (d) => d.accept());
+  const far = Object.fromEntries(
+    Object.entries(shop.layout).map(([k, p]) => [k, { x: p.x + 6000, y: p.y + 6000 }]),
+  );
+  await workspace.open(serializeModel({ ...shop, layout: far }));
+  await relabelIn(page, "受注");
+  await expectKept(workspace, "受注");
+  const focused = () => page.evaluate(() => document.activeElement?.closest(".canvas") !== null);
+  await page.reload();
+  await button(asking(page), "あとで決める").click();
+  await expect.poll(focused).toBe(true);
+  await rm(workspace.path);
+  await page.reload();
+  await button(asking(page), "編集を戻す").click();
+  await expect.poll(focused).toBe(true);
+  await expect(table(page, "orders")).toBeInViewport();
+  await page.keyboard.press("n");
+  await expect(page.getByLabel("テーブルの物理名")).toBeFocused();
+});
+
+test("ファイルがなければ、残っている編集を調べ終えるのが遅くても尋ねる", async ({ page, workspace }) => {
+  page.on("dialog", (d) => d.accept());
+  const slow = await interceptLater(page, "GET", /\/unsaved$/);
+  await workspace.open(exampleText);
+  await relabelIn(page, "受注");
+  await expectKept(workspace, "受注");
+  await rm(workspace.path);
+  slow.start(async (route) => {
+    await new Promise((done) => setTimeout(done, 1500));
+    await route.continue();
+  });
+  await page.reload();
+  await expect(asking(page)).toContainText("見つかりませんが、");
+});
+
+test("一覧から捨てても、キーボードの操作を続けられる", async ({ page, workspace }) => {
+  page.on("dialog", (d) => d.accept());
+  await workspace.open(exampleText);
+  await relabelIn(page, "受注");
+  await expectKept(workspace, "受注");
+  await page.reload();
+  await expect(asking(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(asking(page)).toBeHidden();
+  await relabelIn(page, "発注");
+  await expectKept(workspace, "受注", "発注");
+  await page.goto(new URL("/?open", url(workspace)).href);
+  const discards = page.getByRole("button", { name: "shop.kasasagi.json の残っている編集を捨てる" });
+  for (const left of [1, 0]) {
+    await discards.first().focus();
+    await page.keyboard.press("Enter");
+    await button(page.getByRole("dialog", { name: "残っている編集を捨てる" }), "捨てる").press("Enter");
+    await expect(discards).toHaveCount(left);
+    await expect
+      .poll(() => page.evaluate(() => document.activeElement?.closest(".picker") !== null))
+      .toBe(true);
+  }
 });

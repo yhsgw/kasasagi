@@ -1,5 +1,5 @@
 // 「モデルを開く」に出す、保存していない編集の一覧。移したり改名したりしたファイルの分は、ここからだけ見つかる。
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { visible } from "../../core/compare/safe-text.ts";
 import { type Message, message } from "../../i18n/message.ts";
 import { ApiError, dropUnsaved, type LeftoverOf, readUnsaved } from "../api.ts";
@@ -14,12 +14,25 @@ export function UnsavedList({ onOpened }: { onOpened?: () => void }) {
   const [edits, setEdits] = useState<LeftoverOf[]>([]);
   const [problem, setProblem] = useState<Message>();
   const [discarding, setDiscarding] = useState<LeftoverOf>();
+  const list = useRef<HTMLElement>(null);
+  /** 捨てた項目の位置と、フォーカスを置ける範囲。押したボタンは消えるので、次の項目へ移る */
+  const from = useRef<{ at: number; area: Element | null }>(undefined);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 一覧が変わったときに動かす
+  useEffect(() => {
+    const before = from.current;
+    from.current = undefined;
+    if (!before || document.activeElement !== document.body) return;
+    const left = list.current?.querySelectorAll<HTMLElement>("[data-item]") ?? [];
+    const next = left[Math.min(before.at, left.length - 1)];
+    (next ?? before.area?.querySelector<HTMLElement>("[data-item], .place button, input"))?.focus();
+  }, [edits]);
   const load = useCallback(() => void findLeftAnywhere().then(setEdits), []);
   useEffect(load, [load]);
 
   const discard = async (wanted: LeftoverOf) => {
     setDiscarding(undefined);
     setProblem(undefined);
+    from.current = { at: edits.indexOf(wanted), area: list.current?.closest(".picker") ?? null };
     try {
       const { version, ...kept } = await readUnsaved(wanted, wanted.edit);
       // 一覧に出したあとで、ほかのブラウザから新しい編集が届いていたら、捨てない
@@ -34,7 +47,7 @@ export function UnsavedList({ onOpened }: { onOpened?: () => void }) {
 
   if (edits.length === 0) return null;
   return (
-    <section aria-label={t("open.unsaved")}>
+    <section ref={list} aria-label={t("open.unsaved")}>
       <h3>{t("open.unsaved")}</h3>
       {problem && (
         <p className="problem" role="alert">

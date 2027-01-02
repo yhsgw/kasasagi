@@ -231,6 +231,12 @@ export function App({ id }: { id: string }) {
   );
 
   const asking = document.leftovers !== undefined;
+  const wasAsking = useRef(false);
+  useEffect(() => {
+    // 図のキーを、すぐに使えるようにする
+    if (wasAsking.current && !asking) diagram.current?.focus();
+    wasAsking.current = asking;
+  }, [asking]);
   const undecided = doc?.undecided === true && !asking;
   useEffect(() => {
     if (undecided) setPopup({ type: "database" });

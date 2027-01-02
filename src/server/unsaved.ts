@@ -226,6 +226,8 @@ export class Unsaved {
   /** もとの内容は大きいので、画面からは変わったときにだけ送ってもらい、書き出した形で覚えておく */
   private readonly bases = new Map<string, string>();
 
+  /** 場所がリンクに替わり、番号が変わったモデルの控え。今の番号での名前から、置いてある名前を引く */
+  private readonly moved = new Map<string, string>();
   /** 控えごとの、届いた数 */
   private readonly arrivals = new Map<string, number>();
 
@@ -240,6 +242,16 @@ export class Unsaved {
     });
     this.queue = run.catch(() => undefined);
     return run;
+  }
+
+  private nameOf(id: string, edit: string): string {
+    const name = nameOf(id, edit);
+    return this.moved.get(name) ?? name;
+  }
+
+  /** from の番号で置いてある控えを、id のモデルの控えとしても扱う。同じ場所だと確かめてから呼ぶ */
+  link(from: string, id: string, edit: string): void {
+    if (from !== id) this.moved.set(nameOf(id, edit), nameOf(from, edit));
   }
 
   /** 控えが届き始めたときに呼ぶ */
@@ -293,25 +305,27 @@ export class Unsaved {
     return this.inTurn(async () =>
       (await this.shelf.list())
         .flatMap(({ name, time }) => {
-          const [, model, edit] = name.match(NAME) ?? [];
-          return model === id && edit !== undefined ? [{ edit, time }] : [];
+          const edit = name.match(NAME)?.[2];
+          return edit !== undefined && this.nameOf(id, edit) === name ? [{ edit, time }] : [];
         })
         .sort((a, b) => b.time - a.time),
     );
   }
 
   /** すべてのモデルの控え。新しい順。場所を読めないものは省く。場所は、使う側が確かめる */
-  all(): Promise<{ edit: string; time: number; place: string; editedAt: string; isNew: boolean }[]> {
+  all(): Promise<
+    { id: string; edit: string; time: number; place: string; editedAt: string; isNew: boolean }[]
+  > {
     return this.inTurn(async () => {
       const found = [];
       for (const { name, time } of await this.shelf.list()) {
-        const edit = name.match(NAME)?.[2];
+        const [, id, edit] = name.match(NAME) ?? [];
         const text = edit && (await this.shelf.read(name, HEAD))?.toString("utf8");
         // 文字の中の " には \ が付くので、場所の中身と取り違えることはない
         const head = text && Head.safeParse(jsonIn(`${text.split(',"base":', 1)[0]}}`)).data;
-        if (!edit || !head) continue;
+        if (!id || !edit || !head) continue;
         const { place, editedAt, baseRevision } = head;
-        found.push({ edit, time, place, editedAt, isNew: baseRevision === null });
+        found.push({ id, edit, time, place, editedAt, isNew: baseRevision === null });
       }
       return found.sort((a, b) => b.time - a.time);
     });
@@ -320,7 +334,7 @@ export class Unsaved {
   /** なければ undefined */
   read(id: string, edit: string): Promise<ReadKept | undefined> {
     return this.inTurn(async () => {
-      const content = await this.shelf.read(nameOf(id, edit));
+      const content = await this.shelf.read(this.nameOf(id, edit));
       return content && { version: versionOf(content), ...parse(content) };
     });
   }
@@ -331,17 +345,22 @@ export class Unsaved {
     if (!content || versionOf(content) !== version) throw new UnsavedMoved();
   }
 
-  /** 戻した画面の編集として、番号だけを替える。写して消すのと違い、途中で落ちても、どちらか 1 つが残る */
+  /**
+   * 戻した画面の編集として、番号だけを替える。写して消すのと違い、途中で落ちても、どちらか 1 つが残る。
+   * 替えた答えが届かず、もう一度頼まれたときも、できたと答える
+   */
   take(id: string, edit: string, as: string, version: string): Promise<void> {
+    const [from, to] = [this.nameOf(id, edit), nameOf(id, as)];
     return this.inTurn(async () => {
-      await this.check(nameOf(id, edit), version);
-      await this.shelf.rename(nameOf(id, edit), nameOf(id, as));
+      if (!(await this.shelf.read(from, 1))) return this.check(to, version);
+      await this.check(from, version);
+      await this.shelf.rename(from, to);
     });
   }
 
   /** version を渡すと、見せたあとで変わったものは消さない */
   remove(id: string, edit: string, version?: string): Promise<void> {
-    const name = nameOf(id, edit);
+    const name = this.nameOf(id, edit);
     return this.inTurn(async () => {
       if (version !== undefined) await this.check(name, version);
       await this.shelf.remove(name);

@@ -123,6 +123,10 @@ describe.each([
     expect(await reason(unsaved.remove(ID, ONE, seen))).toBe("UnsavedMoved");
     expect(await read(unsaved)).toBe("二");
     const now = (await unsaved.read(ID, ONE))?.version as string;
+    // 替えた答えが届かず、もう一度頼まれても、できたと答える
+    await unsaved.take(ID, ONE, "4".repeat(36), now);
+    await unsaved.take(ID, ONE, "4".repeat(36), now);
+    await unsaved.take(ID, "4".repeat(36), ONE, now);
     const both = [unsaved.take(ID, ONE, TWO, now), unsaved.take(ID, ONE, "3".repeat(36), now)];
     expect(await Promise.all(both.map(reason))).toEqual(["できた", "UnsavedMoved"]);
   });

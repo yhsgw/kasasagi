@@ -137,7 +137,7 @@ On macOS, don't keep models in a folder that other users can write to, such as a
 Even after you stop kasasagi, your edits stay in the tab until you close or reload it.
 
 1. Start kasasagi again on the same port, with the same file or folder. If you were using a different port, specify the same number with `--port`.
-2. Open the new URL **in another tab**. If it opened automatically, leave it as it is. If you paste the URL into the tab that has your edits, the page reloads and the edits are lost.
+2. Open the new URL **in another tab**. If it opened automatically, leave it as it is. If you paste the URL into the tab that has your edits, the page reloads and you have to [restore them](#restoring-unsaved-edits). In the container they are lost, because the backups disappear when it stops.
 3. Go back to the tab that has your edits, and save again.
 
 If the model is outside your home folder and you started kasasagi with a different folder, you are told that kasasagi can't open this model's location. Start it again with the folder that contains the model, or use “Save as…” to [save the model](#saving-under-another-name) to a folder that you can open now.
