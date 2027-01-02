@@ -248,13 +248,27 @@ describe("比べて取り入れる", () => {
     const other = otherOf(modelOf("a", "b"), [A, B]);
     const start = () => new Session(modelOf("a", "b")).import(modelOf("a", "b"), A, B).save().undo();
     expect(start().adopt(other, ["a"]).save().items).toEqual([]);
-    expect(start().save().import(modelOf("a", "b")).save().adopt(other, ["a"]).change).toBeUndefined();
     expect(start().save().adopt(other, ["a"]).change).toBeUndefined();
+  });
+  test("抜けがなくなって空になった記録には、取り入れた分を足す", () => {
+    const other = otherOf(modelOf("a", "b"), [A]);
+    const s = new Session(modelOf("a", "b"), found()).import(modelOf("a", "b")).save();
+    expect(s.items).toEqual([]);
+    expect(s.adopt(other, ["a"]).save().items).toEqual(["a.x@a"]);
+    const opened = new Session(modelOf("a", "b"), recordOf(modelOf("a", "b")));
+    expect(opened.adopt(other, ["a"]).save().items).toEqual(["a.x@a"]);
   });
   test("改名を保存しないまま取り入れても、ほかのテーブルのものは変えない", () => {
     const s = new Session(modelOf("a", "b"), found()).rename("a", "t").rename("b", "a");
     s.adopt(otherOf(modelOf("t", "a"), [check("t", "x", "変わった"), check("a", "y", "b.y")]), ["t"]);
     expect(s.save().items).toEqual(["b.y@a", "t.x@t"]);
+  });
+  test("読めなかった記録を直して元に戻したあとの取り入れでも、直した記録を減らさない", () => {
+    const s = new Session(modelOf("a", "b"), found());
+    s.isBroken = true;
+    s.import(modelOf("a", "b"), A).save().isBroken = false;
+    s.undo().adopt(otherOf(modelOf("a", "b"), [A, B]), ["a"]);
+    expect(s.save().items).toEqual(["a.x@a", "b.y@b"]);
   });
   test("別のモデルのファイルからでは、変わらない", () => {
     const other = otherOf(modelOf("a"), [], { theirs: { kind: "model", database: "postgresql" } });

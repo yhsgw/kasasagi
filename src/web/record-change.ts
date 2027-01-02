@@ -28,6 +28,8 @@ interface State {
   ids: readonly string[];
   /** 記録を読めなかった。前の一覧が分からないので、ここに戻っても、記録には触らない */
   isUnknown: boolean;
+  /** 記録がなかった。空の記録とは違い、抜けているものがないとは言えない */
+  isNone?: boolean;
   /** 取り込む前の一覧 */
   before?: State;
   /** 元に戻すとやり直すで行き来するもの。自分も入る */
@@ -109,7 +111,9 @@ function catchUp(state: State, saved: Model, found: NotImported): void {
     other.items = [...other.items, ...renameOwners(missing, namesSince(other.at, saved))];
     other.ids = [...other.ids, ...missing.map((i) => i.id)];
   }
-  Object.assign(state, { at: saved, database, items, ids: items.map((i) => i.id), isUnknown: false });
+  // 記録のなかったときに戻して保存すると、空の記録になる
+  const isNone = state.isNone === true && items.length === 0;
+  Object.assign(state, { at: saved, database, items, ids: items.map((i) => i.id), isUnknown: false, isNone });
 }
 
 /** 画面から記録を書き換えた。付けた印と、作った記録を、元に戻すとやり直すで失わないようにする */
@@ -127,6 +131,7 @@ function begin({ saved, present, found }: Step): State {
   // 記録がなくなっていても、覚えている一覧は捨てない
   if (here && list) catchUp(here, saved, list);
   now.isUnknown = found !== undefined && list === undefined;
+  if (!here) now.isNone = found === undefined;
   states.set(saved, now);
   states.set(present, now);
   return now;
@@ -159,7 +164,7 @@ export function recordImport(step: Step, skipped: readonly Skipped[]): void {
 
 /**
  * 比べて取り入れた。owners は、取り入れた違いのあるテーブルとビューの、取り入れたあとの名前。
- * 記録がないか空なら、足さない。取り入れた分だけでは、ほかに抜けているものはないように見える
+ * 記録がなければ、作らない。取り入れた分だけでは、ほかに抜けているものはないように見える
  */
 export function recordAdoption(
   step: Step,
@@ -169,10 +174,10 @@ export function recordAdoption(
 ): void {
   if (!isFromDatabase(other)) return;
   const here = states.get(step.present);
-  const isPending = here !== undefined && here !== states.get(step.saved);
   const { found } = step;
-  const list = isPending ? here.items : found && !isUnread(found) ? found.notImported : [];
-  if (list.length === 0) return;
+  if (here && here !== states.get(step.saved)) {
+    if (here.isNone || here.isUnknown) return;
+  } else if (!found || isUnread(found) || (here?.isNone && found.notImported.length === 0)) return;
   const before = begin(step);
   const items = renameOwners(before.items, namesSince(step.next, before.at));
   const now: NotImported = { formatVersion: 1, database: before.database, notImported: [...items] };
