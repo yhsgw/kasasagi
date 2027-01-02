@@ -10,6 +10,12 @@ What changed for users in each version. From 0.2.0 on, each version is described
 
 This version mainly fixes cases where your edits could be lost, or where names and values could change without you noticing.
 
+#### Unsaved edits can be restored
+
+- If your browser, kasasagi, or your computer stops before you save, you can now get your edits back. The next time you open the model, you see how your unsaved edits differ from the current file, and choose to restore them, discard them, or decide later. The same happens after you reload the tab. Nothing is written to your file until you save, and if it was changed elsewhere, you are asked which version to keep. Edits are backed up about a second after you pause, or about every 5 seconds while you keep editing, so the last few seconds may be missing. Text you haven't confirmed and the undo history aren't backed up.
+- **This means that a copy of your design, including table names and comments, is kept outside your model file until you save or discard the edits.** Copies that are left are deleted at startup once 30 days have passed since the last edit. They are kept in files that only you can read, and don't include database connection details, user names, or passwords. In the container, they are kept only in memory. To turn this off, start kasasagi with the environment variable `KASASAGI_NO_UNSAVED=1`. [How backups work and where they are kept](docs/en/usage.md#restoring-unsaved-edits)
+- If you moved or renamed the file, you can find the edits under “Unsaved edits” in “Open a model”.
+
 #### Your edits and typed text are no longer lost
 
 - If you edit the diagram or type in a field while the file is being reloaded, the reload is canceled and your edits and text stay, including text that couldn't be accepted. Before, they could disappear when the reload finished. A message above the diagram tells you that the file was changed elsewhere. This also applies if you choose “Discard my edits and reload”, and then close the dialog and continue editing before the file has loaded.
@@ -52,6 +58,12 @@ This version mainly fixes cases where your edits could be lost, or where names a
 ### 日本語
 
 この版では、編集が失われたり、名前や値が知らないうちに変わったりする不具合を、中心に直しました。
+
+#### 保存していない編集を、戻せるようにしました
+
+- 保存する前に、ブラウザ、kasasagi、PC が止まっても、編集を戻せます。次に同じモデルを開くと、保存していない編集と今のファイルの違いが出て、戻すか、捨てるか、あとで決めるかを選べます。タブを読み直したときも同じです。保存するまで、ファイルには何も書きません。ファイルがほかで変わっていたら、保存するときに、どちらの内容を残すかを尋ねます。控えを残すのは、編集の手が止まって 1 秒ほどあとか、編集を続けている間はおよそ 5 秒ごとなので、最後の数秒の編集は戻らないことがあります。確定していない文字と、「元に戻す」の履歴は残りません。
+- **このため、保存するか捨てるまで、テーブル名やコメントを含む設計の写しが、モデルのファイルとは別の場所に残ります。** 残ったものは、最後の編集から 30 日を過ぎると、次に起動したときに消えます。本人だけが読めるファイルに置き、DB の接続先、ユーザー名、パスワードは入れません。コンテナでは、メモリにだけ置きます。止めるには、環境変数 `KASASAGI_NO_UNSAVED=1` を付けて起動します。[控えの残し方と置き場所](docs/usage.md#保存していない編集を戻す)
+- 移したか改名したファイルの編集は、「モデルを開く」の「保存していない編集」から戻せます。
 
 #### 編集と、打った文字が消えないようにしました
 

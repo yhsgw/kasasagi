@@ -87,7 +87,7 @@ Click the file name at the top left and choose “Open or create…”, or press
 - The list shows only folders and files whose names end with `.kasasagi.json`. Names that start with `.` aren't shown.
 - If your browser blocks the new tab, click the link that appears instead.
 - If you open the same model in two tabs, both tabs tell you so. If you edit it in both, you have to review the differences in whichever tab you save last.
-- Reloading a tab takes you back to the same model. Unsaved edits are lost.
+- Reloading a tab takes you back to the same model. If you had unsaved edits, you are [asked whether to restore them](#restoring-unsaved-edits).
 - `?model=…` in the URL is an identifier derived from the location of the file. As long as another kasasagi tab is open, you can also paste the URL into another tab of the same browser to open the model.
 
 ### Creating a model
@@ -491,6 +491,35 @@ Automated tests confirm that the DDL of drafts created from the example models r
 ## Saving and managing models in git
 
 There is no autosave. If “Unsaved changes” is shown at the top, save before you quit.
+
+### Restoring unsaved edits
+
+In case your browser or computer stops suddenly, kasasagi backs up your unsaved edits about a second after you pause, and about every 5 seconds while you keep editing. The next time you open a model that was closed with unsaved edits, you see how they differ from the current file and are asked what to do.
+
+| Button | What happens |
+|---|---|
+| Restore edits | Brings the edits back into the diagram as unsaved edits. The file doesn't change until you save |
+| Discard those edits | Deletes them after you confirm. This can't be undone |
+| Decide later | Closes the dialog without deleting anything. You are asked again the next time you open the model |
+
+- You are also asked after you reload the tab, or choose to leave the page when your browser asks for confirmation.
+- If the file was changed elsewhere in the meantime, you are told so. When you save after restoring your edits, you can choose which version to keep before anything is overwritten. If you had only moved things in the diagram, your changes are combined with the others automatically.
+- If you moved or renamed the file, open the edits from “Unsaved edits” in “Open a model”, restore them, and then use “Save as”. You can also discard edits from this list.
+- The backup is deleted when you save, discard your edits by reloading the file, or undo your way back to the saved state. Backups that are left are deleted at startup once 30 days have passed since the last edit.
+
+Some things can't be restored.
+
+- Text that you were still typing and hadn't confirmed, and the undo history, aren't backed up.
+- Edits made just before the stop may not have been backed up yet. Backups don't replace saving, so save regularly.
+- If your edits can't be backed up, for example because the disk is full, a message appears at the top right of the diagram. You can keep editing and saving, but if something stops in the meantime, your unsaved edits can't be restored. The same applies if the backups would take up more than 256 MB in total: older ones aren't deleted to make room.
+
+**A backup contains your whole design, including table names and comments.** It doesn't contain database connection details, user names, or passwords.
+
+- Backups are kept in files that only you can read: in `~/.local/state/kasasagi/unsaved/` on Linux (or under `XDG_STATE_HOME` if it is set), and in `~/Library/Application Support/kasasagi/unsaved/` on macOS. If other users have access to that folder, nothing is backed up.
+- If your home folder is backed up or synced, these files are copied too. Even after a backup is deleted, traces of it can remain in those copies or on the disk.
+- To delete all backups, stop kasasagi and delete this folder.
+- If you don't want backups, start kasasagi with the environment variable `KASASAGI_NO_UNSAVED=1`. Existing backups are no longer shown, but they aren't deleted.
+- In the container, backups are kept only in memory, not in files. You can restore your edits after reloading the tab or if the browser stops, but they are lost when the container stops.
 
 ### When the file changes elsewhere
 
