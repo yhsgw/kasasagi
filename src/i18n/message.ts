@@ -93,6 +93,8 @@ export interface Translator {
   list(items: readonly string[]): string;
   number(value: number): string;
   time(value: Date): string;
+  /** 日付と、分までの時刻 */
+  dateTime(value: Date): string;
   language: Language;
 }
 
@@ -129,6 +131,7 @@ function createTranslator(language: Language): Translator {
     list: (items: readonly string[]) => lists.format(items),
     number: (value: number) => numbers.format(value),
     time: (value: Date) => value.toLocaleTimeString(language),
+    dateTime: (value: Date) => value.toLocaleString(language, { dateStyle: "medium", timeStyle: "short" }),
     language,
   });
 }

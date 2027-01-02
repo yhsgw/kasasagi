@@ -23,6 +23,7 @@ import { ComparePanel } from "./compare/ComparePanel.tsx";
 import { ConflictDialog } from "./compare/ConflictDialog.tsx";
 import { OutsideReview } from "./compare/OutsideReview.tsx";
 import type { Source } from "./compare/source.ts";
+import { UnsavedDialog } from "./compare/UnsavedDialog.tsx";
 import { Diagram, type DiagramHandle } from "./diagram/Diagram.tsx";
 import { baseName } from "./image.ts";
 import { guardNativeUndo, isUnfinished } from "./nativeUndo.ts";
@@ -229,7 +230,14 @@ export function App({ id }: { id: string }) {
     [uncover],
   );
 
-  const undecided = doc?.undecided === true;
+  const asking = document.leftovers !== undefined;
+  const wasAsking = useRef(false);
+  useEffect(() => {
+    // 図のキーを、すぐに使えるようにする
+    if (wasAsking.current && !asking) diagram.current?.focus();
+    wasAsking.current = asking;
+  }, [asking]);
+  const undecided = doc?.undecided === true && !asking;
   useEffect(() => {
     if (undecided) setPopup({ type: "database" });
     // 選ぶ前に、ほかで作られたファイルを開いたとき
@@ -337,7 +345,10 @@ export function App({ id }: { id: string }) {
       const command = (e.ctrlKey || e.metaKey) && !e.altKey;
       const back = e.key === "ArrowLeft" ? -1 : 1;
       const key = e.key.toLowerCase();
-      if (command && key === "s") {
+      if (asking) {
+        // 残っている編集をどうするか決めるまで、今の図を変えない。ブラウザの保存や「開く」も起こさない
+        if (command && ["s", "o", "k"].includes(key)) e.preventDefault();
+      } else if (command && key === "s") {
         e.preventDefault();
         // DB の種類を選び終えるまでは、画面とファイルの種類が食い違うので、保存しない
         if (popup?.type !== "database") void save();
@@ -429,6 +440,7 @@ export function App({ id }: { id: string }) {
     shown,
     popup,
     doc,
+    asking,
     document.conflict,
   ]);
 
@@ -680,6 +692,11 @@ export function App({ id }: { id: string }) {
           }}
           onSettle={document.settle}
           onAccept={document.accept}
+          unkept={document.unkept}
+          onCloseUnkept={() => {
+            document.closeUnkept();
+            diagram.current?.focus(selection.tables[0]);
+          }}
           onReopen={() => {
             // 図の配置に、保存していない変更が残っていることがある
             if (dirty) document.settle();
@@ -780,6 +797,14 @@ export function App({ id }: { id: string }) {
         </EditorDock>
       )}
 
+      {document.leftovers && (
+        <UnsavedDialog
+          doc={doc}
+          edits={document.leftovers.edits}
+          onRestore={document.restore}
+          onDone={document.doneAsking}
+        />
+      )}
       {popup?.type === "menu" && (
         <FileMenu
           current={doc.id}

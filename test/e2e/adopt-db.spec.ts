@@ -1,10 +1,11 @@
 // 本物の DB と比べて、選んだ違いを取り入れる。
 import { readdir, readFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import type { Page } from "@playwright/test";
 import { generateDdl } from "../../src/core/dialects/index.ts";
 import { parseModel } from "../../src/core/file.ts";
 import { HOSTS, withDatabase } from "../db/server.ts";
+import { recentIn } from "../program.ts";
 import { API, expect, holdLater, test } from "./fixture.ts";
 
 const host = HOSTS[0] as string;
@@ -84,6 +85,14 @@ test("取り込みの画面から比べて取り入れ、書き出した DDL を
     await expect(page.getByTestId("status")).toHaveText("保存済み");
     await expect(row(page, /^違い: reservations テーブル/)).toHaveAttribute("aria-checked", "true");
     await button(page, "やり直す").click();
+    // 保存していない編集の控えにも、つないだ先は入らない
+    const folder = join(dirname(recentIn(join(dirname(workspace.path), "../state")).path), "unsaved");
+    await expect.poll(async () => (await readdir(folder).catch(() => [])).length).toBe(1);
+    const [name = ""] = await readdir(folder);
+    const kept = await readFile(join(folder, name), "utf8");
+    expect(kept).toContain("reservations");
+    const token = workspace.output.match(/#token=(\S+)/)?.[1] as string;
+    for (const word of [password, host, database, token, '"postgres"']) expect(kept).not.toContain(word);
     await workspace.save();
 
     const saved = parseModel(await workspace.read());

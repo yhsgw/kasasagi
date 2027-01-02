@@ -3,7 +3,7 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { createAdaptorServer } from "@hono/node-server";
 import { safeLine } from "../core/compare/safe-text.ts";
@@ -23,10 +23,12 @@ import {
 import { browserCommand, openBrowser } from "./browser.ts";
 import { SUFFIX } from "./new-name.ts";
 import { Places } from "./places.ts";
+import { stateFolder } from "./private-file.ts";
 import { COMMAND, PACKAGED, WEB_ROOT } from "./program.ts";
 import { Recent, recentPath } from "./recent.ts";
 import { followLinks } from "./store.ts";
 import { Ticket } from "./ticket.ts";
+import { FolderShelf, MemoryShelf, Unsaved } from "./unsaved.ts";
 
 /** --port を省いたときに、順に試す番号。ブラウザは表示の設定をポートごとに覚えるので、同じ番号から始める */
 const FIRST_PORT = 5178;
@@ -147,6 +149,16 @@ async function readPlaces(names: readonly string[]): Promise<Places> {
 }
 const places = await readPlaces(positionals.length > 0 ? positionals : ["."]);
 
+/** 保存していない編集の控え。コンテナの中には残す場所がないので、動いている間だけ、メモリに置く */
+function keepUnsaved(): Unsaved | undefined {
+  if (process.env.KASASAGI_NO_UNSAVED) return undefined;
+  if (places.isContainer) return new Unsaved(new MemoryShelf());
+  const folder = stateFolder(process.platform, process.env, homedir());
+  return new Unsaved(new FolderShelf(folder && join(folder, "unsaved")));
+}
+const unsaved = keepUnsaved();
+void unsaved?.expire();
+
 if (!values["api-only"] && !existsSync(WEB_ROOT)) exit(message("start.notBuilt"));
 if (values["local-db"]) report(LOCAL_DB_IGNORED);
 if (PACKAGED && process.getuid?.() === 0) {
@@ -168,6 +180,7 @@ async function listen(port: number, publicPort: number) {
     token,
     ticket: code ? new Ticket(code) : undefined,
     publicPort,
+    unsaved,
     log: report,
     ...(values["api-only"] ? {} : { webRoot: WEB_ROOT }),
   });

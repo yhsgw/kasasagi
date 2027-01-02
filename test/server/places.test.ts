@@ -469,21 +469,27 @@ describe("道が 1 つであること", () => {
     });
     const routes = app.routes.filter((r) => r.method !== "ALL").map((r) => `${r.method} ${r.path}`);
     expect([...new Set(routes)].sort()).toEqual([
+      "DELETE /api/models/:id/unsaved/:edit",
       "DELETE /api/recent",
       "GET /api/models/:id/model",
       "GET /api/models/:id/reviewed",
       "GET /api/models/:id/revision",
+      "GET /api/models/:id/unsaved",
+      "GET /api/models/:id/unsaved/:edit",
       "GET /api/recent",
       "GET /api/start",
+      "GET /api/unsaved",
       "POST /api/browse",
       "POST /api/compare/files",
       "POST /api/create",
       "POST /api/enter",
       "POST /api/import",
       "POST /api/import/files",
+      "POST /api/models/:id/unsaved/:edit/take",
       "POST /api/open",
       "PUT /api/models/:id/model",
       "PUT /api/models/:id/reviewed",
+      "PUT /api/models/:id/unsaved/:edit",
     ]);
   });
   test("API は、ファイルを自分で開かず、範囲の部品だけを使う", () => {
@@ -499,6 +505,12 @@ describe("道が 1 つであること", () => {
     ["DELETE", "/api/recent"],
     ["GET", "/api/models/x/model"],
     ["PUT", "/api/models/x/reviewed"],
+    ["GET", "/api/unsaved"],
+    ["GET", "/api/models/x/unsaved"],
+    ["GET", "/api/models/x/unsaved/y"],
+    ["PUT", "/api/models/x/unsaved/y"],
+    ["POST", "/api/models/x/unsaved/y/take"],
+    ["DELETE", "/api/models/x/unsaved/y"],
   ])("%s %s は、token と Origin がなければ使えない", async (method, url) => {
     const app = createApp({
       places,

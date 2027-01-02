@@ -609,6 +609,7 @@ if [ "$local_db" = 1 ]; then
 else
   args+=(--add-host host.docker.internal:host-gateway)
 fi
+pass KASASAGI_NO_UNSAVED
 if [ -n "$opener" ]; then
   # 一度だけ使える合言葉。値はコマンドラインに出さず、名前だけを指定して渡す
   KASASAGI_CODE=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')

@@ -7,6 +7,7 @@ import { nameTab, urlOf } from "../tabs.ts";
 import { LanguageSelect, reasonOf, useText } from "../text.tsx";
 import { ModelPicker } from "./ModelPicker.tsx";
 import { Problem } from "./OpenDialog.tsx";
+import { UnsavedList } from "./UnsavedList.tsx";
 
 export function StartPage({ start }: { start: Start }) {
   const t = useText();
@@ -40,6 +41,7 @@ export function StartPage({ start }: { start: Start }) {
           onName: async (folder, name) => location.assign(urlOf((await createModel(folder, name)).id)),
         }}
       >
+        <UnsavedList />
         {found?.any && (
           <section aria-label={t("open.recent")}>
             <div className="place">

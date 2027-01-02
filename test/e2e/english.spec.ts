@@ -83,7 +83,8 @@ const written = (page: Page) =>
 for (const [name, open, database] of SCENES) {
   test(`英語の画面: ${name}`, async ({ page, workspace }) => {
     const model = await prepare(workspace, example, database);
-    await workspace.open(serializeModel(model));
+    // 言語を替えて何度も開く。前の言語でした編集を、戻すかどうか尋ねる画面を出さない
+    await workspace.open(serializeModel(model), { KASASAGI_NO_UNSAVED: "1" });
     await expect(workspace.table("books")).toBeVisible();
     const home = page.url();
     const japanese: Record<number, string[]> = {};

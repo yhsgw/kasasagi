@@ -381,6 +381,41 @@ export class Places {
     return this.turnFor(() => this.enter(path));
   }
 
+  /**
+   * 保存していない編集の残っているモデル。ファイルもフォルダも、もうないことがある。
+   * 範囲の外のものは、あることも伝えないように、undefined を返す。isNew は、まだ保存していない新しいモデルか
+   */
+  async leftBehind(
+    place: string,
+    isNew: boolean,
+  ): Promise<{ id: string; name: string; folder: string; missing: boolean } | undefined> {
+    try {
+      this.check(place);
+      // 今あるところまで上がり、そこから先は、書いてあったとおりにつなぐ
+      let real: string | undefined;
+      let above = place;
+      for (; real === undefined; above = dirname(above)) {
+        real = await realpath(this.prefix + above).catch(() => undefined);
+        if (real !== undefined) break;
+        if (above === "/") return undefined;
+      }
+      const path = join(real as string, place.slice(above.length));
+      if (!this.isOpenable(path)) return undefined;
+      const model = await this.turnFor(() => this.enter(path));
+      const missing = !(await this.exists(model.path));
+      if (missing && !isNew) model.existed = true;
+      return { id: model.id, name: basename(path), folder: this.labelOf(dirname(path)), missing };
+    } catch {
+      // リンクに替わったものなど、今は開けないもの
+      return undefined;
+    }
+  }
+
+  /** フォルダごと、なくなっているか */
+  async isFolderGone(model: OpenedModel): Promise<boolean> {
+    return !(await this.exists(dirname(model.path)));
+  }
+
   /** 番号からモデルを開く。知らない番号なら undefined */
   async find(id: string): Promise<OpenedModel | undefined> {
     const already = this.opened.get(id);

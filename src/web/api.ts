@@ -6,6 +6,7 @@ import type { FileIssue } from "../core/file.ts";
 import type { Database, Model } from "../core/model.ts";
 import { message, type Text, TextError } from "../i18n/message.ts";
 import { receivedText } from "../i18n/received.ts";
+import { jsonBody } from "./json-body.ts";
 import { askToken, markOffer, offerToken } from "./tabs.ts";
 
 export class ApiError extends TextError {
@@ -43,6 +44,8 @@ function store(key: string, value: string): void {
 let token = load(TOKEN) ?? "";
 /** 今のサーバーが受け付けた token か。起動し直すと、次に断られるまでは分からない */
 let accepted = false;
+/** 断られたと分かっている token。裏で送る要求では、二度と使わない */
+let refused: string | undefined;
 function accept(value: boolean): void {
   accepted = value;
   markOffer();
@@ -107,46 +110,87 @@ export function onEnter(done: () => void): () => void {
   return () => window.removeEventListener("hashchange", listen);
 }
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+/**
+ * 保存していない編集の控えのやりとりで、答えを待つ長さ(ミリ秒)。返らないまま待ち続けると、あとの編集の控えも送れない。
+ * いちばん大きなモデルでも数秒で終わるので、正しく進んでいるものは途中でやめない
+ */
+const LIMIT = 60_000;
+
+/** 裏で送る。利用者が何かしたときと違い、token をほかのタブからもらわない。断られたら、替わるまで何も送らない */
+async function callQuietly<T>(method: string, path: string, body?: unknown): Promise<T> {
+  await entered;
+  if (token === "" || token === refused)
+    throw new ApiError(403, message("api.failed", { status: 403 }), [], "token");
+  return send(method, path, body, token, LIMIT);
+}
+
+async function call<T>(method: string, path: string, body?: unknown, limit?: number): Promise<T> {
   await entered;
   if (token === "") await borrow();
   try {
-    return await send(method, path, body);
+    return await send(method, path, body, token, limit);
   } catch (e) {
     // 起動し直されて token が変わったら、新しい方を持っているタブからもらう
     if (!isRefused(e) || !(await borrow())) throw e;
-    return send(method, path, body);
+    return send(method, path, body, token, limit);
   }
 }
+/** 答えが返らなければ、つながらないときと同じように失敗する */
+const callInTime = <T>(method: string, path: string, body?: unknown) => call<T>(method, path, body, LIMIT);
 
-async function send<T>(method: string, path: string, body?: unknown, key = token): Promise<T> {
+/** ファイルか、先に JSON にしておいたもの */
+function isReady(body: unknown): body is FormData | Blob {
+  return body instanceof FormData || body instanceof Blob;
+}
+
+async function send<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  key = token,
+  limit?: number,
+): Promise<T> {
   let res: Response;
+  const stop = new AbortController();
+  const timer = limit === undefined ? undefined : setTimeout(() => stop.abort(), limit);
   try {
     res = await fetch(path, {
       method,
+      signal: stop.signal,
       headers: {
         "x-kasasagi-token": key,
         // ファイルを送るときの形式は、ブラウザが決める
         ...(body instanceof FormData ? {} : { "content-type": "application/json" }),
       },
-      ...(body === undefined ? {} : { body: body instanceof FormData ? body : JSON.stringify(body) }),
+      ...(body === undefined ? {} : { body: isReady(body) ? body : JSON.stringify(body) }),
     });
   } catch {
+    clearTimeout(timer);
     throw new ApiError(0, message("api.offline"));
   }
-  const data = (await res.json().catch(() => ({}))) as {
+  const found = await res.json().catch(() => ({}));
+  clearTimeout(timer);
+  // 答えの途中で切れた
+  if (stop.signal.aborted) throw new ApiError(0, message("api.offline"));
+  const data = found as {
     error?: unknown;
     issues?: unknown;
     code?: unknown;
   };
   if (!res.ok) {
     const code = typeof data.code === "string" ? data.code : undefined;
-    if (code === "token" && key === token) accept(false);
+    if (code === "token" && key === token) {
+      refused = key;
+      accept(false);
+    }
     const text =
       data.error === undefined ? message("api.failed", { status: res.status }) : receivedText(data.error);
     throw new ApiError(res.status, text, receivedIssues(data.issues), code);
   }
-  if (key === token && path !== "api/enter") accept(true);
+  if (key === token && path !== "api/enter") {
+    refused = undefined;
+    accept(true);
+  }
   return data as T;
 }
 
@@ -216,13 +260,20 @@ export function recallPlace(id: string): string | undefined {
 }
 
 /** missing は、編集が残っているタブから使うとき。ファイルがなくなっていても、開き直してもらう */
-async function ofModel<T>(target: Target, method: string, path: string, missing: boolean, body?: unknown) {
-  const send = (id: string) => call<T>(method, `api/models/${encodeURIComponent(id)}/${path}`, body);
+async function ofModel<T>(
+  target: Target,
+  method: string,
+  path: string,
+  missing: boolean,
+  body?: unknown,
+  ask = call,
+) {
+  const send = (id: string) => ask<T>(method, `api/models/${encodeURIComponent(id)}/${path}`, body);
   try {
     return await send(target.id);
   } catch (e) {
     if (!(e instanceof ApiError && e.code === "unknown") || target.place === undefined) throw e;
-    const { id } = await call<{ id: string }>("POST", "api/open", { place: target.place, missing });
+    const { id } = await ask<{ id: string }>("POST", "api/open", { place: target.place, missing });
     return send(id);
   }
 }
@@ -255,8 +306,62 @@ export async function loadRevision({ id }: Target): Promise<{ revision: string |
   return send("GET", `api/models/${encodeURIComponent(id)}/revision`);
 }
 
-export const saveModel = (target: Target, model: Model, baseRevision: string | null) =>
-  ofModel<{ revision: string }>(target, "PUT", "model", true, { model, baseRevision });
+/** 画面の控えの番号と、そのうち、今の内容より新しくないと分かっているものの番号 */
+export interface Progress {
+  edit: string;
+  count: number;
+}
+/** 保存できたら、サーバーが progress までの控えを消す */
+export const saveModel = (target: Target, model: Model, baseRevision: string | null, progress?: Progress) =>
+  ofModel<{ revision: string }>(target, "PUT", "model", true, { model, baseRevision, ...progress });
+
+/** 前に保存しないまま閉じた編集 */
+export interface Leftover {
+  edit: string;
+  /** 届いたばかりなので、ほかのブラウザで編集中かもしれない */
+  recent: boolean;
+}
+export type KeptEdits = { version: string } & (
+  | { editedAt: string; base: { revision: string | null; model: Model }; model: Model }
+  /** newer は、新しい版の kasasagi が残したもの。broken は、読めないもの */
+  | { problem: "newer" | "broken" }
+);
+
+const unsavedPath = (edit: string) => `unsaved/${encodeURIComponent(edit)}`;
+export const listUnsaved = (target: Target) =>
+  ofModel<{ enabled: boolean; edits: Leftover[] }>(target, "GET", "unsaved", true, undefined, callInTime);
+export const readUnsaved = (target: Target, edit: string) =>
+  ofModel<KeptEdits>(target, "GET", unsavedPath(edit), true, undefined, callInTime);
+/** 番号の大きいものほど新しい。base は、サーバーが覚えているものと同じなら省く */
+export const keepUnsaved = async (
+  target: Target,
+  { edit, count }: Progress,
+  model: Model,
+  base: { revision: string | null; model: Model } | undefined,
+  isUrgent: () => boolean,
+) => {
+  const body = { count, model, ...(base && { base: base.model, baseRevision: base.revision }) };
+  return ofModel<object>(target, "PUT", unsavedPath(edit), true, await jsonBody(body, isUrgent), callQuietly);
+};
+/** 残っていた編集の番号を、as に替える */
+export const takeUnsaved = (target: Target, edit: string, as: string, version: string) =>
+  ofModel<object>(target, "POST", `${unsavedPath(edit)}/take`, true, { as, version }, callInTime);
+/** 開けるモデルの、残っている編集。新しい順 */
+export interface LeftoverOf extends Leftover {
+  id: string;
+  name: string;
+  folder: string;
+  editedAt: string;
+  /** ファイルが見つからない */
+  missing: boolean;
+}
+export const loadLeftovers = () => call<{ edits: LeftoverOf[] }>("GET", "api/unsaved");
+/** 利用者が捨てる。version は見せたときのもので、そのあとで変わっていたら消さない */
+export const dropUnsaved = (target: Target, edit: string, version: string) =>
+  ofModel<object>(target, "DELETE", unsavedPath(edit), true, { version }, callInTime);
+/** 画面が、要らなくなった自分の控えを片付ける */
+export const settleUnsaved = (target: Target, { edit, count }: Progress) =>
+  ofModel<object>(target, "DELETE", unsavedPath(edit), true, { count }, callQuietly);
 
 /** 新しいファイルに保存する。同じ名前のファイルがあれば、上書きせずに断る */
 export async function saveNew(folder: string, name: string, model: Model) {

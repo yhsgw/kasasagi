@@ -147,7 +147,14 @@ export function Labeled({ label, children }: { label: string; children: ReactNod
 }
 
 /** 閉じ込め、Esc、フォーカスの扱いをブラウザに任せるモーダル */
-export function Dialog(props: { title: string; onClose(): void; wide?: boolean; children: ReactNode }) {
+export function Dialog(props: {
+  title: string;
+  onClose(): void;
+  wide?: boolean;
+  /** 答えを待っていて、閉じられない */
+  isBusy?: boolean;
+  children: ReactNode;
+}) {
   const t = useText();
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
@@ -163,6 +170,14 @@ export function Dialog(props: { title: string; onClose(): void; wide?: boolean; 
       }
     };
   }, []);
+  const { isBusy } = props;
+  useEffect(() => {
+    if (!isBusy) return;
+    // 続けて押すと、onCancel で止めても、ブラウザが閉じてしまう
+    const keepOpen = (e: globalThis.KeyboardEvent) => e.key === "Escape" && e.preventDefault();
+    window.addEventListener("keydown", keepOpen, true);
+    return () => window.removeEventListener("keydown", keepOpen, true);
+  }, [isBusy]);
   return (
     <dialog
       ref={ref}
@@ -172,12 +187,12 @@ export function Dialog(props: { title: string; onClose(): void; wide?: boolean; 
         // 中で開いた画面の Esc も、React がここへ届ける
         if (e.target !== e.currentTarget) return;
         e.preventDefault();
-        props.onClose();
+        if (!props.isBusy) props.onClose();
       }}
     >
       <div className="dialog-head">
         <h2 id={id}>{props.title}</h2>
-        <button type="button" onClick={props.onClose}>
+        <button type="button" disabled={props.isBusy} onClick={props.onClose}>
           {t("common.close")}
         </button>
       </div>

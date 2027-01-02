@@ -35,6 +35,7 @@ If `~/.local/bin` is in your `PATH`, you can start kasasagi from any folder with
 |---|---|---|
 | Files you can open from the screen | Only those in the folders you passed, and in the folders that contain the files you passed | The same, plus those in your home folder |
 | Recent files | Not recorded, and not shown on the screen | Shown on the screen |
+| [Backups of unsaved edits](usage.md#restoring-unsaved-edits) | Kept only in memory, and lost when the container stops | Kept in files that only you can read |
 | Databases on the same computer | [You need an option or a different host](#databases-on-localhost) | You can connect as usual |
 | CA certificates and `~/.pgpass` | Shared with the container as read-only | Read directly |
 | `--version` | Not available. To check the version, look at the commit with `git log -1` | Available |
