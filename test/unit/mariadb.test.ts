@@ -117,6 +117,31 @@ describe("取り込み", () => {
     expect(column?.default).toBeUndefined();
     expect(skipped).toEqual([{ kind: "デフォルト", name: "t.c", detail: expect.stringMatching(reason) }]);
   });
+  test.each([
+    ["", []],
+    ["stats_persistent=1 row_format=DYNAMIC", []],
+    [
+      "row_format=DYNAMIC `PAGE_COMPRESSED`=1 `page_compression_level`=9 `encrypted`='yes'",
+      ["`PAGE_COMPRESSED`=1", "`page_compression_level`=9", "`encrypted`='yes'"],
+    ],
+    ["`encrypted`='DUMMY' `encryption_key_id`=1", ["`encrypted`", "`encryption_key_id`=1"]],
+    ["`SETTING`='DUMMY' checksum=1 `OTHER`=DUMMY", ["`SETTING`", "`OTHER`"]],
+    ["`a`='DUMMY `b`=DUMMY' `c ``d`='it''s DUMMY' `e`=''", ["`a`", "`c ``d`", "`e`"]],
+    ["`a`='DUMMY\\' `b`=DUMMY' `c`=1", ["`a`", "`c`"]],
+    ["`a`='DUMMY `b`=DUMMY", ["`a`"]],
+    ["`a`='DUMMY' `b", ["`a`"]],
+  ])("テーブルの指定は、意味の分かるものだけ値を出し、ほかは名前だけを出す: %s", (options, expected) => {
+    const tables = [{ name: "t", type: "BASE TABLE", engine: "InnoDB", options, comment: "" }];
+    const { skipped } = read({}, { tables });
+    expect(skipped).toEqual(expected.map((detail) => ({ kind: "テーブルの指定", name: "t", detail })));
+  });
+  test("長くて壊れた指定でも、すぐに読み終わる", () => {
+    const long = ["`".repeat(200_000), "`a`='".repeat(40_000), "` ".repeat(100_000), "`a".repeat(100_000)];
+    const started = performance.now();
+    for (const options of long)
+      read({}, { tables: [{ name: "t", type: "BASE TABLE", engine: "InnoDB", options, comment: "" }] });
+    expect(performance.now() - started).toBeLessThan(2000);
+  });
   test("JSON 型だけを json に戻す", () => {
     const json = { type: "longtext", collation: "utf8mb4_bin", collated: 1 };
     const check = { table: "t", name: "c", level: "Column", clause: "json_valid(`c`)" };

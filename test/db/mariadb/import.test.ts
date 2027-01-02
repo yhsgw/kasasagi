@@ -67,6 +67,25 @@ describe.each(MARIADB_HOSTS)("%s", (host) => {
     });
   });
 
+  test("意味の分からないテーブルの指定は、名前だけを知らせる", async () => {
+    await withDatabase(host, async (db, database) => {
+      await db.query("SET SESSION sql_mode = 'IGNORE_BAD_TABLE_OPTIONS'");
+      await db.query(
+        `CREATE TABLE t (id int PRIMARY KEY) PAGE_COMPRESSED=1 encryption_key_id=1
+           setting='DUMMY \`x\`=DUMMY' quoted='it''s \\\\ DUMMY' closing='DUMMY'`,
+      );
+      const found = await readDefinition(MARIADB_SOURCE, { host, database, user: "root" });
+      const { skipped } = modelFromDefinition(MARIADB_SOURCE, "x", found);
+      expect(skipped.map((s) => s.detail)).toEqual([
+        expect.stringMatching(/^`PAGE_COMPRESSED`='?1'?$/),
+        expect.stringMatching(/^`encryption_key_id`='?1'?$/),
+        "`setting`",
+        "`quoted`",
+        "`closing`",
+      ]);
+    });
+  });
+
   test("行をまとめる長さの上限が小さい DB でも、定義が途中で切れない", async () => {
     await withDatabase(host, async (db, database) => {
       const columns = Array.from({ length: 200 }, (_, i) => `c${i} int COMMENT '${"説明".repeat(50)}'`);
