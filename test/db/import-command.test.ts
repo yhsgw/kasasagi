@@ -10,6 +10,7 @@ import type { Skipped } from "../../src/core/dialects/dialect.ts";
 import { generateDdl } from "../../src/core/dialects/index.ts";
 import { parseModel } from "../../src/core/file.ts";
 import type { Database, Model } from "../../src/core/model.ts";
+import { notImportedPathOf } from "../../src/core/not-imported.ts";
 import { LANGUAGES, type Language } from "../../src/i18n/languages.ts";
 import { forMariadb } from "../mariadb-samples.ts";
 import { forMysql } from "../mysql-samples.ts";
@@ -93,6 +94,16 @@ async function expectSame(env: Record<string, string>, database: Database, schem
   expect(notCompared).toEqual(report.notImported);
   for (const word of [env.PGHOST, env.MYSQL_HOST, env.PGPASSWORD, env.MYSQL_PWD])
     if (word) expect(found.out + text).not.toContain(word);
+  // 記録には定義の文がそのまま入る(MariaDB の nextval のように、データベースの名前を含むものもある)。
+  // つなぐホスト、利用者の名前、パスワードは入らない
+  const record = notImportedPathOf(path);
+  expect(existsSync(record)).toBe(report.notImportedFile !== undefined);
+  if (existsSync(record)) {
+    const kept = await readFile(record, "utf8");
+    expect(JSON.parse(kept).notImported.length).toBeGreaterThan(0);
+    for (const word of [env.PGHOST, env.PGUSER, env.MYSQL_HOST, env.MYSQL_USER, env.MYSQL_PWD])
+      if (word) expect(kept).not.toMatch(new RegExp(`\\b${word}\\b`));
+  } else expect(report.notImported).toEqual([]);
   await rm(path);
   return { ...found, report };
 }

@@ -394,6 +394,8 @@ When you save a model that you imported, the list of definitions that couldn't b
 | Only the name | Triggers, functions, row-level security policies, and custom types such as `enum`. Also MariaDB table options other than compression and encryption settings, because they can contain connection details |
 | Nothing | Database connection details, the user name and password used to connect, the time of the import, and the definers (`DEFINER`) of views |
 
+The text of a definition can include the name of a database, as in MariaDB default values that use a sequence, or foreign keys to tables in another database. Those names are recorded too.
+
 Under “Not included in this DDL” in “Generate DDL”, you can do the following:
 
 - When you have added a definition yourself or decided that you don't need it, click “Mark as handled” to remove it from the list and from the top of the DDL. Only the number of handled definitions stays there. To bring one back, click “Show N handled”. This is separate from the [reviewed file](#marking-differences-as-reviewed): marking something as reviewed when you compare doesn't remove it from this list.
