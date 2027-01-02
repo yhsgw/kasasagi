@@ -7,15 +7,44 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 const linking = vi.hoisted(() => ({ refuse: undefined as string | undefined }));
+/** 保存が、待たずに続けて行う操作のあいだに、ほかのプログラムがすること。1 回だけ動かす */
+const between = vi.hoisted(() => ({
+  beforeLink: undefined as (() => void) | undefined,
+  beforeRename: undefined as (() => void) | undefined,
+  afterRename: undefined as (() => void) | undefined,
+}));
+vi.mock("node:fs", async (original) => {
+  const real = await original<typeof import("node:fs")>();
+  const once = (when: keyof typeof between) => {
+    const act = between[when];
+    between[when] = undefined;
+    act?.();
+  };
+  return {
+    ...real,
+    linkSync: (from: string, to: string) => {
+      once("beforeLink");
+      if (linking.refuse) throw Object.assign(new Error(), { code: linking.refuse });
+      real.linkSync(from, to);
+    },
+    renameSync: (from: string, to: string) => {
+      once("beforeRename");
+      real.renameSync(from, to);
+      once("afterRename");
+    },
+  };
+});
 /** 待つ open に渡された、開き方 */
 const opened = vi.hoisted((): unknown[] => []);
 vi.mock("node:fs/promises", async (original) => {
@@ -42,6 +71,7 @@ const modeOf = (path: string) => (statSync(path).mode & 0o777).toString(8);
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "kasasagi-store-"));
   linking.refuse = undefined;
+  Object.assign(between, { beforeLink: undefined, beforeRename: undefined, afterRename: undefined });
   opened.length = 0;
 });
 afterEach(() => rmSync(dir, { recursive: true }));
@@ -128,4 +158,102 @@ test("最近使ったファイルの記録も、一時ファイルができた�
   } finally {
     child.kill("SIGKILL");
   }
+});
+
+describe("保存とほぼ同時に、ほかのプログラムが書いても、その内容を失わない", () => {
+  const inPlace = () => writeFileSync(at("x"), "ほか");
+  const replacing = () => {
+    writeFileSync(at("other"), "ほか");
+    renameSync(at("other"), at("x"));
+  };
+  const ways = { その場で書く: inPlace, 置き換える: replacing, 消す: () => rmSync(at("x")) };
+  const stores = { ModelStore, FixedStore };
+  const names = (...more: string[]) => ["x", ...more].sort();
+  beforeEach(() => writeFileSync(at("x"), "元"));
+  const save = async (store: InstanceType<typeof ModelStore>) =>
+    store.write("こちら", (await store.read())?.revision ?? null);
+
+  for (const [name, Store] of Object.entries(stores))
+    for (const refuse of [undefined, "EPERM"])
+      for (const [way, act] of Object.entries(ways))
+        test(`${name}、ハードリンク ${refuse ?? "あり"}: 新しい中身を用意している間に${way}`, async () => {
+          linking.refuse = refuse;
+          const store = new Store(at("x"));
+          // 今の内容を確かめたあと、一時ファイルを用意する前に呼ばれる
+          Object.assign(store, {
+            target: async (path: string) => {
+              act();
+              return path;
+            },
+          });
+          await expect(save(store)).rejects.toBeInstanceOf(ConflictError);
+          if (way === "消す") expect(readdirSync(dir)).toEqual([]);
+          else {
+            expect(readFileSync(at("x"), "utf8")).toBe("ほか");
+            expect(readdirSync(dir)).toEqual(names());
+          }
+        });
+
+  test.each([
+    ["リンクを残す直前に、その場で書く", "beforeLink", inPlace],
+    ["リンクを残す直前に、置き換える", "beforeLink", replacing],
+    ["置き換える直前に、その場で書く", "beforeRename", inPlace],
+    ["置き換える直前に、書くために空にする", "beforeRename", () => writeFileSync(at("x"), "")],
+  ] as const)("%s", async (_title, when, act) => {
+    let expected = { ino: 0, text: "" };
+    between[when] = () => {
+      act();
+      expected = { ino: statSync(at("x")).ino, text: readFileSync(at("x"), "utf8") };
+    };
+    await expect(save(new FixedStore(at("x")))).rejects.toBeInstanceOf(ConflictError);
+    // 書いている途中のプログラムが続きを書けるよう、中身の写しではなく、そのファイルに戻す
+    expect(statSync(at("x")).ino).toBe(expected.ino);
+    expect(readFileSync(at("x"), "utf8")).toBe(expected.text);
+    expect(readdirSync(dir)).toEqual(names());
+  });
+
+  test("戻す前に、もう一度ほかで書き換えられたら、新しいほうを残す", async () => {
+    between.beforeRename = inPlace;
+    between.afterRename = () => writeFileSync(at("x"), "もっと新しい");
+    await expect(save(new FixedStore(at("x")))).rejects.toBeInstanceOf(ConflictError);
+    expect(readFileSync(at("x"), "utf8")).toBe("もっと新しい");
+    expect(readdirSync(dir)).toEqual(names());
+  });
+
+  test("戻せなければ、ほかの内容の入ったファイルを消さずに残す", async () => {
+    between.beforeRename = inPlace;
+    between.afterRename = () => {
+      between.beforeRename = () => {
+        throw Object.assign(new Error(), { code: "EIO" });
+      };
+    };
+    await expect(save(new FixedStore(at("x")))).rejects.toMatchObject({ code: "EIO" });
+    const [kept, ...rest] = readdirSync(dir).filter((name) => name !== "x");
+    expect(rest).toEqual([]);
+    expect(readFileSync(at(kept as string), "utf8")).toBe("ほか");
+  });
+
+  test("リンクに差し替えられたら、先のファイルを読まずに断る", async () => {
+    writeFileSync(at("secret"), "元");
+    between.beforeLink = () => {
+      rmSync(at("x"));
+      symlinkSync(at("secret"), at("x"));
+    };
+    await expect(save(new FixedStore(at("x")))).rejects.toBeInstanceOf(ConflictError);
+    expect(readFileSync(at("secret"), "utf8")).toBe("元");
+    expect(readdirSync(dir)).toEqual(names("secret"));
+  });
+
+  test.each(["EPERM", "ENOTSUP", "EMLINK"])("ハードリンクを使えなくても(%s)、保存できる", async (code) => {
+    linking.refuse = code;
+    await save(new FixedStore(at("x")));
+    expect(readFileSync(at("x"), "utf8")).toBe("こちら");
+    expect(readdirSync(dir)).toEqual(names());
+  });
+
+  test("保存できたら、リンクは残らない", async () => {
+    await save(new FixedStore(at("x")));
+    expect(statSync(at("x")).nlink).toBe(1);
+    expect(readdirSync(dir)).toEqual(names());
+  });
 });

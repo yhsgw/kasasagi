@@ -32,6 +32,7 @@ This version mainly fixes cases where your edits could be lost, or where names a
 
 #### When the file is changed elsewhere
 
+- If another program writes the file at almost the same moment as you save, its changes are no longer overwritten without notice. You are asked which version to keep, as when the file was changed earlier. Before, changes written while the save was in progress were lost. The larger the model, the more likely this was. The `format` command and the record of reviewed items are protected in the same way.
 - “Overwrite with my version” now replaces only a version whose differences you have been shown. Before, someone else's changes could be overwritten without ever being shown to you. This could happen if the file couldn't be read when the dialog opened and was fixed afterwards, or if the file changed again and you clicked before the new list appeared. Now, if the file has become readable, you see the differences first, and the button can't be clicked while the file is being read or compared. If the versions can't be compared because the database type changed, you can still overwrite after seeing that message, as before.
 - While “Overwrite with my version” is saving, you can no longer choose “Discard my edits and reload”. Before, choosing it could leave the diagram different from the file.
 - If text that couldn't be accepted remains in a field, “Overwrite with my version” now closes the dialog and returns you to that field. Before, the overwrite was refused but the dialog stayed open in front of the field.
@@ -71,6 +72,7 @@ This version mainly fixes cases where your edits could be lost, or where names a
 
 #### ファイルがほかで変更されたとき
 
+- 保存とほぼ同時に、ほかのプログラムがファイルを書いても、その変更を知らせずに上書きしないようにしました。前からほかで変更されていたときと同じように、どちらの内容を残すかを尋ねます。これまでは、保存している間に書かれた変更が失われていました。大きなモデルほど、保存に時間がかかるので、起きやすくなっていました。`format` コマンドと、確認済みの記録も同じです。
 - 「こちらの内容で上書きする」で上書きするのは、違いを見せた版だけにしました。これまでは、ほかの人の変更を、一度も見せないまま上書きしてしまうことがありました。画面を開いたときに読めなかったファイルが、そのあとで直っていた場合と、ファイルがもう一度変更され、新しい一覧が出る前に押した場合です。これからは、読めるようになっていれば、先に違いを見せます。ファイルを読んでいる間と比べている間は、ボタンを押せません。DB の種類が変わって比べられないときは、これまでどおり、そのことを見たあとで上書きできます。
 - 「こちらの内容で上書きする」で保存している間は、「こちらの編集を捨てて、読み込み直す」を押せません。これまでは、押すと、図とファイルの内容が食い違うことがありました。
 - 断られた文字が欄に残っているときに「こちらの内容で上書きする」を押すと、画面を閉じてその欄に戻ります。これまでは、上書きを断っても画面が開いたままで、直す欄に戻れませんでした。
