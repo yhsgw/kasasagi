@@ -1,7 +1,7 @@
 // 最近使ったファイル。開いたモデルの場所だけを、新しい順に残す。中身、接続先、日時は残さない。
 // 近道のための記録なので、読めなくても書けなくても、起動と編集は止めない。
-import { rm } from "node:fs/promises";
-import { isAbsolute, join } from "node:path";
+import { mkdir, rm } from "node:fs/promises";
+import { dirname, isAbsolute, join } from "node:path";
 import * as z from "zod";
 import { readPrivate, stateFolder, writePrivate } from "./private-file.ts";
 
@@ -70,7 +70,8 @@ export class Recent {
     }
   }
 
-  private save(recent: string[]): Promise<void> {
-    return writePrivate(this.path, `${JSON.stringify({ formatVersion: 1, recent }, null, 2)}\n`);
+  private async save(recent: string[]): Promise<void> {
+    await mkdir(dirname(this.path), { recursive: true, mode: 0o700 });
+    await writePrivate(this.path, `${JSON.stringify({ formatVersion: 1, recent }, null, 2)}\n`);
   }
 }

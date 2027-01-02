@@ -12,9 +12,10 @@ export interface Target {
   /**
    * database は DB、file は DB から書き出した定義、model は別のモデルのファイル。
    * opened と saved は、開いたときと最後に保存したときの自分。disk は、ほかで保存された同じファイル。
-   * checked は、ほかの変更を反映する前の、人が最後に確認した自分
+   * checked は、ほかの変更を反映する前の、人が最後に確認した自分。
+   * leftover は、前に保存しないまま閉じた編集と比べる、今のファイル
    */
-  kind: "database" | "file" | "model" | "opened" | "saved" | "disk" | "checked";
+  kind: "database" | "file" | "model" | "opened" | "saved" | "disk" | "checked" | "leftover";
   database: Database;
   schema?: string;
   file?: string;

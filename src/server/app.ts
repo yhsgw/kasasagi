@@ -1,5 +1,6 @@
 // ローカルサーバー。画面の配信と、モデルファイルの読み書きだけを受け持つ。
 import { dirname } from "node:path";
+import { setImmediate as pause } from "node:timers/promises";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -23,6 +24,7 @@ import {
 } from "./reviewed.ts";
 import { ConflictError, fileProblem } from "./store.ts";
 import { same, type Ticket } from "./ticket.ts";
+import { BaseNeeded, EDIT, type Unsaved, UnsavedError, UnsavedMoved } from "./unsaved.ts";
 
 export interface AppOptions {
   /** 開いてよい範囲と、開いたモデル */
@@ -35,6 +37,8 @@ export interface AppOptions {
   publicPort: number;
   /** ビルド済みの画面の場所。開発時は Vite が配信するので省略する */
   webRoot?: string;
+  /** 保存していない編集の控え。残さないように言われたときはない */
+  unsaved?: Unsaved | undefined;
   /** 思わぬ失敗の記録。端末に出す言語は、起動した側が決める */
   log: (text: Text) => void;
 }
@@ -58,11 +62,25 @@ const OpenRequest = z.strictObject({ place: z.string(), missing: z.boolean().def
 const CreateRequest = z.strictObject({ folder: z.string(), name: z.string() });
 const EnterRequest = z.strictObject({ code: z.string() });
 
+const Edit = z.string().regex(EDIT);
+const Revision = z.string().nullable();
+const KeepRequest = z.strictObject({
+  model: z.unknown(),
+  /** もとの内容と、その版。前に送ったものと同じなら、どちらも省く */
+  base: z.unknown().optional(),
+  baseRevision: Revision.optional(),
+});
+const TakeRequest = z.strictObject({ as: Edit, version: z.string() });
+const DropRequest = z.strictObject({ version: z.string().optional() });
+
 const MAX_BODY = 64 * 1024 * 1024;
 /** DB のファイルを、そのまま受け取れる大きさ */
 const MAX_FILES = 256 * 1024 * 1024;
 /** DB から書き出したファイルを受け取るところ */
 const FILE_PATHS = ["/api/import/files", "/api/compare/files"];
+
+/** これより前に届いたものは、ほかのブラウザで編集しているところではないとみなす(ミリ秒) */
+const RECENTLY = 60_000;
 
 const CSP = [
   "default-src 'self'",
@@ -95,6 +113,9 @@ export function createApp(options: AppOptions): Hono {
     if (error instanceof PlaceError) return fail(c, 422, error.text, { code: "place" });
     if (error instanceof NameError) return fail(c, 422, error.text, { code: "name" });
     if (error instanceof ImportError) return fail(c, 502, error.text);
+    if (error instanceof UnsavedError) return fail(c, 422, error.text, { code: "unsaved" });
+    if (error instanceof BaseNeeded) return fail(c, 409, message("server.badRequest"), { code: "base" });
+    if (error instanceof UnsavedMoved) return fail(c, 409, message("server.unsavedMoved"), { code: "moved" });
     const problem = fileProblem(error);
     if (problem) return fail(c, 422, problem);
     const { code } = error as NodeJS.ErrnoException;
@@ -187,6 +208,15 @@ export function createApp(options: AppOptions): Hono {
     return c.json({ id, fileName: store.fileName });
   });
 
+  app.get("/api/unsaved", async (c) => {
+    const found = [];
+    for (const { place, isNew, edit, editedAt, time } of (await options.unsaved?.all()) ?? []) {
+      const model = await places.leftBehind(place, isNew);
+      if (model) found.push({ ...model, edit, editedAt, recent: Date.now() - time < RECENTLY });
+    }
+    return c.json({ edits: found });
+  });
+
   app.get("/api/recent", async (c) => c.json(await places.listRecent()));
   app.delete("/api/recent", async (c) => {
     await places.clearRecent();
@@ -206,7 +236,11 @@ export function createApp(options: AppOptions): Hono {
     "/api/models/:id/model",
     forModel(async (c, opened) => {
       const { store } = opened;
-      const file = await store.readContent();
+      const file = await store.readContent().catch(async (e) => {
+        // フォルダごと移されたあとでも、残っている編集は戻せるようにする
+        if (await places.isFolderGone(opened)) return undefined;
+        throw e;
+      });
       if (file) opened.existed = true;
       const name = store.fileName.slice(0, -SUFFIX.length) || "model";
       const folder = dirname(opened.path);
@@ -241,6 +275,7 @@ export function createApp(options: AppOptions): Hono {
   app.put(
     "/api/models/:id/model",
     forModel(async (c, opened) => {
+      const settle = options.unsaved?.saving(opened.id);
       const body = await readJson(c);
       const base = body?.baseRevision;
       if (base !== null && typeof base !== "string") return fail(c, 400, message("server.badRequest"));
@@ -254,7 +289,80 @@ export function createApp(options: AppOptions): Hono {
       opened.existed = true;
       opened.readable = revision;
       places.used(opened);
+      // 書き終えてから消す。消し終わるのは待たない
+      const edit = Edit.safeParse(body?.edit).data;
+      if (edit !== undefined) void settle?.(edit);
       return c.json({ revision });
+    }),
+  );
+
+  // 保存していない編集の控え。enabled が false なら、画面は送らない
+  app.get(
+    "/api/models/:id/unsaved",
+    forModel(async (c, { id }) => {
+      const { unsaved } = options;
+      const now = Date.now();
+      const edits = (await unsaved?.list(id)) ?? [];
+      return c.json({
+        enabled: unsaved !== undefined,
+        edits: edits.map(({ edit, time }) => ({ edit, recent: now - time < RECENTLY })),
+      });
+    }),
+  );
+
+  /** 控えに対する処理。編集の番号は、画面が決める */
+  const forUnsaved = (
+    work: (c: Context, unsaved: Unsaved, opened: OpenedModel, edit: string) => Promise<Response>,
+  ) =>
+    forModel(async (c, opened) => {
+      const edit = Edit.safeParse(c.req.param("edit")).data;
+      if (!options.unsaved || edit === undefined) return fail(c, 400, message("server.badRequest"));
+      return work(c, options.unsaved, opened, edit);
+    });
+
+  app.get(
+    "/api/models/:id/unsaved/:edit",
+    forUnsaved(async (c, unsaved, { id }, edit) => {
+      const kept = await unsaved.read(id, edit);
+      if (!kept) throw new UnsavedMoved();
+      return c.json(kept);
+    }),
+  );
+
+  app.put(
+    "/api/models/:id/unsaved/:edit",
+    forUnsaved(async (c, unsaved, opened, edit) => {
+      unsaved.arrived(opened.id, edit);
+      const body = KeepRequest.safeParse(await readJson(c)).data;
+      if (!body) return fail(c, 400, message("server.badRequest"));
+      // 大きなモデルでは、確かめるのに時間がかかる。区切りごとに、待っている保存などに譲る
+      const model = validateModel(body.model);
+      await pause();
+      const { baseRevision: revision } = body;
+      const base = revision === undefined ? undefined : { revision, model: validateModel(body.base) };
+      if (base) await pause();
+      await unsaved.put(opened.id, edit, places.placeOf(opened.path), model, base);
+      return c.json({});
+    }),
+  );
+
+  app.post(
+    "/api/models/:id/unsaved/:edit/take",
+    forUnsaved(async (c, unsaved, { id }, edit) => {
+      const body = TakeRequest.safeParse(await readJson(c)).data;
+      if (!body) return fail(c, 400, message("server.badRequest"));
+      await unsaved.take(id, edit, body.as, body.version);
+      return c.json({});
+    }),
+  );
+
+  app.delete(
+    "/api/models/:id/unsaved/:edit",
+    forUnsaved(async (c, unsaved, { id }, edit) => {
+      const body = DropRequest.safeParse(await readJson(c)).data;
+      if (!body) return fail(c, 400, message("server.badRequest"));
+      await unsaved.remove(id, edit, body.version);
+      return c.json({});
     }),
   );
 
