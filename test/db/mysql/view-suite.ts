@@ -204,6 +204,8 @@ export function testViews({ source, hosts, convert }: Target): void {
               "データベース名の残るビュー aliased",
               "ビューの作成者 root@%",
               ...(isMysql ? [] : ["ビューの指定 merged"]),
+              // ほかの利用者に付けた、ビューの権限
+              "権限 TABLES",
             ].sort(),
           );
           const columns = all.model.views.find((v) => v.name === "merged")?.columns;
