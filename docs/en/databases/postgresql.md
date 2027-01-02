@@ -91,6 +91,17 @@ To connect without the Auth Proxy, specify the CA certificate of the instance in
 - You can't set the security or the check option, because PostgreSQL doesn't have them for materialized views.
 - Expression indexes, storage parameters such as `fillfactor`, and other tablespaces aren't supported. The import lists them.
 
+## What the import doesn't tell you
+
+Of the [definitions that can't be imported](../usage.md#what-isnt-imported), the following are neither listed nor kept in the record. There may be others, so before you use the DDL in production, we recommend comparing it with the output of `pg_dump --schema-only`.
+
+- Owners, and privileges on schemas, types, and databases
+- Subscriptions, foreign servers, and user mappings. They aren't read, because they can contain connection details and passwords
+- A `DOMAIN` that no column uses, the link to the type used in `CREATE TABLE … OF`, and comments on schemas
+- Options that affect only speed or size, such as `STORAGE`, the compression method, statistics targets, the `fillfactor` of primary keys, and `CLUSTER`
+
+For publications, event triggers, casts, operators, collations, text search objects, and extensions, only the name is listed. You won't notice if their contents change. Extensions and event triggers belong to the database, not to a schema, so they are listed whichever schema you import.
+
 ## What has been tested
 
 | What | How it's tested |

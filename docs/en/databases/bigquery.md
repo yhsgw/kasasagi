@@ -38,6 +38,14 @@ The following aren't imported, but are listed:
 - Descriptions and default values of nested columns
 - Foreign keys to tables in another dataset
 
+### What the import doesn't tell you
+
+The following are neither imported nor listed, and aren't kept in the record. There may be others. If you need them, check the exported files.
+
+- **The precision of times such as `TIMESTAMP`, and types defined for external systems.** If you create the tables again from the DDL, the values they store may change
+- BigLake storage locations, tags, and the `max_staleness` of tables
+- Whether a table is a clone or a replica
+
 ## Rules for DDL and models
 
 - The **dataset** isn't created by the DDL. Decide on its location (region) and create it first. If you leave out the dataset in “Model settings”, tables are created in the default dataset at the time you run the DDL.

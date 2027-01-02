@@ -316,7 +316,7 @@ app.sql(SQLite の定義)から myapp.kasasagi.json を作りました: テー�
 | `source` | 読んだもの。`kind` は `database` か `file`。ファイルは名前だけで、場所は出しません。見えていないものがあるかもしれないときは、`partial` が `true` になります |
 | `imported` | モデルに入れた数 |
 | `notImported` | 図にできない定義。項目は、`compare` の `notCompared` と同じです |
-| `information` | 対応を確かめていない版の DB だったことなど、確かめなくてよい知らせ |
+| `information` | 終了コードを変えない知らせ。対応を確かめていない版の DB だったこと、[知らせるだけの定義](usage.md#取り込まれないもの)、調べていないもの |
 | `notImportedFile` | 図にできない定義を書いた記録のファイルの名前。書いたときだけ付きます |
 
 ## DDL を出す

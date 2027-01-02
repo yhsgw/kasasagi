@@ -34,6 +34,8 @@ GRANT SELECT, SHOW VIEW ON DATABASE.VIEW TO 'kasasagi'@'%';
 
 With `SELECT` on a view, the user can read data through that view. kasasagi doesn't read the data, but handle the user's password with care.
 
+Triggers, functions, and events can't be seen without their own privileges. If you don't have them, these are listed as “Not checked”.
+
 Blank fields use the values of the environment variables from when kasasagi was started. `~/.my.cnf` isn't read.
 
 | Environment variable | Contents |
@@ -68,7 +70,7 @@ If kasasagi can't connect to the database directly, you can write the definition
 
 3. Choose `schema.json` on the screen.
 
-The output of `mysqldump`, and results saved in other formats, can't be read.
+The output of `mysqldump`, and results saved in other formats, can't be read. Files exported with the SQL from an earlier version of kasasagi can be read, but collations, SRIDs, and privileges are listed as “Not checked”.
 
 ## Aurora MySQL
 
@@ -114,6 +116,15 @@ Character sets, collations, storage engines, special indexes such as `FULLTEXT`,
 - The name of the imported database is removed from the SELECT statements, so that you can also create the views in a database with a different name. If a view has an alias with the same name as the database, the two can't be told apart, so the name isn't removed and the view is listed.
 - The definer (`DEFINER`) isn't imported, but is listed. Whoever runs the DDL becomes the definer, so for views that read with the definer's privileges, what can be read may change.
 - Broken views, for example because a source table no longer exists, are listed.
+
+## What the import doesn't tell you
+
+Of the [definitions that can't be imported](../usage.md#what-isnt-imported), the following are neither listed nor kept in the record. There may be others, so before you use the DDL in production, we recommend comparing it with the output of `mysqldump --no-data`.
+
+- The starting value of `AUTO_INCREMENT`. It goes up as rows are added, so there is no way to tell whether the value was set on purpose
+- `SRID 0`. **The DDL doesn't include it, so the new column also accepts values in other coordinate systems.** Other SRIDs are listed
+- Privileges on the whole database, and on functions and procedures. Only privileges granted directly on tables, views, and columns are counted
+- Options that affect only speed, size, or display, such as `ROW_FORMAT`, `KEY_BLOCK_SIZE`, statistics settings, and `ZEROFILL`
 
 ## What has been tested
 

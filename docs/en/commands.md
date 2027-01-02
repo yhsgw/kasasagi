@@ -316,7 +316,7 @@ With `--format json`, the same information is output as JSON. If the exit code i
 | `source` | What was read. `kind` is `database` or `file`. For a file, only its name is given, not where it is. If some items may be hidden, `partial` is `true` |
 | `imported` | How many of each were put in the model |
 | `notImported` | Definitions that the diagram can't show. The fields are the same as in `notCompared` of `compare` |
-| `information` | Notices that need no action, such as a database version that hasn't been tested |
+| `information` | Notices that don't change the exit code: a database version that hasn't been tested, [definitions listed only for your information](usage.md#what-isnt-imported), and things that weren't checked |
 | `notImportedFile` | The name of the record that the definitions were written to. Only present if it was written |
 
 ## Outputting DDL
