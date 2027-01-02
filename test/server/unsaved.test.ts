@@ -496,6 +496,51 @@ describe("API", () => {
     expect(logs).toEqual([]);
   });
 
+  test.each([
+    ["保存", 200],
+    ["戻す", 200],
+    ["捨てる", 200],
+  ])(
+    "移した場所がリンクになり、同じ編集の控えが 2 つになっても、新しいほうを使う: %s",
+    async (how, status) => {
+      mkdirSync(at("home/db"), { recursive: true });
+      const place = at("home/db/x.kasasagi.json");
+      writeFileSync(place, serializeModel(shop));
+      const start = async () => {
+        const places = await Places.withHome(at("home"));
+        app = createApp({ places, unsaved: fresh(), token: "t", publicPort: 5178, log: () => {} });
+        return (await places.open(place)).id;
+      };
+      const keep = (id: string, name: string) =>
+        call("PUT", `${id}/unsaved/${ONE}`, { model: named(name), ...sent });
+      const old = await start();
+      await keep(old, "古い");
+      renameSync(at("home/db"), at("home/db2"));
+      symlinkSync(at("home/db2"), at("home/db"));
+      const now = await start();
+      expect(now).not.toBe(old);
+      const listed = async () => (await call("GET", "../unsaved")).body.edits;
+      // 新しいほうがなければ、古いほうを、今の番号で使える
+      expect(await listed()).toMatchObject([{ id: now, edit: ONE }]);
+      expect((await call("GET", `${now}/unsaved/${ONE}`)).body.model.name).toBe("古い");
+      await keep(now, "新しい");
+      expect(await listed()).toHaveLength(1);
+      expect((await call("GET", `${now}/unsaved`)).body.edits).toHaveLength(1);
+      const { version, model } = (await call("GET", `${now}/unsaved/${ONE}`)).body;
+      expect(model.name).toBe("新しい");
+      const { revision } = (await call("GET", `${now}/model`)).body;
+      const done = {
+        保存: () => call("PUT", `${now}/model`, { model, baseRevision: revision, edit: ONE }),
+        戻す: () => call("POST", `${now}/unsaved/${ONE}/take`, { as: TWO, version }),
+        捨てる: () => call("DELETE", `${now}/unsaved/${ONE}`, { version }),
+      }[how] as () => ReturnType<typeof call>;
+      expect((await done()).status).toBe(status);
+      // 同じ画面の古い控えは、あとから尋ねない
+      const left = how === "戻す" ? [`${now}.${TWO}.json`] : [];
+      await vi.waitFor(() => expect(readdirSync(folder())).toEqual(left));
+    },
+  );
+
   test("残せない理由だけを返し、場所と中身を、答えにも記録にも出さない", async () => {
     failing.code = "ENOSPC";
     const { status, body } = await call("PUT", `${id}/unsaved/${ONE}`, { model: shop, ...sent });

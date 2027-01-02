@@ -588,6 +588,46 @@ test("ファイルがなければ、残っている編集を調べ終えるの�
   await expect(asking(page)).toContainText("見つかりませんが、");
 });
 
+test("ファイルがなければ、前のタブが消えるのを待って尋ねる", async ({ page, workspace, context }) => {
+  await workspace.open(exampleText);
+  await relabelIn(page, "受注");
+  await expectKept(workspace, "受注");
+  const [file = ""] = await list(workspace);
+  await rm(workspace.path);
+  await crash(page);
+  // 消えるのが遅いタブの代わりに、ロックを少しの間だけ持つ
+  const closing = await context.newPage();
+  await closing.goto(new URL("/?open", url(workspace)).href);
+  await closing.evaluate((edit) => {
+    void navigator.locks.request(
+      `kasasagi.editing.${edit}`,
+      () => new Promise((done) => setTimeout(done, 1500)),
+    );
+  }, file.split(".")[1]);
+  const next = await context.newPage();
+  await next.goto(url(workspace));
+  await expect(asking(next)).toContainText("見つかりませんが、");
+  await next.close();
+  await closing.close();
+});
+
+test("空のモデルに、離れた所のテーブルを戻しても、見える位置に出る", async ({ page, workspace }) => {
+  page.on("dialog", (d) => d.accept());
+  const empty = { ...shop, tables: [], relations: [], layout: {} };
+  await workspace.open(serializeModel(empty));
+  await button(page, "テーブルを追加").first().click();
+  await expect.poll(async () => (await list(workspace)).length).toBe(1);
+  await page.goto("about:blank");
+  const path = join(folderOf(workspace), (await list(workspace))[0] as string);
+  const kept = JSON.parse(await readFile(path, "utf8"));
+  const [added] = kept.model.tables;
+  kept.model.layout = { [added.name]: { x: 6000, y: 6000 } };
+  await writeFile(path, JSON.stringify(kept));
+  await page.goto(url(workspace));
+  await button(asking(page), "編集を戻す").click();
+  await expect(table(page, added.name)).toBeInViewport();
+});
+
 test("一覧から捨てても、キーボードの操作を続けられる", async ({ page, workspace }) => {
   page.on("dialog", (d) => d.accept());
   await workspace.open(exampleText);

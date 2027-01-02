@@ -209,10 +209,13 @@ export function createApp(options: AppOptions): Hono {
   });
 
   app.get("/api/unsaved", async (c) => {
-    const found = [];
+    type Left = NonNullable<Awaited<ReturnType<Places["leftBehind"]>>>;
+    const found: (Left & { edit: string; editedAt: string; recent: boolean })[] = [];
     for (const { id, place, isNew, edit, editedAt, time } of (await options.unsaved?.all()) ?? []) {
       const model = await places.leftBehind(place, isNew);
       if (!model) continue;
+      // 場所が替わる前と後の、同じ画面の控え。新しい順なので、先に出したほうだけにする
+      if (found.some((f) => f.id === model.id && f.edit === edit)) continue;
       options.unsaved?.link(id, model.id, edit);
       found.push({ ...model, edit, editedAt, recent: Date.now() - time < RECENTLY });
     }

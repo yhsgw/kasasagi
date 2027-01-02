@@ -7,7 +7,7 @@ import { visible } from "../core/compare/safe-text.ts";
 import { chooseDatabase, EditError } from "../core/edit.ts";
 import { type History, record, redo, startHistory, undo } from "../core/history.ts";
 import { placeAdded } from "../core/layout.ts";
-import type { Database, Model } from "../core/model.ts";
+import { type Database, itemsOf, type Model } from "../core/model.ts";
 import { addUnchecked, bring, type Remaining, remainingOf, reuse, type Unchecked } from "../core/outside.ts";
 import { type Message, message, sentences, type Text } from "../i18n/message.ts";
 import {
@@ -209,7 +209,7 @@ function docFrom(doc: Doc, kept: { base: { revision: string | null; model: Model
     undecided: false,
   };
   // 空の図に出すので、見える位置へ動かす
-  return doc.revision === null ? { ...restored, appeared: true } : restored;
+  return itemsOf(doc.history.present).length === 0 ? { ...restored, appeared: true } : restored;
 }
 
 /** 残っている編集を調べるのに、開くのを待たせてよい長さ(ミリ秒)。過ぎたら、先に図を出す */
@@ -276,8 +276,10 @@ export function useDocument(id: string) {
         setLeftovers((before) => before ?? { edits, ...gone });
       };
       const finding = findLeft(file).then(
-        (found) => {
+        async (found) => {
           keeper.enable(found.enabled);
+          // ファイルがなければ、先に出す図もないので、前のタブが消えるのも待つ
+          if (file.gone) return [...found.left, ...(await waitLeft(found.held))];
           if (found.held.length > 0) void waitLeft(found.held).then(ask);
           return found.left;
         },
@@ -287,7 +289,6 @@ export function useDocument(id: string) {
           return [];
         },
       );
-      // ファイルがなければ、先に出す図もない
       if (file.gone) {
         const left = await finding;
         if (left.length > 0) setLeftovers({ edits: left, ...gone });
