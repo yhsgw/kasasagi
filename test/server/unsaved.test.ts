@@ -11,6 +11,7 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  unlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -496,50 +497,108 @@ describe("API", () => {
     expect(logs).toEqual([]);
   });
 
-  test.each([
-    ["保存", 200],
-    ["戻す", 200],
-    ["捨てる", 200],
-  ])(
-    "移した場所がリンクになり、同じ編集の控えが 2 つになっても、新しいほうを使う: %s",
-    async (how, status) => {
-      mkdirSync(at("home/db"), { recursive: true });
-      const place = at("home/db/x.kasasagi.json");
-      writeFileSync(place, serializeModel(shop));
-      const start = async () => {
-        const places = await Places.withHome(at("home"));
-        app = createApp({ places, unsaved: fresh(), token: "t", publicPort: 5178, log: () => {} });
-        return (await places.open(place)).id;
-      };
-      const keep = (id: string, name: string) =>
-        call("PUT", `${id}/unsaved/${ONE}`, { model: named(name), ...sent });
-      const old = await start();
-      await keep(old, "古い");
+  describe("フォルダがリンクに替わり、同じ画面の控えが、前と後の場所に分かれたとき", () => {
+    const place = () => at("home/db/x.kasasagi.json");
+    let places: Places;
+    const start = async () => {
+      places = await Places.withHome(at("home"));
+      app = createApp({ places, unsaved: fresh(), token: "t", publicPort: 5178, log: () => {} });
+      return reopen();
+    };
+    /** 開いているタブは、知らない番号だと言われると、場所から番号をもらい直す */
+    const reopen = async () => (await places.open(place())).id;
+    let clock = 0;
+    /** 続けて書いても、どちらが新しいか分かるように、時刻を 1 分ずつ進める */
+    const keep = async (id: string, name: string) => {
+      const { status } = await call("PUT", `${id}/unsaved/${ONE}`, { model: named(name), ...sent });
+      expect(status).toBe(200);
+      const time = new Date(Date.now() - 3_600_000 + 60_000 * clock++);
+      utimesSync(join(folder(), `${id}.${ONE}.json`), time, time);
+    };
+    const toLink = () => {
       renameSync(at("home/db"), at("home/db2"));
       symlinkSync(at("home/db2"), at("home/db"));
-      const now = await start();
-      expect(now).not.toBe(old);
-      const listed = async () => (await call("GET", "../unsaved")).body.edits;
-      // 新しいほうがなければ、古いほうを、今の番号で使える
-      expect(await listed()).toMatchObject([{ id: now, edit: ONE }]);
-      expect((await call("GET", `${now}/unsaved/${ONE}`)).body.model.name).toBe("古い");
-      await keep(now, "新しい");
-      expect(await listed()).toHaveLength(1);
-      expect((await call("GET", `${now}/unsaved`)).body.edits).toHaveLength(1);
-      const { version, model } = (await call("GET", `${now}/unsaved/${ONE}`)).body;
-      expect(model.name).toBe("新しい");
-      const { revision } = (await call("GET", `${now}/model`)).body;
-      const done = {
-        保存: () => call("PUT", `${now}/model`, { model, baseRevision: revision, edit: ONE }),
-        戻す: () => call("POST", `${now}/unsaved/${ONE}/take`, { as: TWO, version }),
-        捨てる: () => call("DELETE", `${now}/unsaved/${ONE}`, { version }),
-      }[how] as () => ReturnType<typeof call>;
-      expect((await done()).status).toBe(status);
-      // 同じ画面の古い控えは、あとから尋ねない
-      const left = how === "戻す" ? [`${now}.${TWO}.json`] : [];
-      await vi.waitFor(() => expect(readdirSync(folder())).toEqual(left));
-    },
-  );
+    };
+    const toFolder = () => {
+      unlinkSync(at("home/db"));
+      renameSync(at("home/db2"), at("home/db"));
+    };
+    const listed = async () => (await call("GET", "../unsaved")).body.edits;
+    const shown = async (id: string) => (await call("GET", `${id}/unsaved/${ONE}`)).body;
+    /** 控えに残っている編集 */
+    const left = () =>
+      readdirSync(folder())
+        .map((f) => JSON.parse(readFileSync(join(folder(), f), "utf8")).model.name)
+        .sort();
+    let old = "";
+    beforeEach(async () => {
+      mkdirSync(at("home/db"), { recursive: true });
+      writeFileSync(place(), serializeModel(shop));
+      old = await start();
+      await keep(old, "編集1");
+      toLink();
+    });
+
+    test.each(["保存", "戻す", "捨てる"])(
+      "新しいほうを使い、もう片方は、消さずにあとで尋ねる: %s",
+      async (how) => {
+        const now = await start();
+        expect(now).not.toBe(old);
+        // 前の場所のものしかなければ、それを、今の番号で使える
+        expect(await listed()).toMatchObject([{ id: now, edit: ONE }]);
+        expect((await shown(now)).model.name).toBe("編集1");
+        await keep(now, "編集2");
+        expect(await listed()).toHaveLength(1);
+        expect((await call("GET", `${now}/unsaved`)).body.edits).toHaveLength(1);
+        const { version, model } = await shown(now);
+        expect(model.name).toBe("編集2");
+        const { revision } = (await call("GET", `${now}/model`)).body;
+        const done = {
+          保存: () => call("PUT", `${now}/model`, { model, baseRevision: revision, edit: ONE }),
+          戻す: () => call("POST", `${now}/unsaved/${ONE}/take`, { as: TWO, version }),
+          捨てる: () => call("DELETE", `${now}/unsaved/${ONE}`, { version }),
+        }[how] as () => ReturnType<typeof call>;
+        expect((await done()).status).toBe(200);
+        await vi.waitFor(() => expect(left()).toEqual(how === "戻す" ? ["編集1", "編集2"] : ["編集1"]));
+        expect((await shown(now)).model.name).toBe("編集1");
+      },
+    );
+
+    test("元のフォルダに戻したあとで古いほうを捨てても、新しい編集は残る", async () => {
+      const linked = await start();
+      await listed();
+      await keep(linked, "編集2");
+      toFolder();
+      expect(await reopen()).toBe(old);
+      await keep(old, "編集3");
+      const edits = await listed();
+      expect(edits.map((e: { id: string }) => e.id)).toEqual([old, linked]);
+      const { version, model } = await shown(linked);
+      expect(model.name).toBe("編集2");
+      await call("DELETE", `${linked}/unsaved/${ONE}`, { version });
+      expect(left()).toEqual(["編集3"]);
+      expect((await shown(old)).model.name).toBe("編集3");
+    });
+
+    test("もう一度リンクにしても、いちばん新しい編集を見せて、戻す", async () => {
+      const linked = await start();
+      await keep(linked, "編集2");
+      toFolder();
+      expect(await reopen()).toBe(old);
+      await keep(old, "編集3");
+      toLink();
+      expect(await listed()).toMatchObject([{ id: linked, edit: ONE }]);
+      const { version, model } = await shown(linked);
+      expect(model.name).toBe("編集3");
+      await call("POST", `${linked}/unsaved/${ONE}/take`, { as: TWO, version });
+      expect(left()).toEqual(["編集2", "編集3"]);
+      expect((await call("GET", `${linked}/unsaved/${TWO}`)).body.model.name).toBe("編集3");
+      // 答えが届かず、もう一度頼まれても、できたと答え、もう片方には触らない
+      const again = await call("POST", `${linked}/unsaved/${ONE}/take`, { as: TWO, version });
+      expect(again.status).toBe(200);
+      expect(left()).toEqual(["編集2", "編集3"]);
+    });
+  });
 
   test("残せない理由だけを返し、場所と中身を、答えにも記録にも出さない", async () => {
     failing.code = "ENOSPC";

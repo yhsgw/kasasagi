@@ -226,8 +226,8 @@ export class Unsaved {
   /** もとの内容は大きいので、画面からは変わったときにだけ送ってもらい、書き出した形で覚えておく */
   private readonly bases = new Map<string, string>();
 
-  /** 場所がリンクに替わり、番号が変わったモデルの控え。今の番号での名前から、置いてある名前を引く */
-  private readonly moved = new Map<string, string>();
+  /** 場所がリンクに替わり、番号が変わったモデルの控え。今の番号での名前から、前の番号での名前を引く */
+  private moved = new Map<string, string[]>();
   /** 控えごとの、届いた数 */
   private readonly arrivals = new Map<string, number>();
 
@@ -245,21 +245,24 @@ export class Unsaved {
   }
 
   /**
-   * 置いてある名前。今の番号のものを先に使う。older は、同じ画面が、場所が替わる前に残した控えで、もう使わない
+   * 置いてある名前。同じ画面が、場所が替わる前と後に残した控えが、両方あることもある。
+   * どちらが新しいかは、番号では決まらない
    */
-  private async placeOf(id: string, edit: string): Promise<{ name: string; older?: string }> {
+  private namesOf(id: string, edit: string): string[] {
     const name = nameOf(id, edit);
-    const before = this.moved.get(name);
-    if (before === undefined) return { name };
-    return (await this.shelf.read(name, 1)) ? { name, older: before } : { name: before };
+    return [name, ...(this.moved.get(name) ?? [])];
   }
 
   /**
    * from の番号で置いてある控えを、id のモデルの控えとしても扱う。同じ場所だと確かめてから呼ぶ。
-   * 今の番号の控えもあれば、そちらを使う
+   * 場所は元に戻ることもあるので、前に覚えたものは忘れる
    */
-  link(from: string, id: string, edit: string): void {
-    if (from !== id) this.moved.set(nameOf(id, edit), nameOf(from, edit));
+  link(edits: readonly { from: string; id: string; edit: string }[]): void {
+    this.moved = new Map();
+    for (const { from, id, edit } of edits) {
+      if (from !== id)
+        this.moved.set(nameOf(id, edit), [...this.namesOf(id, edit).slice(1), nameOf(from, edit)]);
+    }
   }
 
   /** 控えが届き始めたときに呼ぶ */
@@ -308,15 +311,16 @@ export class Unsaved {
     });
   }
 
-  /** そのモデルの控え。新しい順 */
+  /** そのモデルの控え。新しい順。同じ画面のものが 2 つあれば、新しいほうだけにする。片付くと、もう片方が出る */
   list(id: string): Promise<{ edit: string; time: number }[]> {
     return this.inTurn(async () => {
-      const found = [];
-      for (const { name, time } of await this.shelf.list()) {
-        const edit = name.match(NAME)?.[2];
-        if (edit !== undefined && (await this.placeOf(id, edit)).name === name) found.push({ edit, time });
-      }
-      return found.sort((a, b) => b.time - a.time);
+      const found = (await this.shelf.list())
+        .flatMap(({ name, time }) => {
+          const edit = name.match(NAME)?.[2];
+          return edit !== undefined && this.namesOf(id, edit).includes(name) ? [{ edit, time }] : [];
+        })
+        .sort((a, b) => b.time - a.time);
+      return found.filter((f, i) => found.findIndex((g) => g.edit === f.edit) === i);
     });
   }
 
@@ -339,18 +343,27 @@ export class Unsaved {
     });
   }
 
-  /** なければ undefined */
+  /** なければ undefined。2 つあれば、新しいほう */
   read(id: string, edit: string): Promise<ReadKept | undefined> {
     return this.inTurn(async () => {
-      const content = await this.shelf.read((await this.placeOf(id, edit)).name);
+      const names = this.namesOf(id, edit);
+      let [name = ""] = names;
+      if (names.length > 1) {
+        const there = (await this.shelf.list()).filter((i) => names.includes(i.name));
+        name = there.sort((a, b) => b.time - a.time)[0]?.name ?? name;
+      }
+      const content = await this.shelf.read(name);
       return content && { version: versionOf(content), ...parse(content) };
     });
   }
 
-  /** 画面に見せたときの版のままでなければ投げる */
-  private async check(name: string, version: string): Promise<void> {
-    const content = await this.shelf.read(name);
-    if (!content || versionOf(content) !== version) throw new UnsavedMoved();
+  /** 画面に見せた版のもの。見せていない編集を失わないよう、なければ投げる */
+  private async seen(names: readonly string[], version: string): Promise<string> {
+    for (const name of names) {
+      const content = await this.shelf.read(name);
+      if (content && versionOf(content) === version) return name;
+    }
+    throw new UnsavedMoved();
   }
 
   /**
@@ -360,20 +373,16 @@ export class Unsaved {
   take(id: string, edit: string, as: string, version: string): Promise<void> {
     const to = nameOf(id, as);
     return this.inTurn(async () => {
-      const { name: from, older } = await this.placeOf(id, edit);
-      if (!(await this.shelf.read(from, 1))) return this.check(to, version);
-      await this.check(from, version);
-      await this.shelf.rename(from, to);
-      if (older) await this.shelf.remove(older);
+      const from = await this.seen([...this.namesOf(id, edit), to], version);
+      if (from !== to) await this.shelf.rename(from, to);
     });
   }
 
-  /** version を渡すと、見せたあとで変わったものは消さない */
+  /** version を渡すと、見せた版のものだけを消す。渡さなければ、今の番号のものだけを消す */
   remove(id: string, edit: string, version?: string): Promise<void> {
     return this.inTurn(async () => {
-      const { name, older } = await this.placeOf(id, edit);
-      if (version !== undefined) await this.check(name, version);
-      if (older) await this.shelf.remove(older);
+      const name =
+        version === undefined ? nameOf(id, edit) : await this.seen(this.namesOf(id, edit), version);
       await this.shelf.remove(name);
       this.bases.delete(name);
     });
