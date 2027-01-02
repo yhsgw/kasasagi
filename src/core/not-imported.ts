@@ -199,9 +199,9 @@ export function itemsFrom(model: Model, skipped: readonly Skipped[]): NotImporte
   );
 }
 
-/** 同じ定義かを見分ける中身。持ち主の改名と、印には関わらない */
+/** 同じ定義かを見分ける中身。持ち主の改名と、印には関わらない。調べていないことは、理由が変わっても同じ */
 export const contentOf = ({ code, name, details }: NotImportedItem): string =>
-  JSON.stringify([code, name, details]);
+  JSON.stringify([code, name, ...(code === "notChecked" ? [] : [details])]);
 /** DB の名前が同じでも、持ち主が違えば別の定義。持ち主の分からないものは、同じとみなす */
 const isSame = (a: NotImportedItem, b: NotImportedItem): boolean =>
   a.code === b.code &&

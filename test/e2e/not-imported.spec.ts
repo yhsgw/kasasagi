@@ -27,6 +27,9 @@ async function importSql(page: Page, w: Workspace, sql = SQL): Promise<void> {
   await writeFile(beside(w, "app.sql"), sql);
   await button(page, "DB から取り込む").click();
   const dialog = page.getByRole("dialog", { name: /から取り込む/ });
+  // SQLite は、ファイルからだけ読む
+  const fromFile = dialog.getByRole("radio", { name: "ファイルから読む" });
+  if (await fromFile.isVisible()) await fromFile.check();
   await dialog.getByLabel("読むファイル").setInputFiles(beside(w, "app.sql"));
   await dialog.getByRole("button", { name: /^(置き換えて)?取り込む$/ }).click();
   await expect(page.getByRole("dialog", { name: "取り込みの結果" })).toBeVisible();
@@ -486,4 +489,72 @@ test("調べていないものは、取り込めなかったものと分けて�
   await button(missing(page), "トリガー を対応済みにする").click();
   await expect(missing(page)).not.toContainText("調べていないもの(");
   await expect(ddl(page)).not.toHaveValue(/NOT CHECKED/);
+});
+
+test("調べていないことは、記録を合わせたときだけ足す。選んで取り入れても、記録を作らず、足さない", async ({
+  workspace,
+  page,
+}) => {
+  const column = (name: string, position: number) => ({
+    ...{ table: "a", name, position, type: "int", nullable: position === 1 ? "NO" : "YES", default: null },
+    ...{ extra: "", generation: null, comment: "", collated: 0 },
+  });
+  /** 書き出した定義。columns は id のうしろのカラム */
+  const definition = (columns: string[], checks: object[], privileges: string[]) =>
+    JSON.stringify({
+      ...{ format: "kasasagi-mysql-1", version: "9.7.4", database: "shop" },
+      tables: [{ name: "a", type: "BASE TABLE", engine: "InnoDB", comment: "", options: "" }],
+      columns: ["id", ...columns].map((name, n) => column(name, n + 1)),
+      ...{
+        indexes: null,
+        foreignKeys: null,
+        checks,
+        triggers: null,
+        routines: null,
+        events: null,
+        views: null,
+      },
+      ...{ databaseCollation: "utf8mb4_bin", serverCollation: "utf8mb4_bin", grantedTables: 0 },
+      ...{ globalGrants: null, partialRevokes: 0 },
+      databaseGrants: privileges.map((type) => ({ database: "shop", type })),
+    });
+  const check = [{ table: "a", name: "c", clause: "id > 0" }];
+  const all = ["SELECT", "TRIGGER", "EVENT", "EXECUTE"];
+  const adopt = async () => {
+    await page.getByRole("button", { name: /^選んだ \d+ 件を取り入れる$/ }).click();
+    await expect(status(page)).toHaveText("未保存の変更あり");
+    await workspace.save();
+  };
+  await workspace.open(undefined, {}, ["--database", "mysql"]);
+  await importSql(page, workspace, definition([], [], all));
+  await close(page);
+  await workspace.save();
+  await compareWith(page, workspace, definition(["x"], check, ["SELECT"]));
+  await adopt();
+  expect(existsSync(beside(workspace))).toBe(false);
+
+  await importSql(page, workspace, definition(["x"], check, all));
+  await close(page);
+  await workspace.save();
+  expect(await names(workspace)).toEqual(["a.c@a"]);
+  const now = definition(["x", "y"], check, ["SELECT"]);
+  await compareWith(page, workspace, now);
+  await adopt();
+  expect(await names(workspace)).toEqual(["a.c@a"]);
+
+  const fit = page.getByRole("region", { name: "取り込めなかったものの記録" });
+  await expect(fit).toContainText("記録と違います: 増えた 3 件");
+  await button(fit, "記録を今の DB に合わせる").click();
+  await expect(page.getByText(`${FILE} を今の DB に合わせました`)).toBeVisible();
+  const whole = ["a.c@a", "event@undefined", "routine@undefined", "trigger@undefined"];
+  expect((await names(workspace)).sort()).toEqual(whole);
+  await close(page);
+  await button(page, "DDL を作る").click();
+  await button(missing(page), "トリガー を対応済みにする").click();
+  await expect(missing(page)).toContainText("調べていないもの(2 件)");
+  await close(page);
+  await compareWith(page, workspace, now);
+  await expect(page.getByText("違いはありません").first()).toBeVisible();
+  await expect(fit).toBeHidden();
+  expect((await names(workspace)).sort()).toEqual([...whole.slice(0, 3), "trigger@undefined+"]);
 });

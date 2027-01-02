@@ -26,6 +26,9 @@ const OWN_FILE: readonly NoteCode[] = ["externalTable", "snapshot", "notTable", 
 const isRead = ({ model, skipped }: Seen, name: string): boolean =>
   itemsOf(model).some((t) => t.name === name || `${model.schema}.${t.name}` === name) ||
   skipped.some((s) => OWN_FILE.includes(s.code) && s.name === name);
+/** MariaDB の、期間の重なりを断るキー */
+const isOverlaps = ({ code, details }: NotImportedItem): boolean =>
+  (code === "constraint" || code === "primaryKey") && details.includes("WITHOUT OVERLAPS");
 /** 読んだ中にない定義が、DB からなくなったと言い切れるか */
 const isSure = (seen: Seen, { code, name }: NotImportedItem): boolean =>
   // 調べていないことは、その種類を調べられたかで見る。名前が種類でないもの(WITHOUT OVERLAPS)は、
@@ -81,16 +84,15 @@ export function fitTo(
   const isSeen = new Set(names.values());
   const isAsked = ({ table }: NotImportedItem) => !owners || (table !== undefined && owners.has(table));
   const before = found?.notImported ?? [];
-  // 記録は、前に調べて作ったもの。調べられない相手と比べたからといって、調べていないことにはしない
-  // ただし、取り入れるテーブルの今の定義と、あとから DB に足されたテーブルは、前には調べていない。
-  // 足されたものかは、期間が記録にあるかで見分ける
-  const isKnown = (i: NotImportedItem) =>
-    i.code !== "notChecked" ||
-    !found ||
-    before.some((b) => b.code === i.code && b.name === i.name) ||
-    (i.table !== undefined &&
-      (owners !== undefined || !before.some((b) => b.code === "period" && b.table === i.table)));
-  const theirItems = itemsIn(other, names).filter((i) => isAsked(i) && isKnown(i));
+  // 記録にその種類の定義があれば、前に調べてある。調べられない相手と合わせても、調べていないことにはしない。
+  // なければ、調べて 0 件だったのか、調べていないのかが分からないので、足す。
+  // 選んで取り入れるテーブルの今の定義は、前に調べてあっても、調べていない
+  const isChecked = (i: NotImportedItem) =>
+    i.code === "notChecked" &&
+    !owners &&
+    !before.some((b) => b.code === i.code && b.name === i.name) &&
+    before.some((b) => (i.table === undefined ? b.code === i.name : b.table === i.table && isOverlaps(b)));
+  const theirItems = itemsIn(other, names).filter((i) => isAsked(i) && !isChecked(i));
   const items = identify(theirItems, before);
   const ids = new Set(items.map((i) => i.id));
   const byId = new Map(before.map((i) => [i.id, i]));
