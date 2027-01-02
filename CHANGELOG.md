@@ -4,14 +4,16 @@ What changed for users in each version. From 0.2.0 on, each version is described
 
 利用者から見て変わったことを、版ごとに書きます。`0.x` の間は、使い方が変わる変更(引数、終了コード、保存形式、対応する Node.js)で真ん中の数字を、ほかの変更で最後の数字を上げます。
 
-## 0.4.3(unreleased / 未公開)
+## 0.4.3(2027-01-02)
 
 ### English
 
+- In MariaDB, connection details that are part of a table's options no longer appear in the list of definitions that weren't imported. The list is shown on the screen and in the output of the `import` and `compare` commands, in text and JSON. Values are now shown only for compression and encryption settings such as `PAGE_COMPRESSED`; for other options, only the name is shown. If you have saved earlier output, such as in CI logs, for a database with tables that connect to another database, check it for passwords. If you marked one of these options as reviewed, it appears once more because its content changed, and `compare` exits with code 3 until you review it again. From then on, `compare` can't tell you when only the hidden value changes, such as when a table is pointed at a different server. Nothing changes for databases that don't use such options.
 - When you create a SQLite draft from a PostgreSQL, MySQL, or MariaDB model, auto-numbered columns that aren't the primary key now stay “Not null”. This covers identity columns, `AUTO_INCREMENT` columns, and PostgreSQL `smallserial`, `serial`, and `bigserial` columns. These databases make such columns `NOT NULL` even if the model doesn't say so. Before, if “Not null” wasn't set in the model, the column became nullable in the draft without any notice, so the database would have accepted rows without a value. SQLite can't number such a column automatically, so rows need an explicit value.
 
 ### 日本語
 
+- MariaDB で、テーブルの指定に含まれる接続の情報が、取り込めなかった定義の一覧に出ないようにしました。一覧は、画面と、`import` と `compare` コマンドの出力(文と JSON)に出ます。値を出すのは、`PAGE_COMPRESSED` のような圧縮と暗号化の設定だけにし、ほかの指定は名前だけにします。別の DB につなぐテーブルがある DB で、これまでの出力を CI のログなどに残しているときは、パスワードが入っていないかを確かめてください。このような指定を確認済みにしていると、内容が変わるので、もう一度だけ一覧に出ます。確認し直すまで、`compare` は終了コード 3 になります。そのあとは、接続先など、出さなくなった値だけが変わっても、`compare` では分かりません。このような指定のない DB では、何も変わりません。
 - PostgreSQL、MySQL、MariaDB のモデルから SQLite の下書きを作るとき、主キーではない自動採番のカラムを「必須」のままにしました。identity 列、`AUTO_INCREMENT` のカラムと、PostgreSQL の `smallserial`、`serial`、`bigserial` が対象です。これらのカラムは、モデルで「必須」にしていなくても、元の DB では `NOT NULL` になります。これまでは、モデルで「必須」にしていないと、下書きでは知らせなしに必須ではなくなり、値のない行も入るようになっていました。SQLite ではこのカラムに番号が自動で入らないので、行を足すときに値の指定が要ります。
 
 ## 0.4.2(2027-01-01)
