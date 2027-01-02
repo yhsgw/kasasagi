@@ -183,6 +183,18 @@ describe("見えていないものがあるかもしれない取り込み", () =
       set: { known: ["note:check:a.x"] },
     });
   });
+  test("BigQuery で取り込めなかったものを、テーブルに作り直したか、別の種類にしたら、除く", () => {
+    const bigquery = (...names: string[]): Model => ({ ...modelOf(...names), database: "bigquery" });
+    const outside = (code: "externalTable" | "snapshot"): Skipped => ({ code, name: "ext", detail: "" });
+    const before = recordOf(bigquery("a"), outside("externalTable"));
+    const ids = (s: Session) => s.file?.notImported.map((i) => i.id);
+    const again = (model: Model, ...skipped: Skipped[]) =>
+      ids(new Session(bigquery("a"), before).import(model, ...skipped).save());
+    expect(again(bigquery("a"))).toEqual(["note:externalTable:ext"]);
+    expect(again(bigquery("a", "ext"))).toEqual([]);
+    expect(again(bigquery("a"), outside("snapshot"))).toEqual(["note:snapshot:ext"]);
+    expect(fitTo(before, bigquery("a", "ext"), otherOf(bigquery("a", "ext"), []), new Map()).gone).toBe(1);
+  });
   test("図からなくなったテーブルの分は残さない", () => {
     const s = new Session(modelOf("a", "b"), recordOf(modelOf("a", "b"), A, B));
     expect(s.importSeen(modelOf("a"), { skipped: [], partial: true }).save().items).toEqual(["a.x@a"]);
@@ -383,4 +395,16 @@ describe("控えから戻す", () => {
     const present = followAs(base, modelOf("t", "a", "b"), [["a", "t"]]);
     expect([...renamesBetween(present, base).tables]).toEqual([["t", "a"]]);
   });
+});
+
+test("持ち主の分からないものがほかで足されていても、同じ id を 2 つ書かない", () => {
+  const at = (id: string, table?: string): NotImportedItem => ({
+    ...{ id, code: "check", name: "a.x", details: [] },
+    ...(table === undefined ? {} : { table }),
+  });
+  const found: NotImported = { formatVersion: 1, database: "postgresql", notImported: [at("z")] };
+  const set = { database: "postgresql" as const, known: ["k"], items: [at("k", "old"), at("k#2", "a")] };
+  const after = applyChange(found, { renamed: [], set })?.notImported ?? [];
+  expect(after.map((i) => i.table).sort()).toEqual(["a", "old"]);
+  expect(new Set(after.map((i) => i.id)).size).toBe(2);
 });

@@ -217,9 +217,11 @@ export function identify(
   const reserved = new Set([...others, ...items].map((i) => i.id));
   const nameOf = ({ code, name }: NotImportedItem) => `${code}\n${name}`;
   const byName = Map.groupBy(before, nameOf);
+  const used = new Set<NotImportedItem>();
   return items.map((item) => {
-    const same = byName.get(nameOf(item))?.filter((i) => isSame(i, item)) ?? [];
+    const same = byName.get(nameOf(item))?.filter((i) => isSame(i, item) && !used.has(i)) ?? [];
     const known = same.find((i) => i.table === item.table) ?? same[0];
+    if (known) used.add(known);
     let id = known?.id ?? item.id;
     for (let n = 2; !known && taken.has(id); n++) {
       const next = `${item.id}#${n}`;

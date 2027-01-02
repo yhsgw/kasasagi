@@ -21,13 +21,17 @@ export const isFromDatabase = ({ theirs }: Pick<Other, "theirs">): boolean =>
 export type Seen = Pick<Other, "model" | "skipped" | "partial" | "unsure">;
 /** BigQuery の定義のファイルはテーブルごとなので、テーブルとして取り込めないものは、ファイルがないだけかもしれない */
 const OWN_FILE: readonly NoteCode[] = ["externalTable", "snapshot", "notTable", "otherDataset"];
-/** その種類のものが読んだ中になければ、DB からなくなったと言い切れるか */
-const isSure = ({ model, partial, unsure, skipped }: Seen, code: NoteCode): boolean =>
-  !(model.database === "bigquery" && OWN_FILE.includes(code)) &&
+/** その名前のファイルを読んだか。テーブルに作り直したか、別の種類になった */
+const isRead = ({ model, skipped }: Seen, name: string): boolean =>
+  itemsOf(model).some((t) => t.name === name || `${model.schema}.${t.name}` === name) ||
+  skipped.some((s) => OWN_FILE.includes(s.code) && s.name === name);
+/** 読んだ中にない定義が、DB からなくなったと言い切れるか */
+const isSure = (seen: Seen, { code, name }: NotImportedItem): boolean =>
+  isSureOf(seen, code) &&
+  !(seen.model.database === "bigquery" && OWN_FILE.includes(code) && !isRead(seen, name));
+const isSureOf = ({ partial, unsure, skipped }: Seen, code: NoteCode): boolean =>
   // SQLite のファイルには、まだ反映していない変更が入っていないことがある
-  !partial &&
-  !unsure?.includes(code) &&
-  !skipped.some((s) => s.code === "wal");
+  !partial && !unsure?.includes(code) && !skipped.some((s) => s.code === "wal");
 
 /** 相手にもあるテーブルとビュー。相手の名前から、こちらの名前を引く */
 function namesOf(model: Model, other: Model, tables: Renames["tables"]): Map<string, string> {
@@ -81,10 +85,10 @@ export function fitTo(
   const theirs = new Set(itemsFrom(other.model, other.skipped).map((i) => JSON.stringify([i.code, i.name])));
   // 変換する前の DB のものは、変換した先になくても、もとの DB からなくなったとは言えない。すべて合わせるときは、利用者に件数を見せている
   const isOrigin = !owners || found?.database === other.model.database;
-  const isGone = ({ code, name, table }: NotImportedItem) =>
+  const isGone = (item: NotImportedItem) =>
     isOrigin &&
-    isSure(other, code) &&
-    (table === undefined ? !theirs.has(JSON.stringify([code, name])) : isSeen.has(table));
+    isSure(other, item) &&
+    (item.table === undefined ? !theirs.has(JSON.stringify([item.code, item.name])) : isSeen.has(item.table));
   const gone = before.filter((i) => isAsked(i) && !ids.has(i.id) && isGone(i));
   const replaced = new Set([...ids, ...gone.map((i) => i.id)]);
   const isLeft = before.some((i) => !replaced.has(i.id));
@@ -141,7 +145,7 @@ export function replaceBy(
     (item, n) =>
       before.database === model.database &&
       !ids.has(item.id) &&
-      !isSure(seen, item.code) &&
+      !isSure(seen, item) &&
       (item.table !== undefined || (isAlike && !isLost.has(before.notImported[n] as NotImportedItem))),
   );
   const known = before.notImported.map((i) => i.id);

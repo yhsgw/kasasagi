@@ -414,6 +414,8 @@ The record changes as follows:
 
 The record shows the database as it was when you imported it, so later changes to the database aren't in it. When you [compare](#comparing) with the database or an exported file, you are told how the record differs. Click “Update the record to match the database” to bring it up to date. Definitions that have changed lose their memos and are no longer marked as handled, so check them again. When you [apply selected differences](#applying-selected-differences), only the definitions of those tables are updated, when you save. If there is no record, for example because you imported the model with an earlier version, click “Create the record”. Until you do, applying differences doesn't create one, because a partial record would look as if nothing else were missing.
 
+If the record can't be read, the screen and the top of the DDL say that kasasagi can't tell which definitions are missing. You can still edit and save the model, but the record isn't changed. If you can't fix the file, delete it and create a new one from “Compare”. What you marked as handled and your memos will be lost.
+
 #### When you don't have enough privileges
 
 If the user you connect as doesn't have enough privileges, you may not see all the definitions in the database. A definition stays in the record unless it is certain that it is gone from the database, whether you import again, apply selected differences, or update the record to match the database. To remove definitions that are really gone, connect as a user with these privileges:
@@ -423,9 +425,14 @@ If the user you connect as doesn't have enough privileges, you may not see all t
 | MySQL, MariaDB | `TRIGGER` for triggers, `EVENT` for events, and `EXECUTE` or similar for functions and procedures |
 | MariaDB | For primary keys and unique constraints with `WITHOUT OVERLAPS`, a table privilege other than `SELECT`, such as `SHOW VIEW` or `TRIGGER` |
 
-In PostgreSQL, you can see all definitions without any privileges. When you import again, the definitions that stay are those of tables and views that are also in the imported diagram. Definitions that don't belong to a table, such as functions, stay if at least one table or view has the same name as in the previous diagram.
+In PostgreSQL, you can see all definitions without any privileges.
 
-If the record can't be read, the screen and the top of the DDL say that kasasagi can't tell which definitions are missing. You can still edit and save the model, but the record isn't changed. If you can't fix the file, delete it and create a new one from “Compare”. What you marked as handled and your memos will be lost.
+In any database, when you import again, the definitions that stay are those of tables and views that are also in the imported diagram. Definitions that don't belong to a table, such as functions, stay if at least one table or view has the same name as in the previous diagram.
+
+Sometimes it isn't certain that a definition is gone for reasons other than privileges. Those definitions stay in the record too:
+
+- In BigQuery, an external table, a snapshot, or the like isn't considered gone just because its definition file is missing. It is removed from the record when a table or view with the same name is read. If it is really gone, click “Mark as handled” or delete it from the record file.
+- In SQLite, there may be changes that haven't been written to the database file yet. If there is a `-wal` file next to the database file, [choose both files](databases/sqlite.md#if-there-is-a--wal-file) and read them again.
 
 ## Comparing
 
