@@ -127,6 +127,15 @@ describe("モデルの保存と一緒に書く", () => {
     expect(items()).toEqual([a]);
   });
 
+  test("別名で保存する元の記録が空なら、先にも空の記録を作る。元になければ作らない", async () => {
+    await save(modelOf("orders"), change({ fresh: true, ...setOf([]) }));
+    expect(items()).toEqual([]);
+    rmSync(file());
+    rmSync(record());
+    await save(modelOf("orders"), change({ fresh: true }));
+    expect(existsSync(record())).toBe(false);
+  });
+
   test("先の記録が使えないリンクなら、その理由で断る", async () => {
     const broken = async () => {
       throw new TextError(message("server.linkMissing", { file: "shop.kasasagi-not-imported.json" }));
@@ -182,6 +191,40 @@ describe("モデルの保存と一緒に書く", () => {
     const stores = { model: new ModelStore(file()), record: new Failing(record(), full) };
     await expect(save(modelOf("x"), change(setOf([b])), stores)).rejects.toThrow("記録");
     expect(readFileSync(file(), "utf8")).toBe(before);
+  });
+
+  test("定義が減る保存では、モデルを書き終えるまで減らさない。途中で止まっても、知らせる側になる", async () => {
+    writeFileSync(record(), textOf(a, { ...b, handled: true }));
+    const seen: string[][] = [];
+    const model = new Failing(file(), (write) => {
+      seen.push(items().map((i) => i.name));
+      return write();
+    });
+    const c = item("orders.c", "orders");
+    await save(modelOf("orders"), change(setOf([c], [a.id, b.id])), {
+      model,
+      record: new ModelStore(record()),
+    });
+    expect(seen).toEqual([["customers.b", "orders.a", "orders.c"]]);
+    expect(items()).toEqual([c]);
+  });
+
+  test("減らす前に、ほかで印が付いても失わない。減らせなければ、多いまま残し、保存は終える", async () => {
+    writeFileSync(record(), textOf(a, b));
+    const marking = new Failing(file(), (write) => {
+      writeFileSync(record(), textOf(a, { ...b, handled: true }));
+      return write();
+    });
+    const less = change(setOf([b], [a.id, b.id]));
+    await save(modelOf("orders"), less, { model: marking, record: new ModelStore(record()) });
+    expect(items()).toEqual([{ ...b, handled: true }]);
+
+    writeFileSync(record(), textOf(a, b));
+    const stuck = { model: new ModelStore(file()), record: new Failing(record(), full) };
+    const { told } = await save(modelOf("sales"), less, stuck);
+    expect(readFileSync(file(), "utf8")).toBe(serializeModel(modelOf("sales")));
+    expect(JSON.stringify(told)).toContain("server.notImportedMore");
+    expect(items()).toEqual([b, a]);
   });
 
   test("記録を戻せなければ、そのことを伝える", async () => {

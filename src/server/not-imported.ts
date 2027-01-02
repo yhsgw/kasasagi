@@ -114,10 +114,11 @@ interface Written {
   /** 前の内容に戻す */
   revert(): Promise<void>;
 }
-/** 変更を当てて書く。書くものがなければ undefined。読めない記録には触らず、unread を返す */
+/** 変更を当てて書く。keeps なら、なくなったものも残す。書くものがなければ undefined。読めない記録には触らず、unread を返す */
 async function writeChange(
   store: () => Promise<ModelStore>,
   change: SaveChange,
+  keeps = false,
 ): Promise<Written | "unread" | undefined> {
   for (let tries = 1; ; tries++) {
     const record = await store().catch((e) => {
@@ -129,7 +130,11 @@ async function writeChange(
     if (change.fresh && record && (!before || before.revision !== null))
       throw new RecordError(message("server.notImportedTaken", { file: record.fileName }));
     if (!record || !before || (before.found && isUnread(before.found))) return "unread";
-    const next = applyChange(before.found as NotImported | undefined, change as RecordChange);
+    const { set } = change;
+    const next =
+      applyChange(before.found as NotImported | undefined, change as RecordChange, keeps) ??
+      // 別名で保存する元に空の記録があるなら、抜けがないと分かっているので、先でも同じにする
+      (change.fresh && set ? { formatVersion: 1, database: set.database, notImported: [] } : undefined);
     if (!next) return undefined;
     const text = serializeNotImported(next);
     if (before.found && text === serializeNotImported(before.found as NotImported)) return undefined;
@@ -157,8 +162,8 @@ const unexpected = (e: unknown): Message =>
 const turns = new WeakMap<ModelStore, Promise<unknown>>();
 
 /**
- * 記録を書いてから、モデルを書く。間で止まると、記録だけが新しくなる。余計に知らせる側なので、抜けは起きない。
- * 逆の順では、抜けを知らせない状態が残る。モデルを書けなければ、記録を前の内容に戻す
+ * 記録に足してから、モデルを書き、なくなったものを記録から除く。どこで止まっても、抜けている定義を知らせない状態は残らない。
+ * モデルを書けなければ、記録を前の内容に戻す
  */
 export function saveWith(
   model: ModelStore,
@@ -171,9 +176,10 @@ export function saveWith(
   const run = (turns.get(model) ?? Promise.resolve()).then(async () => {
     // ほかで変わっていれば、どちらも書かない
     if ((await model.revision()) !== base) throw new ConflictError(message("server.fileChanged"));
-    const written = await writeChange(record, change);
+    const written = await writeChange(record, change, true);
+    let revision: string;
     try {
-      return { revision: await model.write(text, base), unread: written === "unread" };
+      revision = await model.write(text, base);
     } catch (e) {
       // 置いたあとの片付けで失敗したときは、モデルは新しくなっている
       const isWritten = (await model.read().catch(() => null))?.text === text;
@@ -181,6 +187,17 @@ export function saveWith(
         await written.revert().catch(() => tell(left(e)));
       throw e;
     }
+    const { set } = change;
+    const wanted = new Set(set?.items.map((i) => i.id));
+    const gone = set?.known.filter((id) => !wanted.has(id)) ?? [];
+    if (set && gone.length > 0) {
+      const less = { renamed: [], fresh: false, set: { ...set, known: gone, items: [] } };
+      // 除けなくても、余計に知らせるだけで、モデルは保存できている
+      await writeChange(record, less).catch((e) =>
+        tell(sentences(reasonOf(e), message("server.notImportedMore"))),
+      );
+    }
+    return { revision, unread: written === "unread" };
   });
   turns.set(
     model,

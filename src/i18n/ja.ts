@@ -1518,6 +1518,8 @@ export const ja = {
   "server.notImportedFailed": "取り込めなかったものの記録({file})を書けません: {reason}",
   "server.notImportedLeft":
     "モデルは書けませんでしたが、取り込めなかったものの記録は、新しい内容のまま残っています",
+  "server.notImportedMore":
+    "モデルは保存しましたが、なくなった定義が、取り込めなかったものの記録に残っています",
   "notImported.changeFailed": "取り込めなかったものの記録を変えられませんでした: {reason}",
   "notImported.changed":
     "取り込めなかったものの記録が、ほかで変更されていたので、読み直しました。もう一度選んでください",

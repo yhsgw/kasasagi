@@ -200,7 +200,8 @@ The record of definitions that couldn't be imported looks like this:
 | Property | Contents |
 |---|---|
 | `database` | The database the model was imported from. It stays the same when the record is copied to a draft for another database |
-| `id`, `name` | The name in the database at the time of the import. They stay the same even if you rename the table |
+| `id` | Identifies the definition. It stays the same even if you rename the table. If you rename a table and then create another one with the old name and a definition of the same name, the newer definition gets a number, such as `#2` |
+| `name` | The name in the database at the time of the import. It stays the same even if you rename the table |
 | `code` | The kind of definition |
 | `table` | The table or view the definition belongs to, by its current name in the model. Left out for definitions that don't belong to one, such as functions |
 | `details` | The text of the definition, or a kind and its values. An empty array if only the name is known |

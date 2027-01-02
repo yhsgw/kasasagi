@@ -1643,6 +1643,8 @@ export const en: Texts = {
     "Can't write the record of definitions that couldn't be imported ({file}): {reason}",
   "server.notImportedLeft":
     "The model wasn't written, but the record of definitions that couldn't be imported still has the new contents",
+  "server.notImportedMore":
+    "The model was saved, but the record of definitions that couldn't be imported still lists definitions that are gone",
   "notImported.changeFailed": "Couldn't change the record of definitions that couldn't be imported: {reason}",
   "notImported.changed":
     "The record of definitions that couldn't be imported was changed elsewhere, so it was reloaded. Try again",

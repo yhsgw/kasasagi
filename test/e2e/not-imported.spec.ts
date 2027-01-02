@@ -153,6 +153,30 @@ test("別名で保存と変換では、印も写す。変換したものは、�
   await next.close();
 });
 
+test("空の記録も別名で保存した先に写り、そこで取り入れたものが記録される", async ({
+  workspace,
+  page,
+  context,
+}) => {
+  await start(page, workspace);
+  await importSql(
+    page,
+    workspace,
+    "CREATE TABLE a (id INTEGER PRIMARY KEY); CREATE TABLE b (id INTEGER PRIMARY KEY);",
+  );
+  await close(page);
+  await workspace.save();
+  expect(await names(workspace)).toEqual([]);
+  await page.locator(".file-name").click();
+  await page.getByRole("menuitem", { name: /別名で保存/ }).click();
+  const opening = context.waitForEvent("page");
+  await button(page, "ここに保存して開く").click();
+  const next = await opening;
+  await expect(status(next)).toHaveText("保存済み");
+  expect((await record(workspace, "shop-2.kasasagi-not-imported.json")).notImported).toEqual([]);
+  await next.close();
+});
+
 test("別名で保存する先に前の記録があれば、断り、どちらも変えない", async ({ workspace, page }) => {
   await start(page, workspace);
   const other = beside(workspace, "shop-2.kasasagi-not-imported.json");

@@ -12,8 +12,8 @@
     "ja": "96d93331cbe524b1"
   },
   "usage": {
-    "en": "6e32939b425fb55f",
-    "ja": "71b8465317d45da0"
+    "en": "ca3f8c1714f8a7b9",
+    "ja": "ceb456bec65b4568"
   },
   "commands": {
     "en": "7743b56282befddc",
@@ -44,12 +44,12 @@
     "ja": "2ad304986f0ac502"
   },
   "file-format": {
-    "en": "c0a32d776f493fa1",
-    "ja": "b926e37ca1ee20d8"
+    "en": "5cc3b9d1ca06799c",
+    "ja": "128b2052e6610f57"
   },
   "design": {
-    "en": "ba2151c6f2f87f76",
-    "ja": "33cf65d77e940614"
+    "en": "41a906a2b83814ed",
+    "ja": "f51d14677f78abb9"
   },
   "databases/bigquery": {
     "en": "ebbe443c2802b4e5",
