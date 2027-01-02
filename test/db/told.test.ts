@@ -113,13 +113,9 @@ const CASES: [title: string, sql: string, expected: unknown[][], from?: number][
     ],
   ],
   [
-    "拡張。拡張が作ったものは、一つずつは知らせない",
+    "拡張が作ったものは、利用者の設計ではないので、知らせない",
     "create extension btree_gist; create extension hstore; create extension unaccent",
-    [
-      ["extension", "btree_gist", "", undefined],
-      ["extension", "hstore", "", undefined],
-      ["extension", "unaccent", "", undefined],
-    ],
+    [],
   ],
   [
     "照合順序、全文検索、演算子",
@@ -222,27 +218,27 @@ describe.each(HOSTS)("%s", (host) => {
   test("知らせるだけの定義しかなければ、結果は「違いなし」と「作った」のまま。記録と DDL には入る", async () => {
     await withDatabase(host, async (db, database) => {
       await db.query(
-        `create table t (id int primary key, a text); create index i on t (a collate "C"); create extension hstore`,
+        `create table t (id int primary key, a text); create index i on t (a collate "C"); create publication pub for table t`,
       );
       const found = await look(host, database);
       const report = compared(found);
       expect([report.result, report.notCompared, report.information.map((n) => n.id)]).toEqual([
         "same",
         [],
-        ["note:indexCollation:i", "note:extension:hstore"],
+        ["note:indexCollation:i", "note:publication:pub"],
       ]);
       const t = translator("ja");
       expect(reportImport(otherOf(found), "x", t)).toMatchObject({ result: "created", notImported: [] });
       for (const text of [formatReport(report, "text", "ja"), writeImport(otherOf(found), "x", t)]) {
         expect(text).toContain("インデックスの照合順序 i: CREATE INDEX i ON public.t");
-        expect(text).toContain("拡張 hstore");
+        expect(text).toContain("パブリケーション pub");
         expect(text).not.toContain("見つかりませんでした");
       }
       const notImported = itemsFrom(found.model, found.skipped);
       const lines = noticeLines({ formatVersion: 1, database: "postgresql", notImported }, found.model);
       expect(lines.slice(1)).toEqual([
         '  Index collation t.i: CREATE INDEX i ON public.t USING btree (a COLLATE "C")',
-        "  Extension hstore",
+        "  Publication pub",
       ]);
     });
   });
@@ -270,9 +266,9 @@ describe.each(HOSTS)("%s", (host) => {
 
   test("変更用の SQL を作るときは、知らせるだけの定義を読まない", async () => {
     await withDatabase(host, async (db, database) => {
-      await db.query(`${BASE}; create extension hstore`);
+      await db.query(`${BASE}; create publication pub for table t`);
       const { catalog } = await readForAlter({ host, database, user: "postgres" }, "public");
-      expect(modelFromCatalog("x", catalog).skipped.map((s) => s.code)).not.toContain("extension");
+      expect(modelFromCatalog("x", catalog).skipped.map((s) => s.code)).not.toContain("publication");
     });
   });
 
@@ -297,7 +293,6 @@ describe.each(HOSTS)("%s", (host) => {
         const found = await look(host, database);
         expect(told(found).map(([code, name]) => `${code} ${name}`)).toEqual([
           "privileges t",
-          "extension postgres_fdw",
           "textSearch td",
           "publication pub",
         ]);
@@ -324,12 +319,12 @@ describe.each(HOSTS)("%s", (host) => {
 test("知らせるだけの定義を読むのに時間がかかりすぎても、取り込みは続ける", { timeout: 40_000 }, async () => {
   const host = HOSTS[0] as string;
   await withDatabase(host, async (db, database) => {
-    await db.query(`${BASE}; create extension hstore`);
+    await db.query(`${BASE}; alter table t force row level security`);
     await db.query("begin; lock table pg_publication in access exclusive mode");
     const found = await look(host, database);
     await db.query("rollback");
     expect(found.unsure).toEqual(["publication"]);
-    expect(told(found).map(([code]) => code)).toEqual(["extension"]);
+    expect(told(found).map(([code]) => code)).toEqual(["rowSecurityOption"]);
     expect(found.model).toEqual((await look(host, database)).model);
   });
 });

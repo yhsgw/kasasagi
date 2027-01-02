@@ -280,7 +280,7 @@ test.each(HOSTS)("%s: つなぐための定義に書いた秘密と、権限の�
     );
     try {
       const text = await everything({ PGHOST: host, PGUSER: "postgres", PGDATABASE: database }, "postgresql");
-      for (const shown of ["postgres_fdw", "TABLES", "pub"]) expect(text).toContain(shown);
+      for (const shown of ["TABLES", "pub"]) expect(text).toContain(shown);
       expect(DUMMIES.filter((d) => text.includes(d))).toEqual([]);
     } finally {
       await db.query(`drop subscription sub; drop owned by ${role}; drop role ${role}`);

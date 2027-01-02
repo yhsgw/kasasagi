@@ -374,7 +374,7 @@ The diagram can't show the following definitions. They are listed after the impo
 
 Definitions like the following are also listed and kept in the record. They are only for your information: they don't change the result or the exit code of [`import`](commands.md#creating-a-model-from-a-database) or [`compare`](commands.md#comparing-with-a-database).
 
-- PostgreSQL: privileges and default privileges, extensions, index collations, disabled triggers, `FORCE` for row-level security, `NOT VALID` on `NOT NULL` constraints, replica identities, publications, event triggers, casts, operators, and the definitions of collations and text search objects
+- PostgreSQL: privileges and default privileges, index collations, disabled triggers, `FORCE` for row-level security, `NOT VALID` on `NOT NULL` constraints, replica identities, publications, event triggers, casts, operators, and the definitions of collations and text search objects
 - MySQL and MariaDB: privileges (only the number of tables and views that have them, not counting those of the user you connect as), table collations that differ from the database default, and a database collation that differs from the server default. In MySQL, also SRIDs other than `SRID 0`
 
 For privileges, you see only which objects have them, or how many do. **Who has them and what they allow isn't shown.** If you use the DDL for another database, check the original database and grant them again.
@@ -398,7 +398,7 @@ When you save a model that you imported, the list of definitions that couldn't b
 | What is recorded | Definitions |
 |---|---|
 | The definition itself | CHECK constraints, indexes with expressions or conditions, expressions of generated columns, exclusion constraints, and so on |
-| Only the name | Triggers, functions, row-level security policies, custom types such as `enum`, extensions, and publications. For privileges, only the names or the number of the objects that have them. Also MariaDB table options other than compression and encryption settings, because they can contain connection details |
+| Only the name | Triggers, functions, row-level security policies, custom types such as `enum`, and publications. For privileges, only the names or the number of the objects that have them. Also MariaDB table options other than compression and encryption settings, because they can contain connection details |
 | Nothing | Database connection details, the user name and password used to connect, the time of the import, and the definers (`DEFINER`) of views |
 
 The text of a definition can include the name of a database, as in MariaDB default values that use a sequence, or foreign keys to tables in another database. Those names are recorded too.

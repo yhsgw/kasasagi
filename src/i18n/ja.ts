@@ -1368,7 +1368,6 @@ export const ja = {
   "noteKind.srid": "SRID",
   "noteKind.privileges": "権限",
   "noteKind.defaultPrivileges": "既定の権限",
-  "noteKind.extension": "拡張",
   "noteKind.collationDefinition": "照合順序の定義",
   "noteKind.textSearch": "全文検索の定義",
   "noteKind.operator": "演算子",

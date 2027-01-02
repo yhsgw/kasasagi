@@ -70,7 +70,6 @@ export const NOTE_NAMES: Record<NoteCode, Message> = {
   srid: message("noteKind.srid"),
   privileges: message("noteKind.privileges"),
   defaultPrivileges: message("noteKind.defaultPrivileges"),
-  extension: message("noteKind.extension"),
   collationDefinition: message("noteKind.collationDefinition"),
   textSearch: message("noteKind.textSearch"),
   operator: message("noteKind.operator"),
