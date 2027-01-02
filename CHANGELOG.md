@@ -12,7 +12,7 @@ This version mainly fixes cases where your edits could be lost, or where names a
 
 #### Your edits and typed text are no longer lost
 
-- If you edit the diagram or type in a field while the file is being reloaded, the reload is canceled and your edits and text stay. Before, they could disappear when the reload finished. A message above the diagram tells you that the file was changed elsewhere. This also applies if you choose “Discard my edits and reload”, and then close the dialog and continue editing before the file has loaded.
+- If you edit the diagram or type in a field while the file is being reloaded, the reload is canceled and your edits and text stay, including text that couldn't be accepted. Before, they could disappear when the reload finished. A message above the diagram tells you that the file was changed elsewhere. This also applies if you choose “Discard my edits and reload”, and then close the dialog and continue editing before the file has loaded.
 - When the file changes elsewhere while there are edits you can still redo, the diagram no longer updates by itself. You get a message instead. Before, if you undid your way back to the saved state, the changes came in a moment later and you could no longer redo your edits. To bring the changes in, click “Update the diagram” in the message. If you have nothing to save at that point, `Ctrl+S` shows the same message and doesn't ask which version to keep.
 - Your browser now asks for confirmation before you reload or close the tab if you have typed something that isn't confirmed yet. This includes text that couldn't be accepted, such as a name that is already in use. Before, it asked only if you had unsaved edits. It doesn't ask if you have put the original text back.
 - If you close the import dialog while it is still reading, the diagram is no longer replaced when the reading finishes.
@@ -26,7 +26,7 @@ This version mainly fixes cases where your edits could be lost, or where names a
 - If you type a name or value that can't be used and save right away, the model is no longer saved with the old value. You now see the reason, and the cursor returns to the field. “Save as” does the same while such text remains.
 - If you type a name in a blank row between columns and then click something in a row below it, the click now affects the row you clicked. Before, the rows moved down by one at that moment, so the click affected the row above. For example, “Delete” could delete the wrong column. To keep adding columns in the same place, press `Enter` as before.
 - A blank row between columns now stays where you put it. Before, if a column above it was deleted or added, by you, by “Undo”, or by a change made elsewhere, the row could end up below a different column, and the new column went there. If the column just above the row is deleted, the row stays in the same place. If you move that column, the row moves with it. If you reload the file, the blank row closes.
-- When you move a column, the cursor now stays with it. Before, with “↑” or “↓”, the next press moved a different column. With `Alt+↑` or `Alt+↓`, the cursor could move to a blank row open between columns, and what you typed next became a new column. You can now press `Enter` repeatedly on “↑” or “↓” to move the same column to the top or bottom.
+- When you move a column with its “↑” or “↓” button, or with `Alt+↑` or `Alt+↓`, the cursor now stays with that column. You can press `Enter` repeatedly on “↑” or “↓” to move the same column to the top or bottom. Before, the cursor stayed in the same place in the table, so the next `Enter` moved a different column. With `Alt+↑` or `Alt+↓`, the cursor could move to a blank row open between columns, and what you typed next became a new column.
 - While you are checking the columns read from a SELECT statement, keys such as `Ctrl+Z`, `Ctrl+Shift+Z`, and `Delete` no longer change the diagram behind the dialog. Before, undoing the edit to the statement there and then accepting the columns left the view with the old statement and the new columns. To undo, close the dialog first. In the name fields of the dialog, `Ctrl+Z` still undoes what you typed.
 - While you are choosing the database for a new model, `Ctrl+S` no longer saves the file. Before, the file could be saved with a different database from the one shown on screen.
 
@@ -55,7 +55,7 @@ This version mainly fixes cases where your edits could be lost, or where names a
 
 #### 編集と、打った文字が消えないようにしました
 
-- ファイルを開き直している間に、図を編集するか、欄に文字を打ったら、開き直すのをやめて、編集と文字を残します。これまでは、読み終えたときに消えることがありました。ファイルがほかで変更されていることは、図の上で知らせます。「こちらの編集を捨てて、読み込み直す」を選んだあと、読み終える前に画面を閉じて編集を続けたときも同じです。
+- ファイルを開き直している間に、図を編集するか、欄に文字を打ったら、開き直すのをやめて、編集と文字を残します。使えなくて断られた文字も残ります。これまでは、読み終えたときに消えることがありました。ファイルがほかで変更されていることは、図の上で知らせます。「こちらの編集を捨てて、読み込み直す」を選んだあと、読み終える前に画面を閉じて編集を続けたときも同じです。
 - 「やり直す」で戻せる編集がある間は、ファイルがほかで変わっても、図に自動では反映せずに知らせます。これまでは、保存したときの内容まで元に戻すと、すぐにほかの変更が入り、自分の編集をやり直せなくなっていました。ほかの変更を入れるときは、知らせの「図に反映する」を押してください。このとき保存するものがなければ、`Ctrl+S` を押しても、どちらの内容を残すかは尋ねず、同じ知らせを出します。
 - 欄に打って、まだ確定していない文字があるときも、タブを読み直すか閉じる前に、ブラウザの確認が出ます。すでにある名前など、使えなくて断られた文字も含みます。これまでは、保存していない編集があるときだけでした。元と同じ文字に戻したときは出ません。
 - 取り込みの画面を、読んでいる途中で閉じたら、読み終えても図を置き換えません。
@@ -69,7 +69,7 @@ This version mainly fixes cases where your edits could be lost, or where names a
 - 使えない名前や値を打ってすぐに保存したとき、古い値のまま保存していたのを直しました。保存せずに理由を示し、その欄に戻ります。断られた文字が残っている間は、「別名で保存」でも同じです。
 - カラムの間に差し込んだ空の行に名前を打ち、そのまま下の行を押したとき、押した行に効きます。これまでは、その瞬間に行が 1 つずつ下にずれ、1 つ上の行に効いていました。たとえば「削除」を押すと、違うカラムが消えることがありました。同じ所に続けて足すときは、これまでどおり `Enter` を押してください。
 - カラムの間に差し込んだ空の行は、選んだ所に残ります。これまでは、上のカラムが増えたり減ったりすると、自分で削除したときも、「元に戻す」やほかの変更の反映によるときも、別のカラムの下にずれ、そこに新しいカラムが入ることがありました。すぐ上のカラムを削除しても、空の行は同じ所に残ります。すぐ上のカラムを動かすと、空の行も付いていきます。ファイルを読み込み直すと、空の行は閉じます。
-- カラムを動かしたとき、カーソルがそのカラムに付いていきます。これまでは、「↑」や「↓」を続けて押すと、次は別のカラムが動いていました。`Alt+↑` や `Alt+↓` では、間に差し込んだ空の行にカーソルが移り、続けて打った文字が新しいカラムになることがありました。「↑」や「↓」で `Enter` を続けて押すと、同じカラムを端まで動かせます。
+- カラムを「↑」や「↓」のボタンか、`Alt+↑` や `Alt+↓` で動かしたとき、カーソルがそのカラムに付いていきます。「↑」や「↓」で `Enter` を続けて押すと、同じカラムを端まで動かせます。これまでは、カーソルが表の同じ所に残り、次に `Enter` を押すと別のカラムが動いていました。`Alt+↑` や `Alt+↓` では、間に差し込んだ空の行にカーソルが移り、続けて打った文字が新しいカラムになることがありました。
 - SELECT 文から読み取ったカラムを確かめている間は、`Ctrl+Z`、`Ctrl+Shift+Z`、`Delete` などのキーが、後ろの図に効きません。これまでは、そこで文の編集を元に戻してからカラムを入れると、前の文に新しいカラムが入っていました。元に戻すときは、先に画面を閉じてください。画面の中の名前の欄では、`Ctrl+Z` は今までどおり、打った文字を戻します。
 - 新しいモデルの DB を選んでいる途中は、`Ctrl+S` を押しても保存しません。これまでは、画面に出ている DB と、ファイルに書かれた DB が食い違うことがありました。
 
