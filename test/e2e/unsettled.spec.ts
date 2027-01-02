@@ -1048,6 +1048,52 @@ test("検索の欄に文字が残っていても、保存でき、ほかの変�
   await expect(find).toBeFocused();
 });
 
+test.describe("断られた文字の知らせは、その文字がなくなったら消える", () => {
+  const told = (page: Page, name: string) =>
+    expect(notice(page)).toContainText(`保存していません。カラム「${name}」は、すでにあります`);
+
+  for (const [title, settle] of [
+    ["Esc で取り消す", (page: Page) => page.keyboard.press("Escape")],
+    ["打ち直す", (page: Page) => page.keyboard.type("mail")],
+    ["編集欄を閉じる", (page: Page) => button(page, "編集欄を閉じる").click()],
+  ] as const) {
+    test(title, async ({ workspace, page }) => {
+      await workspace.open(exampleText);
+      await select(workspace, "customers");
+      await reject(page, "email の物理名", "id");
+      await save(page);
+      await told(page, "id");
+      // ほかの欄へ移っても、断られた文字があれば残る
+      await field(page, "email の論理名").focus();
+      await told(page, "id");
+      await field(page, "email の物理名").focus();
+      await settle(page);
+      await expect(notice(page)).toHaveCount(0);
+    });
+  }
+
+  test("ほかの欄の断られた文字だけを取り消しても、残る。知らせた欄の文字がなくなれば、ほかに残っていても消える", async ({
+    workspace,
+    page,
+  }) => {
+    await workspace.open(exampleText);
+    await select(workspace, "customers");
+    await reject(page, "id の物理名", "email");
+    await reject(page, "email の物理名", "id");
+    await save(page);
+    await told(page, "email");
+    await field(page, "email の物理名").focus();
+    await page.keyboard.press("Escape");
+    await expect(rejected(page)).toHaveCount(1);
+    await told(page, "email");
+    await reject(page, "email の物理名", "id");
+    await field(page, "id の物理名").focus();
+    await page.keyboard.press("Escape");
+    await expect(rejected(page)).toHaveCount(1);
+    await expect(notice(page)).toHaveCount(0);
+  });
+});
+
 test.describe("断られる文字を打ったまま、下の行を押しても、押した所に効く", () => {
   const required = (page: Page) => page.getByRole("checkbox", { name: "ordered_at の必須" });
   const actions: [string, (page: Page) => Locator, (page: Page) => Promise<void>][] = [

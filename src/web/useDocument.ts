@@ -24,7 +24,7 @@ import { keepingFocus } from "./hands.ts";
 import { hasChanged, type Seen, seenIn } from "./seen.ts";
 import { nameTab, urlOf } from "./tabs.ts";
 import { reasonOf } from "./text.tsx";
-import { firstRejected, hasUnsettled } from "./unsettled.ts";
+import { firstRejected, hasUnsettled, onceSettled } from "./unsettled.ts";
 import { changesNothing, useOutside } from "./useOutside.ts";
 
 export interface Doc {
@@ -58,6 +58,8 @@ export interface Notice {
   undoable?: boolean;
   /** 長い文なので、長めに出す */
   long?: boolean;
+  /** 断られた文字が残っていることの知らせなら、その欄。文字がなくなったら、知らせも消す */
+  field?: HTMLElement;
 }
 
 /** 編集を適用する。断られたら理由を通知し、false を返す。group が同じ編集が続くと、1 回で戻せる */
@@ -376,7 +378,11 @@ export function useDocument(id: string) {
     // 衝突の画面を閉じてからでないと、後ろの欄にフォーカスを移せない
     flushSync(() => setConflict(false));
     rejected.field.focus();
-    setNotice({ text: message("file.notSaved", { reason: rejected.reason }), error: true });
+    setNotice({
+      text: message("file.notSaved", { reason: rejected.reason }),
+      error: true,
+      field: rejected.field,
+    });
     return true;
   }, []);
 
@@ -479,6 +485,10 @@ export function useDocument(id: string) {
     if (!notice || notice.error) return;
     const timer = setTimeout(() => setNotice(undefined), notice.undoable || notice.long ? 10_000 : 2500);
     return () => clearTimeout(timer);
+  }, [notice]);
+  useEffect(() => {
+    if (!notice?.field) return;
+    return onceSettled(notice.field, () => setNotice((now) => (now === notice ? undefined : now)));
   }, [notice]);
 
   const dirty = doc !== undefined && doc.history.present !== doc.saved;
