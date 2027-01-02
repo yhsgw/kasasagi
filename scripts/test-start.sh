@@ -96,6 +96,26 @@ run 0 ./kasasagi compare "$link" --with "$link" --accept x
 has "$out" "\"source=$work/本物/shop.kasasagi.json\",\"target=/with/x.kasasagi.json\",readonly" "比べる相手に、リンクの先を渡していない"
 has "$out" "\"source=$work/本物\",\"target=/reviewed\"" "記録を、本当のファイルの隣に置いていない"
 has "$out" "--reviewed=/reviewed/shop.kasasagi-reviewed.json" "記録の名前が違う"
+# 取り込めなかったものの記録。あれば、本当のファイルの隣のものを、モデルの名前に合わせて渡す
+record=$work/本物/shop.kasasagi-not-imported.json
+run 0 ./kasasagi ddl "$link"
+lacks "$out" "not-imported" "ない記録を渡している"
+for command in check ddl; do
+  echo '{}' >"$record"
+  run 0 ./kasasagi "$command" "$link"
+  has "$out" "\"source=$record\",\"target=/model/x.kasasagi-not-imported.json\",readonly" "$command に、記録を渡していない"
+  rm "$record"
+  ln -s ../本物/record.json "$record"
+  echo '{}' >"$work/本物/record.json"
+  run 0 ./kasasagi "$command" "$link"
+  has "$out" "\"source=$work/本物/record.json\",\"target=/model/x.kasasagi-not-imported.json\",readonly" "$command に、記録のリンクの先を渡していない"
+  rm "$work/本物/record.json"
+  # 先がなければ、記録がないとはみなさない
+  [ "$command" = check ] && expected=0 || expected=2
+  run "$expected" ./kasasagi "$command" "$link"
+  has "$err" "ファイルがありません" "$command が、先のない記録のリンクを、「記録がない」と扱っている"
+  rm "$record"
+done
 ln -s ../本物/new.sql "$work/リンク/out.sql"
 run 0 ./kasasagi ddl "$link" --output "$work/リンク/out.sql"
 has "$out" "\"source=$work/本物\",\"target=/output\"" "--output に、リンクの先のフォルダを渡していない"
