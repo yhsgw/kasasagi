@@ -204,6 +204,9 @@ const TOLD: Partial<Record<NoteCode, string>> = {
   defaultPrivileges: `select distinct case d.defaclobjtype when 'r' then 'TABLES' when 'S' then 'SEQUENCES'
               when 'f' then 'FUNCTIONS' when 'T' then 'TYPES' when 'n' then 'SCHEMAS' else 'LARGE OBJECTS' end, '', null
        from pg_default_acl d where d.defaclnamespace in (0, $1)`,
+  // このスキーマで使っているかは調べない。関数の中身や演算子クラスで使っていると、つながりをたどりきれず、要るものを落とすため。
+  // 版も出さない。CREATE EXTENSION には要らず、新しくしただけで別のものに見える
+  extension: `select e.extname, '', null from pg_extension e where e.oid >= ${FIRST_OID} and e.extname <> 'plpgsql'`,
   collationDefinition: `select l.collname, '', null
        from pg_collation l where l.collnamespace = $1 and ${notFromExtension("pg_collation", "l.oid")}`,
   textSearch: `select f.cfgname, 'CONFIGURATION', null

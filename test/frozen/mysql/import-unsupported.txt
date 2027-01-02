@@ -72,6 +72,7 @@
   ]
 }
 {"kind":"CHECK 制約","name":"items.items_chk_1","detail":"(`price` > 0)"}
+{"kind":"SRID","name":"items.place","detail":"SRID 0"}
 {"kind":"イベント","name":"nightly","detail":""}
 {"kind":"インデックス","name":"items.items_expr","detail":"式インデックス"}
 {"kind":"インデックス","name":"items.items_part","detail":"カラムの先頭だけのインデックス"}

@@ -95,13 +95,14 @@ To connect without the Auth Proxy, specify the CA certificate of the instance in
 
 Of the [definitions that can't be imported](../usage.md#what-isnt-imported), the following are neither listed nor kept in the record. There may be others, so before you use the DDL in production, we recommend comparing it with the output of `pg_dump --schema-only`.
 
-- Extensions. **If the DDL uses types or functions from an extension, it fails unless you run `CREATE EXTENSION` first.** To see the extensions in the original database, use `\dx` in `psql`
 - Owners, and privileges on schemas, types, and databases
 - Subscriptions, foreign servers, and user mappings. They aren't read, because they can contain connection details and passwords
 - A `DOMAIN` that no column uses, the link to the type used in `CREATE TABLE … OF`, and comments on schemas
 - Options that affect only speed or size, such as `STORAGE`, the compression method, statistics targets, the `fillfactor` of primary keys, and `CLUSTER`
 
-For publications, event triggers, casts, operators, collations, and text search objects, only the name is listed. You won't notice if their contents change. Event triggers belong to the database, not to a schema, so they are listed whichever schema you import.
+For publications, event triggers, casts, operators, collations, text search objects, and extensions, only the name is listed. You won't notice if their contents change. Extensions and event triggers belong to the database, not to a schema, so they are listed whichever schema you import.
+
+All extensions are listed except `plpgsql`, which is there from the start. kasasagi doesn't check whether the schema you import uses them, so some of them may not be needed. **If the DDL uses types or functions from an extension, it fails unless you run `CREATE EXTENSION` first.** Versions aren't listed. If you need the same versions, check them with `\dx` in `psql` on the original database.
 
 ## What has been tested
 

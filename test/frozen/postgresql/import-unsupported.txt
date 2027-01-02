@@ -119,3 +119,4 @@
 {"kind":"独自の型","name":"mood","detail":""}
 {"kind":"行レベルセキュリティのポリシー","name":"items.items_policy","detail":""}
 {"kind":"関数・プロシージャ","name":"touch()","detail":""}
+{"kind":"拡張","name":"btree_gist","detail":""}

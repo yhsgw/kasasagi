@@ -364,7 +364,8 @@ function convertColumn(source: Source, c: Definition["columns"][number], skip: S
   }
   if (/\bINVISIBLE\b/.test(extra)) skip("columnOption", label, "INVISIBLE", c.table);
   if (c.collated) skip("collation", label, { code: "collationDropped" }, c.table);
-  if (c.srid) skip("srid", label, `SRID ${c.srid}`, c.table);
+  // 0 も、ほかの座標系の値を断る指定。付けていなければ null
+  if (typeof c.srid === "number") skip("srid", label, `SRID ${c.srid}`, c.table);
   return {
     name: c.name,
     type,

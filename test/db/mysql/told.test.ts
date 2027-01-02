@@ -99,12 +99,20 @@ describe.each(TARGETS)("%s", (host, source) => {
     });
   });
 
-  test.runIf(kind === "mysql")("0 でない SRID を知らせる", async () => {
-    await withDatabase(host, async (db, database) => {
-      await db.query("CREATE TABLE g (id int PRIMARY KEY, at point NOT NULL SRID 4326, free point)");
-      expect(only(await look(database), ["srid"])).toEqual([["srid", "g.at", "SRID 4326", "g"]]);
-    });
-  });
+  test.runIf(kind === "mysql")(
+    "カラムに指定した SRID を、0 も含めて知らせる。指定がなければ知らせない",
+    async () => {
+      await withDatabase(host, async (db, database) => {
+        await db.query(
+          "CREATE TABLE g (id int PRIMARY KEY, at point NOT NULL SRID 4326, flat point SRID 0, free point)",
+        );
+        expect(only(await look(database), ["srid"])).toEqual([
+          ["srid", "g.at", "SRID 4326", "g"],
+          ["srid", "g.flat", "SRID 0", "g"],
+        ]);
+      });
+    },
+  );
 
   test("権限は、付いているテーブルとビューの数だけを知らせ、相手の名前はどこにも出さない", async () => {
     await withDatabase(host, async (db, database) => {

@@ -1489,6 +1489,7 @@ export const en: Texts = {
   "noteKind.srid": "SRID",
   "noteKind.privileges": "Privileges",
   "noteKind.defaultPrivileges": "Default privileges",
+  "noteKind.extension": "Extension",
   "noteKind.collationDefinition": "Collation definition",
   "noteKind.textSearch": "Text search definition",
   "noteKind.operator": "Operator",

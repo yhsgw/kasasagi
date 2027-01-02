@@ -122,7 +122,6 @@ Character sets, collations, storage engines, special indexes such as `FULLTEXT`,
 Of the [definitions that can't be imported](../usage.md#what-isnt-imported), the following are neither listed nor kept in the record. There may be others, so before you use the DDL in production, we recommend comparing it with the output of `mysqldump --no-data`.
 
 - The starting value of `AUTO_INCREMENT`. It goes up as rows are added, so there is no way to tell whether the value was set on purpose
-- `SRID 0`. **The DDL doesn't include it, so the new column also accepts values in other coordinate systems.** Other SRIDs are listed
 - Privileges on the whole database, and on functions and procedures. Only privileges granted directly on tables, views, and columns are counted
 - Options that affect only speed, size, or display, such as `ROW_FORMAT`, `KEY_BLOCK_SIZE`, statistics settings, and `ZEROFILL`
 

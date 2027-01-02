@@ -113,6 +113,7 @@ describe.each(HOSTS)("%s", (host) => {
           "ルール items.items_rule",
           "関数・プロシージャ touch()",
           "外部キー items.items_other_fkey",
+          "拡張 btree_gist",
           "拡張統計情報 items_stats",
           "継承 child",
           "行レベルセキュリティのポリシー items.items_policy",
