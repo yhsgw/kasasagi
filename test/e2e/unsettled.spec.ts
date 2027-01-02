@@ -1146,6 +1146,18 @@ test.describe("断られる文字を打ったまま、下の行を押しても�
     await expect(required(page)).toBeChecked();
   });
 
+  test("離したことが届かなくても、ボタンを押していない動きで、理由が出る", async ({ workspace, page }) => {
+    await workspace.open(exampleText);
+    await select(workspace, "orders");
+    await field(page, "id の物理名").fill("customer_id");
+    await required(page).dispatchEvent("pointerdown", { bubbles: true, buttons: 1 });
+    await field(page, "id の論理名").focus();
+    await expect(rejected(page)).toHaveCount(1);
+    await expect(page.locator(".field-problem")).toHaveCount(0);
+    await page.mouse.move(300, 300);
+    await expect(page.locator(".field-problem")).toBeVisible();
+  });
+
   test.describe("タッチ画面", () => {
     test.use({ hasTouch: true });
     test("下の行の必須を押す", async ({ workspace, page }) => {

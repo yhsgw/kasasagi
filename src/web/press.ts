@@ -27,6 +27,8 @@ if (typeof window !== "undefined") {
   // 離したことが届かないとき(メニューが開く、ほかのウィンドウへ移る)も、待ったままにしない
   for (const type of ["pointerup", "pointercancel", "mouseup", "contextmenu", "dragend", "keydown"])
     window.addEventListener(type, end, true);
+  // 画面の外で離したときなど。ボタンを押していない動きが届いたら、もう離している
+  window.addEventListener("pointermove", (e) => e.buttons === 0 && end(), true);
   window.addEventListener("blur", (e) => e.target === window && end());
 }
 
