@@ -321,6 +321,23 @@ describe.each(HOSTS)("%s", (host) => {
   });
 });
 
+test("先に決めてある短い上限を、延ばさない", { timeout: 40_000 }, async () => {
+  const host = HOSTS[0] as string;
+  await withDatabase(host, async (db, database) => {
+    await db.query(`${BASE}; alter table t force row level security`);
+    await db.query(`alter database ${database} set statement_timeout = '700ms'`);
+    await db.query("begin; lock table pg_publication in access exclusive mode");
+    const start = performance.now();
+    const found = await look(host, database);
+    const spent = performance.now() - start;
+    await db.query("rollback");
+    expect(found.unsure).toEqual(["publication"]);
+    expect(told(found).map(([code]) => code)).toEqual(["rowSecurityOption"]);
+    // 待つのは、まとめて 1 回と、1 種類で 1 回。延ばすと 12 秒かかる
+    expect(spent).toBeLessThan(6000);
+  });
+});
+
 test("知らせるだけの定義を読むのに時間がかかりすぎても、取り込みは続ける", { timeout: 40_000 }, async () => {
   const host = HOSTS[0] as string;
   await withDatabase(host, async (db, database) => {

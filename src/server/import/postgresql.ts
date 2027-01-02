@@ -259,7 +259,12 @@ async function readTold(client: pg.Client, schema: string): Promise<Pick<Catalog
     await client.query("SAVEPOINT told");
     try {
       // 時間がかかりすぎるときは、DB の側で止める。こちらで待つのをやめるだけだと、次の問い合わせを流せない
-      await client.query(`SET LOCAL statement_timeout = '${seconds}s'`);
+      // DB や利用者に、もっと短い上限が決めてあれば、延ばさない。0 は上限なし
+      await client.query(
+        `select set_config(name, least(nullif(setting::int, 0), $1::int)::text, true)
+           from pg_settings where name = 'statement_timeout'`,
+        [seconds * 1000],
+      );
       const { rows } = await client.query(
         `with target as (select oid from pg_namespace where nspname = $1)\n${sql.join("\nunion all\n")}`,
         [schema],

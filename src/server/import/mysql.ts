@@ -105,25 +105,29 @@ async function query(
 class TooSlow extends Error {}
 /**
  * 知らせるだけの定義も含めて読む。時間がかかりすぎるときは、DB の側で止め、接続を保ったまま、除いて読み直せるようにする。
- * MySQL は、止めた所によっては、エラーにせずに、途中から空になった結果を返す。上限に達した結果は、使わない
+ * MySQL は、止めた所によっては、エラーにせずに、途中から空になった結果を返す。上限に達した結果は、使わない。
+ * DB や利用者に、もっと短い上限が決めてあれば、延ばさない。終わったら、元の値に戻す
  */
-async function withTold(
+export async function withTold(
   source: Source,
   connection: Connection,
   one: (sql: string) => Promise<unknown[]>,
   seconds: number,
 ): Promise<unknown[]> {
   const isMysql = source.product.database === "mysql";
-  const limit = (value: string | number) =>
-    connection.query(`SET SESSION ${isMysql ? "max_execution_time" : "max_statement_time"} = ${value}`);
-  await limit(isMysql ? seconds * 1000 : seconds);
+  // MySQL はミリ秒、MariaDB は秒。どちらも、0 は上限なし
+  const [name, unit] = isMysql ? ["max_execution_time", 1000] : ["max_statement_time", 1];
+  const own = Number((await one(`SELECT @@SESSION.${name}`))[0]);
+  const used = own > 0 ? Math.min(own, seconds * unit) : seconds * unit;
+  const limit = (value: number) => connection.query(`SET SESSION ${name} = ${value}`);
+  await limit(used);
   const start = performance.now();
   try {
     const found = await one(source.query);
-    if (performance.now() - start >= seconds * 1000) throw new TooSlow();
+    if (performance.now() - start >= (used / unit) * 1000) throw new TooSlow();
     return found;
   } finally {
-    await limit("DEFAULT").catch(() => undefined);
+    await limit(own).catch(() => undefined);
   }
 }
 

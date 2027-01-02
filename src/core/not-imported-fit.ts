@@ -2,6 +2,7 @@
 // 比べた相手のテーブルは、比較で決めた組で、こちらの名前に直す。
 import type { Renames } from "./compare/diff.ts";
 import type { Other } from "./compare/evaluate.ts";
+import { isNoteCode } from "./dialects/note-text.ts";
 import type { NoteCode } from "./dialects/notes.ts";
 import { itemsOf, type Model } from "./model.ts";
 import {
@@ -27,7 +28,9 @@ const isRead = ({ model, skipped }: Seen, name: string): boolean =>
   skipped.some((s) => OWN_FILE.includes(s.code) && s.name === name);
 /** 読んだ中にない定義が、DB からなくなったと言い切れるか */
 const isSure = (seen: Seen, { code, name }: NotImportedItem): boolean =>
-  isSureOf(seen, code) &&
+  // 調べていないことは、その種類を調べられたかで見る。名前が種類でないもの(WITHOUT OVERLAPS)は、
+  // 調べられない間は、読むたびにテーブルごとに出るので、出なければ調べられている
+  isSureOf(seen, code === "notChecked" && isNoteCode(name) ? name : code) &&
   !(seen.model.database === "bigquery" && OWN_FILE.includes(code) && !isRead(seen, name));
 const isSureOf = ({ partial, unsure, skipped }: Seen, code: NoteCode): boolean =>
   // SQLite のファイルには、まだ反映していない変更が入っていないことがある

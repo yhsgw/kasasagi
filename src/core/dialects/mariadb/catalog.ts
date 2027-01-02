@@ -176,11 +176,13 @@ export const MARIADB_SOURCE: Source = {
         ...["INSERT", "UPDATE", "DELETE", "DELETE HISTORY", "CREATE", "DROP", "INDEX", "ALTER"],
         ...["REFERENCES", "CREATE VIEW", "SHOW VIEW", "TRIGGER"],
       ],
-      // 期間とキーは見えるので、どちらかがなければ、あり得ないと分かる
+      // 期間とキーは見えるので、どちらかがなければ、あり得ないと分かる。
+      // テーブルやカラムに付いた権限で、1 つでも見えていれば、そのテーブルのものはすべて見えている
       told: "WITHOUT OVERLAPS",
       toldIn: (found) =>
         found.periods
           .filter((p) => !isSystemTime(p) && found.indexes.some((i) => i.table === p.table && i.unique))
+          .filter((p) => !found.periodKeys.some((k) => k.table === p.table))
           .map((p) => p.table),
     },
   ],

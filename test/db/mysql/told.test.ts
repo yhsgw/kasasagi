@@ -22,7 +22,7 @@ import {
 } from "../../../src/core/not-imported.ts";
 import { fitTo, replaceBy } from "../../../src/core/not-imported-fit.ts";
 import { translator } from "../../../src/i18n/message.ts";
-import { readDefinition } from "../../../src/server/import/mysql.ts";
+import { readDefinition, withTold } from "../../../src/server/import/mysql.ts";
 import { withDatabase } from "./server.ts";
 import { MARIADB_TARGET, MYSQL_TARGET } from "./target.ts";
 
@@ -186,6 +186,25 @@ describe.each(TARGETS)("%s", (host, source) => {
           const unseen = await look(database, { user, password });
           expect(notChecked(unseen)[3]).toEqual(["w.WITHOUT OVERLAPS", noPrivilege]);
           expect(JSON.stringify(only(await look(database), ["notChecked"]))).toBe("[]");
+          // テーブルやカラムに付いた権限で、キーが見えているテーブルでは、調べてある
+          const keys = "UNIQUE KEY u (id, p WITHOUT OVERLAPS), UNIQUE KEY v (n, p WITHOUT OVERLAPS)";
+          for (const name of ["seen", "part"])
+            await db.query(
+              `CREATE TABLE ${name} (id int, n int, s date, e date, PERIOD FOR p (s, e), ${keys})`,
+            );
+          await db.query(`GRANT INSERT ON ${database}.seen TO ${user}`);
+          await db.query(`GRANT INSERT (id) ON ${database}.part TO ${user}`);
+          const some = await look(database, { user, password });
+          expect(notChecked(some).map(([name]) => name)).toEqual([
+            ...["event", "routine", "trigger"],
+            "w.WITHOUT OVERLAPS",
+          ]);
+          expect(only(some, ["constraint"]).map(([, name]) => name)).toEqual([
+            "part.u",
+            "part.v",
+            "seen.u",
+            "seen.v",
+          ]);
         }
         // 全体が見えていると言い切れない利用者には、前からある説明だけを出す
         await db.query(`REVOKE ALL, GRANT OPTION FROM ${user}; GRANT SELECT ON ${database}.t TO ${user}`);
@@ -237,6 +256,62 @@ describe.each(TARGETS)("%s", (host, source) => {
       const found = from(await readDefinition({ ...source, query: slow }, input, 1));
       expect(found.model).toEqual((await look(database)).model);
       expect(notChecked(found)[0]?.[1]).toEqual({ code: "queryFailed" });
+    });
+  });
+
+  test("時間の上限は、先に決めてあるものより延ばさず、終わったら元の値に戻す", async () => {
+    await withDatabase(host, async (db) => {
+      const [name, unit] = kind === "mysql" ? ["max_execution_time", 1000] : ["max_statement_time", 1];
+      const one = async (sql: string) => {
+        const [rows] = await db.query({ sql, rowsAsArray: true });
+        return (rows as unknown[][]).map((row) => row[0]);
+      };
+      const query = `SELECT @@SESSION.${name}`;
+      const limit = async () => Number((await one(query))[0]) / unit;
+      for (const [own, used] of [
+        [0, 30],
+        [5, 5],
+        [100, 30],
+      ] as const) {
+        await db.query(`SET SESSION ${name} = ${own * unit}`);
+        const [seen] = await withTold({ ...source, query }, db, one, 30);
+        expect([Number(seen) / unit, await limit()]).toEqual([used, own]);
+        await expect(withTold({ ...source, query: "SELECT nothing" }, db, one, 30)).rejects.toThrow();
+        expect(await limit()).toBe(own);
+      }
+      // 先に決めてある短い上限で止まる。途中までの結果は使わない
+      await db.query(`SET SESSION ${name} = ${unit}`);
+      const slow = "SELECT BENCHMARK(1000000000, SHA2('a', 512))";
+      await expect(withTold({ ...source, query: slow }, db, one, 30)).rejects.toThrow();
+      expect(await limit()).toBe(1);
+    });
+  });
+
+  test("前の SQL で書き出したファイルの「調べていない」は、調べられる利用者で取り込み直すまで残る", async () => {
+    await withDatabase(host, async (db, database) => {
+      await db.query(BASE);
+      await withUser(db, async (user, password) => {
+        await db.query(`GRANT SELECT ON ${database}.* TO ${user}`);
+        const all = await readDefinition(source, { host, database, user: "root" });
+        const { databaseCollation: _, ...old } = all;
+        const first = from(old);
+        const record: NotImported = {
+          ...{ formatVersion: 1, database: kind },
+          notImported: itemsFrom(first.model, first.skipped),
+        };
+        const left = (found: Found) => {
+          const { items } = replaceBy(record, first.model, found);
+          const fit = fitTo(record, first.model, otherOf(found), new Map());
+          const names = items.filter((i) => i.code === "notChecked").map((i) => i.name);
+          return [names.filter((n) => source.told.includes(n as never)), fit.gone];
+        };
+        expect(left(first)).toEqual([expect.arrayContaining([...source.told]), 0]);
+        expect(left(await look(database, { user, password }))).toEqual([
+          ["privileges"],
+          source.told.length - 1,
+        ]);
+        expect(left(from(all))).toEqual([[], source.told.length]);
+      });
     });
   });
 

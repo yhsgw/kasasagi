@@ -193,6 +193,35 @@ describe("見えていないものがあるかもしれない取り込み", () =
     // 調べていないと書いてある記録を、同じ利用者で合わせても、なくなったことにはしない
     expect(fit(recordOf(both, ...seen))).toMatchObject({ added: 0, gone: 0 });
   });
+  test.each([
+    ["privileges", undefined],
+    ["a.WITHOUT OVERLAPS", "a"],
+  ])("調べていないことは、調べられるまで残し、調べられたら必ず除く: %s", (name, table) => {
+    const item: Skipped = { ...{ code: "notChecked", name, detail: { code: "oldExport" } }, table };
+    const file = recordOf(modelOf("a"), item);
+    const after = (seen: Pick<Other, "partial" | "unsure">, ...skipped: Skipped[]) => {
+      const other = otherOf(modelOf("a"), skipped, seen);
+      const { gone } = fitTo(file, modelOf("a"), other, new Map());
+      const items = new Session(modelOf("a"), file)
+        .importSeen(modelOf("a"), { skipped, ...seen })
+        .save().items;
+      return { gone, left: items.filter((i) => i.startsWith(name)).length };
+    };
+    const [stays, goes] = [
+      { gone: 0, left: 1 },
+      { gone: 1, left: 0 },
+    ];
+    expect(after({ partial: true })).toEqual(stays);
+    expect(after({})).toEqual(goes);
+    // 前とは違う理由で、まだ調べられない
+    expect(after({ unsure: ["privileges"] })).toEqual(table === undefined ? stays : goes);
+    expect(
+      after({ unsure: ["constraint", "primaryKey"] }, { ...item, detail: { code: "noPrivilege" } }),
+    ).toEqual(stays);
+    // ほかのテーブルでは見えないだけで、このテーブルのキーは見えた
+    const key: Skipped = { code: "primaryKey", name: "a.PRIMARY", detail: "WITHOUT OVERLAPS", table: "a" };
+    expect(after({ unsure: ["constraint", "primaryKey"] }, key)).toEqual(goes);
+  });
   test("SQLite のファイルに、反映していない変更があるかもしれなければ残す", () => {
     const wal: Skipped = { code: "wal", name: "", detail: { code: "unappliedChanges" } };
     const s = new Session(modelOf("a"), recordOf(modelOf("a"), A));
