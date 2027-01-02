@@ -27,6 +27,7 @@ This version mainly fixes cases where your edits could be lost, or where names a
 - kasasagi now also tells you about more kinds of definitions that were left out without any notice. In PostgreSQL, these include privileges, extensions, index collations, disabled triggers, and publications. In MySQL and MariaDB, they include table collations that differ from the database default and the number of tables that have privileges, and in MySQL also SRIDs specified on columns. They are listed when you import or compare, and kept in the record and at the top of the DDL. They don't change the results or exit codes of `import` and `compare`. Who has the privileges is never shown. [What is listed, and what isn't](docs/en/usage.md#what-isnt-imported)
 - In MySQL and MariaDB, if the database user can't see triggers, events, or functions, importing and comparing now say that these weren't checked. In MariaDB, the same goes for `WITHOUT OVERLAPS`, for tables that have an application-time period. Because there may or may not be any, they are counted separately from the definitions that couldn't be imported. In the JSON of `check`, their number is `unchecked` in `notImported`. Before, they were left out without any notice.
 - In MySQL and MariaDB, the SQL for exporting the definitions to a file has changed. Files exported with the earlier SQL can still be read, but what the earlier SQL didn't check is listed as “Not checked”. To check it, export again with the SQL now shown on the screen.
+- In MySQL, if a short time limit for queries (`max_execution_time`) was set, kasasagi could import definitions that had been cut off partway, with keys and relationships missing. If the limit is reached, kasasagi now tells you that it timed out instead of importing them.
 
 #### Your edits and typed text are no longer lost
 
@@ -88,6 +89,7 @@ This version mainly fixes cases where your edits could be lost, or where names a
 - これまで何も知らせずに落としていた定義のうち、より多くの種類を知らせるようにしました。PostgreSQL では、権限、拡張、インデックスの照合順序、無効にしたトリガー、パブリケーションなどです。MySQL と MariaDB では、データベースの既定と違うテーブルの照合順序と、権限の付いたテーブルの数などで、MySQL ではカラムに指定した SRID も知らせます。取り込みと比較の一覧に出し、記録と DDL の先頭にも入れます。`import` と `compare` の結果と終了コードは変わりません。権限が誰に付いているかは出しません。[一覧に出るものと、出ないもの](docs/usage.md#取り込まれないもの)
 - MySQL と MariaDB で、DB の利用者にトリガー、イベント、関数を見る権限がないとき、調べていないことを、取り込みと比較で知らせます。MariaDB では、期間のあるテーブルの `WITHOUT OVERLAPS` も同じです。あるかどうか分からないので、取り込めなかった定義とは分けて数えます。`check` の JSON では、`notImported` の `unchecked` に数が入ります。これまでは、何も知らせませんでした。
 - MySQL と MariaDB で、定義をファイルに書き出す SQL が変わりました。前の SQL で書き出したファイルも読めますが、前の SQL で調べていなかったものは「調べていないもの」と出ます。調べるには、今の画面に出る SQL で書き出し直してください。
+- MySQL で、問い合わせの時間の上限(`max_execution_time`)が短く決めてあると、途中で切れて、キーやリレーションの抜けた定義を、そのまま取り込むことがありました。上限に達したときは、取り込まずに、時間内に終わらなかったことを知らせます。
 
 #### 編集と、打った文字が消えないようにしました
 

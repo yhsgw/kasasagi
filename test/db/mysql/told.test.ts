@@ -22,7 +22,7 @@ import {
 } from "../../../src/core/not-imported.ts";
 import { fitTo, replaceBy } from "../../../src/core/not-imported-fit.ts";
 import { translator } from "../../../src/i18n/message.ts";
-import { readDefinition, withTold } from "../../../src/server/import/mysql.ts";
+import { readDefinition, withoutTold, withTold } from "../../../src/server/import/mysql.ts";
 import { withDatabase } from "./server.ts";
 import { MARIADB_TARGET, MYSQL_TARGET } from "./target.ts";
 
@@ -152,7 +152,9 @@ describe.each(TARGETS)("%s", (host, source) => {
           const after = replaceBy(record, found.model, less).items;
           expect(after.find((i) => i.code === "privileges")).toEqual(before);
           const fit = fitTo(record, found.model, otherOf(less), new Map());
-          expect(JSON.stringify(fit.set)).not.toContain("notChecked");
+          // 権限が見えないことは、いつもなので足さない
+          const added = fit.set.items.filter((i) => i.code === "notChecked").map((i) => i.name);
+          expect(added.sort()).toEqual(["event", "routine", "trigger"]);
           expect(fit.gone).toBe(0);
         } finally {
           await db.query(`DROP USER ${other}@'192.0.2.9'; DROP ROLE IF EXISTS ${role}`);
@@ -284,6 +286,11 @@ describe.each(TARGETS)("%s", (host, source) => {
       const slow = "SELECT BENCHMARK(1000000000, SHA2('a', 512))";
       await expect(withTold({ ...source, query: slow }, db, one, 30)).rejects.toThrow();
       expect(await limit()).toBe(1);
+      // 除いて読み直すときも同じ。MySQL の SLEEP は、上限で止まると、エラーにせずに値を返す
+      const short = { ...source, plainQuery: "SELECT SLEEP(3)" };
+      await expect(withoutTold(short, one)).rejects.toThrow();
+      await db.query(`SET SESSION ${name} = 0`);
+      expect(await withoutTold({ ...source, plainQuery: "SELECT 7" }, one)).toEqual([7]);
     });
   });
 

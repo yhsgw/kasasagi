@@ -92,9 +92,10 @@ async function query(
       const isRefused = e instanceof TooSlow || (typeof e.errno === "number" && e.sqlState !== undefined);
       if (fromLinkedTable(e) || !isRefused) throw e;
       isPlain = true;
-      return one(source.plainQuery);
+      return withoutTold(source, one);
     })
     .catch((e) => {
+      if (e instanceof TooSlow) throw new ImportError(message("source.timeout"));
       throw fromLinkedTable(e) ? new ImportError(message("source.linkedTable")) : e;
     });
   const definition = parseDefinition(String(text));
@@ -102,30 +103,48 @@ async function query(
   return isPlain ? { ...definition, isPlain } : definition;
 }
 
+type One = (sql: string) => Promise<unknown[]>;
 class TooSlow extends Error {}
 /**
+ * 上限に達した結果は、使わない。MySQL は、止めた所によっては、エラーにせずに、途中から空になった結果を返す。
+ * 0 は上限なし
+ */
+async function whole(one: One, sql: string, milliseconds: number): Promise<unknown[]> {
+  const start = performance.now();
+  const found = await one(sql);
+  if (milliseconds > 0 && performance.now() - start >= milliseconds) throw new TooSlow();
+  return found;
+}
+
+/** 問い合わせの時間の上限の名前と、1 秒の大きさ。MySQL はミリ秒、MariaDB は秒。どちらも、0 は上限なし */
+const limitOf = ({ product }: Source): [name: string, unit: number] =>
+  product.database === "mysql" ? ["max_execution_time", 1000] : ["max_statement_time", 1];
+const ownLimit = async (one: One, name: string): Promise<number> =>
+  Number((await one(`SELECT @@SESSION.${name}`))[0]);
+
+/** 知らせるだけの定義を除いて読む。DB や利用者が決めた上限のまま読む */
+export async function withoutTold(source: Source, one: One): Promise<unknown[]> {
+  const [name, unit] = limitOf(source);
+  return whole(one, source.plainQuery, ((await ownLimit(one, name)) / unit) * 1000);
+}
+
+/**
  * 知らせるだけの定義も含めて読む。時間がかかりすぎるときは、DB の側で止め、接続を保ったまま、除いて読み直せるようにする。
- * MySQL は、止めた所によっては、エラーにせずに、途中から空になった結果を返す。上限に達した結果は、使わない。
  * DB や利用者に、もっと短い上限が決めてあれば、延ばさない。終わったら、元の値に戻す
  */
 export async function withTold(
   source: Source,
   connection: Connection,
-  one: (sql: string) => Promise<unknown[]>,
+  one: One,
   seconds: number,
 ): Promise<unknown[]> {
-  const isMysql = source.product.database === "mysql";
-  // MySQL はミリ秒、MariaDB は秒。どちらも、0 は上限なし
-  const [name, unit] = isMysql ? ["max_execution_time", 1000] : ["max_statement_time", 1];
-  const own = Number((await one(`SELECT @@SESSION.${name}`))[0]);
+  const [name, unit] = limitOf(source);
+  const own = await ownLimit(one, name);
   const used = own > 0 ? Math.min(own, seconds * unit) : seconds * unit;
   const limit = (value: number) => connection.query(`SET SESSION ${name} = ${value}`);
   await limit(used);
-  const start = performance.now();
   try {
-    const found = await one(source.query);
-    if (performance.now() - start >= (used / unit) * 1000) throw new TooSlow();
-    return found;
+    return await whole(one, source.query, (used / unit) * 1000);
   } finally {
     await limit(own).catch(() => undefined);
   }
