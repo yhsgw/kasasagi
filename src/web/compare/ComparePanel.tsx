@@ -1,15 +1,21 @@
 // 図の右に出す、比べた結果の欄。
 import { useEffect, useMemo, useState } from "react";
+import type { Plan } from "../../core/compare/choose.ts";
 import { type Ignored, type Other, refusal } from "../../core/compare/evaluate.ts";
-import { type Mark, marksOf } from "../../core/compare/listing.ts";
+import { type Mark, marksOf, ownerOf } from "../../core/compare/listing.ts";
 import { describeTarget } from "../../core/compare/report.ts";
 import { visible } from "../../core/compare/safe-text.ts";
 import type { Model } from "../../core/model.ts";
+import { UNREAD } from "../../core/not-imported.ts";
+import { isFromDatabase } from "../../core/not-imported-fit.ts";
 import { type Message, message as say, type Text, TextError } from "../../i18n/message.ts";
+import { recordAdoption } from "../record-change.ts";
 import { Rich, reasonOf, useText } from "../text.tsx";
-import type { Doc } from "../useDocument.ts";
+import type { Doc, Taken } from "../useDocument.ts";
+import { useRecord } from "../useRecord.ts";
 import { AdoptBar } from "./AdoptBar.tsx";
 import { CompareResult, copyReport } from "./CompareResult.tsx";
+import { RecordFit } from "./RecordFit.tsx";
 import type { Source } from "./source.ts";
 import { useAdoption } from "./useAdoption.ts";
 import { useComparison } from "./useComparison.ts";
@@ -28,7 +34,7 @@ export function ComparePanel(props: {
   onPick(table: string, column: string | undefined): void;
   onGo(table: string, column: string | undefined): void;
   /** 選んだ違いを、1 回の編集で取り入れる。断られたら、理由を返す */
-  onAdopt(name: Message, done: Message, change: (model: Model) => Model): Text | undefined;
+  onAdopt(name: Message, done: Message, change: (model: Model) => Model, taken?: Taken): Text | undefined;
   onClose(): void;
   /** 確認していないほかの変更の一覧を、代わりに出している。読んだ内容と選んだものは残す */
   hidden: boolean;
@@ -45,6 +51,8 @@ export function ComparePanel(props: {
   const [ignore, setIgnore] = useState(FIRST);
   const state = useComparison(mine, other, doc, ignore);
   const { report } = state;
+  const isDatabase = isFromDatabase(other);
+  const record = useRecord(doc, isDatabase);
   const adoption = useAdoption(state.plan, report);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ text: Message; error: boolean }>();
@@ -66,6 +74,7 @@ export function ComparePanel(props: {
       const refused = refusal(other);
       if (refused !== undefined) throw new TextError(refused);
       state.reloadReviews();
+      record.reload();
       props.onSource({ kind: "database", other, readAt: new Date(), reload: read });
       setMessage({ text: say("compare.reloaded"), error: false });
     } catch (e) {
@@ -144,6 +153,16 @@ export function ComparePanel(props: {
             </p>
           ),
       )}
+      {isDatabase && report && state.renames && (
+        <RecordFit
+          record={record}
+          mine={mine}
+          other={other}
+          renames={state.renames}
+          unsaved={mine !== doc.saved || doc.revision === null}
+          waiting={busy || !state.settled}
+        />
+      )}
       {report ? (
         <CompareResult
           report={report}
@@ -162,8 +181,15 @@ export function ComparePanel(props: {
                 adoption={adoption}
                 report={report}
                 mine={mine}
-                waiting={busy || state.stale}
-                onAdopt={props.onAdopt}
+                waiting={busy || state.stale || (isDatabase && !record.loaded)}
+                onAdopt={(name, done, change, adopted) =>
+                  props.onAdopt(name, done, change, (step) => {
+                    const { tables, owners } = ownersAfter(adopted);
+                    // 保存していない改名は recordAdoption が当てるので、ファイルのとおりのものを渡す
+                    const found = record.file ? record.file.found : UNREAD;
+                    recordAdoption({ ...step, found }, other, tables, owners);
+                  })
+                }
                 onDone={state.renamed}
                 onClosed={focus}
               />
@@ -176,4 +202,21 @@ export function ComparePanel(props: {
       )}
     </aside>
   );
+}
+
+/** 取り入れた違いのあるテーブルとビューの、取り入れたあとの名前と、そのときの改名の組 */
+function ownersAfter({ plan, ids }: { plan: Plan; ids: ReadonlySet<string> }) {
+  const tables = new Map(plan.renames.tables);
+  const after = new Map<string, string>();
+  const chosen = [...ids].flatMap((id) => plan.differences.get(id) ?? []);
+  for (const d of chosen) {
+    if (d.op !== "rename" || (d.object !== "table" && d.object !== "view")) continue;
+    after.set(d.name, String(d.theirs));
+    tables.delete(d.name);
+  }
+  const owners = chosen.flatMap((d) => {
+    const owner = ownerOf(d);
+    return owner === undefined ? [] : [after.get(owner) ?? owner];
+  });
+  return { tables, owners: new Set(owners) };
 }

@@ -3,7 +3,7 @@ import * as z from "zod";
 import { compare, freeName, type Model, type Table } from "../../model.ts";
 import { type DefinedColumn, type DefinedTable, modelFromTables } from "../definition.ts";
 import type { Skipped } from "../dialect.ts";
-import { compareNotes, type Detail, type NoteCode } from "../notes.ts";
+import { compareNotes, type NoteCode, type Skip, skipInto } from "../notes.ts";
 import type { DefinedView } from "../view-definition.ts";
 import { withPartitionColumn } from "./partition.ts";
 import { canonicalType } from "./types.ts";
@@ -137,14 +137,12 @@ const KINDS: Record<string, NoteCode | undefined> = {
   SNAPSHOT: "snapshot",
 };
 
-type Skip = (code: NoteCode, target: string, detail?: Detail) => void;
-
 export function modelFromDefinition(
   name: string,
   found: readonly BigQueryTable[],
 ): { model: Model; skipped: Skipped[] } {
   const skipped: Skipped[] = [];
-  const skip: Skip = (code, target, detail = "") => skipped.push({ code, name: target, detail });
+  const skip = skipInto(skipped);
   const all = [...found].sort((a, b) => compare(a.tableReference.tableId, b.tableReference.tableId));
   const dataset =
     all.find((t) => isTable(t) || isView(t))?.tableReference.datasetId ??
@@ -177,15 +175,16 @@ function convertView(t: BigQueryTable, skip: Skip): DefinedView {
   const materialized = t.type === "MATERIALIZED_VIEW";
   noteTableSettings(t, materialized ? "materializedViewOption" : "viewOption", skip);
   const fields = t.schema?.fields ?? [];
-  for (const f of fields) noteSettings(`${tableId}.${f.name}`, f, skip);
+  for (const f of fields) noteSettings(tableId, `${tableId}.${f.name}`, f, skip);
   // 書かれていないときも、古い SQL を意味する
   const legacy = !materialized && t.view?.useLegacySql !== false;
   const query = (materialized ? t.materializedView?.query : t.view?.query) || null;
   if (legacy) {
-    skip("legacyView", tableId, { code: "columnsOnlyLegacy" });
-  } else if (query === null) skip("viewDefinition", tableId, { code: "columnsOnly" });
-  if (t.view?.userDefinedFunctionResources?.length) skip("viewOption", tableId, { code: "viewFunctions" });
-  if (t.view?.privacyPolicy) skip("viewOption", tableId, "privacy_policy");
+    skip("legacyView", tableId, { code: "columnsOnlyLegacy" }, tableId);
+  } else if (query === null) skip("viewDefinition", tableId, { code: "columnsOnly" }, tableId);
+  if (t.view?.userDefinedFunctionResources?.length)
+    skip("viewOption", tableId, { code: "viewFunctions" }, tableId);
+  if (t.view?.privacyPolicy) skip("viewOption", tableId, "privacy_policy", tableId);
   return {
     name: tableId,
     comment: t.description ?? null,
@@ -207,7 +206,12 @@ function materializedSettings(t: BigQueryTable, skip: Skip): Partial<DefinedView
   const refresh = Number(refreshIntervalMs ?? DEFAULT_REFRESH * 60_000) / 60_000;
   const staleness = minutesOf(t.maxStaleness);
   if (t.maxStaleness && staleness === undefined)
-    skip("materializedViewOption", t.tableReference.tableId, `max_staleness(${t.maxStaleness})`);
+    skip(
+      "materializedViewOption",
+      t.tableReference.tableId,
+      `max_staleness(${t.maxStaleness})`,
+      t.tableReference.tableId,
+    );
   return {
     ...partitioning(t),
     ...(t.clustering?.fields?.length ? { clusterBy: t.clustering.fields } : {}),
@@ -239,7 +243,7 @@ function noteTableSettings(t: BigQueryTable, code: NoteCode, skip: Skip): void {
     ["encryptionKey", named(t.encryptionConfiguration, "kms_key_name")],
   ] as const;
   for (const [what, value] of settings)
-    if (value) skip(code, t.tableReference.tableId, { code: what, value });
+    if (value) skip(code, t.tableReference.tableId, { code: what, value }, t.tableReference.tableId);
 }
 
 function convertTable(t: BigQueryTable, skip: Skip): DefinedTable {
@@ -287,11 +291,11 @@ function partitioning(t: BigQueryTable): Pick<Table, "partitionBy"> {
 
 function convertColumn(table: string, f: Field, skip: Skip): DefinedColumn {
   const label = `${table}.${f.name}`;
-  noteSettings(label, f, skip);
+  noteSettings(table, label, f, skip);
   const required = f.mode?.toUpperCase() === "REQUIRED";
   const generated = f.generatedColumn;
   const expression = generated?.generatedExpressionInfo?.generationExpression;
-  if (expression) skip("generated", label, expression);
+  if (expression) skip("generated", label, expression, table);
   const identity = generated && !generated.generatedExpressionInfo;
   return {
     name: f.name,
@@ -309,16 +313,16 @@ function convertColumn(table: string, f: Field, skip: Skip): DefinedColumn {
 }
 
 /** モデルで扱えない指定を知らせる。入れ子の中も見る */
-function noteSettings(label: string, f: Field, skip: Skip): void {
-  if (f.collation) skip("columnOption", label, { code: "collationSetting", value: f.collation });
-  if (f.roundingMode) skip("columnOption", label, { code: "roundingMode", value: f.roundingMode });
+function noteSettings(table: string, label: string, f: Field, skip: Skip): void {
+  if (f.collation) skip("columnOption", label, { code: "collationSetting", value: f.collation }, table);
+  if (f.roundingMode) skip("columnOption", label, { code: "roundingMode", value: f.roundingMode }, table);
   if (f.policyTags?.names?.length || f.dataPolicies?.length)
-    skip("columnOption", label, { code: "accessControl" });
+    skip("columnOption", label, { code: "accessControl" }, table);
   for (const inner of f.fields ?? []) {
     const name = `${label}.${inner.name}`;
-    if (inner.description) skip("nestedDescription", name, inner.description);
-    if (inner.defaultValueExpression) skip("nestedDefault", name, inner.defaultValueExpression);
-    noteSettings(name, inner, skip);
+    if (inner.description) skip("nestedDescription", name, inner.description, table);
+    if (inner.defaultValueExpression) skip("nestedDefault", name, inner.defaultValueExpression, table);
+    noteSettings(table, name, inner, skip);
   }
 }
 

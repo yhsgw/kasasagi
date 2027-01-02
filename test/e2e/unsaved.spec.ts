@@ -18,8 +18,17 @@ const name = (page: Page) => page.getByLabel("テーブルの論理名");
 const folderOf = ({ path }: Workspace) =>
   join(dirname(recentIn(join(dirname(path), "../state")).path), "unsaved");
 const list = async (w: Workspace) => (await readdir(folderOf(w)).catch(() => [])).sort();
-const read = async (w: Workspace) =>
-  Promise.all((await list(w)).map(async (f) => JSON.parse(await readFile(join(folderOf(w), f), "utf8"))));
+/** 控えの中身。書いている途中の一時ファイルと、読む前に消えたものは、ないものとする */
+const read = async (w: Workspace) => {
+  const files = (await list(w)).filter((f) => !f.endsWith(".tmp"));
+  const texts = files.map((f) =>
+    readFile(join(folderOf(w), f), "utf8").catch((e) => {
+      if (e.code === "ENOENT") return undefined;
+      throw e;
+    }),
+  );
+  return (await Promise.all(texts)).flatMap((text) => (text === undefined ? [] : [JSON.parse(text)]));
+};
 const labelOf = (m: Model, table: string) => m.tables.find((t) => t.name === table)?.logicalName;
 /** 残っている控えの、注文テーブルの論理名が、挙げたものになるまで待つ */
 const expectKept = (w: Workspace, ...labels: string[]) =>

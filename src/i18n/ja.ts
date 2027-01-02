@@ -53,6 +53,8 @@ export const ja = {
   // 開いているファイル
   "file.gone": "ファイルがなくなっています: {file}",
   "file.notOpen": "ファイルが開かれていません",
+  "file.savedNoRecord":
+    "モデルは保存しました。取り込めなかったものの記録は、読めないので変えていません。「DDL を作る」で理由を確かめられます",
   "file.saved": "保存しました",
   "file.notSaved": "保存していません。{reason}",
   "file.saveFailed": "保存できませんでした: {reason}",
@@ -146,6 +148,7 @@ export const ja = {
   "app.saveAs": "別名で保存",
   "app.saveAsHint":
     "今の画面の内容を、保存していない編集も含めて新しいファイルに保存し、別のタブで開きます。このタブは、{file} のまま残ります。確認済みの記録は写しません。",
+  "app.recordLeft": "取り込めなかったものの記録は、読めないので写していません",
   "app.savedAs": "{name} に保存し、別のタブで開きました。このタブは {file} のままです",
   "app.savedAsUnsaved":
     "{name} に保存し、別のタブで開きました。このタブは {file} のままです。編集は、まだこのファイルに保存していません",
@@ -338,6 +341,23 @@ export const ja = {
   "ddl.copyFailed": "コピーできませんでした。下の文を選んでコピーしてください",
   "ddl.viewsHint":
     "ビューの SELECT 文の中身は、ほとんど確かめていません。テスト用の DB で流して、確かめてください。",
+  "ddl.forgetLater": "保存すると消せます",
+  "ddl.forget": "記録から消す",
+  "ddl.missingElsewhere": "モデルにないテーブルのもの {count} 件: {names}",
+  "ddl.handleLater": "保存すると印を付けられます。",
+  "ddl.hideHandled": "対応済み {count} 件を隠す",
+  "ddl.showHandled": "対応済み {count} 件を表示",
+  "ddl.handled": "対応済み",
+  "ddl.unhandleRow": "{name} を対応済みから戻す",
+  "ddl.unhandle": "戻す",
+  "ddl.handleRow": "{name} を対応済みにする",
+  "ddl.handle": "対応済みにする",
+  "ddl.importedAs": "(取り込んだときの名前: {name})",
+  "ddl.missingConverted": "変換する前の {database} の定義です。そのままでは使えないことがあります。",
+  "ddl.missingHint":
+    "取り込んだ DB にあり、図にできなかった定義です。必要なら、自分で足してください。一覧は DDL の先頭にも入ります。",
+  "ddl.missingCount": "この DDL に含まれないもの({count} 件)",
+  "ddl.missing": "この DDL に含まれないもの",
   "ddl.noIssues": "設計の誤りは見つかりませんでした。",
   "ddl.issues": "設計の指摘",
   "ddl.issuesCount": "設計の指摘(エラー {errors} 件、注意 {warnings} 件)",
@@ -435,6 +455,8 @@ export const ja = {
   "convert.downloaded": "{file} をダウンロードしました",
   "convert.download": "{database} の下書きをダウンロード",
   "convert.save": "{database} の下書きを保存して開く…",
+  "convert.recordHint":
+    "取り込めなかったものの記録は、保存して開くと一緒に写します。ダウンロードするファイルには入りません。",
   "convert.group": "{title}({count} 件)",
   "convert.stuck": "直せないもの",
   "convert.stuckHint":
@@ -468,6 +490,8 @@ export const ja = {
   "import.skipped": "取り込めなかったもの",
   "import.skippedCount": "取り込めなかったもの({count} 件)",
   "import.skippedHint": "この図から作る DDL には、次のものが含まれません。",
+  "import.recorded":
+    "保存すると、この一覧がモデルの隣の {file} に残ります。Git で管理しているなら、一緒に入れてください。入れる前に、定義の文に秘密の値がないか確かめてください。",
   "import.group": "{kind}({count} 件)",
   // 接続先と、読むファイル
   "source.hint":
@@ -537,6 +561,19 @@ export const ja = {
   "compare.copyFailed": "コピーできませんでした",
   "compare.running": "比べています…",
   "compare.databaseChanged": "DB の種類が変わったので、比べられません",
+  "compare.recordDone": "{file} を今の DB に合わせました",
+  "compare.recordSecrets":
+    "定義の文が、DB に書かれたまま入ります。Git に入れる前に、秘密の値がないか確かめてください。",
+  "compare.recordLater": "モデルを保存すると押せます。",
+  "compare.recordCreate": "記録を作る",
+  "compare.recordFit": "記録を今の DB に合わせる",
+  "compare.recordNone":
+    "図にできない定義が {count} 件ありますが、モデルの隣に記録がありません。記録を作ると、DDL に含まれないものとして知らせます",
+  "compare.recordGone": "なくなった {count} 件",
+  "compare.recordChanged": "変わった {count} 件",
+  "compare.recordAdded": "増えた {count} 件",
+  "compare.recordDiffers": "取り込めなかったものの記録と違います: {parts}",
+  "compare.record": "取り込めなかったものの記録",
   "compare.reviewsUnread": "{reason}。確認済みのものも、除かずに出しています",
   "compare.reviewsChanged":
     "確認済みの記録が、ほかで変更されていました。読み直したので、確かめてから、もう一度押してください",
@@ -716,6 +753,8 @@ export const ja = {
   "unsaved.label": "残っている編集と、今のファイルの違い",
   "unsaved.restore": "編集を戻す",
   "unsaved.discard": "残っている編集を捨てる",
+  "unsaved.record":
+    "取り込めなかったものの一覧も変わっています。編集を戻して保存すると、モデルの隣の記録に入ります。",
   "unsaved.later": "あとで決める",
   "unsaved.confirm": "残っている編集を捨てます。元に戻せません。",
   "unsaved.confirmDiscard": "捨てる",
@@ -1469,6 +1508,30 @@ export const ja = {
   "unsaved.otherReason": "思わぬ失敗です",
   "server.reviewsChanged": "確認済みの記録が、ほかで変更されています",
   "server.reviewsOutside": "確認済みの記録が、開ける範囲の外を指すリンクになっているので、使えません",
+  // 取り込めなかった定義の記録
+  "server.notImportedChanged": "取り込めなかったものの記録が、ほかで変更されています",
+  "server.notImportedUnread": "取り込めなかったものの記録を読めないので、書き換えません",
+  "server.notImportedOutside":
+    "取り込めなかったものの記録が、開ける範囲の外を指すリンクになっているので、使えません",
+  "server.notImportedTaken":
+    "取り込めなかったものの記録が、同じ名前で先にあります({file})。別の名前にするか、要らないことを確かめてから消してください",
+  "server.notImportedFailed": "取り込めなかったものの記録({file})を書けません: {reason}",
+  "server.notImportedLeft":
+    "モデルは書けませんでしたが、取り込めなかったものの記録は、新しい内容のまま残っています",
+  "server.notImportedMore":
+    "モデルは保存しましたが、なくなった定義が、取り込めなかったものの記録に残っています",
+  "notImported.changeFailed": "取り込めなかったものの記録を変えられませんでした: {reason}",
+  "notImported.changed":
+    "取り込めなかったものの記録が、ほかで変更されていたので、読み直しました。もう一度選んでください",
+  "notImported.failed":
+    "取り込めなかったものの記録を開けないので、抜けている定義を確かめられません: {reason}",
+  "notImported.newer":
+    "取り込めなかったものの記録({file})は、新しい版の kasasagi で作られたので読めません。抜けている定義を確かめられません",
+  "notImported.broken":
+    "取り込めなかったものの記録({file})を読めないので、抜けている定義を確かめられません({place})",
+  "notImported.position": "{line} 行目の {column} 文字目",
+  "notImported.shape": "決まった形になっていません",
+  "notImported.shapeAt": "{at} が、決まった形になっていません",
   "server.fileChanged": "ファイルが、開いたあとに変更されています",
   "server.fileExists": "同じ名前のファイルが、先に作られています",
   "server.linkMissing": "リンクの先のファイルがありません: {file}",
@@ -1766,6 +1829,11 @@ export const ja = {
     "見えるテーブルとビューが 1 つもありません。接続先やファイルの指定と、DB の利用者の権限を確認してください(MySQL と MariaDB では、有効でないロールの権限は使えません)",
   "cli.importNoFolder": "置き場所のフォルダがありません",
   "cli.imported": "{source}から {file} を作りました: {counts}",
+  "cli.missing": "取り込めなかった定義が {count} 件あります({file})",
+  "cli.ddlMissing": "DDL に含まれない定義が {count} 件あります。一覧は、DDL の先頭にあります",
+  "cli.missingUnread":
+    "取り込めなかったものの記録({file})を開けないので、抜けている定義を確かめられません: {reason}",
+  "cli.importRecorded": "この一覧を {file} に書きました",
   "cli.importHidden": "見えていないテーブルやビューが、モデルに入っていないかもしれません。",
   // show の結果。出すときに、行の初めに # を付ける
   "show.file": "{file}: {database}",

@@ -3,7 +3,7 @@ import { type Database, nameProblemOf, type View } from "../model.ts";
 import { scan } from "../sql/lexer.ts";
 import { parseComment } from "./comment.ts";
 import { dialectOf } from "./index.ts";
-import type { Detail, NoteCode } from "./notes.ts";
+import type { Skip } from "./notes.ts";
 
 export interface DefinedView extends Omit<View, "sql" | "columns" | "logicalName" | "comment"> {
   comment: string | null;
@@ -11,8 +11,6 @@ export interface DefinedView extends Omit<View, "sql" | "columns" | "logicalName
   sql: string | null;
   columns: { name: string; type?: string | undefined; comment: string | null }[];
 }
-
-type Skip = (code: NoteCode, target: string, detail: Detail) => void;
 
 /** ファイルに書く形にする。前後の空白だけを除き、途中は変えない */
 export const toLines = (sql: string): string[] => {
@@ -32,7 +30,7 @@ export function viewsFrom(database: Database, defined: readonly DefinedView[], s
       return [];
     }
     if (columns.length === 0) {
-      skip("viewColumns", rest.name, { code: "columnsUnknown" });
+      skip("viewColumns", rest.name, { code: "columnsUnknown" }, rest.name);
     }
     return [
       {

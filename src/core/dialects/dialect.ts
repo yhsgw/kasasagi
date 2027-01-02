@@ -11,6 +11,8 @@ export interface Skipped {
   /** 対象の名前。DB の中の名前がないものでは空 */
   name: string;
   detail: Detail;
+  /** 付いているテーブルかビュー。ないものと、それ自身を取り込めなかったものでは省く */
+  table?: string;
 }
 
 /** 画面で入力する接続先。空の項目は、環境変数などから補う */

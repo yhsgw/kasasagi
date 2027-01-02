@@ -11,7 +11,7 @@ import {
   modelFromTables,
 } from "../definition.ts";
 import type { Skipped } from "../dialect.ts";
-import { compareNotes, type Detail, type NoteCode } from "../notes.ts";
+import { compareNotes, type Detail, type NoteCode, type Skip, skipInto } from "../notes.ts";
 import { type DefinedView, withoutDatabase } from "../view-definition.ts";
 import { quoted } from "./ddl.ts";
 import { MYSQL, type Product } from "./product.ts";
@@ -90,7 +90,25 @@ const Definition = z.object({
 });
 export type Definition = z.infer<typeof Definition>;
 
-type Skip = (code: NoteCode, target: string, detail?: Detail) => void;
+/** 見るのに、テーブルを読む権限とは別の権限が要るもの。足りなくてもエラーにならず、見えないだけになる */
+export interface Need {
+  codes: readonly NoteCode[];
+  /** どれか 1 つあれば、すべて見える */
+  privileges: readonly string[];
+  /** 全体に付いていれば、すべて見えるもの */
+  everywhere?: readonly string[];
+}
+const NEEDS: readonly Need[] = [
+  { codes: ["trigger"], privileges: ["TRIGGER"] },
+  { codes: ["event"], privileges: ["EVENT"] },
+  {
+    codes: ["routine"],
+    privileges: ["EXECUTE", "CREATE ROUTINE", "ALTER ROUTINE", "SHOW CREATE ROUTINE", "SHOW_ROUTINE"],
+    everywhere: ["SELECT"],
+  },
+  // SELECT 文が見えないと、その中の知らせも出ない
+  { codes: ["viewDatabaseName"], privileges: ["SHOW VIEW"] },
+];
 
 /** 読み取った結果の、製品ごとに違う読み方 */
 export interface Source {
@@ -108,6 +126,8 @@ export interface Source {
   actions: Record<string, ReferentialAction>;
   /** 使わないインデックスの指定の書き方 */
   unusedIndex: string;
+  /** この製品でだけ、別の権限が要るもの */
+  needs: readonly Need[];
 }
 
 /** 問い合わせの結果の文字列を読む。別のものなら undefined を返す */
@@ -149,15 +169,16 @@ export const MYSQL_SOURCE: Source = {
   plainExpression,
   actions: { RESTRICT: "restrict", CASCADE: "cascade", "SET NULL": "setNull", "SET DEFAULT": "setDefault" },
   unusedIndex: "INVISIBLE",
+  needs: [],
 };
 
 export function modelFromDefinition(
   source: Source,
   name: string,
   definition: Definition,
-): { model: Model; skipped: Skipped[]; partial?: true } {
+): { model: Model; skipped: Skipped[]; partial?: true; unsure?: NoteCode[] } {
   const skipped: Skipped[] = [];
-  const skip: Skip = (code, target, detail = "") => skipped.push({ code, name: target, detail });
+  const skip = skipInto(skipped);
 
   const found = source.prepare(definition, skip);
   const { note } = source.judgeVersion(found.version);
@@ -184,9 +205,10 @@ export function modelFromDefinition(
       continue;
     }
     if (/\bpartitioned\b/i.test(t.options ?? "")) {
-      skip("partitioning", t.name, { code: "plainTable" });
+      skip("partitioning", t.name, { code: "plainTable" }, t.name);
     }
-    if (t.engine !== null && !/^innodb$/i.test(t.engine)) skip("tableOption", t.name, `ENGINE = ${t.engine}`);
+    if (t.engine !== null && !/^innodb$/i.test(t.engine))
+      skip("tableOption", t.name, `ENGINE = ${t.engine}`, t.name);
     const columns = columnsOf.get(t.name) ?? [];
     const table: DefinedTable = {
       name: t.name,
@@ -197,8 +219,9 @@ export function modelFromDefinition(
     addIndexes(source, table, indexesOf.get(t.name) ?? [], skip);
     tables.push(table);
   }
-  for (const c of found.checks) skip("check", `${c.table}.${c.name}`, source.plainExpression(c.clause ?? ""));
-  for (const t of found.triggers) skip("trigger", `${t.table}.${t.name}`);
+  for (const c of found.checks)
+    skip("check", `${c.table}.${c.name}`, source.plainExpression(c.clause ?? ""), c.table);
+  for (const t of found.triggers) skip("trigger", `${t.table}.${t.name}`, "", t.table);
   for (const r of found.routines) skip("routine", r.name);
   for (const e of found.events) skip("event", e.name);
   for (const [definer, owned] of Map.groupBy(found.views ?? [], (v) => v.definer ?? "")) {
@@ -206,19 +229,30 @@ export function modelFromDefinition(
   }
   const model = modelFromTables(source.product.database, name, tables, skipped, views);
   skipped.sort(compareNotes);
-  return { model, skipped, ...(seesEverything(definition) ? {} : { partial: true }) };
+  if (!seesEverything(definition)) return { model, skipped, partial: true };
+  const unsure = [...NEEDS, ...source.needs]
+    .filter((n) => !isGranted(definition, n.privileges, n.everywhere))
+    .flatMap((n) => n.codes);
+  return { model, skipped, ...(unsure.length > 0 ? { unsure } : {}) };
 }
 
 /**
  * データベースの全部のテーブルが見えている、と言い切れるか。
  * ロールで得た権限は、ここには出ない。見えていても、確かめられないものとして扱う。
  */
-function seesEverything({ globalGrants, databaseGrants, partialRevokes }: Definition): boolean {
-  const enough = (g: { type: string }) => g.type === "SELECT" || g.type === "REFERENCES";
-  if (!partialRevokes && globalGrants?.some(enough)) return true;
+const seesEverything = (found: Definition): boolean => isGranted(found, ["SELECT", "REFERENCES"]);
+
+/** どれかの権限が、データベースの全体に付いている、と言い切れるか。everywhere は、すべてのデータベースに付いているときだけ効く */
+function isGranted(
+  { globalGrants, databaseGrants, partialRevokes }: Definition,
+  privileges: readonly string[],
+  everywhere: readonly string[] = [],
+): boolean {
+  const isIn = (names: readonly string[]) => (g: { type: string }) => names.includes(g.type);
+  if (!partialRevokes && globalGrants?.some(isIn([...privileges, ...everywhere]))) return true;
   // 名前の模様が重なると、どれか 1 つの指定だけが効く。どれが効いてもよいときだけ、よしとする
   const patterns = [...Map.groupBy(databaseGrants ?? [], (g) => g.database).values()];
-  return patterns.length > 0 && patterns.every((grants) => grants.some(enough));
+  return patterns.length > 0 && patterns.every((grants) => grants.some(isIn(privileges)));
 }
 
 /** MySQL の information_schema の式は、引用符と \ の前に \ が付いている。文字コードの指定も外す */
@@ -239,14 +273,15 @@ function convertView(
   let sql: string | null = v.definition || null;
   if (sql === null) {
     const view = `${quoted(database ?? "")}.${quoted(v.name)}`;
-    skip("viewDefinition", v.name, { code: "columnsOnlyGrant", view });
+    skip("viewDefinition", v.name, { code: "columnsOnlyGrant", view }, v.name);
   } else if (database !== null) {
     const plain = withoutDatabase(kind, sql, database);
     if (plain === undefined) {
-      skip("viewDatabaseName", v.name, { code: "databaseAlias", database });
+      skip("viewDatabaseName", v.name, { code: "databaseAlias", database }, v.name);
     } else sql = plain;
   }
-  if (v.algorithm && v.algorithm !== "UNDEFINED") skip("viewOption", v.name, `ALGORITHM = ${v.algorithm}`);
+  if (v.algorithm && v.algorithm !== "UNDEFINED")
+    skip("viewOption", v.name, `ALGORITHM = ${v.algorithm}`, v.name);
   return {
     name: v.name,
     comment: null,
@@ -269,14 +304,14 @@ function convertColumn(source: Source, c: Definition["columns"][number], skip: S
   const onUpdate = extra.match(/on update (CURRENT_TIMESTAMP(?:\(\d\))?)/i)?.[1]?.toUpperCase();
   let value: string | undefined;
   if (/\bGENERATED\b/.test(extra) && c.generation) {
-    skip("generated", label, `GENERATED ALWAYS AS (${source.plainExpression(c.generation)})`);
-  } else value = source.defaultOf(c, (detail) => skip("default", label, detail));
+    skip("generated", label, `GENERATED ALWAYS AS (${source.plainExpression(c.generation)})`, c.table);
+  } else value = source.defaultOf(c, (detail) => skip("default", label, detail, c.table));
   if (onUpdate !== undefined) {
-    if (value === undefined) skip("columnOption", label, `ON UPDATE ${onUpdate}`);
+    if (value === undefined) skip("columnOption", label, `ON UPDATE ${onUpdate}`, c.table);
     else value += ` ON UPDATE ${onUpdate}`;
   }
-  if (/\bINVISIBLE\b/.test(extra)) skip("columnOption", label, "INVISIBLE");
-  if (c.collated) skip("collation", label, { code: "collationDropped" });
+  if (/\bINVISIBLE\b/.test(extra)) skip("columnOption", label, "INVISIBLE", c.table);
+  if (c.collated) skip("collation", label, { code: "collationDropped" }, c.table);
   return {
     name: c.name,
     type,
@@ -323,7 +358,7 @@ function convertForeignKeys(
     const first = columns[0] as (typeof columns)[number];
     if (first.parentSchema !== database) {
       const parent = `${first.parentSchema}.${first.parent}`;
-      skip("foreignKey", `${table}.${name}`, { code: "parentMissing", parent });
+      skip("foreignKey", `${table}.${name}`, { code: "parentMissing", parent }, table);
       continue;
     }
     out.push({
@@ -351,11 +386,11 @@ function addIndexes(source: Source, table: DefinedTable, found: Definition["inde
     // カラムごとの権限しかないと、インデックスは見えても、そのカラムが見えないことがある
     else if (names.some((n) => !table.columns.some((c) => c.name === n))) reason = { code: "hiddenColumn" };
     if (reason !== undefined) {
-      skip("index", label, reason);
+      skip("index", label, reason, table.name);
       continue;
     }
-    if (first.visible === "NO") skip("indexOption", label, source.unusedIndex);
-    if (first.comment) skip("indexOption", label, `COMMENT ${first.comment}`);
+    if (first.visible === "NO") skip("indexOption", label, source.unusedIndex, table.name);
+    if (first.comment) skip("indexOption", label, `COMMENT ${first.comment}`, table.name);
     if (name === "PRIMARY") {
       table.primaryKey = { columns: names };
       continue;

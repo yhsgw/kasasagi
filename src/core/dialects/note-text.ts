@@ -133,6 +133,8 @@ export const detailText = detailWriter(TEXTS);
 export const targetText = ({ code, name }: Pick<Skipped, "code" | "name">): Text =>
   code === "wal" ? message("skipped.pendingChanges") : name;
 
+export const isNoteCode = (code: string): code is NoteCode => Object.hasOwn(NOTE_NAMES, code);
+
 /**
  * サーバーから届いた一覧を、文にできる形か確かめる。画面とサーバーの版が違うときなどに、知らない種類があれば断る。
  * 一部だけを出すと、図に入らなかったものを見落とすため
@@ -143,19 +145,25 @@ export function receivedNotes(raw: unknown): Skipped[] {
   };
   if (!Array.isArray(raw)) return refuse(undefined);
   return raw.map((item) => {
-    const { code, name, detail } = isRecord(item) ? item : refuse(undefined);
-    if (typeof code !== "string" || !Object.hasOwn(NOTE_NAMES, code) || typeof name !== "string")
-      return refuse(code);
-    if (typeof detail !== "string" && !isDetail(detail))
+    const { code, name, detail, table } = isRecord(item) ? item : refuse(undefined);
+    if (typeof code !== "string" || !isNoteCode(code) || typeof name !== "string") return refuse(code);
+    const read = readDetail(detail);
+    if (read === undefined || read === "unknown")
       return refuse(`${code}.${isRecord(detail) ? detail.code : ""}`);
-    return { code: code as NoteCode, name, detail };
+    return { code, name, detail: read.value, ...(typeof table === "string" ? { table } : {}) };
   });
 }
 
-function isDetail(raw: unknown): raw is Exclude<Detail, string> {
-  if (!isRecord(raw)) return false;
-  const { code, ...values } = raw;
-  if (typeof code !== "string" || !Object.hasOwn(TEXTS, code)) return false;
+/** 説明の形か確かめる。知らない種類なら unknown、値が合わなければ undefined */
+export function readDetail(raw: unknown): { value: Detail } | "unknown" | undefined {
+  if (typeof raw === "string") return { value: raw };
+  if (!isRecord(raw) || typeof raw.code !== "string") return undefined;
+  if (!Object.hasOwn(TEXTS, raw.code)) return "unknown";
+  return isDetail(raw) ? { value: raw } : undefined;
+}
+
+function isDetail(raw: Record<string, unknown>): raw is Exclude<Detail, string> {
+  const { code: _, ...values } = raw;
   // 値は、文字と数だけ。鍵の付いた組を、別の文として扱わない
   const plain = (v: unknown) => ["string", "number", "boolean"].includes(typeof v);
   if (!Object.values(values).every((v) => (Array.isArray(v) ? v.every(plain) : plain(v)))) return false;

@@ -139,6 +139,13 @@ export const detailWriter =
   (detail: Detail): T | string =>
     typeof detail === "string" ? detail : (texts[detail.code] as (values: Detail) => T)(detail);
 
+/** 知らせを足す。table は、付いているテーブルかビュー */
+export type Skip = (code: NoteCode, target: string, detail?: Detail, table?: string) => void;
+export const skipInto =
+  (skipped: Skipped[]): Skip =>
+  (code, name, detail = "", table) =>
+    skipped.push({ code, name, detail, ...(table === undefined ? {} : { table }) });
+
 const RANKS: ReadonlyMap<NoteCode, number> = new Map(NOTE_CODES.map((code, i) => [code, i]));
 export const compareNotes = (a: Skipped, b: Skipped): number =>
   (RANKS.get(a.code) ?? 0) - (RANKS.get(b.code) ?? 0) || compare(a.name, b.name);

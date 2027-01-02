@@ -241,6 +241,19 @@ export class ModelStore {
     return run;
   }
 
+  /** 版が base のままなら消す。今のファイルと違えば ConflictError を投げる */
+  remove(base: string): Promise<void> {
+    const run = this.queue.then(() =>
+      this.hold(async (path) => {
+        const known = await this.load(path);
+        if (!known || revisionOf(known) !== base) throw changed();
+        await rm(path);
+      }),
+    );
+    this.queue = run.catch(() => undefined);
+    return run;
+  }
+
   private async replace(path: string, text: string, base: Revision): Promise<string> {
     const known = await this.load(path);
     const current = known && revisionOf(known);

@@ -166,6 +166,50 @@ In the following two cases, the file may still be valid as JSON, but reading it 
 
 In both cases, you are told the line and column. For other reasons, see [Issue codes](issue-codes.md#files-that-cant-be-read).
 
+## Files next to the model
+
+Besides the model, the following two files may be created next to it. They exist only if something was recorded, and the model opens without them. If you move or rename the model file, do the same with them.
+
+| File | Contents |
+|---|---|
+| `myapp.kasasagi-reviewed.json` | The differences you [marked as reviewed](usage.md#marking-differences-as-reviewed) |
+| `myapp.kasasagi-not-imported.json` | The [definitions that couldn't be imported](usage.md#record-of-definitions-that-couldnt-be-imported) from the database |
+
+The record of definitions that couldn't be imported looks like this:
+
+```json
+{
+  "formatVersion": 1,
+  "database": "postgresql",
+  "notImported": [
+    {
+      "id": "note:check:orders.orders_total_check",
+      "code": "check",
+      "name": "orders.orders_total_check",
+      "table": "orders",
+      "details": [
+        "CHECK ((total >= 0))"
+      ],
+      "handled": true,
+      "memo": "migrations/0012.sql"
+    }
+  ]
+}
+```
+
+| Property | Contents |
+|---|---|
+| `database` | The database the model was imported from. It stays the same when the record is copied to a draft for another database |
+| `id` | Identifies the definition. It stays the same even if you rename the table. If you rename a table and then create another one with the old name and a definition of the same name, the newer definition gets a number, such as `#2` |
+| `name` | The name in the database at the time of the import. It stays the same even if you rename the table |
+| `code` | The kind of definition |
+| `table` | The table or view the definition belongs to, by its current name in the model. Left out for definitions that don't belong to one, such as functions |
+| `details` | The text of the definition, or a kind and its values. An empty array if only the name is known |
+| `handled` | `true` if it is marked as handled |
+| `memo` | A memo that you can add yourself |
+
+If you edit the file by hand, change only `handled`, `memo`, values in `details` that you don't want to keep, and `table` when you have renamed a table. You can also delete a whole definition that you don't need. If anything in the file has an unexpected form, or a `code` that your version of kasasagi doesn't know, the whole file is treated as unreadable, so that no missing definition is overlooked.
+
 ## Versions and compatibility
 
 `formatVersion` is the version needed to read the file.

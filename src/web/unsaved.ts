@@ -13,6 +13,7 @@ import {
   type Target,
   takeUnsaved,
 } from "./api.ts";
+import { changeFor } from "./record-change.ts";
 import type { Doc } from "./useDocument.ts";
 
 /** 手が止まってから送るまで(ミリ秒) */
@@ -219,13 +220,16 @@ export class Keeper {
     remember(this.edit);
     this.count++;
     const { progress } = this;
+    const change = changeFor(saved, content);
     try {
-      await keepUnsaved(target, progress, content, isBaseKept ? undefined : base, isHidden).catch((e) => {
-        // サーバーが起動し直されて、もとを忘れている
-        if (isBaseKept && e instanceof ApiError && e.code === "base")
-          return keepUnsaved(target, progress, content, base, isHidden);
-        throw e;
-      });
+      await keepUnsaved(target, progress, content, isBaseKept ? undefined : base, isHidden, change).catch(
+        (e) => {
+          // サーバーが起動し直されて、もとを忘れている
+          if (isBaseKept && e instanceof ApiError && e.code === "base")
+            return keepUnsaved(target, progress, content, base, isHidden, change);
+          throw e;
+        },
+      );
       this.last = { revision, saved, content };
       this.tell(undefined);
     } catch (e) {

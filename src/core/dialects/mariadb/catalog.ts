@@ -5,7 +5,7 @@ import type { Definition, Source } from "../mysql/catalog.ts";
 import { normalizeString, plainNumber } from "../mysql/catalog.ts";
 import { quoted } from "../mysql/ddl.ts";
 import { parseType } from "../mysql/types.ts";
-import type { Detail, NoteCode } from "../notes.ts";
+import type { Detail, Skip } from "../notes.ts";
 import { MARIADB } from "./product.ts";
 import { QUERY } from "./query.ts";
 
@@ -84,24 +84,21 @@ function engineOptions(text: string): string[] {
 }
 
 /** 普通のテーブルと外部キーの形にそろえる。表せないものは skip で知らせる */
-function prepare(
-  found: Definition,
-  skip: (code: NoteCode, target: string, detail?: Detail) => void,
-): Definition {
+function prepare(found: Definition, skip: Skip): Definition {
   const rowEnds = new Set(
     found.columns.filter((c) => c.generation === "ROW END").map((c) => `${c.table}\n${c.name}`),
   );
   const periodKeys = new Set(found.periodKeys.map((k) => `${k.table}\n${k.name}`));
   const periods = found.periods.filter((p) => !/^system_time$/i.test(p.name));
   for (const p of found.periods) {
-    skip("period", `${p.table}.${p.name}`, `PERIOD FOR ${p.name} (${p.start}, ${p.end})`);
+    skip("period", `${p.table}.${p.name}`, `PERIOD FOR ${p.name} (${p.start}, ${p.end})`, p.table);
   }
 
   const tables = found.tables.map((t) => {
     // MariaDB だけの指定は、引用符で囲まれて返る
-    for (const option of engineOptions(t.options ?? "")) skip("tableOption", t.name, option);
+    for (const option of engineOptions(t.options ?? "")) skip("tableOption", t.name, option, t.name);
     if (t.type !== "SYSTEM VERSIONED") return t;
-    skip("tableOption", t.name, "WITH SYSTEM VERSIONING");
+    skip("tableOption", t.name, "WITH SYSTEM VERSIONING", t.name);
     return { ...t, type: "BASE TABLE" };
   });
 
@@ -110,9 +107,9 @@ function prepare(
     const label = `${c.table}.${c.name}`;
     // 圧縮の指定は、型のうしろにコメントで付く
     const compressed = /\s*\/\*M!\d+ COMPRESSED\*\//;
-    if (compressed.test(c.type)) skip("columnOption", label, "COMPRESSED");
+    if (compressed.test(c.type)) skip("columnOption", label, "COMPRESSED", c.table);
     if (/WITHOUT SYSTEM VERSIONING/.test(c.extra ?? "")) {
-      skip("columnOption", label, "WITHOUT SYSTEM VERSIONING");
+      skip("columnOption", label, "WITHOUT SYSTEM VERSIONING", c.table);
     }
     if (isJson(c, found.checks)) {
       json.add(`${c.table}\n${c.name}`);
@@ -133,7 +130,12 @@ function prepare(
     const key = `${i.table}\n${i.name}`;
     if (periodKeys.has(key)) {
       if (!unique.has(key))
-        skip(i.name === "PRIMARY" ? "primaryKey" : "constraint", key.replace("\n", "."), "WITHOUT OVERLAPS");
+        skip(
+          i.name === "PRIMARY" ? "primaryKey" : "constraint",
+          key.replace("\n", "."),
+          "WITHOUT OVERLAPS",
+          i.table,
+        );
       unique.add(key);
       return false;
     }
@@ -141,12 +143,12 @@ function prepare(
     return !(i.unique && i.position > 1 && rowEnds.has(`${i.table}\n${i.column}`));
   });
 
-  const unreadable = new Set<string>();
+  const unreadable = new Map<string, string>();
   for (const k of found.foreignKeys) {
-    if (k.onDelete === null || k.onUpdate === null) unreadable.add(`${k.table}.${k.name}`);
+    if (k.onDelete === null || k.onUpdate === null) unreadable.set(`${k.table}.${k.name}`, k.table);
   }
-  for (const name of unreadable) {
-    skip("foreignKeyAction", name, { code: "unreadableActions" });
+  for (const [name, table] of unreadable) {
+    skip("foreignKeyAction", name, { code: "unreadableActions" }, table);
   }
   return { ...found, tables, columns, checks, indexes };
 }
@@ -161,4 +163,14 @@ export const MARIADB_SOURCE: Source = {
   // 指定がない外部キーも RESTRICT と返るので、区別できない。働きは同じ
   actions: { CASCADE: "cascade", "SET NULL": "setNull" },
   unusedIndex: "IGNORED",
+  // WITHOUT OVERLAPS は、テーブルに SELECT のほかの権限がないと見えず、ふつうのキーに見える
+  needs: [
+    {
+      codes: ["constraint", "primaryKey"],
+      privileges: [
+        ...["INSERT", "UPDATE", "DELETE", "DELETE HISTORY", "CREATE", "DROP", "INDEX", "ALTER"],
+        ...["REFERENCES", "CREATE VIEW", "SHOW VIEW", "TRIGGER"],
+      ],
+    },
+  ],
 };

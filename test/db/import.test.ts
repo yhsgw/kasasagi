@@ -13,6 +13,7 @@ import { modelFromCatalog } from "../../src/core/dialects/postgresql/catalog.ts"
 import { generateDdl } from "../../src/core/dialects/postgresql/ddl.ts";
 import { parseModel, serializeModel } from "../../src/core/file.ts";
 import type { Model } from "../../src/core/model.ts";
+import { itemsFrom, placeOf } from "../../src/core/not-imported.ts";
 import { readCatalog, readForAlter } from "../../src/server/import/postgresql.ts";
 import { differencesFrom, expectSampleComparison, sampleTables } from "../compare-samples.ts";
 import { generateModel } from "../generate.ts";
@@ -125,6 +126,10 @@ describe.each(HOSTS)("%s", (host) => {
           "排他制約 items.items_no_overlap",
         ].sort(),
       );
+      // 改名していないのに、改名したようには出さない
+      const placed = itemsFrom(model, skipped).map((i) => placeOf(i, "postgresql"));
+      expect(placed.filter((p) => p.imported !== undefined)).toEqual([]);
+      expect(placed).toContainEqual({ name: "items.items_stats" });
       const items = model.tables.find((t) => t.name === "items");
       expect(items?.columns.find((c) => c.name === "mail")).toEqual({ name: "mail", domain: "email" });
       expect(model.domains).toEqual([{ name: "email", type: "varchar(100)" }]);
@@ -591,5 +596,24 @@ describe("接続情報の受け取り方(パスワードが必要な利用者)",
     await expect(at({ database: "no_such_db" })).rejects.toThrow("データベースがありません");
     await expect(at({ port: "abc" })).rejects.toThrow("ポート番号が正しくありません");
     await expect(at({ tls: "verify" })).rejects.toThrow("暗号化(TLS)に対応していません");
+  });
+});
+
+test.each(HOSTS)("%s: 権限のない利用者でも、取り込めなかったものの一覧は変わらない", async (host) => {
+  await withDatabase(host, async (db, database) => {
+    const user = `nothing_${process.pid}`;
+    const password = randomBytes(12).toString("hex");
+    await db.query(UNSUPPORTED);
+    await db.query("revoke all on schema public from public");
+    await db.query(`drop role if exists ${user}; create role ${user} login password '${password}'`);
+    try {
+      const see = async (as: string) =>
+        modelFromCatalog("x", await readCatalog({ host, database, user: as, password }, "public")).skipped;
+      const all = await see("postgres");
+      expect(all.length).toBeGreaterThan(20);
+      expect(await see(user)).toEqual(all);
+    } finally {
+      await db.query(`drop role if exists ${user}`);
+    }
   });
 });

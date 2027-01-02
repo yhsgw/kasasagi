@@ -8,6 +8,7 @@ import { ModelFileError, readModelFile, serializeModel } from "../core/file.ts";
 import { FORMAT_VERSION, type Model } from "../core/model.ts";
 import { message, TextError } from "../i18n/message.ts";
 import { inFolder } from "./folder.ts";
+import { isNewerChange, SaveChange } from "./not-imported.ts";
 import { readPrivate, writePrivate } from "./private-file.ts";
 import { codeOf } from "./store.ts";
 
@@ -165,6 +166,8 @@ export interface Kept {
   editedAt: string;
   base: Base;
   model: Model;
+  /** 取り込めなかった定義の記録に、保存のときに当てる変更 */
+  notImported?: SaveChange | undefined;
 }
 /** newer は、新しい版の kasasagi が残したもの。broken は、読めないもの */
 export type ReadKept = { version: string } & (Kept | { problem: "newer" | "broken" });
@@ -176,6 +179,7 @@ const File = z.strictObject({
   baseRevision: z.string().nullable(),
   base: z.looseObject({}),
   model: z.looseObject({}),
+  notImported: z.unknown().optional(),
 });
 /** 一覧に出すのに使う部分。新しい版の形でも、これだけは読んでみる */
 const Head = z.looseObject({
@@ -206,12 +210,17 @@ function parse(content: Buffer): Kept | { problem: "newer" | "broken" } {
   if (!found) return { problem: "broken" };
   if (isNewer(found.base, FORMAT_VERSION) || isNewer(found.model, FORMAT_VERSION))
     return { problem: "newer" };
+  const change = SaveChange.optional().safeParse(found.notImported);
+  if (!change.success) return { problem: isNewerChange(found.notImported) ? "newer" : "broken" };
   try {
     // モデルのファイルを開くときと、同じ確かめ方を通す
     const [base, model] = [found.base, found.model].map(
       (m) => readModelFile(Buffer.from(JSON.stringify(m))).model,
     ) as [Model, Model];
-    return { editedAt: found.editedAt, base: { revision: found.baseRevision, model: base }, model };
+    return {
+      ...{ editedAt: found.editedAt, base: { revision: found.baseRevision, model: base }, model },
+      ...(change.data && { notImported: change.data }),
+    };
   } catch (e) {
     if (e instanceof ModelFileError) return { problem: "broken" };
     throw e;
@@ -295,7 +304,15 @@ export class Unsaved {
   }
 
   /** count は、画面の付けた番号。base は、前に送ったものと同じなら省ける。place は、画面に出している場所 */
-  put(id: string, edit: string, place: string, model: Model, count: number, base?: Base): Promise<void> {
+  put(
+    id: string,
+    edit: string,
+    place: string,
+    model: Model,
+    count: number,
+    base?: Base,
+    notImported?: SaveChange,
+  ): Promise<void> {
     const name = nameOf(id, edit);
     return this.inTurn(async () => {
       // 画面があきらめたあとか、その内容まで保存したあとで届いたもの
@@ -311,7 +328,8 @@ export class Unsaved {
       const kept = this.bases.get(name);
       if (kept === undefined) throw new BaseNeeded();
       const head = JSON.stringify({ formatVersion: 1, place, editedAt: new Date().toISOString() });
-      const text = `${head.slice(0, -1)},${kept},"model":${JSON.stringify(model)}}\n`;
+      const more = notImported ? `,"notImported":${JSON.stringify(notImported)}` : "";
+      const text = `${head.slice(0, -1)},${kept},"model":${JSON.stringify(model)}${more}}\n`;
       const others = (await this.shelf.list()).filter((i) => i.name !== name);
       const total = others.reduce((sum, i) => sum + i.size, Buffer.byteLength(text));
       if (total > this.limit) {

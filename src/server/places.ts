@@ -7,7 +7,8 @@ import { constants, type Stats } from "node:fs";
 import { access, lstat, opendir, realpath, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, sep } from "node:path";
 import type { Database } from "../core/model.ts";
-import { message, TextError } from "../i18n/message.ts";
+import { notImportedPathOf } from "../core/not-imported.ts";
+import { type Message, message, TextError } from "../i18n/message.ts";
 import { FixedStore, fold, inFolder } from "./folder.ts";
 import { fileNameOf, NameError, SUFFIX } from "./new-name.ts";
 import type { Recent } from "./recent.ts";
@@ -32,6 +33,8 @@ export interface OpenedModel {
   store: ModelStore;
   /** 確認済みの記録。場所はモデルの隣に決まっている */
   reviews(): Promise<ModelStore>;
+  /** 取り込めなかった定義の記録。場所は、同じようにモデルの隣 */
+  notImported(): Promise<ModelStore>;
   /** 起動のときに渡された、まだないファイルに使う DB の種類 */
   database: Database | undefined;
   /** 一度はあったファイルか。なくなったことと、まだないことを分ける */
@@ -238,16 +241,18 @@ export class Places {
     }
     const real = this.known.get(id) as string;
     const records = new Map<string, ModelStore>();
+    const recordAt = (path: string, outside: Message) => async () => {
+      const target = await this.recordOf(path, real, outside);
+      const store = records.get(target) ?? new FixedStore(target);
+      records.set(target, store);
+      return store;
+    };
     const model: OpenedModel = {
       id,
       path: real,
       store: new FixedStore(real),
-      reviews: async () => {
-        const target = await this.recordOf(real);
-        const store = records.get(target) ?? new FixedStore(target);
-        records.set(target, store);
-        return store;
-      },
+      reviews: recordAt(reviewedPathOf(real), message("server.reviewsOutside")),
+      notImported: recordAt(notImportedPathOf(real), message("server.notImportedOutside")),
       database: undefined,
       existed: at !== undefined,
     };
@@ -255,12 +260,11 @@ export class Places {
     return model;
   }
 
-  /** 確認済みの記録の場所。リンクなら、先が範囲の中か、同じフォルダのときだけ使う */
-  private async recordOf(model: string): Promise<string> {
-    const path = reviewedPathOf(model);
+  /** モデルの隣に置く記録の場所。リンクなら、先が範囲の中か、同じフォルダのときだけ使う */
+  private async recordOf(path: string, model: string, outside: Message): Promise<string> {
     const target = await followLinks(path);
-    if (target !== path && dirname(target) !== dirname(path) && !this.includes(target)) {
-      throw new PlaceError(message("server.reviewsOutside"));
+    if (target !== path && dirname(target) !== dirname(model) && !this.includes(target)) {
+      throw new PlaceError(outside);
     }
     return target;
   }

@@ -225,6 +225,20 @@ mount_file() { # 引数: ファイル 置くフォルダ。リンクの先を、
   [ -f "$path" ] || die no_file "$1"
   mount "$(folder_of "$path")/$(basename "$path")" "$2/$(basename "$1")" readonly
 }
+mount_record() { # 引数: コマンドの名前 モデル。取り込めなかったものの記録が隣にあれば、モデルの隣に見えるように渡す
+  local record path
+  record=$(follow "$2")
+  record=${record%.json}-not-imported.json
+  [ -e "$record" ] || [ -L "$record" ] || return 0
+  if path=$(follow "$record") && [ -e "$path" ]; then
+    mount "$(folder_of "$path")/$(basename "$path")" "/model/$(basename "$2" .json)-not-imported.json" readonly
+  elif [ "$1" = check ]; then
+    # 抜けている定義を確かめられないことを知らせて、検査は続ける
+    text no_file "$record" >&2
+  else
+    die no_file "$record"
+  fi
+}
 mount_folder_of() { # 引数: ファイル 置くフォルダ。そのファイルを書けるように、フォルダごと渡す
   [ -d "$(dirname "$1")" ] || die no_folder "$(dirname "$1")"
   mount "$(folder_of "$1")" "$2"
@@ -312,6 +326,7 @@ run_command() { # 引数: check、ddl、compare、alter、format、show、import
     file=$real
   else
     mount_file "$file" /model
+    case "$command" in check | ddl) mount_record "$command" "$file" ;; esac
   fi
   if [ -n "$with" ]; then
     mount_file "$with" /with

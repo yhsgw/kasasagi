@@ -17,6 +17,8 @@ export interface ImportReport {
   notImported: NoteJson[];
   /** 版の注意など、確認を求めない知らせ */
   information: NoteJson[];
+  /** 図にできなかったものを残したファイル */
+  notImportedFile?: string;
 }
 
 /** 図にできなかったものと、知らせるだけのもの */
@@ -25,7 +27,12 @@ function notesOf({ skipped }: Pick<Other, "skipped">): Record<"review" | "inform
   return { review: notes.filter((n) => n.review), information: notes.filter((n) => !n.review) };
 }
 
-export function reportImport(found: Other, file: string, t: Translator): ImportReport {
+export function reportImport(
+  found: Other,
+  file: string,
+  t: Translator,
+  notImportedFile?: string,
+): ImportReport {
   const { model, partial, theirs } = found;
   const notes = notesOf(found);
   return {
@@ -41,6 +48,7 @@ export function reportImport(found: Other, file: string, t: Translator): ImportR
     },
     notImported: notes.review.map((n) => noteJson(n, t)),
     information: notes.information.map((n) => noteJson(n, t)),
+    ...(notImportedFile === undefined ? {} : { notImportedFile }),
   };
 }
 
@@ -63,7 +71,7 @@ const skippedLines = (notes: readonly Note[], t: Translator): string[] =>
 export const missingLines = (found: Pick<Other, "skipped">, t: Translator): string[] =>
   skippedLines(notesOf(found).review, t);
 
-export function writeImport(found: Other, file: string, t: Translator): string {
+export function writeImport(found: Other, file: string, t: Translator, notImportedFile?: string): string {
   const { model, partial, theirs } = found;
   const { review, information } = notesOf(found);
   const counts = [
@@ -82,6 +90,9 @@ export function writeImport(found: Other, file: string, t: Translator): string {
     ...(partial ? ["", t("partial.unsure"), t("cli.importHidden"), t("partial.roles")] : []),
     ...(review.length > 0 ? skippedLines(review, t) : ["", t("report.noneFound")]),
     ...(notices.length > 0 ? ["", t("report.notices"), ...notices.map((n) => `  - ${n}`)] : []),
+    ...(notImportedFile === undefined
+      ? []
+      : ["", t("cli.importRecorded", { file: { code: notImportedFile } })]),
   ];
   return `${lines.map(safeLine).join("\n")}\n`;
 }

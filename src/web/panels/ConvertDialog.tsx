@@ -6,6 +6,8 @@ import { serializeModel } from "../../core/serialize.ts";
 import type { Key } from "../../i18n/message.ts";
 import { baseName, download } from "../image.ts";
 import { useText } from "../text.tsx";
+import type { Doc } from "../useDocument.ts";
+import { useRecord } from "../useRecord.ts";
 import { Dialog } from "./fields.tsx";
 
 const GROUPS = [
@@ -17,13 +19,14 @@ const GROUPS = [
 
 /** 今のモデルから、別の DB の下書きを作って、別のファイルとして保存する。今のモデルは変えない */
 export function ConvertDialog(props: {
-  model: Model;
-  fileName: string;
+  doc: Doc;
   /** フォルダを選んで保存し、別のタブで開く */
   onSaveAs(draft: Model, name: string): void;
   onClose(): void;
 }) {
-  const { model } = props;
+  const { doc } = props;
+  const model = doc.history.present;
+  const { found, unread } = useRecord(doc);
   const t = useText();
   const choices = DATABASES.filter((d) => d !== model.database);
   const [to, setTo] = useState<Database>(choices[0] as Database);
@@ -31,7 +34,7 @@ export function ConvertDialog(props: {
   const [saved, setSaved] = useState<string>();
   const { model: draft, notes } = useMemo(() => convertModel(model, to), [model, to]);
   const { label } = dialectOf(draft);
-  const name = `${baseName(props.fileName)}.${to}`;
+  const name = `${baseName(doc.fileName)}.${to}`;
   const save = () => {
     download(new Blob([serializeModel(draft)], { type: "application/json" }), `${name}.kasasagi.json`);
     setSaved(`${name}.kasasagi.json`);
@@ -67,6 +70,10 @@ export function ConvertDialog(props: {
           />
         ))}
       </div>
+      {/* ダウンロードで渡せるのは、モデルだけ */}
+      {(unread !== undefined || (found && found.notImported.length > 0)) && (
+        <p className="hint">{t("convert.recordHint")}</p>
+      )}
       <div className="actions">
         <span role="status">{saved !== undefined && t("convert.downloaded", { file: saved })}</span>
         <button type="button" onClick={save}>

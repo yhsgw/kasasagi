@@ -5,6 +5,7 @@ import { bring, sameDesign } from "../core/outside.ts";
 import type { Text } from "../i18n/message.ts";
 import { ApiError, loadRevision, type OpenedFile, openModel } from "./api.ts";
 import { isDialogOpen, isMidway, watchHands } from "./hands.ts";
+import { changeFor } from "./record-change.ts";
 import { hasChanged, seenIn } from "./seen.ts";
 import type { Doc } from "./useDocument.ts";
 
@@ -71,7 +72,9 @@ function reasonToHold(doc: Doc, file: OpenedFile): Reason {
 function findReason({ saved, history, revision }: Doc, file: OpenedFile): Reason {
   // まだないファイルを開いていて、何も編集していなければ、できたファイルをそのまま開く
   const isNew = revision === null;
-  if (history.present !== saved && (isNew || !sameDesign(saved, history.present))) return "unsaved";
+  // 取り込めなかった定義だけが変わった取り込みも、反映すると失われる
+  const isEdited = () => !sameDesign(saved, history.present) || changeFor(saved, history.present)?.set;
+  if (history.present !== saved && (isNew || isEdited())) return "unsaved";
   if (!isNew && file.model.database !== saved.database) return "database";
   if (history.future.length === 0) return undefined;
   // 書き方だけが変わったときなど、図が変わらなければ、反映してもやり直せる

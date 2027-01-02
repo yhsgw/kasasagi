@@ -8,13 +8,22 @@ What changed for users in each version. From 0.2.0 on, each version is described
 
 ### English
 
-This version mainly fixes cases where your edits could be lost, or where names and values could change without you noticing.
+This version mainly fixes cases where your edits could be lost, or where names and values could change without you noticing. It also keeps a record of definitions that couldn't be imported.
 
 #### Unsaved edits can be restored
 
 - If your browser, kasasagi, or your computer stops before you save, you can now get your edits back. The next time you open the model, you see how your unsaved edits differ from the current file, and choose to restore them, discard them, or decide later. The same happens after you reload the tab. Nothing is written to your file until you save, and if it was changed elsewhere, you are asked which version to keep. Edits are backed up about a second after you pause, or about every 5 seconds while you keep editing, so the last few seconds may be missing. Text you haven't confirmed and the undo history aren't backed up.
 - **This means that a copy of your design, including table names and comments, is kept outside your model file until you save or discard the edits.** Copies that are left are deleted at startup once 30 days have passed since the last edit. They are kept in files that only you can read, and don't include database connection details, user names, or passwords. In the container, they are kept only in memory. To turn this off, start kasasagi with the environment variable `KASASAGI_NO_UNSAVED=1`. [How backups work and where they are kept](docs/en/usage.md#restoring-unsaved-edits)
 - If you moved or renamed the file, you can find the edits under “Unsaved edits” in “Open a model”.
+
+#### Definitions that couldn't be imported are no longer forgotten
+
+- Definitions that the diagram can't show, such as CHECK constraints, partial indexes, and triggers, are now kept in a file next to the model when you save an imported model or run the `import` command: `myapp.kasasagi-not-imported.json`. “Generate DDL” lists what the DDL doesn't include, and the same list is at the top of the DDL. Before, you saw the list only right after the import. When you have added a definition yourself or don't need it, click “Mark as handled” to remove it from the list. [About the record](docs/en/usage.md#record-of-definitions-that-couldnt-be-imported)
+- **The record contains the text of these definitions exactly as it is in the database. Before you commit it to git, check that the definitions don't contain secrets.** Database connection details and the user name and password used to connect aren't recorded.
+- If you imported your model with an earlier version, there is no record yet, and nothing changes until you create one. To create it, compare the model with the database or an exported file, and click “Create the record”. If the database has changed since the import, you can bring the record up to date in the same place.
+- If there is a record with definitions that aren't marked as handled, the output of the `ddl` command now starts with the list as SQL comments, and the number is written to standard error. If the record can't be read, `ddl` outputs nothing and exits with 2. `check` shows the number of these definitions, also as `notImported` in its JSON. Apart from the unreadable record, the exit codes haven't changed.
+- The `import` command now creates the record as well as the model, and adds `notImportedFile` to its JSON. If a record for that name already exists, it creates nothing and exits with 2.
+- “Save as” and drafts for another database copy the record to the new file. If you move or rename a model file yourself, do the same with the record. To leave room for the name of the record, names of new models can now be up to 4 bytes shorter: about 210 letters and digits.
 
 #### Your edits and typed text are no longer lost
 
@@ -57,13 +66,22 @@ This version mainly fixes cases where your edits could be lost, or where names a
 
 ### 日本語
 
-この版では、編集が失われたり、名前や値が知らないうちに変わったりする不具合を、中心に直しました。
+この版では、編集が失われたり、名前や値が知らないうちに変わったりする不具合を、中心に直しました。取り込めなかった定義も、記録に残すようにしました。
 
 #### 保存していない編集を、戻せるようにしました
 
 - 保存する前に、ブラウザ、kasasagi、PC が止まっても、編集を戻せます。次に同じモデルを開くと、保存していない編集と今のファイルの違いが出て、戻すか、捨てるか、あとで決めるかを選べます。タブを読み直したときも同じです。保存するまで、ファイルには何も書きません。ファイルがほかで変わっていたら、保存するときに、どちらの内容を残すかを尋ねます。控えを残すのは、編集の手が止まって 1 秒ほどあとか、編集を続けている間はおよそ 5 秒ごとなので、最後の数秒の編集は戻らないことがあります。確定していない文字と、「元に戻す」の履歴は残りません。
 - **このため、保存するか捨てるまで、テーブル名やコメントを含む設計の写しが、モデルのファイルとは別の場所に残ります。** 残ったものは、最後の編集から 30 日を過ぎると、次に起動したときに消えます。本人だけが読めるファイルに置き、DB の接続先、ユーザー名、パスワードは入れません。コンテナでは、メモリにだけ置きます。止めるには、環境変数 `KASASAGI_NO_UNSAVED=1` を付けて起動します。[控えの残し方と置き場所](docs/usage.md#保存していない編集を戻す)
 - 移したか改名したファイルの編集は、「モデルを開く」の「保存していない編集」から戻せます。
+
+#### 取り込めなかった定義を、あとからも確かめられるようにしました
+
+- CHECK 制約、部分インデックス、トリガーなど、図にできなかった定義を、モデルの隣のファイル `myapp.kasasagi-not-imported.json` に残します。取り込んだモデルを保存したときと、`import` コマンドで作ったときに書きます。「DDL を作る」に、DDL に含まれないものの一覧が出て、DDL の先頭にも同じ一覧が入ります。これまでは、取り込んだ直後にしか見られませんでした。自分で足したものや要らないものは、「対応済みにする」で一覧から外せます。[記録の説明](docs/usage.md#取り込めなかったものの記録)
+- **記録には、定義の文が、DB に書かれたまま入ります。git に入れる前に、秘密の値がないか確かめてください。** DB の接続先と、接続に使う利用者名とパスワードは入れません。
+- 前の版で取り込んだモデルには記録がなく、作るまでは何も変わりません。DB か、書き出したファイルと比べて「記録を作る」を押すと、作れます。取り込んだあとで DB が変わったときも、同じ所で記録を新しくできます。
+- 対応済みでない定義が記録にあると、`ddl` コマンドの出力の先頭に、一覧が SQL のコメントで入り、件数が標準エラーに出ます。記録を読めないときは、何も出さずに 2 で終わります。`check` は件数を出し、JSON には `notImported` が付きます。記録を読めないときの `ddl` のほかは、終了コードは変わりません。
+- `import` コマンドは、モデルと一緒に記録も作り、JSON に `notImportedFile` が付きます。その名前の記録がすでにあると、何も作らずに 2 で終わります。
+- 別名で保存したときと、別の DB の下書きを作ったときは、記録も写します。モデルのファイルを自分で移すか名前を変えるときは、記録も同じようにしてください。記録の名前が入るように、新しく作るモデルの名前の長さの上限が、4 バイト短くなりました(英数字で 210 文字ほど)。
 
 #### 編集と、打った文字が消えないようにしました
 

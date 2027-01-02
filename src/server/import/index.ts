@@ -1,6 +1,7 @@
 // 既存の DB の定義を、モデルにして返す。接続のためのライブラリは、使うときに読み込む。
 import type { Facts } from "../../core/alter/facts.ts";
 import type { Skipped } from "../../core/dialects/dialect.ts";
+import type { NoteCode } from "../../core/dialects/notes.ts";
 import type { Database, Model } from "../../core/model.ts";
 import { message } from "../../i18n/message.ts";
 import { type ConnectionInput, ImportError } from "./connection.ts";
@@ -20,6 +21,8 @@ export interface Imported {
   skipped: Skipped[];
   /** 権限が足りず、見えていないものがあるかもしれない */
   partial?: true;
+  /** partial でなくても、見えていないものがあるかもしれない種類。取り込めなかったものの記録にだけ使う */
+  unsure?: NoteCode[];
 }
 
 /** MySQL と MariaDB の、定義の読み方 */

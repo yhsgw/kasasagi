@@ -105,6 +105,7 @@ Click the file name at the top left and choose “Save as…”. What you see no
 
 - The original tab stays on the original file. Its unsaved edits are kept too, and nothing is written to the original file.
 - If a file with the same name exists, you can't save to it. It isn't overwritten.
+- The [record of definitions that couldn't be imported](#record-of-definitions-that-couldnt-be-imported) is copied, including what you marked as handled. If the record can't be read, it isn't copied, and you are told so.
 - The [reviewed file](#marking-differences-as-reviewed) isn't copied.
 - You can also choose this when [you couldn't save because the file was changed elsewhere](#saving-and-managing-models-in-git). It keeps both the changes in the file and your own edits.
 
@@ -320,6 +321,8 @@ If there are problems in the design, they are shown above the DDL.
 
 Select an issue to open the place it refers to.
 
+If you imported the model from a database, definitions that the diagram can't show, such as CHECK constraints and triggers, aren't part of the DDL. They are listed above the DDL under “Not included in this DDL”, and in comments at the top of the DDL. Add the ones your new database needs yourself. For details, see [Record of definitions that couldn't be imported](#record-of-definitions-that-couldnt-be-imported).
+
 Views are created last, in order, starting with the ones that others read. A view whose text can't be read as a SELECT statement, for example because it contains `;`, isn't written, and the DDL contains the reason instead.
 
 The logical name and comment are written together as one comment. The first line is the logical name, and the rest is the comment.
@@ -362,14 +365,14 @@ To connect to a database on the same computer as kasasagi, enter `localhost` as 
 
 ### What isn't imported
 
-The diagram can't show the following definitions. They are listed after the import, so add them to the DDL by hand if you need them.
+The diagram can't show the following definitions. They are listed after the import, and [kept in a record](#record-of-definitions-that-couldnt-be-imported) when you save. Add them to the DDL by hand if you need them.
 
 - CHECK constraints, exclusion constraints, and options such as `DEFERRABLE`
 - Expression indexes, partial indexes, indexes other than B-tree, and indexes that cover only a prefix of a column
 - Triggers, functions, how tables are partitioned, and the expressions of generated columns
 - Foreign keys to tables in another schema or database
 
-Owners and privileges aren't imported, and they aren't listed either. The exception is the definer (`DEFINER`) of a MySQL or MariaDB view, which is listed.
+Owners and privileges aren't imported, and they aren't listed either. The exception is the definer (`DEFINER`) of a MySQL or MariaDB view, which is listed only right after the import.
 
 The import also changes the following:
 
@@ -378,6 +381,58 @@ The import also changes the following:
 - The cardinality is set to “Zero or one” if the foreign key columns are unique, and “Zero or more” if they aren't. Change it where necessary.
 - In PostgreSQL, MySQL, and MariaDB, the SELECT statements of views are as rewritten by the database. The original line breaks and comments are gone. If you upgrade the database, it may rewrite them differently, and importing again can produce large diffs.
 - The layout is decided automatically, with proportions close to those of the screen. If the whole diagram doesn't fit at a readable size, it is shown from the top left.
+
+### Record of definitions that couldn't be imported
+
+When you save a model that you imported, the list of definitions that couldn't be imported is written to `myapp.kasasagi-not-imported.json` next to the model. “Generate DDL” and the [`ddl` and `check` commands](commands.md#outputting-ddl) read this record to tell you what the DDL doesn't include. If everything was imported, no record is created.
+
+**Definitions such as CHECK constraints are recorded exactly as they are written in the database.** If a value such as an email address or a password is written directly in a definition, it ends up in the record too. Check the contents before you commit the file to git. You can open the file and delete any values you don't want to keep. However, if you import again or update the record to match the database, the text from the database is written again, and that definition loses its memo and is no longer marked as handled.
+
+| What is recorded | Definitions |
+|---|---|
+| The definition itself | CHECK constraints, indexes with expressions or conditions, expressions of generated columns, exclusion constraints, and so on |
+| Only the name | Triggers, functions, row-level security policies, and custom types such as `enum`. Also MariaDB table options other than compression and encryption settings, because they can contain connection details |
+| Nothing | Database connection details, the user name and password used to connect, the time of the import, and the definers (`DEFINER`) of views |
+
+The text of a definition can include the name of a database, as in MariaDB default values that use a sequence, or foreign keys to tables in another database. Those names are recorded too.
+
+Under “Not included in this DDL” in “Generate DDL”, you can do the following:
+
+- When you have added a definition yourself or decided that you don't need it, click “Mark as handled” to remove it from the list and from the top of the DDL. Only the number of handled definitions stays there. To bring one back, click “Show N handled”. This is separate from the [reviewed file](#marking-differences-as-reviewed): marking something as reviewed when you compare doesn't remove it from this list.
+- To note why, or where you took care of it, open the file and add `"memo": "…"` to the definition. Memos aren't shown on the screen.
+- If you delete a table, or rename it outside the screen, its definitions are listed separately as belonging to tables that aren't in the model. Check whether you still need any of them before you click “Remove from the record”.
+
+The record changes as follows:
+
+| What you do | What happens to the record |
+|---|---|
+| Import again and save | It is replaced by the new list. Definitions that haven't changed stay marked as handled. Definitions that [may only be hidden](#when-you-dont-have-enough-privileges) also stay |
+| Undo the import after saving, and save again | It goes back to the list from before the import. If there was no record then, the list becomes empty |
+| Rename a table or view on the screen and save | It follows the new name |
+| [Save under another name](#saving-under-another-name), or save and open a [draft for another database](#drafts-for-another-database) | It is copied next to the new model. A downloaded draft doesn't include it |
+| Move or rename the file | It doesn't follow. **Move or rename the record next to it in the same way** |
+
+The record shows the database as it was when you imported it, so later changes to the database aren't in it. When you [compare](#comparing) with the database or an exported file, you are told how the record differs. Click “Update the record to match the database” to bring it up to date. Definitions that have changed lose their memos and are no longer marked as handled, so check them again. When you [apply selected differences](#applying-selected-differences), only the definitions of those tables are updated, when you save. If there is no record, for example because you imported the model with an earlier version, click “Create the record”. Until you do, applying differences doesn't create one, because a partial record would look as if nothing else were missing.
+
+If the record can't be read, the screen and the top of the DDL say that kasasagi can't tell which definitions are missing. You can still edit and save the model, but the record isn't changed. If you can't fix the file, delete it and create a new one from “Compare”. What you marked as handled and your memos will be lost.
+
+#### When you don't have enough privileges
+
+If the user you connect as doesn't have enough privileges, you may not see all the definitions in the database. A definition stays in the record unless it is certain that it is gone from the database, whether you import again, apply selected differences, or update the record to match the database. To remove definitions that are really gone, connect as a user with these privileges:
+
+| Database | Definitions that need a privilege on the whole database |
+|---|---|
+| MySQL, MariaDB | `TRIGGER` for triggers, `EVENT` for events, and `EXECUTE` or similar for functions and procedures |
+| MariaDB | For primary keys and unique constraints with `WITHOUT OVERLAPS`, a table privilege other than `SELECT`, such as `SHOW VIEW` or `TRIGGER` |
+
+In PostgreSQL, you can see all definitions without any privileges.
+
+In any database, when you import again, the definitions that stay are those of tables and views that are also in the imported diagram. Definitions that don't belong to a table, such as functions, stay if at least one table or view has the same name as in the previous diagram.
+
+Sometimes it isn't certain that a definition is gone for reasons other than privileges. Those definitions stay in the record too:
+
+- In BigQuery, an external table, a snapshot, or the like isn't considered gone just because its definition file is missing. It is removed from the record when a table or view with the same name is read. If it is really gone, click “Mark as handled” or delete it from the record file.
+- In SQLite, there may be changes that haven't been written to the database file yet. If there is a `-wal` file next to the database file, [choose both files](databases/sqlite.md#if-there-is-a--wal-file) and read them again. If the database uses WAL mode, the definitions stay even when there is no `-wal` file, because kasasagi can't tell that from the file you chose. In that case, read a `.sql` file exported with `.schema` to remove them.
 
 ## Comparing
 

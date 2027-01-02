@@ -1,21 +1,27 @@
 import { useMemo, useState } from "react";
 import { dialectOf, findIssues, generateDdl } from "../../core/dialects/index.ts";
 import { type FoundIssue, placed } from "../../core/issue.ts";
-import type { Model } from "../../core/model.ts";
+import { noticeLines, withNotice } from "../../core/not-imported.ts";
 import { baseName, download } from "../image.ts";
 import { useText } from "../text.tsx";
+import type { Doc } from "../useDocument.ts";
+import { useRecord } from "../useRecord.ts";
 import { Dialog } from "./fields.tsx";
+import { NotIncluded } from "./NotIncluded.tsx";
 
-export function DdlDialog(props: {
-  model: Model;
-  fileName: string;
-  onPick(issue: FoundIssue): void;
-  onClose(): void;
-}) {
-  const { model } = props;
+export function DdlDialog(props: { doc: Doc; onPick(issue: FoundIssue): void; onClose(): void }) {
+  const { doc } = props;
+  const model = doc.history.present;
   const t = useText();
   const dialect = dialectOf(model);
-  const ddl = useMemo(() => generateDdl(model), [model]);
+  const record = useRecord(doc);
+  const { loaded, found, unread } = record;
+  const plain = useMemo(() => generateDdl(model), [model]);
+  // 記録を読み終えるまでは、抜けている定義の一覧が入らないので、渡さない
+  const ddl = useMemo(() => {
+    if (!loaded) return undefined;
+    return withNotice(plain, noticeLines(unread === undefined ? found : { problem: "broken" }, model));
+  }, [plain, loaded, found, unread, model]);
   const issues = useMemo(
     () => findIssues(model).map((issue) => ({ ...issue, message: t.say(placed(issue.path, issue.text)) })),
     [model, t],
@@ -24,6 +30,7 @@ export function DdlDialog(props: {
   const errors = issues.filter((i) => i.severity === "error").length;
 
   const copy = async () => {
+    if (ddl === undefined) return;
     try {
       await navigator.clipboard.writeText(ddl);
       setCopied("common.copied");
@@ -31,8 +38,10 @@ export function DdlDialog(props: {
       setCopied("ddl.copyFailed");
     }
   };
-  const save = () =>
-    download(new Blob([ddl], { type: "application/sql" }), `${baseName(props.fileName)}.sql`);
+  const save = () => {
+    if (ddl === undefined) return;
+    download(new Blob([ddl], { type: "application/sql" }), `${baseName(doc.fileName)}.sql`);
+  };
 
   return (
     <Dialog title={t("ddl.title", { database: dialect.label })} onClose={props.onClose} wide>
@@ -61,13 +70,18 @@ export function DdlDialog(props: {
           </ul>
         </section>
       )}
-      <textarea className="ddl" aria-label="DDL" readOnly value={ddl} spellCheck={false} />
+      <NotIncluded record={record} model={model} dirty={model !== doc.saved} />
+      {ddl === undefined ? (
+        <p className="hint">{t("common.reading")}</p>
+      ) : (
+        <textarea className="ddl" aria-label="DDL" readOnly value={ddl} spellCheck={false} />
+      )}
       <div className="actions">
         <span role="status">{copied && t(copied)}</span>
-        <button type="button" onClick={() => void copy()}>
+        <button type="button" disabled={ddl === undefined} onClick={() => void copy()}>
           {t("common.copy")}
         </button>
-        <button type="button" className="primary" onClick={save}>
+        <button type="button" className="primary" disabled={ddl === undefined} onClick={save}>
           {t("common.saveToFile")}
         </button>
       </div>
