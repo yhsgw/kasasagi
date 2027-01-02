@@ -1,7 +1,7 @@
 // ほかで変わったファイルについての知らせ。図の上に重ね、図の大きさも見えている範囲も変えない。
 // 見落とさないよう、時間では消さない。
 import { describeOutside, type Remaining } from "../../core/outside.ts";
-import { type Message, message } from "../../i18n/message.ts";
+import { type Message, message, type Text } from "../../i18n/message.ts";
 import { useText } from "../text.tsx";
 import type { Outside } from "../useOutside.ts";
 
@@ -41,10 +41,13 @@ export function OutsideBar(props: {
   onReopen(): void;
   /** やり直せる編集をあきらめて、反映する */
   onAccept(): void;
+  /** 保存していない編集の控えを残せない理由 */
+  unkept: Text | undefined;
+  onCloseUnkept(): void;
 }) {
   const t = useText();
-  const { outside, unchecked } = props;
-  if (!outside && !unchecked) return null;
+  const { outside, unchecked, unkept } = props;
+  if (!outside && !unchecked && unkept === undefined) return null;
   /** waits は、押したことを受け付けて、答えを待っているところ。disabled にすると、フォーカスが失われる */
   const button = (label: string, onClick: () => void, waits = false) => (
     <button type="button" aria-disabled={waits || undefined} onClick={waits ? undefined : onClick}>
@@ -52,7 +55,7 @@ export function OutsideBar(props: {
     </button>
   );
   return (
-    <section className="outside" aria-label={t("outside.label")}>
+    <section className="outside" aria-label={t(outside || unchecked ? "outside.label" : "unsaved.bar")}>
       {outside && (
         <div role="status">
           <p>{t.say(textOf(outside))}</p>
@@ -74,6 +77,12 @@ export function OutsideBar(props: {
           {button(t("outside.show"), props.onShow)}
           {props.canUndo && button(t("common.undo"), props.onUndo)}
           {button(t("outside.check"), props.onCheck)}
+        </div>
+      )}
+      {unkept !== undefined && (
+        <div role="status">
+          <p>{t("unsaved.notKept", { reason: unkept })}</p>
+          {button(t("common.close"), props.onCloseUnkept)}
         </div>
       )}
     </section>

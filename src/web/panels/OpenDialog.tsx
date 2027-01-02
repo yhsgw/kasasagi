@@ -8,6 +8,7 @@ import { reasonOf, useText } from "../text.tsx";
 import type { Doc } from "../useDocument.ts";
 import { Dialog } from "./fields.tsx";
 import { ModelPicker } from "./ModelPicker.tsx";
+import { UnsavedList } from "./UnsavedList.tsx";
 
 export const folderOf = (place: string): string => place.slice(0, place.lastIndexOf("/")) || "/";
 
@@ -83,7 +84,9 @@ export function OpenDialog(props: {
               else if (isOpen()) onClose();
             },
           }}
-        />
+        >
+          <UnsavedList onOpened={onClose} />
+        </ModelPicker>
       )}
     </Dialog>
   );

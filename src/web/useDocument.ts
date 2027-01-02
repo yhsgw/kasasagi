@@ -8,10 +8,12 @@ import { chooseDatabase, EditError } from "../core/edit.ts";
 import { type History, record, redo, startHistory, undo } from "../core/history.ts";
 import { placeAdded } from "../core/layout.ts";
 import type { Database, Model } from "../core/model.ts";
-import { addUnchecked, bring, type Remaining, remainingOf, type Unchecked } from "../core/outside.ts";
+import { addUnchecked, bring, type Remaining, remainingOf, reuse, type Unchecked } from "../core/outside.ts";
 import { type Message, message, sentences, type Text } from "../i18n/message.ts";
 import {
   ApiError,
+  type KeptEdits,
+  type Leftover,
   type OpenedFile,
   onEnter,
   openModel,
@@ -24,6 +26,7 @@ import { keepingFocus } from "./hands.ts";
 import { hasChanged, type Seen, seenIn } from "./seen.ts";
 import { nameTab, urlOf } from "./tabs.ts";
 import { reasonOf } from "./text.tsx";
+import { EDIT, findLeft, Keeper, waitLeft } from "./unsaved.ts";
 import { firstRejected, hasUnsettled, onceSettled } from "./unsettled.ts";
 import { changesNothing, useOutside } from "./useOutside.ts";
 
@@ -159,6 +162,8 @@ const names = new WeakMap<Model, Message>();
 /** ほかの変更を反映したあとのモデルと、そのときのファイルの内容。元に戻しても、ファイルは変わらないことを伝える */
 const brought = new WeakMap<Model, Model>();
 
+const goneError = (file: OpenedFile) => new ApiError(404, message("file.gone", { file: file.fileName }));
+
 function docOf(file: OpenedFile): Doc {
   const model = startLineage(placeAdded(file.model));
   return {
@@ -177,13 +182,24 @@ function docOf(file: OpenedFile): Doc {
 
 /** base の版のファイルにだけ上書きし、新しい版を返す。ほかで変わっていたら、書かずに undefined を返す */
 const saveOver = (target: Doc, model: Model, base: string | null): Promise<string | undefined> =>
-  saveModel(target, model, base).then(
+  saveModel(target, model, base, EDIT).then(
     ({ revision }) => revision,
     (e) => {
       if (e instanceof ApiError && e.status === 409) return undefined;
       throw e;
     },
   );
+
+/** 残っていた編集を、保存していない編集として出す。もとの版も引き継ぐので、ほかの変更は、保存するときに見分けられる */
+function docFrom(doc: Doc, kept: { base: { revision: string | null; model: Model }; model: Model }): Doc {
+  const saved = startLineage(placeAdded(kept.base.model));
+  const present = follow(saved, () => reuse(saved, placeAdded(kept.model)));
+  const { revision } = kept.base;
+  return { ...doc, revision, opened: saved, saved, history: startHistory(present), undecided: false };
+}
+
+/** 残っている編集を調べるのに、開くのを待たせてよい長さ(ミリ秒)。過ぎたら、先に図を出す */
+const PATIENCE = 1000;
 
 /** 反映を選んだのに読めなかった理由に、次にすることを添える。保存するものはない */
 function explainUnread(e: unknown): Text {
@@ -212,13 +228,59 @@ export function useDocument(id: string) {
   const [notice, setNotice] = useState<Notice>();
   const [conflict, setConflict] = useState(false);
   const [saving, setSaving] = useState(false);
+  /** 前に保存しないまま閉じた編集。尋ね終わるまで、図の編集は始まらない。gone は、ファイルが見つからないとき */
+  const [leftovers, setLeftovers] = useState<{ edits: readonly Leftover[]; gone?: ApiError }>();
+  /** 保存していない編集の控えを残せない理由。閉じたら、残せるまでは出さない */
+  const [unkept, setUnkept] = useState<{ reason: Text; closed: boolean }>();
+  const [keeper] = useState(() => {
+    const open = (reason: Text) => ({ reason, closed: false });
+    return new Keeper((reason) =>
+      setUnkept((now) => (reason === undefined ? undefined : now?.closed ? now : open(reason))),
+    );
+  });
 
   // 1 回の操作で編集が続けて起きても取りこぼさないよう、最新の状態を同期して持つ
   const latest = useRef<Doc | undefined>(undefined);
-  const dispatch = useCallback((action: Action) => {
-    latest.current = reduce(latest.current, action);
-    dispatchRaw(action);
-  }, []);
+  const dispatch = useCallback(
+    (action: Action) => {
+      latest.current = reduce(latest.current, action);
+      dispatchRaw(action);
+      keeper.see(latest.current);
+    },
+    [keeper],
+  );
+
+  /** 残っている編集を調べたか。開き直すときは、もう尋ねない */
+  const asked = useRef(false);
+  /** 残っている編集を調べ、あれば尋ねる。編集を始めていたら、次に開いたときに尋ねる */
+  const lookForLeft = useCallback(
+    async (file: OpenedFile): Promise<readonly Leftover[]> => {
+      const gone = file.gone ? { gone: goneError(file) } : {};
+      const ask = (edits: readonly Leftover[]) => {
+        const now = latest.current;
+        if (edits.length === 0 || (now && now.history.present !== now.saved) || hasUnsettled()) return;
+        setLeftovers((before) => before ?? { edits, ...gone });
+      };
+      const finding = findLeft(file).then(
+        (found) => {
+          keeper.enable(found.enabled);
+          if (found.held.length > 0) void waitLeft(found.held).then(ask);
+          return found.left;
+        },
+        () => {
+          // 残せるかどうかは、初めて送ったときに分かる
+          keeper.enable(true);
+          return [];
+        },
+      );
+      const late = new Promise<undefined>((done) => setTimeout(done, PATIENCE));
+      const left = await Promise.race([finding, late]);
+      if (!left) void finding.then(ask);
+      else if (left.length > 0) setLeftovers({ edits: left, ...gone });
+      return left ?? [];
+    },
+    [keeper],
+  );
 
   /** 開き直しているところか */
   const opening = useRef(false);
@@ -233,7 +295,9 @@ export function useDocument(id: string) {
     opening.current = true;
     try {
       const file = await openModel({ id, place: recallPlace(id) }, false);
-      if (file.gone) throw new ApiError(404, message("file.gone", { file: file.fileName }));
+      const left = asked.current ? [] : await lookForLeft(file);
+      asked.current = true;
+      if (file.gone && left.length === 0) throw goneError(file);
       const isEdited = hasChanged(before, seenIn(latest.current), "revision", "content");
       if (isEdited || hasTypedSince(typed)) return false;
       // 同じファイルの番号は 1 つ。違う番号で開いたら、URL も合わせる
@@ -259,7 +323,7 @@ export function useDocument(id: string) {
       opening.current = false;
     }
     return true;
-  }, [dispatch, id]);
+  }, [dispatch, id, lookForLeft]);
 
   useEffect(() => {
     void open();
@@ -268,6 +332,36 @@ export function useDocument(id: string) {
       if (!latest.current) void open();
     });
   }, [open]);
+
+  /** 残っていた編集を図に出す。ファイルは変わらない。戻せなければ、何も変えずに投げる */
+  const restore = useCallback(
+    async (edit: string, kept: Exclude<KeptEdits, { problem: unknown }>) => {
+      const doc = latest.current;
+      if (!doc) return;
+      const restored = docFrom(doc, kept);
+      await keeper.take(edit, kept.version, restored);
+      setLeftovers(undefined);
+      discardDrafts();
+      dispatch({ type: "open", doc: restored });
+      setNotice({ text: message("unsaved.restored"), error: false });
+    },
+    [dispatch, keeper],
+  );
+  /** 尋ね終わった。残りは、次に開いたときに、また尋ねる */
+  const doneAsking = useCallback(() => {
+    if (leftovers?.gone) {
+      dispatch({ type: "open", doc: undefined });
+      setOpenError(leftovers.gone);
+    }
+    setLeftovers(undefined);
+  }, [dispatch, leftovers]);
+  useEffect(() => {
+    const hide = () => {
+      if (document.visibilityState === "hidden") keeper.hurry();
+    };
+    document.addEventListener("visibilitychange", hide);
+    return () => document.removeEventListener("visibilitychange", hide);
+  }, [keeper]);
 
   /** 新しいファイルの DB の種類を決める。編集ではないので、元に戻す対象にしない */
   const decide = useCallback(
@@ -535,6 +629,11 @@ export function useDocument(id: string) {
     canUndoOutside: doc?.group === OUTSIDE,
     /** 今の内容を、次に比べるもとにする。モデルもファイルも変わらない */
     check: useCallback(() => dispatch({ type: "checked" }), [dispatch]),
+    leftovers,
+    restore,
+    doneAsking,
+    unkept: unkept && !unkept.closed ? unkept.reason : undefined,
+    closeUnkept: useCallback(() => setUnkept((now) => now && { ...now, closed: true }), []),
     keepEditing: useCallback(() => setConflict(false), []),
     undo: useCallback(() => travel("undo"), [travel]),
     redo: useCallback(() => travel("redo"), [travel]),

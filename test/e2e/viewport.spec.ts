@@ -87,7 +87,8 @@ for (const [title, model, check] of sizes) {
     // 5 回開き直すので、遅い環境では時間がかかる
     test.slow();
     await page.route("**/api/import", (route) => route.fulfill({ json: { model, skipped: [] } }));
-    await workspace.open(library);
+    // 保存せずに何度も開き直す。前の編集を、戻すかどうか尋ねる画面を出さない
+    await workspace.open(library, { KASASAGI_NO_UNSAVED: "1" });
     const seen: string[] = [];
     // 取り込む前の表示位置や選択に、結果が左右されないこと
     const starts = [

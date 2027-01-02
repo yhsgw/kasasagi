@@ -1243,6 +1243,21 @@ textarea.sql {
   color: var(--muted);
   font-weight: normal;
 }
+.picker .leftover {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.picker .leftover > a {
+  flex: 1;
+  min-width: 0;
+}
+.picker .leftover > button {
+  flex: none;
+  width: auto;
+  border: 1px solid var(--danger);
+  color: var(--danger);
+}
 .picker .naming {
   position: sticky;
   bottom: 0;

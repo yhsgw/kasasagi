@@ -15,9 +15,10 @@ const failure = (page: Page) => page.getByText("保存できませんでした: 
 const press = (page: Page) => page.keyboard.press("ControlOrMeta+s");
 const count = (page: Page, type: string) =>
   page.evaluate((type) => window.sent.filter((x) => x === type).length, type);
-/** 「答えられる」と示しているタブの数 */
-const marks = (page: Page) =>
+const locks = (page: Page) =>
   page.evaluate(async () => (await navigator.locks.query()).held?.map((x) => x.name ?? "") ?? []);
+/** 「答えられる」と示しているタブ */
+const marks = async (page: Page) => (await locks(page)).filter((name) => name.startsWith("kasasagi.ready."));
 
 /** 編集の残るタブを置いて、起動し直す。新しい URL を返す。before は、起動し直す前にすること */
 async function leave(
@@ -100,11 +101,11 @@ test("新しいタブの返事が遅くても、待って保存する。待つ�
   expect([await count(page, "need"), await count(fresh, "token")]).toEqual([1, 1]);
 
   // 示すものに、token を入れない
-  const names = await marks(page);
-  expect(names).toHaveLength(2);
+  expect(await marks(page)).toHaveLength(2);
+  const names = await locks(page);
   const token = await page.evaluate(() => sessionStorage.getItem("kasasagi.token") as string);
   expect(
-    names.filter((name) => name.includes(token) || !/^kasasagi\.ready\.[0-9a-f-]{36}$/.test(name)),
+    names.filter((name) => name.includes(token) || !/^kasasagi\.(ready|editing)\.[0-9a-f-]{36}$/.test(name)),
   ).toEqual([]);
 });
 
