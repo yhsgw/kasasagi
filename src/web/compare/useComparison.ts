@@ -48,6 +48,8 @@ export interface ComparisonState {
   /** 選んで取り入れるための表。取り入れられない相手なら undefined */
   plan: Plan | undefined;
   pairings: readonly Pairing[];
+  /** 比べるのに使った改名 */
+  renames: Renames | undefined;
   /** テーブルの改名を取り入れたので、決めた組と候補を、新しい名前でも引けるようにする */
   renamed(tables: ReadonlyMap<string, string>): void;
   pair(p: Pairing): void;
@@ -209,6 +211,7 @@ export function useComparison(
     settled: answer !== undefined && answer.mine === mine && answer.asked === other,
     plan,
     pairings,
+    renames: compared?.renames,
     renamed,
     pair: useCallback((p) => setPairings((list) => [...list.filter((x) => !samePair(x, p)), p]), []),
     unpair: useCallback((p) => setPairings((list) => list.filter((x) => !samePair(x, p))), []),

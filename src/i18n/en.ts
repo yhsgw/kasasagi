@@ -54,6 +54,8 @@ export const en: Texts = {
   // 開いているファイル
   "file.gone": "The file no longer exists: {file}",
   "file.notOpen": "No file is open",
+  "file.savedNoRecord":
+    "The model was saved, but the record of definitions that couldn't be imported wasn't updated, because it can't be read. Open DDL to see why",
   "file.saved": "Saved",
   "file.notSaved": "Not saved. {reason}",
   "file.saveFailed": "Couldn't save: {reason}",
@@ -153,6 +155,8 @@ export const en: Texts = {
   "app.saveAs": "Save as",
   "app.saveAsHint":
     "Saves what you see now, including unsaved edits, to a new file and opens it in another tab. This tab stays on {file}. The reviewed file isn't copied.",
+  "app.recordLeft":
+    "The record of definitions that couldn't be imported wasn't copied, because it can't be read",
   "app.savedAs": "Saved to {name} and opened it in another tab. This tab is still on {file}",
   "app.savedAsUnsaved":
     "Saved to {name} and opened it in another tab. This tab is still on {file}. Your edits haven't been saved to this file yet",
@@ -351,6 +355,26 @@ export const en: Texts = {
   "ddl.copyFailed": "Couldn't copy. Select the text below and copy it",
   "ddl.viewsHint":
     "The contents of the views' SELECT statements are mostly unchecked. Run the DDL on a test database to verify it.",
+  "ddl.forgetLater": "Save first to remove these",
+  "ddl.forget": "Remove from the record",
+  "ddl.missingElsewhere": {
+    one: "{count} belongs to a table that isn't in this model: {names}",
+    other: "{count} belong to tables that aren't in this model: {names}",
+  },
+  "ddl.handleLater": "Save to mark these as handled.",
+  "ddl.hideHandled": "Hide {count} handled",
+  "ddl.showHandled": "Show {count} handled",
+  "ddl.handled": "Handled",
+  "ddl.unhandleRow": "Undo handled for {name}",
+  "ddl.unhandle": "Undo",
+  "ddl.handleRow": "Mark {name} as handled",
+  "ddl.handle": "Mark as handled",
+  "ddl.importedAs": "(imported as {name})",
+  "ddl.missingConverted": "These are from the original {database} database. They may not work as they are.",
+  "ddl.missingHint":
+    "These definitions were in the database you imported, but the diagram can't show them. Add them yourself if you need them. The list is also at the top of the DDL.",
+  "ddl.missingCount": "Not included in this DDL ({count})",
+  "ddl.missing": "Not included in this DDL",
   "ddl.noIssues": "No design errors were found.",
   "ddl.issues": "Design issues",
   "ddl.issuesCount": "Design issues (errors: {errors}, warnings: {warnings})",
@@ -449,6 +473,8 @@ export const en: Texts = {
   "convert.downloaded": "Downloaded {file}",
   "convert.download": "Download the {database} draft",
   "convert.save": "Save and open the {database} draft…",
+  "convert.recordHint":
+    "If you save and open the draft, the record of definitions that couldn't be imported is copied with it. A downloaded file doesn't include it.",
   "convert.group": "{title} ({count})",
   "convert.stuck": "Couldn't convert",
   "convert.stuckHint":
@@ -482,6 +508,8 @@ export const en: Texts = {
   "import.skipped": "Not imported",
   "import.skippedCount": "Not imported ({count})",
   "import.skippedHint": "DDL generated from this diagram will not include the following.",
+  "import.recorded":
+    "When you save, this list is kept in {file} next to the model. If you use Git, commit both files. Before you do, check that the definitions don't contain secrets.",
   "import.group": "{kind} ({count})",
   // 接続先と、読むファイル
   "source.hint":
@@ -551,6 +579,20 @@ export const en: Texts = {
   "compare.copyFailed": "Couldn't copy",
   "compare.running": "Comparing…",
   "compare.databaseChanged": "Can't compare, because the kind of database has changed",
+  "compare.recordDone": "{file} now matches the database",
+  "compare.recordLater": "Save the model first.",
+  "compare.recordCreate": "Create the record",
+  "compare.recordFit": "Update the record to match the database",
+  "compare.recordNone": {
+    one: "{count} definition can't be shown in the diagram, and there's no record of it next to the model. Create one to list it as not included in the DDL",
+    other:
+      "{count} definitions can't be shown in the diagram, and there's no record of them next to the model. Create one to list them as not included in the DDL",
+  },
+  "compare.recordGone": "{count} gone",
+  "compare.recordChanged": "{count} changed",
+  "compare.recordAdded": "{count} added",
+  "compare.recordDiffers": "The record of definitions that couldn't be imported is out of date: {parts}",
+  "compare.record": "Definitions that couldn't be imported",
   "compare.reviewsUnread": "{reason}. Reviewed items are shown too, not left out",
   "compare.reviewsChanged":
     "The reviewed file was changed elsewhere. It has been reloaded: check it, then click again",
@@ -1597,6 +1639,11 @@ export const en: Texts = {
     "Can't write the record of definitions that couldn't be imported ({file}): {reason}",
   "server.notImportedLeft":
     "The model wasn't written, but the record of definitions that couldn't be imported still has the new contents",
+  "notImported.changeFailed": "Couldn't change the record of definitions that couldn't be imported: {reason}",
+  "notImported.changed":
+    "The record of definitions that couldn't be imported was changed elsewhere, so it was reloaded. Try again",
+  "notImported.failed":
+    "Can't open the record of definitions that couldn't be imported, so kasasagi can't tell which ones are missing: {reason}",
   "notImported.newer":
     "Can't read {file}, because it was written by a newer version of kasasagi. kasasagi can't tell which definitions are missing",
   "notImported.broken": "Can't read {file}, so kasasagi can't tell which definitions are missing ({place})",

@@ -52,8 +52,13 @@ export function UnsavedDialog(props: {
       try {
         const found = await readUnsaved({ id, place }, now.edit);
         if (stopped) return;
-        // 保存した直後に止まったときなど。尋ねることがない
-        if (!("problem" in found) && !isNew && reuse(saved, placeAdded(found.model)) === saved) {
+        // 保存した直後に止まったときなど。尋ねることがない。取り込めなかった定義の記録だけが変わるなら、尋ねる
+        if (
+          !("problem" in found) &&
+          !found.notImported?.set &&
+          !isNew &&
+          reuse(saved, placeAdded(found.model)) === saved
+        ) {
           await dropUnsaved({ id, place }, now.edit, found.version).catch(() => undefined);
           if (!stopped) next();
           return;

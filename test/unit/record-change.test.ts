@@ -1,0 +1,246 @@
+// 取り込んだ分を、保存するまで画面で覚えておくところ。元に戻す、やり直す、改名、控えから戻す。
+import { beforeEach, describe, expect, test } from "vitest";
+import type { Other } from "../../src/core/compare/evaluate.ts";
+import { follow, followAs, renamesBetween, startLineage } from "../../src/core/compare/lineage.ts";
+import type { Skipped } from "../../src/core/dialects/dialect.ts";
+import { renameTable } from "../../src/core/edit.ts";
+import { emptyModel, type Model } from "../../src/core/model.ts";
+import {
+  applyChange,
+  itemsFrom,
+  type NotImported,
+  type NotImportedItem,
+} from "../../src/core/not-imported.ts";
+import { fitTo } from "../../src/core/not-imported-fit.ts";
+import {
+  changeFor,
+  keepRecord,
+  recordAdoption,
+  recordImport,
+  restoreRecord,
+} from "../../src/web/record-change.ts";
+
+const modelOf = (...names: string[]): Model => ({
+  ...emptyModel("m", "postgresql"),
+  tables: names.map((name) => ({ name, columns: [{ name: "id", type: "integer" }] })),
+});
+const check = (table: string, name: string, detail = name): Skipped => ({
+  ...{ code: "check", name: `${table}.${name}`, detail, table },
+});
+const recordOf = (model: Model, ...skipped: Skipped[]): NotImported => ({
+  ...{ formatVersion: 1, database: model.database, notImported: itemsFrom(model, skipped) },
+});
+const brief = (items: readonly NotImportedItem[] = []) =>
+  items.map((i) => `${i.name}@${i.table}${i.handled ? "+" : ""}`).sort();
+
+/** 画面とファイルの代わり。画面と同じ順に呼ぶ */
+class Session {
+  saved: Model;
+  present: Model;
+  file: NotImported | undefined;
+  private readonly past: Model[] = [];
+  constructor(model: Model, file?: NotImported) {
+    this.saved = this.present = startLineage(model);
+    this.file = file;
+  }
+  private go(next: Model): this {
+    keepRecord(this.present, next);
+    this.past.push(this.present);
+    this.present = next;
+    return this;
+  }
+  edit = (change: (m: Model) => Model) => this.go(follow(this.present, change));
+  rename = (from: string, to: string) => this.edit((m) => renameTable(m, from, to));
+  get step() {
+    return { saved: this.saved, present: this.present, found: this.file };
+  }
+  import(model: Model, ...skipped: Skipped[]): this {
+    const next = follow(this.present, () => model);
+    recordImport({ ...this.step, next }, skipped);
+    return this.go(next);
+  }
+  adopt(other: Other, owners: string[], tables = new Map<string, string>()): this {
+    const next = follow(this.present, (m) => ({ ...m }));
+    recordAdoption({ ...this.step, next }, other, tables, new Set(owners));
+    return this.go(next);
+  }
+  undo(): this {
+    this.present = this.past.pop() as Model;
+    return this;
+  }
+  get change() {
+    return changeFor(this.saved, this.present);
+  }
+  save(): this {
+    if (this.change) this.file = applyChange(this.file, this.change);
+    this.saved = this.present;
+    return this;
+  }
+  get items() {
+    return brief(this.file?.notImported);
+  }
+}
+const [A, B, C] = [check("a", "x"), check("b", "y"), check("a", "z")];
+
+describe("取り込み", () => {
+  test("保存したときに書く。元に戻せば、書かない", () => {
+    const s = new Session(modelOf("a")).import(modelOf("a", "b"), A, B);
+    expect(s.change?.set?.items).toHaveLength(2);
+    s.undo();
+    expect(s.change).toBeUndefined();
+    expect(s.save().file).toBeUndefined();
+  });
+  test("保存したあとで元に戻して保存すると、取り込む前の一覧に戻る。印も戻る", () => {
+    const start = modelOf("a");
+    const before = recordOf(start, C);
+    for (const item of before.notImported) item.handled = true;
+    const s = new Session(start, before).import(modelOf("a", "b"), A, B).save();
+    expect(s.items).toEqual(["a.x@a", "b.y@b"]);
+    expect(s.undo().save().items).toEqual(["a.z@a+"]);
+  });
+  test("記録がなかったなら、空の一覧になる", () => {
+    const s = new Session(modelOf("a")).import(modelOf("a"), A).save().undo().save();
+    expect(s.items).toEqual([]);
+  });
+  test("取り込んだあとの編集と改名に付いていく", () => {
+    const s = new Session(modelOf("a")).import(modelOf("a", "b"), A, B);
+    s.rename("a", "t").rename("b", "a");
+    expect(s.save().items).toEqual(["a.x@t", "b.y@a"]);
+    expect(s.rename("t", "u").save().items).toEqual(["a.x@u", "b.y@a"]);
+  });
+  test("改名してから取り込んで、両方を元に戻しても、前の一覧のまま", () => {
+    const s = new Session(modelOf("a"), recordOf(modelOf("a"), A));
+    s.rename("a", "t").import(modelOf("a", "b"), B).save();
+    expect(s.items).toEqual(["b.y@b"]);
+    expect(s.undo().save().items).toEqual(["a.x@t"]);
+    expect(s.undo().save().items).toEqual(["a.x@a"]);
+  });
+  test("続けて 2 回取り込んで、1 つずつ戻す", () => {
+    const s = new Session(modelOf("a")).import(modelOf("a"), A).import(modelOf("a", "b"), B);
+    expect(brief(s.change?.set?.items)).toEqual(["b.y@b"]);
+    expect(s.undo().save().items).toEqual(["a.x@a"]);
+    expect(s.undo().save().items).toEqual([]);
+  });
+  test("取り込みを保存したあとで付けた印は、次に取り込んで戻しても残る", () => {
+    const s = new Session(modelOf("a")).import(modelOf("a"), A).save();
+    for (const item of s.file?.notImported ?? []) item.handled = true;
+    s.import(modelOf("a"), C).save();
+    expect(s.items).toEqual(["a.z@a"]);
+    expect(s.undo().save().items).toEqual(["a.x@a+"]);
+  });
+  test("同じ一覧なら、変えるものはない", () => {
+    const s = new Session(modelOf("a"), recordOf(modelOf("a"), A)).import(modelOf("a"), A);
+    expect(s.change).toBeUndefined();
+  });
+  test("ほかで足されたものは、消さない", () => {
+    const s = new Session(modelOf("a"), recordOf(modelOf("a"), A)).import(modelOf("a"), C);
+    s.file = recordOf(modelOf("a", "b"), A, B);
+    expect(s.save().items).toEqual(["a.z@a", "b.y@b"]);
+  });
+  test("改名だけなら、改名だけを渡す", () => {
+    const s = new Session(modelOf("a")).rename("a", "b");
+    expect(s.change).toEqual({ renamed: [["a", "b"]] });
+  });
+});
+
+const otherOf = (model: Model, skipped: Skipped[], more: Partial<Other> = {}): Other => ({
+  ...{ model, skipped, theirs: { kind: "database", database: "postgresql" } },
+  ...more,
+});
+
+describe("比べて取り入れる", () => {
+  const found = () => recordOf(modelOf("a", "b"), A, B);
+  test("取り入れたテーブルの分だけを新しくする", () => {
+    const other = otherOf(modelOf("a", "b"), [C, check("b", "new")]);
+    expect(new Session(modelOf("a", "b"), found()).adopt(other, ["a"]).save().items).toEqual([
+      "a.z@a",
+      "b.y@b",
+    ]);
+  });
+  test("見えていないかもしれなければ、消さない", () => {
+    const other = otherOf(modelOf("a", "b"), [C], { partial: true });
+    expect(new Session(modelOf("a", "b"), found()).adopt(other, ["a"]).save().items).toEqual([
+      "a.x@a",
+      "a.z@a",
+      "b.y@b",
+    ]);
+  });
+  test("相手での名前を、こちらの名前に直す", () => {
+    const other = otherOf(modelOf("old"), [check("old", "k")]);
+    const s = new Session(modelOf("a", "b"), found()).adopt(other, ["a"], new Map([["a", "old"]]));
+    expect(s.save().items).toEqual(["b.y@b", "old.k@a"]);
+  });
+  test("別のモデルのファイルからでは、変わらない", () => {
+    const other = otherOf(modelOf("a"), [], { theirs: { kind: "model", database: "postgresql" } });
+    expect(new Session(modelOf("a", "b"), found()).adopt(other, ["a"]).change).toBeUndefined();
+  });
+});
+
+describe("今の DB に合わせる", () => {
+  const mine = modelOf("a", "b", "c");
+  const count = (...args: Parameters<typeof fitTo>) => {
+    const { added, changed, gone } = fitTo(...args);
+    return [added, changed, gone];
+  };
+  test("増えたもの、変わったもの、なくなったものを数える", () => {
+    const found = recordOf(mine, A, B);
+    expect(count(found, mine, otherOf(mine, [A, B]), new Map())).toEqual([0, 0, 0]);
+    const other = otherOf(mine, [check("a", "x", "変わった"), C]);
+    expect(count(found, mine, other, new Map())).toEqual([1, 1, 1]);
+    expect(count(found, mine, { ...other, partial: true }, new Map())).toEqual([1, 1, 0]);
+    const next = applyChange(found, { renamed: [], set: fitTo(found, mine, other, new Map()).set });
+    expect(brief(next?.notImported)).toEqual(["a.x@a", "a.z@a"]);
+  });
+  test("どちらかにしかないテーブルのものは、数えず、変えない", () => {
+    const found = recordOf(modelOf("a", "b", "gone"), B, check("gone", "k"));
+    const other = otherOf(modelOf("a", "extra"), [check("extra", "k")]);
+    const { set, ...counts } = fitTo(found, mine, other, new Map());
+    expect(counts).toEqual({ added: 0, changed: 0, gone: 0 });
+    expect(set).toMatchObject({ known: [], items: [] });
+  });
+  test("テーブルに付かないものも数える", () => {
+    const routine: Skipped = { code: "routine", name: "f", detail: "" };
+    expect(count(undefined, mine, otherOf(mine, [routine]), new Map())).toEqual([1, 0, 0]);
+    expect(count(recordOf(mine, routine), mine, otherOf(mine, []), new Map())).toEqual([0, 0, 1]);
+  });
+  test("変換する前の DB のものが残っている間は、種類を変えない", () => {
+    const found: NotImported = { ...recordOf(mine, A, B), database: "mysql" };
+    const all = fitTo(found, mine, otherOf(mine, []), new Map());
+    expect(all.set.database).toBe("postgresql");
+    expect(fitTo(found, mine, otherOf(mine, []), new Map(), new Set(["a"])).set.database).toBe("mysql");
+  });
+});
+
+describe("控えから戻す", () => {
+  let base: Model;
+  beforeEach(() => {
+    base = startLineage(modelOf("a", "b"));
+  });
+  test("入れ替えた改名と、取り込みの分を引き継ぐ", () => {
+    const renamed: [string, string][] = [
+      ["a", "b"],
+      ["b", "a"],
+    ];
+    const present = followAs(base, modelOf("b", "a", "new"), renamed);
+    expect([...renamesBetween(present, base).tables]).toEqual([
+      ["b", "a"],
+      ["a", "b"],
+    ]);
+    expect(changeFor(base, present)).toEqual({
+      renamed: [
+        ["a", "b"],
+        ["b", "a"],
+      ],
+    });
+    const set = { database: "postgresql" as const, known: ["k"], items: itemsFrom(present, [A]) };
+    restoreRecord(base, present, set);
+    expect(changeFor(base, present)).toEqual({ renamed, set });
+    const next = follow(present, (m) => renameTable(m, "a", "z"));
+    keepRecord(present, next);
+    expect(changeFor(base, next)?.set?.items.map((i) => i.table)).toEqual(["z"]);
+  });
+  test("改名して空いた名前に作ったものは、別のもの", () => {
+    const present = followAs(base, modelOf("t", "a", "b"), [["a", "t"]]);
+    expect([...renamesBetween(present, base).tables]).toEqual([["t", "a"]]);
+  });
+});

@@ -53,6 +53,8 @@ export const ja = {
   // 開いているファイル
   "file.gone": "ファイルがなくなっています: {file}",
   "file.notOpen": "ファイルが開かれていません",
+  "file.savedNoRecord":
+    "モデルは保存しました。取り込めなかったものの記録は、読めないので変えていません。「DDL」で理由を確かめられます",
   "file.saved": "保存しました",
   "file.notSaved": "保存していません。{reason}",
   "file.saveFailed": "保存できませんでした: {reason}",
@@ -146,6 +148,7 @@ export const ja = {
   "app.saveAs": "別名で保存",
   "app.saveAsHint":
     "今の画面の内容を、保存していない編集も含めて新しいファイルに保存し、別のタブで開きます。このタブは、{file} のまま残ります。確認済みの記録は写しません。",
+  "app.recordLeft": "取り込めなかったものの記録は、読めないので写していません",
   "app.savedAs": "{name} に保存し、別のタブで開きました。このタブは {file} のままです",
   "app.savedAsUnsaved":
     "{name} に保存し、別のタブで開きました。このタブは {file} のままです。編集は、まだこのファイルに保存していません",
@@ -338,6 +341,23 @@ export const ja = {
   "ddl.copyFailed": "コピーできませんでした。下の文を選んでコピーしてください",
   "ddl.viewsHint":
     "ビューの SELECT 文の中身は、ほとんど確かめていません。テスト用の DB で流して、確かめてください。",
+  "ddl.forgetLater": "保存すると消せます",
+  "ddl.forget": "記録から消す",
+  "ddl.missingElsewhere": "モデルにないテーブルのもの {count} 件: {names}",
+  "ddl.handleLater": "保存すると印を付けられます。",
+  "ddl.hideHandled": "対応済み {count} 件を隠す",
+  "ddl.showHandled": "対応済み {count} 件を表示",
+  "ddl.handled": "対応済み",
+  "ddl.unhandleRow": "{name} を対応済みから戻す",
+  "ddl.unhandle": "戻す",
+  "ddl.handleRow": "{name} を対応済みにする",
+  "ddl.handle": "対応済みにする",
+  "ddl.importedAs": "(取り込んだときの名前: {name})",
+  "ddl.missingConverted": "変換する前の {database} の定義です。そのままでは使えないことがあります。",
+  "ddl.missingHint":
+    "取り込んだ DB にあり、図にできなかった定義です。必要なら、自分で足してください。一覧は DDL の先頭にも入ります。",
+  "ddl.missingCount": "この DDL に含まれないもの({count} 件)",
+  "ddl.missing": "この DDL に含まれないもの",
   "ddl.noIssues": "設計の誤りは見つかりませんでした。",
   "ddl.issues": "設計の指摘",
   "ddl.issuesCount": "設計の指摘(エラー {errors} 件、注意 {warnings} 件)",
@@ -435,6 +455,8 @@ export const ja = {
   "convert.downloaded": "{file} をダウンロードしました",
   "convert.download": "{database} の下書きをダウンロード",
   "convert.save": "{database} の下書きを保存して開く…",
+  "convert.recordHint":
+    "取り込めなかったものの記録は、保存して開くと一緒に写します。ダウンロードするファイルには入りません。",
   "convert.group": "{title}({count} 件)",
   "convert.stuck": "直せないもの",
   "convert.stuckHint":
@@ -468,6 +490,8 @@ export const ja = {
   "import.skipped": "取り込めなかったもの",
   "import.skippedCount": "取り込めなかったもの({count} 件)",
   "import.skippedHint": "この図から作る DDL には、次のものが含まれません。",
+  "import.recorded":
+    "保存すると、この一覧がモデルの隣の {file} に残ります。Git で管理しているなら、一緒に入れてください。入れる前に、定義の文に秘密の値がないか確かめてください。",
   "import.group": "{kind}({count} 件)",
   // 接続先と、読むファイル
   "source.hint":
@@ -537,6 +561,17 @@ export const ja = {
   "compare.copyFailed": "コピーできませんでした",
   "compare.running": "比べています…",
   "compare.databaseChanged": "DB の種類が変わったので、比べられません",
+  "compare.recordDone": "{file} を今の DB に合わせました",
+  "compare.recordLater": "モデルを保存すると押せます。",
+  "compare.recordCreate": "記録を作る",
+  "compare.recordFit": "記録を今の DB に合わせる",
+  "compare.recordNone":
+    "図にできない定義が {count} 件ありますが、モデルの隣に記録がありません。記録を作ると、DDL に含まれないものとして知らせます",
+  "compare.recordGone": "なくなった {count} 件",
+  "compare.recordChanged": "変わった {count} 件",
+  "compare.recordAdded": "増えた {count} 件",
+  "compare.recordDiffers": "取り込めなかったものの記録と違います: {parts}",
+  "compare.record": "取り込めなかったものの記録",
   "compare.reviewsUnread": "{reason}。確認済みのものも、除かずに出しています",
   "compare.reviewsChanged":
     "確認済みの記録が、ほかで変更されていました。読み直したので、確かめてから、もう一度押してください",
@@ -1479,6 +1514,11 @@ export const ja = {
   "server.notImportedFailed": "取り込めなかったものの記録({file})を書けません: {reason}",
   "server.notImportedLeft":
     "モデルは書けませんでしたが、取り込めなかったものの記録は、新しい内容のまま残っています",
+  "notImported.changeFailed": "取り込めなかったものの記録を変えられませんでした: {reason}",
+  "notImported.changed":
+    "取り込めなかったものの記録が、ほかで変更されていたので、読み直しました。もう一度選んでください",
+  "notImported.failed":
+    "取り込めなかったものの記録を開けないので、抜けている定義を確かめられません: {reason}",
   "notImported.newer":
     "取り込めなかったものの記録({file})は、新しい版の kasasagi で作られたので読めません。抜けている定義を確かめられません",
   "notImported.broken":

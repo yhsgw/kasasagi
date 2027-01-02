@@ -21,6 +21,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { readModelFile, serializeModel } from "../../src/core/file.ts";
 import type { Model } from "../../src/core/model.ts";
 import { createApp } from "../../src/server/app.ts";
+import type { SaveChange } from "../../src/server/not-imported.ts";
 import { Places } from "../../src/server/places.ts";
 import { FolderShelf, MemoryShelf, type Shelf, Unsaved } from "../../src/server/unsaved.ts";
 
@@ -299,6 +300,31 @@ async function crash(script: string): Promise<void> {
   const by = await new Promise((done) => child.on("close", (_code, signal) => done(signal)));
   expect(by).toBe("SIGKILL");
 }
+
+describe("取り込めなかった定義の記録に当てる変更", () => {
+  const item = { id: "note:check:a.n", code: "check" as const, name: "a.n", details: ["CHECK (n > 0)"] };
+  const change = (items: object[]) =>
+    ({
+      renamed: [["a", "b"]],
+      set: { database: "sqlite", known: ["x"], items },
+      fresh: false,
+    }) as unknown as SaveChange;
+  test("内容と一緒に残り、読める。なければ、項目もない", async () => {
+    const unsaved = fresh();
+    await unsaved.put(ID, ONE, "x", shop, 1, base, change([item]));
+    expect(await unsaved.read(ID, ONE)).toMatchObject({ notImported: change([item]), model: shop });
+    await unsaved.put(ID, ONE, "x", shop, 2);
+    expect(await unsaved.read(ID, ONE)).not.toHaveProperty("notImported");
+  });
+  test.each([
+    ["newer", { ...item, code: "知らない種類" }],
+    ["broken", { ...item, extra: 1 }],
+  ])("読めない中身は、変更だけを落とさず、全体を %s とする", async (problem, one) => {
+    const unsaved = fresh();
+    await unsaved.put(ID, ONE, "x", shop, 1, base, change([one]));
+    expect(await read(unsaved)).toBe(problem);
+  });
+});
 
 describe("止まった所と、残るもの", () => {
   // 書いている途中は、大きな中身の半分だけを書いて止める

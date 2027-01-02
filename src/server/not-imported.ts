@@ -4,6 +4,7 @@ import { readModelFile } from "../core/file.ts";
 import { DATABASES, itemsOf } from "../core/model.ts";
 import {
   applyChange,
+  checkNotImported,
   isUnread,
   type NotImported,
   type RecordChange,
@@ -54,6 +55,13 @@ export const SaveChange = z.strictObject({
   fresh: z.boolean().default(false),
 });
 export type SaveChange = z.infer<typeof SaveChange>;
+/** 読めない変更が、新しい版の kasasagi のものか */
+export function isNewerChange(raw: unknown): boolean {
+  const Loose = z.looseObject({ set: z.looseObject({ database: z.unknown(), items: z.unknown() }) });
+  const set = Loose.safeParse(raw).data?.set;
+  const found = set && checkNotImported({ formatVersion: 1, database: set.database, notImported: set.items });
+  return found !== undefined && isUnread(found) && found.problem === "newer";
+}
 /** 記録だけを変えるもの。印を付けるか外す、モデルにないテーブルのものを消す、今の DB に合わせる */
 export const RecordRequest = z.union([
   z.strictObject({ baseRevision: Base, id: z.string(), handled: z.boolean() }),

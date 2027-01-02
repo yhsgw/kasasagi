@@ -1,7 +1,9 @@
 // 別名で保存。新しいファイルに書いて、別のタブで開く。このタブの扱うファイルと編集は変えない。
 import { useState } from "react";
 import type { Model } from "../../core/model.ts";
-import { saveNew } from "../api.ts";
+import { isUnread } from "../../core/not-imported.ts";
+import { loadRecord, type SavedChange, saveNew } from "../api.ts";
+import { changeFor, recordAfter } from "../record-change.ts";
 import { useIsOpen } from "../seen.ts";
 import { openTabAfter } from "../tabs.ts";
 import { useText } from "../text.tsx";
@@ -17,7 +19,8 @@ export function SaveAsDialog(props: {
   model: Model;
   initial: string;
   current: Doc;
-  onSaved(fileName: string): void;
+  /** isRecordLeft は、取り込めなかった定義の記録を読めないので、写せなかったとき */
+  onSaved(fileName: string, isRecordLeft: boolean): void;
   onClose(): void;
 }) {
   const { current, model, onClose, onSaved } = props;
@@ -49,12 +52,14 @@ export function SaveAsDialog(props: {
                 initial: props.initial,
                 onName: async (folder, name) => {
                   let fileName = "";
+                  let record: SavedChange | undefined;
                   const opened = await openTabAfter(t("api.preparing"), async () => {
-                    const made = await saveNew(folder, name, model);
+                    record = await recordToCopy(current);
+                    const made = await saveNew(folder, name, model, record ?? { renamed: [], fresh: true });
                     fileName = made.fileName;
                     return made.id;
                   });
-                  onSaved(fileName);
+                  onSaved(fileName, record === undefined);
                   if (opened.blocked) setBlocked({ id: opened.id, fileName });
                   else if (isOpen()) onClose();
                 },
@@ -65,4 +70,13 @@ export function SaveAsDialog(props: {
       )}
     </Dialog>
   );
+}
+
+/** 取り込めなかった定義の記録を、保存していない取り込みの分も含めて、新しいファイルに写す。読めなければ undefined */
+async function recordToCopy(doc: Doc): Promise<SavedChange | undefined> {
+  const file = await loadRecord(doc).catch(() => undefined);
+  const found = file && recordAfter(file.found, changeFor(doc.saved, doc.history.present));
+  if (!file || (found && isUnread(found))) return undefined;
+  const { database, notImported: items } = found ?? {};
+  return { renamed: [], fresh: true, ...(database && items && { set: { database, known: [], items } }) };
 }

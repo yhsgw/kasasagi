@@ -4,6 +4,13 @@ import type { ConnectionForm, Skipped } from "../core/dialects/dialect.ts";
 import { receivedNotes } from "../core/dialects/note-text.ts";
 import type { FileIssue } from "../core/file.ts";
 import type { Database, Model } from "../core/model.ts";
+import {
+  checkNotImported,
+  isUnread,
+  type NotImported,
+  type RecordChange,
+  type Unread,
+} from "../core/not-imported.ts";
 import { message, type Text, TextError } from "../i18n/message.ts";
 import { receivedText } from "../i18n/received.ts";
 import { jsonBody } from "./json-body.ts";
@@ -311,9 +318,20 @@ export interface Progress {
   edit: string;
   count: number;
 }
-/** 保存できたら、サーバーが progress までの控えを消す */
-export const saveModel = (target: Target, model: Model, baseRevision: string | null, progress?: Progress) =>
-  ofModel<{ revision: string }>(target, "PUT", "model", true, { model, baseRevision, ...progress });
+/** モデルと一緒に、取り込めなかった定義の記録を変える。fresh は、新しいファイルに写すとき */
+export type SavedChange = RecordChange & { fresh?: true };
+/** 保存できたら、サーバーが progress までの控えを消す。recordUnread は、記録を読めないので、変えなかったとき */
+export const saveModel = (
+  target: Target,
+  model: Model,
+  baseRevision: string | null,
+  progress?: Progress,
+  notImported?: SavedChange,
+) =>
+  ofModel<{ revision: string; recordUnread?: true }>(target, "PUT", "model", true, {
+    ...{ model, baseRevision, notImported },
+    ...progress,
+  });
 
 /** 前に保存しないまま閉じた編集 */
 export interface Leftover {
@@ -322,7 +340,12 @@ export interface Leftover {
   recent: boolean;
 }
 export type KeptEdits = { version: string } & (
-  | { editedAt: string; base: { revision: string | null; model: Model }; model: Model }
+  | {
+      editedAt: string;
+      base: { revision: string | null; model: Model };
+      model: Model;
+      notImported?: RecordChange;
+    }
   /** newer は、新しい版の kasasagi が残したもの。broken は、読めないもの */
   | { problem: "newer" | "broken" }
 );
@@ -339,8 +362,9 @@ export const keepUnsaved = async (
   model: Model,
   base: { revision: string | null; model: Model } | undefined,
   isUrgent: () => boolean,
+  notImported?: RecordChange,
 ) => {
-  const body = { count, model, ...(base && { base: base.model, baseRevision: base.revision }) };
+  const body = { count, model, notImported, ...(base && { base: base.model, baseRevision: base.revision }) };
   return ofModel<object>(target, "PUT", unsavedPath(edit), true, await jsonBody(body, isUrgent), callQuietly);
 };
 /** 残っていた編集の番号を、as に替える */
@@ -364,10 +388,10 @@ export const settleUnsaved = (target: Target, { edit, count }: Progress) =>
   ofModel<object>(target, "DELETE", unsavedPath(edit), true, { count }, callQuietly);
 
 /** 新しいファイルに保存する。同じ名前のファイルがあれば、上書きせずに断る */
-export async function saveNew(folder: string, name: string, model: Model) {
+export async function saveNew(folder: string, name: string, model: Model, notImported: SavedChange) {
   const made = await createModel(folder, name);
   try {
-    await saveModel({ id: made.id }, model, null);
+    await saveModel({ id: made.id }, model, null, undefined, notImported);
   } catch (e) {
     if (!(e instanceof ApiError && e.status === 409)) throw e;
     throw new ApiError(409, message("api.taken", { file: made.fileName }));
@@ -425,3 +449,25 @@ export const putReview = (
   fingerprint: string | null,
   baseRevision: string | null,
 ) => ofModel<Reviews>(target, "PUT", "reviewed", true, { id, fingerprint, baseRevision });
+
+/** 取り込めなかった定義の記録。found は、ファイルがなければ undefined */
+export interface RecordFile {
+  fileName: string;
+  revision: string | null;
+  found: NotImported | Unread | undefined;
+}
+type Received = Omit<RecordFile, "found"> & { found: NotImported | Unread | null };
+/** 起動し直したサーバーのほうが新しいこともあるので、知らない種類がないかを確かめる */
+const receivedRecord = ({ found, ...file }: Received): RecordFile => ({
+  ...file,
+  found: found === null ? undefined : isUnread(found) ? found : checkNotImported(found),
+});
+export const loadRecord = async (target: Target) =>
+  receivedRecord(await ofModel<Received>(target, "GET", "not-imported", true));
+/** すぐに書き換える。forget は、モデルにないテーブルのものだけを消す */
+export const putRecord = async (
+  target: Target,
+  baseRevision: string | null,
+  change: { id: string; handled: boolean } | { forget: string[] } | { set: RecordChange["set"] },
+) =>
+  receivedRecord(await ofModel<Received>(target, "PUT", "not-imported", true, { baseRevision, ...change }));

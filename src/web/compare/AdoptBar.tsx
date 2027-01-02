@@ -26,7 +26,12 @@ export function AdoptBar(props: {
   mine: Model;
   /** 読み直しているか、比べ直している。終わるまで、取り入れられない */
   waiting: boolean;
-  onAdopt(name: Message, done: Message, change: (model: Model) => Model): Text | undefined;
+  onAdopt(
+    name: Message,
+    done: Message,
+    change: (model: Model) => Model,
+    adopted: { plan: Plan; ids: ReadonlySet<string> },
+  ): Text | undefined;
   /** 足したものを図に置く部品 */
   place?: ((model: Model) => Model) | undefined;
   /** 取り入れた。tables は、改名したテーブルとビュー */
@@ -63,7 +68,7 @@ export function AdoptBar(props: {
       : report.theirs.kind === "database"
         ? [message("apply.fromDatabase", { count }), message("apply.databaseDone", { count })]
         : [message("apply.fromFile", { count }), message("apply.fileDone", { count })];
-    const refused = props.onAdopt(name, done, (m) => adopt(plan, m, ids, place).model);
+    const refused = props.onAdopt(name, done, (m) => adopt(plan, m, ids, place).model, { plan, ids });
     setProblem(refused);
     if (refused !== undefined) return;
     const tables = new Map(

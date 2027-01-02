@@ -80,6 +80,7 @@ const KeepRequest = z.strictObject({
   /** もとの内容と、その版。前に送ったものと同じなら、どちらも省く */
   base: z.unknown().optional(),
   baseRevision: Revision.optional(),
+  notImported: SaveChange.optional(),
 });
 const TakeRequest = z.strictObject({ as: Edit, version: z.string() });
 /** version は、利用者が見て捨てるとき。count は、画面が自分の控えを片付けるとき */
@@ -366,7 +367,15 @@ export function createApp(options: AppOptions): Hono {
       const { baseRevision: revision } = body;
       const base = revision === undefined ? undefined : { revision, model: validateModel(body.base) };
       if (base) await pause();
-      await unsaved.put(opened.id, edit, places.placeOf(opened.path), model, body.count, base);
+      await unsaved.put(
+        opened.id,
+        edit,
+        places.placeOf(opened.path),
+        model,
+        body.count,
+        base,
+        body.notImported,
+      );
       return c.json({});
     }),
   );

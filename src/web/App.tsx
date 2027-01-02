@@ -16,8 +16,10 @@ import {
 import type { Detail, NameMode } from "../core/geometry.ts";
 import { align, arrange, placeAdded, placeNew } from "../core/layout.ts";
 import { type Item, itemsOf, type Model, own, type Position, relationKey } from "../core/model.ts";
+import { isUnread, notImportedPathOf } from "../core/not-imported.ts";
 import type { Remaining } from "../core/outside.ts";
-import { type Message, message, type Text } from "../i18n/message.ts";
+import { type Message, message, sentences, type Text } from "../i18n/message.ts";
+import { loadRecord } from "./api.ts";
 import { CompareDialog } from "./compare/CompareDialog.tsx";
 import { ComparePanel } from "./compare/ComparePanel.tsx";
 import { ConflictDialog } from "./compare/ConflictDialog.tsx";
@@ -46,11 +48,12 @@ import { SettingsDialog } from "./panels/SettingsDialog.tsx";
 import { Sidebar } from "./panels/Sidebar.tsx";
 import { TableEditor } from "./panels/TableEditor.tsx";
 import { ViewEditor } from "./panels/ViewEditor.tsx";
+import { recordImport } from "./record-change.ts";
 import { NOTHING, type Selection } from "./selection.ts";
 import { useAnnounce, useOpenModels } from "./tabs.ts";
 import { LanguageSelect, useText } from "./text.tsx";
 import { hasRejected } from "./unsettled.ts";
-import { isTyping, useDocument } from "./useDocument.ts";
+import { isTyping, type Taken, useDocument } from "./useDocument.ts";
 import { useViewSettings } from "./viewSettings.ts";
 
 type Popup =
@@ -472,8 +475,13 @@ export function App({ id }: { id: string }) {
   const hidden = shown.views.length < model.views.length;
   const { unchecked } = document;
   /** 選んだ違いを、1 回の編集で取り入れるか戻し、変わったところを見せる。断られたら、理由を返す */
-  const onAdopt = (name: Message, done: Message, change: (model: Model) => Model): Text | undefined => {
-    const adopted = document.adopt(name, done, change);
+  const onAdopt = (
+    name: Message,
+    done: Message,
+    change: (model: Model) => Model,
+    taken?: Taken,
+  ): Text | undefined => {
+    const adopted = document.adopt(name, done, change, taken);
     if ("refused" in adopted) return adopted.refused;
     // 選んでいたテーブルが、消えたか改名されたかもしれない
     setSelection(NOTHING);
@@ -834,13 +842,14 @@ export function App({ id }: { id: string }) {
           model={popup.draft?.model ?? model}
           initial={popup.draft?.name ?? `${baseName(doc.fileName)}-2`}
           current={doc}
-          onSaved={(name) => {
+          onSaved={(name, isRecordLeft) => {
+            const saved = message(dirty && !popup.draft ? "app.savedAsUnsaved" : "app.savedAs", {
+              name: visible(name),
+              file: visible(doc.fileName),
+            });
             document.setNotice({
-              text: message(dirty && !popup.draft ? "app.savedAsUnsaved" : "app.savedAs", {
-                name: visible(name),
-                file: visible(doc.fileName),
-              }),
-              error: false,
+              text: isRecordLeft ? sentences(saved, message("app.recordLeft")) : saved,
+              error: isRecordLeft,
             });
           }}
           onClose={() => setPopup(undefined)}
@@ -891,8 +900,7 @@ export function App({ id }: { id: string }) {
       )}
       {popup?.type === "convert" && (
         <ConvertDialog
-          model={model}
-          fileName={doc.fileName}
+          doc={doc}
           onSaveAs={(draft, name) => saveAs({ model: draft, name })}
           onClose={() => setPopup(undefined)}
         />
@@ -900,11 +908,20 @@ export function App({ id }: { id: string }) {
       {popup?.type === "import" && (
         <ImportDialog
           model={model}
-          onImported={(imported) => {
+          onImported={(imported, found) => {
             setSelection(NOTHING);
             diagram.current?.showImported();
-            apply(() => placeAdded(imported));
+            apply(
+              () => placeAdded(imported.model),
+              undefined,
+              (step) => recordImport({ ...step, found }, imported.skipped),
+            );
           }}
+          loadRecord={async () => {
+            const { found } = await loadRecord(doc).catch(() => ({ found: undefined }));
+            return found && !isUnread(found) ? found : undefined;
+          }}
+          recordFile={notImportedPathOf(doc.fileName)}
           onCompare={(initial) => setPopup({ type: "compare", initial })}
           onClose={() => setPopup(undefined)}
         />
@@ -923,8 +940,7 @@ export function App({ id }: { id: string }) {
       )}
       {popup?.type === "ddl" && (
         <DdlDialog
-          model={model}
-          fileName={doc.fileName}
+          doc={doc}
           onPick={(issue) => {
             setPopup(undefined);
             if (issue.table !== undefined) open({ table: issue.table });

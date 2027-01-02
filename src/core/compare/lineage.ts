@@ -68,6 +68,20 @@ export function follow(model: Model, change: (model: Model) => Model): Model {
   return result;
 }
 
+/** 前に開いていたときの編集を、model の続きとして出す。renamed は、その間に改名したテーブルとビューの、前と今の名前 */
+export function followAs(model: Model, next: Model, renamed: readonly (readonly [string, string])[]): Model {
+  if (next === model) return next;
+  const before = numbersOf(model);
+  const gone = new Set(renamed.map(([from]) => from));
+  const moved = new Map([...before].filter(([name]) => !gone.has(name)));
+  for (const [from, to] of renamed) {
+    const entry = before.get(from);
+    if (entry) moved.set(to, entry);
+  }
+  entriesOf.set(next, number(next, moved));
+  return next;
+}
+
 /** 番号は違っても、同じものとみなすもの。新しい番号から、前の番号を引く。カラムの番号も入る */
 export type Same = ReadonlyMap<number, number>;
 

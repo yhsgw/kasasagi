@@ -1,7 +1,9 @@
 import { useState } from "react";
+import { visible } from "../../core/compare/safe-text.ts";
 import { dialectOf } from "../../core/dialects/index.ts";
 import { detailText, NOTE_NAMES, targetText } from "../../core/dialects/note-text.ts";
 import type { Model } from "../../core/model.ts";
+import { itemsFrom, type NotImported } from "../../core/not-imported.ts";
 import { message, type Text } from "../../i18n/message.ts";
 import { type Imported, importFiles, importModel } from "../api.ts";
 import { useIsOpen } from "../seen.ts";
@@ -15,7 +17,11 @@ type Run = (load: () => Promise<Imported>) => Promise<void>;
 export function ImportDialog(props: {
   model: Model;
   /** 取り込んだモデルで、今の図を置き換える */
-  onImported(model: Model): void;
+  onImported(found: Imported, record: NotImported | undefined): void;
+  /** 取り込めなかった定義の、今の記録。読めなければ undefined */
+  loadRecord(): Promise<NotImported | undefined>;
+  /** 保存したときに、その記録を書くファイル */
+  recordFile: string;
   /** 置き換えずに、比べて取り入れる */
   onCompare(kind: "database" | "file"): void;
   onClose(): void;
@@ -32,17 +38,22 @@ export function ImportDialog(props: {
 
   if (result)
     return (
-      <ImportResult {...result} rewrites={dialectOf(props.model).views.rewrites} onClose={props.onClose} />
+      <ImportResult
+        {...result}
+        rewrites={dialectOf(props.model).views.rewrites}
+        recordFile={props.recordFile}
+        onClose={props.onClose}
+      />
     );
 
   const run: Run = async (load) => {
     setBusy(true);
     setError(undefined);
     try {
-      const { model, skipped } = await load();
+      const [found, record] = await Promise.all([load(), props.loadRecord()]);
       if (!isOpen()) return;
-      props.onImported(model);
-      setResult({ model, skipped });
+      props.onImported(found, record);
+      setResult(found);
     } catch (e) {
       setError(reasonOf(e));
     } finally {
@@ -125,7 +136,9 @@ export function ImportDialog(props: {
   );
 }
 
-function ImportResult(props: Imported & { rewrites: boolean | undefined; onClose(): void }) {
+function ImportResult(
+  props: Imported & { rewrites: boolean | undefined; recordFile: string; onClose(): void },
+) {
   const t = useText();
   const { tables, relations, views } = props.model;
   const counts = [
@@ -144,6 +157,9 @@ function ImportResult(props: Imported & { rewrites: boolean | undefined; onClose
         <section aria-label={t("import.skipped")}>
           <h3>{t("import.skippedCount", { count: props.skipped.length })}</h3>
           <p className="hint">{t("import.skippedHint")}</p>
+          {itemsFrom(props.model, props.skipped).length > 0 && (
+            <p>{t("import.recorded", { file: visible(props.recordFile) })}</p>
+          )}
           <div className="skipped">
             {groups.map(([code, items]) => (
               <details key={code} open={items.length <= 20}>

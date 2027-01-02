@@ -194,7 +194,9 @@ export function itemsFrom(model: Model, skipped: readonly Skipped[]): NotImporte
   );
 }
 
-const contentOf = ({ code, name, details }: NotImportedItem): string => JSON.stringify([code, name, details]);
+/** 同じ定義かを見分ける中身。持ち主の改名と、印には関わらない */
+export const contentOf = ({ code, name, details }: NotImportedItem): string =>
+  JSON.stringify([code, name, details]);
 /** 中身の同じものに、前の印とメモを残す。前の記録は、先に書いたものほど優先する */
 export function withMarks(
   items: readonly NotImportedItem[],

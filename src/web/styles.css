@@ -1521,3 +1521,32 @@ label.choices {
   margin: 4px 0 10px;
   overflow-wrap: anywhere;
 }
+.not-included,
+.record-fit {
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+}
+.not-included > ul {
+  display: grid;
+  gap: 4px;
+  max-height: 24vh;
+  margin: 6px 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+.not-included li {
+  display: flex;
+  gap: 8px;
+  align-items: start;
+  justify-content: space-between;
+}
+.not-included li > span {
+  min-width: 0;
+}
+.not-included li > button {
+  flex: none;
+}
+.record-fit > p {
+  margin: 0 0 6px;
+}

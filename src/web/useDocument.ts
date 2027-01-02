@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { type Change, describeChange, describeImpact, lostByRemoval } from "../core/changes.ts";
-import { follow, startLineage } from "../core/compare/lineage.ts";
+import { follow, followAs, startLineage } from "../core/compare/lineage.ts";
 import { visible } from "../core/compare/safe-text.ts";
 import { chooseDatabase, EditError } from "../core/edit.ts";
 import { type History, record, redo, startHistory, undo } from "../core/history.ts";
@@ -24,6 +24,7 @@ import {
 } from "./api.ts";
 import { discardDrafts, draftsNow, hasTypedSince } from "./drafts.ts";
 import { keepingFocus } from "./hands.ts";
+import { changeFor, keepRecord, restoreRecord, type Step } from "./record-change.ts";
 import { hasChanged, type Seen, seenIn } from "./seen.ts";
 import { nameTab, urlOf } from "./tabs.ts";
 import { reasonOf } from "./text.tsx";
@@ -67,9 +68,11 @@ export interface Notice {
 }
 
 /** 編集を適用する。断られたら理由を通知し、false を返す。group が同じ編集が続くと、1 回で戻せる */
-export type Apply = (change: (model: Model) => Model, group?: string) => boolean;
+export type Apply = (change: (model: Model) => Model, group?: string, taken?: Taken) => boolean;
 /** 編集を適用する。断られたら理由を返す。理由を入力欄のそばに出すときに使う */
-export type Attempt = (change: (model: Model) => Model, group?: string) => Text | undefined;
+export type Attempt = (change: (model: Model) => Model, group?: string, taken?: Taken) => Text | undefined;
+/** 取り込みか取り入れの分を、取り込めなかった定義の記録に当てるために覚える。図に出す前に呼ぶ */
+export type Taken = (step: Omit<Step, "found">) => void;
 /** 削除を適用する。ほかのものも一緒に消えたら、done に続けて知らせる */
 export type Remove = (done: Message, change: (model: Model) => Model) => void;
 
@@ -116,6 +119,7 @@ function reduce(doc: Doc | undefined, action: Action): Doc | undefined {
   switch (action.type) {
     case "edit": {
       if (action.model === doc.history.present) return doc;
+      keepRecord(doc.history.present, action.model);
       const unchecked = uncheckedIn(doc)?.left;
       if (unchecked) uncheckedOf.set(action.model, { checks: doc.checks, unchecked });
       return {
@@ -187,19 +191,19 @@ const saveOver = (
   model: Model,
   base: string | null,
   progress: Progress,
-): Promise<string | undefined> =>
-  saveModel(target, model, base, progress).then(
-    ({ revision }) => revision,
-    (e) => {
-      if (e instanceof ApiError && e.status === 409) return undefined;
-      throw e;
-    },
-  );
+): Promise<Awaited<ReturnType<typeof saveModel>> | undefined> =>
+  saveModel(target, model, base, progress, changeFor(target.saved, model)).catch((e) => {
+    if (e instanceof ApiError && e.status === 409) return undefined;
+    throw e;
+  });
 
+type Readable = Exclude<KeptEdits, { problem: unknown }>;
 /** 残っていた編集を、保存していない編集として出す。もとの版も引き継ぐので、ほかの変更は、保存するときに見分けられる */
-function docFrom(doc: Doc, kept: { base: { revision: string | null; model: Model }; model: Model }): Doc {
+function docFrom(doc: Doc, kept: Readable): Doc {
   const saved = startLineage(placeAdded(kept.base.model));
-  const present = follow(saved, () => reuse(saved, placeAdded(kept.model)));
+  const { renamed = [], set } = kept.notImported ?? {};
+  const present = followAs(saved, reuse(saved, placeAdded(kept.model)), renamed);
+  restoreRecord(saved, present, set);
   const { revision } = kept.base;
   const restored = {
     ...doc,
@@ -357,7 +361,7 @@ export function useDocument(id: string) {
 
   /** 残っていた編集を図に出す。ファイルは変わらない。戻せなければ、何も変えずに投げる */
   const restore = useCallback(
-    async (edit: string, kept: Exclude<KeptEdits, { problem: unknown }>) => {
+    async (edit: string, kept: Readable) => {
       const doc = latest.current;
       if (!doc) return;
       const restored = docFrom(doc, kept);
@@ -410,11 +414,12 @@ export function useDocument(id: string) {
   );
 
   const attempt: Attempt = useCallback(
-    (change, group) => {
+    (change, group, taken) => {
       const present = latest.current?.history.present;
       if (!present) return message("file.notOpen");
       try {
         const next = follow(present, change);
+        if (next !== present) taken?.({ saved: (latest.current as Doc).saved, present, next });
         dispatch({ type: "edit", model: next, group });
         const impact = describeImpact(present, next);
         if (impact !== undefined) setNotice({ text: impact, error: false, undoable: true });
@@ -433,12 +438,18 @@ export function useDocument(id: string) {
    * name は、元に戻したときに出す、したことの名前。done は、終わったという知らせ
    */
   const adopt = useCallback(
-    (name: Message, done: Message, change: (model: Model) => Model): Change | { refused: Text } => {
+    (
+      name: Message,
+      done: Message,
+      change: (model: Model) => Model,
+      taken?: Taken,
+    ): Change | { refused: Text } => {
       const present = latest.current?.history.present;
       if (!present) return { refused: message("file.notOpen") };
       try {
         const next = follow(present, change);
         names.set(next, name);
+        if (next !== present) taken?.({ saved: (latest.current as Doc).saved, present, next });
         dispatch({ type: "edit", model: next });
         setNotice({ text: done, error: false, undoable: true });
         return describeChange(present, next, false);
@@ -451,8 +462,8 @@ export function useDocument(id: string) {
   );
 
   const apply: Apply = useCallback(
-    (change, group) => {
-      const problem = attempt(change, group);
+    (change, group, taken) => {
+      const problem = attempt(change, group, taken);
       if (problem !== undefined) setNotice({ text: problem, error: true });
       return problem === undefined;
     },
@@ -531,6 +542,8 @@ export function useDocument(id: string) {
         // 改名しても同じものだと分かるように付けた番号を、同じ名前のものに引き継ぐ
         const saved = next.saved === doc.saved ? doc.saved : follow(before, () => next.saved);
         const present = next.present === before ? before : follow(saved, () => next.present);
+        keepRecord(doc.saved, saved);
+        keepRecord(before, present);
         if (present !== before) {
           names.set(present, message("outside.name"));
           brought.set(present, saved);
@@ -583,16 +596,17 @@ export function useDocument(id: string) {
           now.revision === current.revision &&
           changesNothing(now, file);
         const second = isHarmless ? await saveOver(current, model, file.revision, progress) : undefined;
-        const revision = first ?? second;
-        if (revision === undefined) {
+        const written = first ?? second;
+        if (!written) {
           const latestFile = isHarmless ? await openModel(current).catch(() => undefined) : file;
           // 保存するものがなく、やり直せる編集を守っているだけなら、どちらを残すかは尋ねない
           if (!latestFile || !tellUndone(latestFile)) setConflict(true);
           return "changed";
         }
-        dispatch({ type: "saved", model, revision });
+        dispatch({ type: "saved", model, revision: written.revision });
         setConflict(false);
-        setNotice({ text: message("file.saved"), error: false });
+        if (written.recordUnread) setNotice({ text: message("file.savedNoRecord"), error: true });
+        else setNotice({ text: message("file.saved"), error: false });
         return "saved";
       } catch (e) {
         setNotice({ text: message("file.saveFailed", { reason: explain(e) }), error: true });
