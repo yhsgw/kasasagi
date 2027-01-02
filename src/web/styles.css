@@ -162,6 +162,9 @@ button.danger {
   min-width: 0;
   min-height: 0;
 }
+.start > .picker {
+  margin-top: 16px;
+}
 .start > .language {
   display: flex;
   gap: 8px;

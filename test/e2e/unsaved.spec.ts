@@ -651,3 +651,68 @@ test("一覧から捨てても、キーボードの操作を続けられる", as
       .toBe(true);
   }
 });
+
+test("このブラウザの編集だと分かるときは、ほかで編集中かもしれないとは書かない", async ({
+  page,
+  workspace,
+  context,
+}) => {
+  page.on("dialog", (d) => d.accept());
+  const maybe = "ほかのブラウザで編集中かもしれません。";
+  await workspace.open(exampleText);
+  await relabelIn(page, "受注");
+  await expectKept(workspace, "受注");
+  // 読み直しただけ
+  await page.reload();
+  await expect(asking(page)).toContainText("残っている編集 受注");
+  await expect(asking(page)).not.toContainText(maybe);
+  // 戻して編集を続けたあとで、画面が落ちたとき
+  await button(asking(page), "編集を戻す").click();
+  await relabelIn(page, "発注");
+  await expectKept(workspace, "発注");
+  await crash(page);
+  const next = await context.newPage();
+  await next.goto(url(workspace));
+  await expect(asking(next)).toContainText("残っている編集 発注");
+  await expect(asking(next)).not.toContainText(maybe);
+  // 覚えるのは編集の番号だけ
+  const kept = await next.evaluate(() => ({ ...localStorage }));
+  expect(Object.keys(kept)).toEqual(["kasasagi.edits"]);
+  expect(JSON.parse(kept["kasasagi.edits"] as string)).toEqual([
+    expect.stringMatching(/^[0-9a-f-]{36}$/),
+    expect.stringMatching(/^[0-9a-f-]{36}$/),
+  ]);
+});
+
+test("覚えられないブラウザでは、編集中かもしれないことを伝える", async ({ page, workspace }) => {
+  page.on("dialog", (d) => d.accept());
+  await page.addInitScript(() => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (this === localStorage) throw new DOMException("full", "QuotaExceededError");
+      set.call(this, key, value);
+    };
+  });
+  await workspace.open(exampleText);
+  await relabelIn(page, "受注");
+  await expectKept(workspace, "受注");
+  await page.reload();
+  await expect(asking(page)).toContainText("ほかのブラウザで編集中かもしれません。");
+  await button(asking(page), "編集を戻す").click();
+  await expect(table(page, "orders")).toContainText("受注");
+});
+
+test("起動したときの画面で、見出しの間が詰まらない", async ({ page, workspace }) => {
+  page.on("dialog", (d) => d.accept());
+  await workspace.open(exampleText);
+  await relabelIn(page, "受注");
+  await expectKept(workspace, "受注");
+  await page.goto(new URL("/?open", url(workspace)).href);
+  const box = async (at: Locator) =>
+    (await at.boundingBox()) as NonNullable<Awaited<ReturnType<Locator["boundingBox"]>>>;
+  const title = await box(page.getByRole("heading", { name: "モデルを開く" }));
+  const unsaved = await box(page.getByRole("region", { name: "保存していない編集" }));
+  const recent = await box(page.getByRole("region", { name: "最近使ったファイル" }));
+  const between = recent.y - (unsaved.y + unsaved.height);
+  expect(unsaved.y - (title.y + title.height)).toBeGreaterThanOrEqual(between);
+});

@@ -42,6 +42,33 @@ async function isLeft({ edit }: Leftover, wait: number): Promise<boolean> {
   }
 }
 
+/** このブラウザで使った編集の番号。新しい順 */
+const OURS = "kasasagi.edits";
+const MAX_OURS = 50;
+function ours(): string[] {
+  try {
+    const found: unknown = JSON.parse(localStorage.getItem(OURS) ?? "[]");
+    return Array.isArray(found) ? found.filter((e) => typeof e === "string") : [];
+  } catch {
+    return [];
+  }
+}
+/** ほかのタブと同時に書いて消えても、次に送るときにまた入れる */
+function remember(edit: string): void {
+  const before = ours();
+  if (before.includes(edit)) return;
+  try {
+    localStorage.setItem(OURS, JSON.stringify([edit, ...before].slice(0, MAX_OURS)));
+  } catch {
+    // 覚えられなければ、ほかのブラウザのものかもしれないと伝える
+  }
+}
+/** このブラウザの編集で、ロックも外れているなら、もう編集していない */
+function settle<T extends Leftover>(left: readonly T[]): T[] {
+  const known = navigator.locks ? ours() : [];
+  return left.map((e) => (known.includes(e.edit) ? { ...e, recent: false } : e));
+}
+
 export interface Found {
   enabled: boolean;
   /** 尋ねてよいもの。新しい順 */
@@ -60,13 +87,13 @@ export async function findLeftAnywhere(): Promise<LeftoverOf[]> {
 export async function findLeft(target: Target): Promise<Found> {
   const { enabled, edits } = await listUnsaved(target);
   const free = await Promise.all(edits.map((e) => isLeft(e, 0)));
-  return { enabled, left: edits.filter((_, i) => free[i]), held: edits.filter((_, i) => !free[i]) };
+  return { enabled, left: settle(edits.filter((_, i) => free[i])), held: edits.filter((_, i) => !free[i]) };
 }
 
 /** 閉じるところだったタブの編集だけを、待って返す */
 export async function waitLeft(held: readonly Leftover[]): Promise<Leftover[]> {
   const free = await Promise.all(held.map((e) => isLeft(e, CLOSING)));
-  return held.filter((_, i) => free[i]);
+  return settle(held.filter((_, i) => free[i]));
 }
 
 /** 残せない理由。決まった種類だけを伝える */
@@ -181,6 +208,7 @@ export class Keeper {
     const target = { id: doc.id, place: doc.place };
     const base = { revision, model: saved };
     this.kept = target;
+    remember(this.edit);
     try {
       await keepUnsaved(target, this.edit, content, isBaseKept ? undefined : base, isHidden).catch((e) => {
         // サーバーが起動し直されて、もとを忘れている
@@ -208,6 +236,7 @@ export class Keeper {
     // 今の番号を付けると、替わったのに答えだけが届かなかったときに、次の編集がそれを上書きする
     const as = this.taking.get(edit) ?? crypto.randomUUID();
     this.taking.set(edit, as);
+    remember(as);
     const release = await hold(as);
     try {
       await takeUnsaved(target, edit, as, version);
