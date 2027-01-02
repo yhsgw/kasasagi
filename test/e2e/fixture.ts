@@ -233,6 +233,30 @@ export async function holdLater(workspace: Workspace, method: string, url: RegEx
   };
 }
 
+/** 画面が落ち終わるのを待つ、いちばん長い時間(ミリ秒)。遅い機械では、プロセスが消えるまでに 5 秒を超えることがある */
+const CRASHING = 20_000;
+/** 画面を動かしているプロセスを落とし、消えるまで待つ。beforeunload も、閉じるときの処理も動かない */
+export async function crash(page: Page): Promise<void> {
+  // 落ちるのを待つ分だけ、テストの時間を延ばす。ほかの操作に使える時間は変えない
+  const info = test.info();
+  info.setTimeout(info.timeout + CRASHING);
+  const session = await page.context().newCDPSession(page);
+  const crashed = page.waitForEvent("crash", { timeout: CRASHING });
+  let answer = "返っていない(落とす命令は、断られていない)";
+  // 落ちると、答えは返らない
+  session.send("Page.crash").then(
+    () => {
+      answer = "落ちずに、命令だけが終わった";
+    },
+    (e) => {
+      answer = `断られた: ${e.message}`;
+    },
+  );
+  await crashed.catch((cause) => {
+    throw new Error(`画面が落ちない。落とす命令の答え: ${answer}`, { cause });
+  });
+}
+
 /** エラーの出た要求の場所。# や ? のあとには token や合言葉が入ることがあるので、パスだけにする */
 function placeOf(url: string): string {
   return URL.canParse(url) ? ` (${new URL(url).pathname})` : "";

@@ -4,7 +4,7 @@ import { readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { recentIn } from "../program.ts";
-import { expect, interceptLater, test, type Workspace } from "./fixture.ts";
+import { crash, expect, interceptLater, test, type Workspace } from "./fixture.ts";
 
 const SQL = `CREATE TABLE a (id INTEGER PRIMARY KEY, n INTEGER CHECK (n > 0));
 CREATE TABLE b (id INTEGER PRIMARY KEY, m INTEGER CHECK (m < 9));`;
@@ -397,16 +397,13 @@ test("保存の直後に記録を作っても、そのあと取り入れられ�
 });
 
 /** 控えに残るのを待ってから画面を落とし、開き直す */
-async function crash(page: Page, w: Workspace, isKept: (change: Kept) => void): Promise<Page> {
+async function crashKept(page: Page, w: Workspace, isKept: (change: Kept) => void): Promise<Page> {
   const kept = join(dirname(recentIn(join(dirname(w.path), "../state")).path), "unsaved");
   await expect(async () => {
     const [name] = await readdir(kept);
     isKept(JSON.parse(await readFile(join(kept, name as string), "utf8")).notImported);
   }).toPass();
-  const session = await page.context().newCDPSession(page);
-  const crashed = page.waitForEvent("crash");
-  session.send("Page.crash").catch(() => undefined);
-  await crashed;
+  await crash(page);
   const next = await page.context().newPage();
   await next.goto(w.output.match(/http:\S+/)?.[0] as string);
   return next;
@@ -420,7 +417,7 @@ test("取り込めなかった定義だけが変わった取り込みも、画�
   await start(page, workspace);
   await importSql(page, workspace, SQL.replace("n > 0", "n > 7"));
   await close(page);
-  const next = await crash(page, workspace, (c) => expect(c?.set?.items).toHaveLength(2));
+  const next = await crashKept(page, workspace, (c) => expect(c?.set?.items).toHaveLength(2));
   await expect(next.getByRole("dialog")).toContainText("取り込めなかったものの一覧も変わっています");
   await button(next, "編集を戻す").click();
   await expect(next.getByRole("dialog")).toBeHidden();
@@ -439,7 +436,7 @@ test("取り込んだまま画面が落ちても、戻して保存すれば、�
   await importSql(page, workspace, SQL.replace("n > 0", "n > 7"));
   await close(page);
   await rename(page, "b", "c");
-  const next = await crash(page, workspace, (c) => expect(c?.renamed).toEqual([["b", "c"]]));
+  const next = await crashKept(page, workspace, (c) => expect(c?.renamed).toEqual([["b", "c"]]));
   await button(next, "編集を戻す").click();
   await expect(next.getByRole("dialog")).toBeHidden();
   await button(next, "保存").click();
