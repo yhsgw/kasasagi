@@ -375,6 +375,9 @@ export const en: Texts = {
     "These definitions were in the database you imported, but the diagram can't show them. Add them yourself if you need them. The list is also at the top of the DDL.",
   "ddl.missingCount": "Not included in this DDL ({count})",
   "ddl.missing": "Not included in this DDL",
+  "ddl.uncheckedCount": "Not checked ({count})",
+  "ddl.uncheckedHint":
+    "The database you imported may or may not have these. If it does, DDL generated from this diagram doesn't include them.",
   "ddl.noIssues": "No design errors were found.",
   "ddl.issues": "Design issues",
   "ddl.issuesCount": "Design issues (errors: {errors}, warnings: {warnings})",
@@ -1569,7 +1572,7 @@ export const en: Texts = {
     "The database user doesn't have the privileges to see these, so there may or may not be some",
   "skipped.oldExport":
     "This file was exported with an earlier query, so there may or may not be some. Export again with the current query to check",
-  "skipped.queryFailed": "The database refused the query, so there may or may not be some",
+  "skipped.queryFailed": "The database refused the query or took too long, so there may or may not be some",
   // 取り込みの失敗。接続先と認証情報は入れない
   "source.failed": "Import failed: {reason}",
   "source.authority": "Can't read the CA certificate file. Check the {variable} environment variable",
@@ -2012,6 +2015,10 @@ export const en: Texts = {
   "cli.ddlMissing": {
     one: "{count} definition is not included in the DDL. It is listed at the top of it",
     other: "{count} definitions are not included in the DDL. They are listed at the top of it",
+  },
+  "cli.unchecked": {
+    one: "{count} thing wasn't checked. The database may or may not have it",
+    other: "{count} things weren't checked. The database may or may not have them",
   },
   "cli.missingUnread": "Can't open {file}, so kasasagi can't tell which definitions are missing: {reason}",
   "cli.importRecorded": "This list was written to {file}",

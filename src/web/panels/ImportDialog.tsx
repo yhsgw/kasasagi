@@ -3,7 +3,7 @@ import { visible } from "../../core/compare/safe-text.ts";
 import { dialectOf } from "../../core/dialects/index.ts";
 import { detailText, NOTE_NAMES, targetText } from "../../core/dialects/note-text.ts";
 import type { Model } from "../../core/model.ts";
-import { itemsFrom, type NotImported, type Unread } from "../../core/not-imported.ts";
+import { itemsFrom, type NotImported, splitUnchecked, type Unread } from "../../core/not-imported.ts";
 import { message, type Text } from "../../i18n/message.ts";
 import { type Imported, importFiles, importModel } from "../api.ts";
 import { useIsOpen } from "../seen.ts";
@@ -146,17 +146,22 @@ function ImportResult(
     message("import.relationships", { count: relations.length }),
     ...(views.length > 0 ? [message("import.views", { count: views.length })] : []),
   ];
-  const groups = [...Map.groupBy(props.skipped, (s) => s.code)];
+  const { missing, unchecked } = splitUnchecked(props.skipped);
+  const groups = [...Map.groupBy(missing, (s) => s.code)];
   return (
     <Dialog title={t("import.result")} onClose={props.onClose} wide>
       <p>{t("import.done", { counts })}</p>
       {props.rewrites && views.length > 0 && <p className="hint">{t("import.rewritten")}</p>}
-      {groups.length === 0 ? (
+      {props.skipped.length === 0 ? (
         <p className="hint">{t("import.nothingSkipped")}</p>
       ) : (
         <section aria-label={t("import.skipped")}>
-          <h3>{t("import.skippedCount", { count: props.skipped.length })}</h3>
-          <p className="hint">{t("import.skippedHint")}</p>
+          {missing.length > 0 && (
+            <>
+              <h3>{t("import.skippedCount", { count: missing.length })}</h3>
+              <p className="hint">{t("import.skippedHint")}</p>
+            </>
+          )}
           {itemsFrom(props.model, props.skipped).length > 0 && (
             <p>{t("import.recorded", { file: visible(props.recordFile) })}</p>
           )}
@@ -173,6 +178,19 @@ function ImportResult(
                 </ul>
               </details>
             ))}
+            {unchecked.length > 0 && (
+              <>
+                <h3>{t("ddl.uncheckedCount", { count: unchecked.length })}</h3>
+                <p className="hint">{t("ddl.uncheckedHint")}</p>
+                <ul>
+                  {unchecked.map((s, i) => (
+                    <li key={i}>
+                      <code>{t.say(targetText(s))}</code> {t.say(detailText(s.detail))}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
           </div>
         </section>
       )}

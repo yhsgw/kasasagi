@@ -351,3 +351,18 @@ describe("DDL の先頭の一覧", () => {
     }
   });
 });
+
+test("調べていないものは、取り込めなかったものの件数に入れず、あるとは書かない", () => {
+  const unchecked = (name: string): NotImportedItem => ({
+    ...{ id: `note:notChecked:${name}`, code: "notChecked", name, details: [{ code: "noPrivilege" }] },
+  });
+  const only = noticeLines(record(unchecked("trigger"), unchecked("event")), model);
+  expect(only).toEqual([
+    "NOT CHECKED: kasasagi couldn't check whether the original database has the following. If it does, they aren't in this DDL.",
+    "  Trigger: The database user doesn't have the privileges to see these, so there may or may not be some",
+    "  Event: The database user doesn't have the privileges to see these, so there may or may not be some",
+  ]);
+  const mixed = noticeLines(record(check, unchecked("trigger")), model);
+  expect(mixed[0]).toContain("NOT INCLUDED: 1 definition that");
+  expect(mixed[2]).toContain("NOT CHECKED:");
+});

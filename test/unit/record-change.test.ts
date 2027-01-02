@@ -169,6 +169,28 @@ describe("見えていないものがあるかもしれない取り込み", () =
     ]);
     expect(fitTo(file, modelOf("a"), other, new Map())).toMatchObject({ gone: 1 });
   });
+  test("調べていないことは、記録を作ったあとに足されたテーブルの分だけを足し、前からのものは残す", () => {
+    const unchecked = (table?: string): Skipped => ({
+      ...{ code: "notChecked", detail: { code: "noPrivilege" }, table },
+      name: table === undefined ? "trigger" : `${table}.WITHOUT OVERLAPS`,
+    });
+    const period = (table: string): Skipped => ({
+      ...{ code: "period", name: `${table}.p`, detail: "PERIOD FOR p (s, e)", table },
+    });
+    const both = modelOf("a", "b");
+    const seen = [unchecked(), unchecked("a"), unchecked("b"), period("a"), period("b")];
+    const fit = (file: NotImported | undefined, owners?: ReadonlySet<string>) => {
+      const { set, added, gone } = fitTo(file, both, otherOf(both, seen), new Map(), owners);
+      return { added, gone, unchecked: set.items.filter((i) => i.code === "notChecked").map((i) => i.name) };
+    };
+    const [a, b] = ["a.WITHOUT OVERLAPS", "b.WITHOUT OVERLAPS"];
+    // a は前に調べてあり、b はあとから足された
+    expect(fit(recordOf(both, period("a")))).toEqual({ added: 2, gone: 0, unchecked: [b] });
+    expect(fit(recordOf(both, period("a")), new Set(["b"]))).toEqual({ added: 2, gone: 0, unchecked: [b] });
+    expect(fit(undefined).unchecked.sort()).toEqual([a, b, "trigger"]);
+    // 調べていないと書いてある記録を、同じ利用者で合わせても、なくなったことにはしない
+    expect(fit(recordOf(both, ...seen))).toMatchObject({ added: 0, gone: 0 });
+  });
   test("SQLite のファイルに、反映していない変更があるかもしれなければ残す", () => {
     const wal: Skipped = { code: "wal", name: "", detail: { code: "unappliedChanges" } };
     const s = new Session(modelOf("a"), recordOf(modelOf("a"), A));

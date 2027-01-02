@@ -114,8 +114,8 @@ export interface Need {
   everywhere?: readonly string[];
   /** 足りないときに、調べていないことを知らせる名前。種類か、SQL の書き方 */
   told?: string;
-  /** 知らせるのは、これに当たるときだけ */
-  toldIf?: (found: Definition) => boolean;
+  /** テーブルに付くものなら、調べていないテーブル */
+  toldIn?: (found: Definition) => string[];
 }
 const NEEDS: readonly Need[] = [
   { codes: ["trigger"], privileges: ["TRIGGER"], told: "trigger" },
@@ -274,9 +274,12 @@ export function modelFromDefinition(
   const missing = isPartial
     ? []
     : [...NEEDS, ...source.needs].filter((n) => !isGranted(definition, n.privileges, n.everywhere));
-  for (const { told, toldIf } of missing)
-    if (told !== undefined && (toldIf?.(definition) ?? true))
-      skip("notChecked", told, { code: "noPrivilege" });
+  for (const { told, toldIn } of missing) {
+    if (told === undefined) continue;
+    if (!toldIn) skip("notChecked", told, { code: "noPrivilege" });
+    for (const table of toldIn?.(definition) ?? [])
+      skip("notChecked", `${table}.${told}`, { code: "noPrivilege" }, table);
+  }
   skipped.sort(compareNotes);
   if (isPartial) return { model, skipped, partial: true };
   const unsure = [...missing.flatMap((n) => n.codes), ...unasked];

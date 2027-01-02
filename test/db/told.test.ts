@@ -136,11 +136,12 @@ const CASES: [title: string, sql: string, expected: unknown[][], from?: number][
     ],
   ],
   [
-    "キャスト。ほかのスキーマのものは、知らせない",
+    "キャスト。ほかのスキーマだけのものは、知らせない",
     `create type pair as (x int); create function g(pair) returns int language sql as 'select 1';
      create cast (pair as int) with function g(pair);
      create schema o; create type o.pair as (x int); create function o.g(o.pair) returns int language sql as 'select 1';
      create cast (o.pair as int) with function o.g(o.pair);
+     create function h(pair) returns o.pair language sql as 'select row(1)::o.pair'; create cast (pair as o.pair) with function h(pair);
      create cast (int as boolean) with inout`.replace(
       "create cast (int as boolean) with inout",
       "create cast (point as int) with inout",
@@ -148,6 +149,7 @@ const CASES: [title: string, sql: string, expected: unknown[][], from?: number][
     [
       ["cast", "point AS integer", "", undefined],
       ["cast", "public.pair AS integer", "", undefined],
+      ["cast", "public.pair AS o.pair", "", undefined],
     ],
   ],
   [
@@ -316,5 +318,18 @@ describe.each(HOSTS)("%s", (host) => {
         await db.query("drop subscription sub");
       }
     });
+  });
+});
+
+test("知らせるだけの定義を読むのに時間がかかりすぎても、取り込みは続ける", { timeout: 40_000 }, async () => {
+  const host = HOSTS[0] as string;
+  await withDatabase(host, async (db, database) => {
+    await db.query(`${BASE}; create extension hstore`);
+    await db.query("begin; lock table pg_publication in access exclusive mode");
+    const found = await look(host, database);
+    await db.query("rollback");
+    expect(found.unsure).toEqual(["publication"]);
+    expect(told(found).map(([code]) => code)).toEqual(["extension"]);
+    expect(found.model).toEqual((await look(host, database)).model);
   });
 });

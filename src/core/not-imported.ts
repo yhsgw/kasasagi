@@ -300,6 +300,13 @@ export function summarize({ notImported }: NotImported, model: Model): Summary {
     elsewhere: open.filter((i) => !isHere(i)),
   };
 }
+/** 調べていないもの。あるかどうか分からないので、取り込めなかったものとは分けて数える */
+export function splitUnchecked<T extends { code: string }>(
+  items: readonly T[],
+): { missing: T[]; unchecked: T[] } {
+  const isUnchecked = (i: T) => i.code === "notChecked";
+  return { missing: items.filter((i) => !isUnchecked(i)), unchecked: items.filter(isUnchecked) };
+}
 export const ownersOf = (items: readonly NotImportedItem[]): string[] =>
   [...new Set(items.flatMap((i) => i.table ?? []))].sort(compare);
 
@@ -332,7 +339,8 @@ export function noticeLines(found: NotImported | Unread | undefined, model: Mode
     return [
       "NOT CHECKED: kasasagi couldn't read its record of the definitions that it couldn't import, so this DDL may be missing some.",
     ];
-  const { open, handled, elsewhere } = summarize(found, model);
+  const { open: all, handled, elsewhere } = summarize(found, model);
+  const { missing: open, unchecked } = splitUnchecked(all);
   const { say } = translator("en");
   const lines: string[] = [];
   if (open.length > 0) {
@@ -355,6 +363,13 @@ export function noticeLines(found: NotImported | Unread | undefined, model: Mode
       const body = details.length === 0 ? "" : `: ${details.join("; ")}`;
       lines.push(`  ${say(noteText({ ...item, review: true }).kind)} ${say(name)}${was}${body}`);
     }
+  }
+  if (unchecked.length > 0) {
+    lines.push(
+      "NOT CHECKED: kasasagi couldn't check whether the original database has the following. If it does, they aren't in this DDL.",
+    );
+    for (const item of unchecked)
+      lines.push(`  ${say(placeOf(item, found.database).name)}: ${describeItem(item).map(say).join("; ")}`);
   }
   if (elsewhere.length > 0)
     lines.push(

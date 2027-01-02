@@ -42,17 +42,17 @@ const TABLES_FROM = "TABLES WHERE TABLE_SCHEMA = DATABASE()";
  * 接続した利用者の分は、読むために付けたものなので数えない
  */
 const GRANTED = (from: string) =>
-  `SELECT TABLE_NAME FROM information_schema.${from} WHERE TABLE_SCHEMA = DATABASE() AND NOT ${OWN}`;
+  `SELECT TABLE_NAME AS name FROM information_schema.${from} WHERE TABLE_SCHEMA = DATABASE() AND NOT ${OWN}`;
 /** 知らせるだけの定義。断られたときは、これを除いた問い合わせで読む */
 export const TOLD_SECTIONS = {
   tables: list({ ...TABLES, collation: "TABLE_COLLATION" }, TABLES_FROM),
   databaseCollation: `(SELECT DEFAULT_COLLATION_NAME
      FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = DATABASE())`,
   serverCollation: "@@GLOBAL.collation_server",
+  // IN で書くと、MariaDB はテーブルごとに権限の一覧を読み直し、権限の多い DB で終わらなくなる
   grantedTables: `(SELECT COUNT(*)
-     FROM information_schema.${TABLES_FROM}
-      AND TABLE_NAME IN (${GRANTED("TABLE_PRIVILEGES")}
-       UNION ${GRANTED("COLUMN_PRIVILEGES")}))`,
+     FROM (${GRANTED("TABLE_PRIVILEGES")} UNION ${GRANTED("COLUMN_PRIVILEGES")}) AS g
+     JOIN information_schema.TABLES t ON t.TABLE_SCHEMA = DATABASE() AND t.TABLE_NAME = g.name)`,
 };
 
 /** 項目の名前と、その値を作る式。並び順のまま出力する */

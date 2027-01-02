@@ -176,9 +176,12 @@ export const MARIADB_SOURCE: Source = {
         ...["INSERT", "UPDATE", "DELETE", "DELETE HISTORY", "CREATE", "DROP", "INDEX", "ALTER"],
         ...["REFERENCES", "CREATE VIEW", "SHOW VIEW", "TRIGGER"],
       ],
-      // 期間は見えるので、期間がなければ、あり得ないと分かる
+      // 期間とキーは見えるので、どちらかがなければ、あり得ないと分かる
       told: "WITHOUT OVERLAPS",
-      toldIf: (found) => found.periods.some((p) => !isSystemTime(p)),
+      toldIn: (found) =>
+        found.periods
+          .filter((p) => !isSystemTime(p) && found.indexes.some((i) => i.table === p.table && i.unique))
+          .map((p) => p.table),
     },
   ],
 };

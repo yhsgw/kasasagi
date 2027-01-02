@@ -159,6 +159,19 @@ describe("check", () => {
       notImported: { file: RECORD, open: 2, handled: 1 },
     });
   });
+  test("調べていないものは、取り込めなかった定義とは分けて数える", async () => {
+    const details = [{ code: "noPrivilege" as const }];
+    record(item("a"), item("trigger", { code: "notChecked", details }));
+    const text = await command("check", "--lang", "ja");
+    expect(text.out).toContain("取り込めなかった定義が 1 件あります");
+    expect(text.out).toContain("調べていないものが 1 件あります。DB にあるかどうか分かりません");
+    const json = await command("check", "--format", "json");
+    expect(JSON.parse(json.out).notImported).toEqual({ file: RECORD, open: 1, handled: 0, unchecked: 1 });
+    record(item("trigger", { code: "notChecked", details }));
+    const { code, err } = await command("ddl", "--lang", "ja");
+    expect(code).toBe(0);
+    expect(err).toBe("調べていないものが 1 件あります。DB にあるかどうか分かりません\n");
+  });
   test("読めない記録は、標準エラーで知らせるだけ", async () => {
     const before = await command("check", "--strict", "--format", "json");
     writeFileSync(at(RECORD), '{"HIMITSU');

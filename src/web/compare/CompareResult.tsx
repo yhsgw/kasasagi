@@ -272,7 +272,7 @@ export function CompareResult(props: {
         </ul>
         {quiet !== undefined && <p className="headline">{t.say(quiet)}</p>}
         {report.theirs.partial && <p className="problem">{t.say(partialText)}</p>}
-        {notCompared(report.theirs).map((text) => (
+        {notCompared(report.theirs, report.information).map((text) => (
           <p className="hint" key={text.key}>
             {t("common.sentence", { sentence: text })}
           </p>

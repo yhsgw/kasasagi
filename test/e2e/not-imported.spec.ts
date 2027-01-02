@@ -465,3 +465,25 @@ test("記録を読み終えるまで、DDL を渡さない。読めなければ�
   await expect(page.getByRole("alert")).toContainText("抜けている定義を確かめられません");
   await expect(ddl(page)).toHaveValue(/-- NOT CHECKED: /);
 });
+
+test("調べていないものは、取り込めなかったものと分けて出し、対応済みにできる", async ({
+  workspace,
+  page,
+}) => {
+  const details = [{ code: "noPrivilege" }];
+  const unchecked = { id: "note:notChecked:trigger", code: "notChecked", name: "trigger", details };
+  await workspace.open();
+  await writeFile(
+    beside(workspace),
+    JSON.stringify({ formatVersion: 1, database: "mysql", notImported: [unchecked] }),
+  );
+  await page.reload();
+  await button(page, "DDL を作る").click();
+  await expect(missing(page)).toContainText("この DDL に含まれないもの(0 件)");
+  await expect(missing(page)).toContainText("調べていないもの(1 件)");
+  await expect(missing(page)).toContainText("トリガー DB の利用者に見る権限がないので");
+  await expect(ddl(page)).toHaveValue(/-- NOT CHECKED: /);
+  await button(missing(page), "トリガー を対応済みにする").click();
+  await expect(missing(page)).not.toContainText("調べていないもの(");
+  await expect(ddl(page)).not.toHaveValue(/NOT CHECKED/);
+});

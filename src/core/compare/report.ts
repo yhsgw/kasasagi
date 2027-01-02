@@ -15,7 +15,7 @@ import {
 import { dialectOf } from "../dialects/index.ts";
 import { detailText, NOTE_NAMES, targetText } from "../dialects/note-text.ts";
 import { TOLD_ONLY } from "../dialects/notes.ts";
-import type { Column, Index, PrimaryKey, Relation, Table, View } from "../model.ts";
+import type { Column, Database, Index, PrimaryKey, Relation, Table, View } from "../model.ts";
 import { type Difference, idName, type Note, type ObjectKind } from "./diff.ts";
 import type { Ignored, Report, Target } from "./evaluate.ts";
 import type { RenameCandidate } from "./renames.ts";
@@ -279,12 +279,17 @@ export function describeNote(n: Note, r: Pick<Report, "changed">): Description {
 export const describeReasons = (c: RenameCandidate): Message[] =>
   c.reasons.map((r) => message(`rename.${r}`));
 
+/** 権限が足りずに見えないトリガーなどを、調べていないものとして出していなければ、見えないことがあるとだけ知らせる */
+export const hidesSilently = (database: Database, information: readonly Note[]): boolean =>
+  (database === "mysql" || database === "mariadb") &&
+  !information.some((n) => n.code === "notChecked" && ["trigger", "event", "routine"].includes(n.name));
+
 /** はじめから比べる対象にしていないもの。必ず知らせる */
-export function notCompared({ kind, database }: Target): Message[] {
+export function notCompared({ kind, database }: Target, information: readonly Note[]): Message[] {
   if (kind !== "database" && kind !== "file") return [message("scope.model")];
   return [
     message("scope.database"),
-    ...(database === "mysql" || database === "mariadb" ? [message("scope.mysql")] : []),
+    ...(hidesSilently(database, information) ? [message("scope.mysql")] : []),
   ];
 }
 
@@ -357,7 +362,7 @@ function toText(r: Report, markdown: boolean, language: Language): string {
     const { place, what, body, why } = describeNote(n, r);
     item(sentences(message("report.note", { what, place: { code: place }, body }), ...why), id(n.id));
   }
-  for (const text of notCompared(r.theirs)) item(text);
+  for (const text of notCompared(r.theirs, r.information)) item(text);
 
   const extra: string[] = [];
   for (const n of r.information) {

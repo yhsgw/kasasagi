@@ -114,6 +114,7 @@ With `check`, if there is a record of definitions that couldn't be imported next
 | `file` | The name of the record file |
 | `open` | The number of definitions that aren't marked as handled, including those of tables that aren't in the model |
 | `handled` | The number of definitions marked as handled |
+| `unchecked` | The number of things that [weren't checked](usage.md#when-you-dont-have-enough-privileges). The database may or may not have them, so they aren't counted in `open`. Only present if there are any |
 
 - Names can be duplicated in a file that hasn't been fixed yet. To find the exact place, use `pointer` rather than `at`.
 - `line` and `column` start at 1. `column` counts the characters from the start of the line. One character is one Unicode code point, so a tab, a Japanese character, and an emoji made of a single code point each count as 1. Lines can end with LF, CRLF, or CR, and a BOM at the start of the file isn't counted.

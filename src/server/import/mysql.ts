@@ -24,7 +24,11 @@ async function tlsOptions(tls: ConnectionInput["tls"]): Promise<ConnectionOption
 }
 
 /** 空の項目は、環境変数、既定値の順に補う */
-export async function readDefinition(source: Source, input: ConnectionInput): Promise<Definition> {
+export async function readDefinition(
+  source: Source,
+  input: ConnectionInput,
+  toldSeconds = 30,
+): Promise<Definition> {
   const { env } = process;
   const host = input.host || env.MYSQL_HOST || "127.0.0.1";
   const database = input.database || env.MYSQL_DATABASE;
@@ -49,7 +53,7 @@ export async function readDefinition(source: Source, input: ConnectionInput): Pr
     });
     // 接続が途中で切れたときの通知。失敗そのものは、実行中の処理から伝わる
     connection.on("error", () => undefined);
-    return await query(source, connection, database);
+    return await query(source, connection, database, toldSeconds);
   } catch (e) {
     throw e instanceof ImportError ? e : new ImportError(explain(e, host, source.product.label));
   } finally {
@@ -61,6 +65,7 @@ async function query(
   source: Source,
   connection: Connection,
   database: string | undefined,
+  toldSeconds: number,
 ): Promise<Definition> {
   const one = async (sql: string): Promise<unknown[]> => {
     const [rows] = await connection.query({ sql, rowsAsArray: true, timeout: 60_000 });
@@ -80,23 +85,46 @@ async function query(
       }),
     );
   }
-  const refuse = (e: unknown) => {
-    throw fromLinkedTable(e) ? new ImportError(message("source.linkedTable")) : e;
-  };
   let isPlain = false;
-  const [text] = await one(source.query)
+  const [text] = await withTold(source, connection, one, toldSeconds)
     .catch((e) => {
       // 知らせるだけの定義の項目を断る DB でも、取り込みは続ける。切れた接続では、やり直さない
-      if (fromLinkedTable(e) || typeof e.errno !== "number" || e.sqlState === undefined) throw e;
+      const isRefused = e instanceof TooSlow || (typeof e.errno === "number" && e.sqlState !== undefined);
+      if (fromLinkedTable(e) || !isRefused) throw e;
       isPlain = true;
-      return one(source.plainQuery).catch((again) => {
-        throw fromLinkedTable(again) ? again : e;
-      });
+      return one(source.plainQuery);
     })
-    .catch(refuse);
+    .catch((e) => {
+      throw fromLinkedTable(e) ? new ImportError(message("source.linkedTable")) : e;
+    });
   const definition = parseDefinition(String(text));
   if (!definition) throw new ImportError(message("source.unreadable"));
   return isPlain ? { ...definition, isPlain } : definition;
+}
+
+class TooSlow extends Error {}
+/**
+ * 知らせるだけの定義も含めて読む。時間がかかりすぎるときは、DB の側で止め、接続を保ったまま、除いて読み直せるようにする。
+ * MySQL は、止めた所によっては、エラーにせずに、途中から空になった結果を返す。上限に達した結果は、使わない
+ */
+async function withTold(
+  source: Source,
+  connection: Connection,
+  one: (sql: string) => Promise<unknown[]>,
+  seconds: number,
+): Promise<unknown[]> {
+  const isMysql = source.product.database === "mysql";
+  const limit = (value: string | number) =>
+    connection.query(`SET SESSION ${isMysql ? "max_execution_time" : "max_statement_time"} = ${value}`);
+  await limit(isMysql ? seconds * 1000 : seconds);
+  const start = performance.now();
+  try {
+    const found = await one(source.query);
+    if (performance.now() - start >= seconds * 1000) throw new TooSlow();
+    return found;
+  } finally {
+    await limit("DEFAULT").catch(() => undefined);
+  }
 }
 
 /**

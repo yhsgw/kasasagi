@@ -79,8 +79,12 @@ export function fitTo(
   const isAsked = ({ table }: NotImportedItem) => !owners || (table !== undefined && owners.has(table));
   const before = found?.notImported ?? [];
   // 記録は、前に調べて作ったもの。調べられない相手と比べたからといって、調べていないことにはしない
+  // ただし、あとから DB に足されたテーブルは、前には調べていない。期間が記録にあるかで見分ける
   const isKnown = (i: NotImportedItem) =>
-    i.code !== "notChecked" || !found || before.some((b) => b.code === i.code && b.name === i.name);
+    i.code !== "notChecked" ||
+    !found ||
+    before.some((b) => b.code === i.code && b.name === i.name) ||
+    (i.table !== undefined && !before.some((b) => b.code === "period" && b.table === i.table));
   const theirItems = itemsIn(other, names).filter((i) => isAsked(i) && isKnown(i));
   const items = identify(theirItems, before);
   const ids = new Set(items.map((i) => i.id));

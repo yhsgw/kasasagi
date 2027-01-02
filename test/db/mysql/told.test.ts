@@ -169,13 +169,14 @@ describe.each(TARGETS)("%s", (host, source) => {
         const text = formatReport(compared(found), "text", "ja");
         expect(text).toContain("調べていないもの トリガー");
         expect(text).not.toContain("見つかりませんでした");
+        expect(text).not.toContain("ここにも出ません");
         if (kind === "mariadb") {
           // 期間のあるテーブルがあるときだけ、その期間を使うキーかどうかが分からない
           await db.query(
             "CREATE TABLE w (id int, s date, e date, PERIOD FOR p (s, e), UNIQUE KEY u (id, p WITHOUT OVERLAPS))",
           );
           const unseen = await look(database, { user, password });
-          expect(notChecked(unseen)[0]).toEqual(["WITHOUT OVERLAPS", noPrivilege]);
+          expect(notChecked(unseen)[3]).toEqual(["w.WITHOUT OVERLAPS", noPrivilege]);
           expect(JSON.stringify(only(await look(database), ["notChecked"]))).toBe("[]");
         }
         // 全体が見えていると言い切れない利用者には、前からある説明だけを出す
@@ -212,6 +213,40 @@ describe.each(TARGETS)("%s", (host, source) => {
         );
         expect(found.unsure).toEqual(source.told);
         expect(compared(found).result).toBe(compared(all).result);
+      }
+    });
+  });
+
+  test("時間がかかりすぎるときは、知らせるだけの定義を除いて読み直す", async () => {
+    await withDatabase(host, async (db, database) => {
+      await db.query(BASE);
+      const slow = source.query.replace(
+        "@@GLOBAL.collation_server",
+        "IF(BENCHMARK(1000000000, SHA2('a', 512)), 'x', 'y')",
+      );
+      expect(slow).not.toBe(source.query);
+      const input = { host, database, user: "root" };
+      const found = from(await readDefinition({ ...source, query: slow }, input, 1));
+      expect(found.model).toEqual((await look(database)).model);
+      expect(notChecked(found)[0]?.[1]).toEqual({ code: "queryFailed" });
+    });
+  });
+
+  test("多くのテーブルに、多くの利用者の権限が付いていても、遅くならない", { timeout: 60_000 }, async () => {
+    await withDatabase(host, async (db, database) => {
+      const all = Array.from({ length: 400 }, (_, i) => `t${i}`);
+      const users = Array.from({ length: 10 }, (_, i) => `many_${process.pid}_${i}`);
+      await db.query(all.map((t) => `CREATE TABLE ${t} (id int PRIMARY KEY)`).join(";"));
+      await db.query(users.map((u) => `CREATE USER ${u}`).join(";"));
+      try {
+        await db.query(
+          all.map((t) => `GRANT SELECT, INSERT, UPDATE, DELETE ON ${database}.${t} TO ${users}`).join(";"),
+        );
+        const found = from(await readDefinition(source, { host, database, user: "root" }, 3));
+        expect(notChecked(found)).toEqual([]);
+        expect(only(found, ["privileges"])[0]?.[2]).toEqual({ code: "grantedTables", tables: 400 });
+      } finally {
+        await db.query(`DROP USER ${users}`);
       }
     });
   });

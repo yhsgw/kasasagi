@@ -152,9 +152,6 @@ const granted = (list: string, kind: string, owner: string) => `exists (
       union all
       (select from aclexplode(acldefault(${kind}, ${owner})) d where not exists (select from aclexplode(${list}) g
         where (d.grantor, d.grantee, d.privilege_type, d.is_grantable) = (g.grantor, g.grantee, g.privilege_type, g.is_grantable))))`;
-/** 対象のスキーマのものか。初めからある型と関数は、どのスキーマにも関わる */
-const isHere = (catalog: string, oid: string, schema: string) =>
-  `(${oid} = 0 or exists (select from ${catalog} x where x.oid = ${oid} and x.${schema} in ($1, 'pg_catalog'::regnamespace)))`;
 const TABLES = "c.relnamespace = $1 and c.relkind in ('r', 'p') and not c.relispartition";
 
 /**
@@ -226,11 +223,16 @@ const TOLD: Partial<Record<NoteCode, string>> = {
                                                   format_type(o.oprright, null)) || ')', '', null
        from pg_operator o
       where o.oprnamespace = $1 and o.oprcode <> 0 and ${notFromExtension("pg_operator", "o.oid")}`,
+  // スキーマに入らないので、型か関数のどれかがこのスキーマのものか、どれも初めからあるものだけにする
   cast: `select format_type(k.castsource, null) || ' AS ' || format_type(k.casttarget, null), '', null
        from pg_cast k
+       join pg_type a on a.oid = k.castsource
+       join pg_type b on b.oid = k.casttarget
+       left join pg_proc p on p.oid = k.castfunc
       where k.oid >= ${FIRST_OID} and ${notFromExtension("pg_cast", "k.oid")}
-        and ${isHere("pg_type", "k.castsource", "typnamespace")} and ${isHere("pg_type", "k.casttarget", "typnamespace")}
-        and ${isHere("pg_proc", "k.castfunc", "pronamespace")}`,
+        and ($1 in (a.typnamespace, b.typnamespace, p.pronamespace)
+          or (a.typnamespace, b.typnamespace, coalesce(p.pronamespace, a.typnamespace))
+           = ('pg_catalog'::regnamespace, 'pg_catalog'::regnamespace, 'pg_catalog'::regnamespace))`,
   eventTrigger: `select g.evtname, '', null
        from pg_event_trigger g where ${notFromExtension("pg_event_trigger", "g.oid")}`,
   publication: `select b.pubname, '', null
@@ -247,13 +249,15 @@ const TOLD_CODES = Object.keys(TOLD) as NoteCode[];
  * ふだんは 1 回で読み、断られたときだけ、どの種類が読めないかを 1 つずつ確かめる
  */
 async function readTold(client: pg.Client, schema: string): Promise<Pick<Catalog, "told" | "unread">> {
-  const attempt = async (codes: readonly NoteCode[]): Promise<CatalogTold[] | undefined> => {
+  const attempt = async (codes: readonly NoteCode[], seconds: number): Promise<CatalogTold[] | undefined> => {
     const sql = codes.map(
       (code) => `select '${code}' as code, t.name::text, t.detail::text, t."table"::text
                    from target n, lateral (${TOLD[code]?.replaceAll("$1", "n.oid")}) as t (name, detail, "table")`,
     );
     await client.query("SAVEPOINT told");
     try {
+      // 時間がかかりすぎるときは、DB の側で止める。こちらで待つのをやめるだけだと、次の問い合わせを流せない
+      await client.query(`SET LOCAL statement_timeout = '${seconds}s'`);
       const { rows } = await client.query(
         `with target as (select oid from pg_namespace where nspname = $1)\n${sql.join("\nunion all\n")}`,
         [schema],
@@ -268,11 +272,11 @@ async function readTold(client: pg.Client, schema: string): Promise<Pick<Catalog
   };
   const sorted = (rows: CatalogTold[]) =>
     rows.sort((a, b) => TOLD_CODES.indexOf(a.code) - TOLD_CODES.indexOf(b.code) || compare(a.name, b.name));
-  const all = await attempt(TOLD_CODES);
+  const all = await attempt(TOLD_CODES, 10);
   if (all) return { told: sorted(all), unread: [] };
   const [told, unread]: [CatalogTold[], NoteCode[]] = [[], []];
   for (const code of TOLD_CODES) {
-    const found = await attempt([code]);
+    const found = await attempt([code], 2);
     if (found) told.push(...found);
     else unread.push(code);
   }

@@ -358,6 +358,9 @@ export const ja = {
     "取り込んだ DB にあり、図にできなかった定義です。必要なら、自分で足してください。一覧は DDL の先頭にも入ります。",
   "ddl.missingCount": "この DDL に含まれないもの({count} 件)",
   "ddl.missing": "この DDL に含まれないもの",
+  "ddl.uncheckedCount": "調べていないもの({count} 件)",
+  "ddl.uncheckedHint":
+    "取り込んだ DB にあるかどうか分かりません。あっても、この図から作る DDL には含まれません。",
   "ddl.noIssues": "設計の誤りは見つかりませんでした。",
   "ddl.issues": "設計の指摘",
   "ddl.issuesCount": "設計の指摘(エラー {errors} 件、注意 {warnings} 件)",
@@ -1441,7 +1444,7 @@ export const ja = {
   "skipped.noPrivilege": "DB の利用者に見る権限がないので、あるかどうか分かりません",
   "skipped.oldExport":
     "前の版の問い合わせで書き出したファイルなので、あるかどうか分かりません。新しい問い合わせで書き出すと調べられます",
-  "skipped.queryFailed": "DB が問い合わせを断ったので、あるかどうか分かりません",
+  "skipped.queryFailed": "DB が問い合わせを断ったか、時間がかかりすぎたので、あるかどうか分かりません",
   // 取り込みの失敗。接続先と認証情報は入れない
   "source.failed": "取り込めませんでした: {reason}",
   "source.authority": "CA 証明書のファイルを読めません。環境変数 {variable} の指定を確認してください",
@@ -1854,6 +1857,7 @@ export const ja = {
   "cli.imported": "{source}から {file} を作りました: {counts}",
   "cli.missing": "取り込めなかった定義が {count} 件あります({file})",
   "cli.ddlMissing": "DDL に含まれない定義が {count} 件あります。一覧は、DDL の先頭にあります",
+  "cli.unchecked": "調べていないものが {count} 件あります。DB にあるかどうか分かりません",
   "cli.missingUnread":
     "取り込めなかったものの記録({file})を開けないので、抜けている定義を確かめられません: {reason}",
   "cli.importRecorded": "この一覧を {file} に書きました",
