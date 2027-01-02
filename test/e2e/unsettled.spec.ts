@@ -1137,6 +1137,9 @@ test.describe("断られる文字を打ったまま、下の行を押しても�
     await page.mouse.move(box.x + 3, box.y + 3);
     await page.mouse.down();
     await expect(rejected(page)).toHaveCount(1);
+    // 押したまま手がぶれても、離したことにはしない
+    await page.mouse.move(box.x + 5, box.y + 4);
+    await page.evaluate(() => new Promise((done) => setTimeout(done, 100)));
     expect(await required(page).boundingBox()).toEqual(box);
     await expect(page.locator(".field-problem")).toHaveCount(0);
     // 押したまま外へ動かして離しても、理由は出る
