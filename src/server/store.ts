@@ -1,6 +1,17 @@
 // モデルファイルの読み書き。書きかけで壊さず、他での変更も上書きしない。
 import { createHash, randomBytes } from "node:crypto";
-import { constants, rmSync, type Stats, statSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  linkSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  type Stats,
+  statSync,
+} from "node:fs";
 import { type FileHandle, link, lstat, open, readFile, realpath, rename, rm, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { ModelFileError } from "../core/file.ts";
@@ -103,6 +114,62 @@ async function placeNew(temporary: string, target: string): Promise<void> {
   await rm(temporary);
 }
 
+const changed = () => new ConflictError(message("server.fileChanged"));
+
+/** 中身が content と同じ、普通のファイルか。リンクはたどらない */
+function holds(path: string, content: Buffer): boolean {
+  let opened: number;
+  try {
+    // O_NONBLOCK は、名前付きパイプなどを開いて止まらないため
+    opened = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  } catch {
+    return false;
+  }
+  try {
+    const found = fstatSync(opened);
+    return found.isFile() && found.size === content.length && readFileSync(opened).equals(content);
+  } catch {
+    return false;
+  } finally {
+    closeSync(opened);
+  }
+}
+
+/**
+ * 中身が known のままのときだけ、target を temporary で置き換える。ほかで変わっていたら、その内容を残して ConflictError を投げる。
+ *
+ * 確かめてから置き換えるまでの間に書かれても失わないよう、元のファイルを別の名前でも指しておき、置き換えたあとにもう一度確かめる。
+ * 戻すときは、中身の写しではなく、元のファイルそのものに戻す。書いている途中のプログラムも、続きをそこに書ける。
+ * 待たずに続けて行うので、途中で止める合図の処理は入らない。
+ *
+ * 防げないものは 2 つある。どちらも、確かめるときには、元のファイルの中身が変わっていないので、気づけない。
+ * - 別の名前で指してから置き換えるまでのごく短い間に、ほかのプログラムが、別のファイルに書いて置き換えたとき
+ * - ほかのプログラムが、置き換える前に元のファイルを開き、最後に確かめたあとで書いたとき
+ * ハードリンクを使えなければ、直前に確かめるだけになり、そのあとに書かれたものには、どの書き方でも気づけない
+ */
+function replaceKnown(temporary: string, target: string, known: Buffer, text: string): void {
+  if (!holds(target, known)) throw changed();
+  const kept = join(dirname(target), temporaryNameOf(basename(target)));
+  try {
+    linkSync(target, kept);
+  } catch (e) {
+    if (codeOf(e) === "ENOENT") throw changed();
+    renameSync(temporary, target);
+    return;
+  }
+  try {
+    renameSync(temporary, target);
+  } catch (e) {
+    rmSync(kept, { force: true });
+    throw e;
+  }
+  const isKnown = holds(kept, known);
+  // そのあとで、また書き換えられていれば、新しいほうを残す。戻せなければ、kept を消さずに残す
+  if (!isKnown && holds(target, Buffer.from(text))) renameSync(kept, target);
+  rmSync(kept, { force: true });
+  if (!isKnown) throw changed();
+}
+
 export class ModelStore {
   readonly path: string;
   private queue: Promise<unknown> = Promise.resolve();
@@ -140,7 +207,10 @@ export class ModelStore {
   }
 
   read(): Promise<{ text: string; revision: string } | null> {
-    return this.hold((path) => this.current(path));
+    return this.hold(async (path) => {
+      const content = await this.load(path);
+      return content === undefined ? null : { text: content.toString("utf8"), revision: revisionOf(content) };
+    });
   }
 
   /**
@@ -164,11 +234,6 @@ export class ModelStore {
     });
   }
 
-  private async current(path: string): Promise<{ text: string; revision: string } | null> {
-    const content = await this.load(path);
-    return content === undefined ? null : { text: content.toString("utf8"), revision: revisionOf(content) };
-  }
-
   /** base は、編集を始めたときの版。今のファイルと違えば ConflictError を投げる */
   write(text: string, base: Revision): Promise<string> {
     const run = this.queue.then(() => this.hold((path) => this.replace(path, text, base)));
@@ -177,15 +242,17 @@ export class ModelStore {
   }
 
   private async replace(path: string, text: string, base: Revision): Promise<string> {
-    const current = await this.current(path);
-    if ((current?.revision ?? null) !== base) {
-      throw new ConflictError(message("server.fileChanged"));
-    }
+    const known = await this.load(path);
+    const current = known && revisionOf(known);
+    if ((current ?? null) !== base) throw changed();
     const revision = revisionOf(text);
-    if (current?.revision === revision) return revision;
+    if (current === revision) return revision;
 
-    const target = current ? await this.target(path) : path;
-    const before = current ? await stat(target) : undefined;
+    const gone = (e: unknown) => {
+      throw codeOf(e) === "ENOENT" ? changed() : e;
+    };
+    const target = known ? await this.target(path).catch(gone) : path;
+    const before = known && (await stat(target).catch(gone));
     const temporary = join(dirname(target), temporaryNameOf(basename(target)));
     const cleaned = createForNow(temporary, before ? 0o600 : 0o644);
     try {
@@ -197,7 +264,7 @@ export class ModelStore {
       } finally {
         await handle.close();
       }
-      if (before) await rename(temporary, target);
+      if (known) replaceKnown(temporary, target, known, text);
       else await placeNew(temporary, target);
     } catch (e) {
       await rm(temporary, { force: true });

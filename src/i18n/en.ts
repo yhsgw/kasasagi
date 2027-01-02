@@ -1464,6 +1464,8 @@ export const en: Texts = {
     "The PGSSLMODE environment variable has an invalid value. Set it to disable, prefer, require, verify-ca, or verify-full, in lowercase and without spaces",
   "source.untrusted":
     "Couldn't verify the server certificate. If the database uses a private certificate authority, set the {variable} environment variable to its CA certificate file and restart kasasagi",
+  "source.linkedTable":
+    "Import failed because a table in this database links to another database that can't be read. Check that the other database is running and that the link to it is set up correctly",
   "source.hostNotFound": "Host not found",
   "source.connectTimeout": "The connection timed out",
   "source.certificateName": "The name on the server certificate doesn't match the host name",

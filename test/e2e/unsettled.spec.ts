@@ -1,7 +1,7 @@
 // 打ちかけの文字と、断られた文字の扱い。保存、ほかの変更の反映、「元に戻す」が、どの欄の何を見て決まるかを確かめる。
 // 欄がなくなったあとに判断だけが残ると、保存も反映もできないままになる。
 import { writeFile } from "node:fs/promises";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { parseModel, serializeModel } from "../../src/core/file.ts";
 import { translator } from "../../src/i18n/message.ts";
 import { exampleText, expect, test, type Workspace } from "./fixture.ts";
@@ -1046,4 +1046,130 @@ test("検索の欄に文字が残っていても、保存でき、ほかの変�
   await savesAndReflects(workspace, page);
   await expect(find).toHaveValue("ord");
   await expect(find).toBeFocused();
+});
+
+test.describe("断られた文字の知らせは、その文字がなくなったら消える", () => {
+  const told = (page: Page, name: string) =>
+    expect(notice(page)).toContainText(`保存していません。カラム「${name}」は、すでにあります`);
+
+  for (const [title, settle] of [
+    ["Esc で取り消す", (page: Page) => page.keyboard.press("Escape")],
+    ["打ち直す", (page: Page) => page.keyboard.type("mail")],
+    ["編集欄を閉じる", (page: Page) => button(page, "編集欄を閉じる").click()],
+  ] as const) {
+    test(title, async ({ workspace, page }) => {
+      await workspace.open(exampleText);
+      await select(workspace, "customers");
+      await reject(page, "email の物理名", "id");
+      await save(page);
+      await told(page, "id");
+      // ほかの欄へ移っても、断られた文字があれば残る
+      await field(page, "email の論理名").focus();
+      await told(page, "id");
+      await field(page, "email の物理名").focus();
+      await settle(page);
+      await expect(notice(page)).toHaveCount(0);
+    });
+  }
+
+  test("ほかの欄の断られた文字だけを取り消しても、残る。知らせた欄の文字がなくなれば、ほかに残っていても消える", async ({
+    workspace,
+    page,
+  }) => {
+    await workspace.open(exampleText);
+    await select(workspace, "customers");
+    await reject(page, "id の物理名", "email");
+    await reject(page, "email の物理名", "id");
+    await save(page);
+    await told(page, "email");
+    await field(page, "email の物理名").focus();
+    await page.keyboard.press("Escape");
+    await expect(rejected(page)).toHaveCount(1);
+    await told(page, "email");
+    await reject(page, "email の物理名", "id");
+    await field(page, "id の物理名").focus();
+    await page.keyboard.press("Escape");
+    await expect(rejected(page)).toHaveCount(1);
+    await expect(notice(page)).toHaveCount(0);
+  });
+});
+
+test.describe("断られる文字を打ったまま、下の行を押しても、押した所に効く", () => {
+  const required = (page: Page) => page.getByRole("checkbox", { name: "ordered_at の必須" });
+  const actions: [string, (page: Page) => Locator, (page: Page) => Promise<void>][] = [
+    [
+      "行の削除",
+      (page) => button(page, "ordered_at の行を削除"),
+      (page) => expect(field(page, "ordered_at の物理名")).toHaveCount(0),
+    ],
+    [
+      "差し込む",
+      (page) => button(page, "customer_id の行の下に差し込む"),
+      async (page) => {
+        await expect(field(page, "新しいカラムの物理名").first()).toBeFocused();
+        await page.keyboard.type("added");
+        await page.keyboard.press("Enter");
+        await expect(field(page, "added の物理名")).toBeVisible();
+      },
+    ],
+    ["必須", required, (page) => expect(required(page)).not.toBeChecked()],
+  ];
+  for (const [title, place, worked] of actions)
+    for (const value of ["customer_id", ""]) {
+      test(`${title}: ${value === "" ? "空の名前" : "重なる名前"}`, async ({ workspace, page }) => {
+        await workspace.open(exampleText);
+        await select(workspace, "orders");
+        await field(page, "id の物理名").fill(value);
+        await place(page).click();
+        await worked(page);
+        // 断られた理由は、押し終えたら出る
+        await expect(rejected(page)).toHaveCount(1);
+        await expect(page.locator(".field-problem")).toBeVisible();
+      });
+    }
+
+  test("押している間は行がずれず、離すと理由が出る", async ({ workspace, page }) => {
+    await workspace.open(exampleText);
+    await select(workspace, "orders");
+    await field(page, "id の物理名").fill("customer_id");
+    const box = await required(page).boundingBox();
+    if (!box) throw new Error("見えていません");
+    await page.mouse.move(box.x + 3, box.y + 3);
+    await page.mouse.down();
+    await expect(rejected(page)).toHaveCount(1);
+    // 押したまま手がぶれても、離したことにはしない
+    await page.mouse.move(box.x + 5, box.y + 4);
+    await page.evaluate(() => new Promise((done) => setTimeout(done, 100)));
+    expect(await required(page).boundingBox()).toEqual(box);
+    await expect(page.locator(".field-problem")).toHaveCount(0);
+    // 押したまま外へ動かして離しても、理由は出る
+    await page.mouse.move(box.x + 3, box.y - 200);
+    await page.mouse.up();
+    await expect(page.locator(".field-problem")).toBeVisible();
+    await expect(required(page)).toBeChecked();
+  });
+
+  test("離したことが届かなくても、ボタンを押していない動きで、理由が出る", async ({ workspace, page }) => {
+    await workspace.open(exampleText);
+    await select(workspace, "orders");
+    await field(page, "id の物理名").fill("customer_id");
+    await required(page).dispatchEvent("pointerdown", { bubbles: true, buttons: 1 });
+    await field(page, "id の論理名").focus();
+    await expect(rejected(page)).toHaveCount(1);
+    await expect(page.locator(".field-problem")).toHaveCount(0);
+    await page.mouse.move(300, 300);
+    await expect(page.locator(".field-problem")).toBeVisible();
+  });
+
+  test.describe("タッチ画面", () => {
+    test.use({ hasTouch: true });
+    test("下の行の必須を押す", async ({ workspace, page }) => {
+      await workspace.open(exampleText);
+      await select(workspace, "orders");
+      await field(page, "id の物理名").fill("customer_id");
+      await required(page).tap();
+      await expect(required(page)).not.toBeChecked();
+      await expect(page.locator(".field-problem")).toBeVisible();
+    });
+  });
 });

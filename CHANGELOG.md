@@ -32,6 +32,7 @@ This version mainly fixes cases where your edits could be lost, or where names a
 
 #### When the file is changed elsewhere
 
+- If another program writes the file at almost the same moment as you save, its changes are now almost always noticed instead of being overwritten. You are asked which version to keep, as when the file was changed earlier. Before, changes written while the save was in progress were lost. The larger the model, the more likely this was. The `format` command and the record of reviewed items are protected in the same way. A change written at the very moment the file is replaced can still be lost.
 - “Overwrite with my version” now replaces only a version whose differences you have been shown. Before, someone else's changes could be overwritten without ever being shown to you. This could happen if the file couldn't be read when the dialog opened and was fixed afterwards, or if the file changed again and you clicked before the new list appeared. Now, if the file has become readable, you see the differences first, and the button can't be clicked while the file is being read or compared. If the versions can't be compared because the database type changed, you can still overwrite after seeing that message, as before.
 - While “Overwrite with my version” is saving, you can no longer choose “Discard my edits and reload”. Before, choosing it could leave the diagram different from the file.
 - If text that couldn't be accepted remains in a field, “Overwrite with my version” now closes the dialog and returns you to that field. Before, the overwrite was refused but the dialog stayed open in front of the field.
@@ -42,6 +43,9 @@ This version mainly fixes cases where your edits could be lost, or where names a
 
 #### Other fixes
 
+- If you type a name that can't be used and then click a button or checkbox in a row below it, the click now works. Before, the reason appeared while you were pressing and moved the rows down, so the click had no effect. The reason now appears when you release.
+- The “Not saved” message, shown when a field contains text that can't be used, now goes away once you cancel, correct, or discard that text. Before, it stayed until you closed it or made another edit.
+- If a MariaDB database has a table that links to another database, and that database can't be read, importing and comparing now say so. The message no longer includes connection details of the other database. Before, if the other database refused the login, the message said that your own user name or password was wrong.
 - If you choose a domain for a column whose type couldn't be accepted, the text left in the “Type” field is now discarded. Before, if the domain had the same type as the column, the text stayed in a field that you could no longer edit, and you couldn't save.
 - If you close the “Save as” dialog while it is saving, or the “Open a model” dialog while it is creating a model, and open another dialog, that dialog no longer closes by itself when the work finishes.
 
@@ -71,6 +75,7 @@ This version mainly fixes cases where your edits could be lost, or where names a
 
 #### ファイルがほかで変更されたとき
 
+- 保存とほぼ同時に、ほかのプログラムがファイルを書いても、ほとんどの場合、上書きせずに気づくようにしました。前からほかで変更されていたときと同じように、どちらの内容を残すかを尋ねます。これまでは、保存している間に書かれた変更が失われていました。大きなモデルほど、保存に時間がかかるので、起きやすくなっていました。`format` コマンドと、確認済みの記録も同じです。ファイルを置き換えるのとほぼ同じ瞬間に書かれた変更は、今も失われることがあります。
 - 「こちらの内容で上書きする」で上書きするのは、違いを見せた版だけにしました。これまでは、ほかの人の変更を、一度も見せないまま上書きしてしまうことがありました。画面を開いたときに読めなかったファイルが、そのあとで直っていた場合と、ファイルがもう一度変更され、新しい一覧が出る前に押した場合です。これからは、読めるようになっていれば、先に違いを見せます。ファイルを読んでいる間と比べている間は、ボタンを押せません。DB の種類が変わって比べられないときは、これまでどおり、そのことを見たあとで上書きできます。
 - 「こちらの内容で上書きする」で保存している間は、「こちらの編集を捨てて、読み込み直す」を押せません。これまでは、押すと、図とファイルの内容が食い違うことがありました。
 - 断られた文字が欄に残っているときに「こちらの内容で上書きする」を押すと、画面を閉じてその欄に戻ります。これまでは、上書きを断っても画面が開いたままで、直す欄に戻れませんでした。
@@ -81,6 +86,9 @@ This version mainly fixes cases where your edits could be lost, or where names a
 
 #### ほかの直し
 
+- 使えない名前を打ったまま、下の行のボタンやチェックを押しても、押したことが効くようにしました。これまでは、押している間に理由の文が出て下の行がずれ、効きませんでした。理由の文は、離したときに出ます。
+- 欄に使えない文字が残っているときに保存すると出る「保存していません。」の知らせは、その文字を取り消すか、打ち直すか、捨てると、消えるようにしました。これまでは、閉じるか、次に編集するまで残っていました。
+- MariaDB に、別の DB につなぐテーブルがあり、つなぐ先を読めないとき、取り込みと比較で、そのことを知らせるようにしました。つなぐ先の接続の情報は、文に出しません。これまでは、つなぐ先にログインを断られると、自分のユーザー名かパスワードが違うと知らせていました。
 - 型を断られたカラムに型ドメインを選んだら、型の欄に残った文字を捨てます。これまでは、型ドメインの型がカラムの型と同じだと、変えられなくなった欄に文字が残り、保存できませんでした。
 - 「別名で保存」の画面を保存している途中で閉じるか、「モデルを開く」の画面を新しいモデルを作っている途中で閉じて、別の画面を開いたとき、終わるとその画面まで閉じていたのを直しました。
 

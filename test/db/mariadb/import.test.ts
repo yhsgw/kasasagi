@@ -26,6 +26,14 @@ test("MySQL と MariaDB を取り違えると、選ぶ種類を示して止ま�
   );
 });
 
+/** 別の DB につなぐテーブルを使えるようにする */
+const enableLinkedTables = (host: string) =>
+  withDatabase(host, async (db) => {
+    await db.query("INSTALL SONAME 'ha_federatedx'").catch((e) => {
+      if (e.errno !== 1968) throw e;
+    });
+  });
+
 describe.each(MARIADB_HOSTS)("%s", (host) => {
   test("対応していない認証の方式を、名前を付けて知らせる", async () => {
     await withDatabase(host, async (db, database) => {
@@ -83,6 +91,61 @@ describe.each(MARIADB_HOSTS)("%s", (host) => {
         "`quoted`",
         "`closing`",
       ]);
+    });
+  });
+
+  test("別の DB につなぐテーブルの相手を読めないときは、決まった文で知らせ、DB の文は出さない", async () => {
+    await enableLinkedTables(host);
+    await withDatabase(host, async (db, database) => {
+      await withDatabase(host, async (far, other) => {
+        const name = `dummy_${process.pid}`;
+        const server = (change: Record<string, string | number> = {}) =>
+          Object.entries({
+            HOST: "127.0.0.1",
+            DATABASE: other,
+            USER: name,
+            PASSWORD: "DUMMY",
+            PORT: 3306,
+            ...change,
+          })
+            .map(([key, value]) => `${key} ${typeof value === "number" ? value : `'${value}'`}`)
+            .join(", ");
+        await far.query("CREATE TABLE t (id int PRIMARY KEY)");
+        await far.query(`CREATE USER ${name} IDENTIFIED BY 'DUMMY'`);
+        await far.query(`GRANT ALL ON ${other}.* TO ${name}`);
+        await db.query(`CREATE SERVER ${name} FOREIGN DATA WRAPPER mysql OPTIONS (${server()})`);
+        try {
+          await db.query(`CREATE TABLE linked (id int PRIMARY KEY) ENGINE=FEDERATED CONNECTION='${name}/t'`);
+          const read = () =>
+            readDefinition(MARIADB_SOURCE, { host, database, user: "root" }).then(
+              () => undefined,
+              (e) => e.text,
+            );
+          expect(await read()).toBeUndefined();
+          const problems: Record<string, string | number>[] = [
+            { HOST: "dummy.invalid" },
+            { PORT: 1 },
+            { PASSWORD: "x" },
+            { DATABASE: "dummy" },
+          ];
+          for (const problem of problems) {
+            await db.query(`ALTER SERVER ${name} OPTIONS (${server(problem)})`);
+            await db.query("FLUSH TABLES");
+            expect(await read(), JSON.stringify(problem)).toEqual({ key: "source.linkedTable" });
+          }
+          await db.query(`ALTER SERVER ${name} OPTIONS (${server()})`);
+          await far.query("DROP TABLE t");
+          await db.query("FLUSH TABLES");
+          expect(await read()).toEqual({ key: "source.linkedTable" });
+        } finally {
+          await db.query(`DROP SERVER ${name}`);
+          await far.query(`DROP USER ${name}`);
+        }
+      });
+      // 本人のログインの失敗は、今までどおりの文で知らせる
+      await expect(
+        readDefinition(MARIADB_SOURCE, { host, database, user: "nobody", password: "x" }),
+      ).rejects.toMatchObject({ text: { key: "source.wrongPassword" } });
     });
   });
 

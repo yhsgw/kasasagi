@@ -62,8 +62,17 @@ vi.mock("node:fs/promises", async (original) => {
       }
       return handle;
     },
-    rename: (from: string, to: string) =>
-      failing.code && failing.at === "rename" ? Promise.reject(problem()) : real.rename(from, to),
+  };
+});
+vi.mock("node:fs", async (original) => {
+  const real = await original<typeof import("node:fs")>();
+  return {
+    ...real,
+    renameSync: (from: string, to: string) => {
+      if (failing.code && failing.at === "rename")
+        throw Object.assign(new Error("himitsu"), { code: failing.code });
+      real.renameSync(from, to);
+    },
   };
 });
 const { run } = await import("../../src/cli/command.ts");

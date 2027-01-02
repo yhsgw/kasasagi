@@ -1,8 +1,9 @@
 // 編集パネルで共通に使う部品。
-import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type { Column, Table } from "../../core/model.ts";
 import type { Text } from "../../i18n/message.ts";
 import { type Draft, putDraft, useDraft } from "../drafts.ts";
+import { afterPress } from "../press.ts";
 import { useText } from "../text.tsx";
 import { reportField } from "../unsettled.ts";
 
@@ -40,6 +41,8 @@ export function TextField(props: TextFieldProps) {
   const draft = useDraft(item, value, props.disabled);
   const setDraft = (next: Draft | undefined) => putDraft(item, next);
   const problem = draft ? draft.rejected : props.problem;
+  /** 理由の文を、まだ出さずにいるか。文が増えると、下の行がずれる */
+  const [isHeld, setHeld] = useState(false);
   /** 打った文字を確定する。断られたら、理由と一緒に残して false を返す */
   const commit = (): boolean => {
     const text = draft?.text ?? value;
@@ -59,14 +62,17 @@ export function TextField(props: TextFieldProps) {
     "aria-label": props.label,
     value: draft?.text ?? value,
     "aria-invalid": problem !== undefined,
-    "aria-describedby": problem === undefined ? undefined : id,
+    "aria-describedby": problem === undefined || isHeld ? undefined : id,
     "data-unfinished": unfinished,
     "data-rejected": rejected,
     "data-cell": props.cell,
     placeholder: props.placeholder,
     disabled: props.disabled,
     onChange: (e: { target: { value: string } }) => setDraft({ text: e.target.value, base: value }),
-    onBlur: () => void commit(),
+    onBlur: () => {
+      if (problem === undefined && afterPress(() => setHeld(false))) setHeld(true);
+      commit();
+    },
     onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
       if (isComposing(e)) return;
       if (e.key === "Enter" && !(multiline && !(e.ctrlKey || e.metaKey))) {
@@ -92,7 +98,7 @@ export function TextField(props: TextFieldProps) {
       ) : (
         <input type="text" spellCheck={false} autoComplete="off" list={props.list} {...shared} />
       )}
-      {problem !== undefined && (
+      {problem !== undefined && !isHeld && (
         <span className="field-problem" id={id} role="alert">
           {t.say(problem)}
         </span>

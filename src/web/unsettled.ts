@@ -12,13 +12,36 @@ export interface FieldState {
 
 /** いま画面にある TextField のすべて */
 const fields = new Map<HTMLElement, FieldState>();
+/** 断られた文字がなくなるのを待っている欄と、なくなったらすること */
+const awaited = new Map<() => void, HTMLElement>();
+
+/** 描き直す間は、取り消してから届け直すので、終わってから見る */
+function look(): void {
+  if (awaited.size === 0) return;
+  queueMicrotask(() => {
+    for (const [act, field] of [...awaited]) {
+      if (fields.get(field)?.rejected !== undefined) continue;
+      awaited.delete(act);
+      act();
+    }
+  });
+}
+
+/** その欄の断られた文字がなくなったら、1 回だけ act を呼ぶ。返した関数で、待つのをやめる */
+export function onceSettled(field: HTMLElement, act: () => void): () => void {
+  awaited.set(act, field);
+  look();
+  return () => void awaited.delete(act);
+}
 
 /** 欄のようすを届ける。欄がなくなるか、ようすが変わる前に、返した関数で取り消す */
 export function reportField(field: HTMLElement, state: FieldState): () => void {
   fields.set(field, state);
+  look();
   return () => {
     // 同じ欄が届け直したあとなら、新しいほうを残す
     if (fields.get(field) === state) fields.delete(field);
+    look();
   };
 }
 
